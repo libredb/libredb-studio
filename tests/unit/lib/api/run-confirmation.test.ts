@@ -873,6 +873,15 @@ describe("one gate for every engine, reading the record's confirmation reader", 
       },
       {},
     );
+    // The same grammar on a row that grants its exempt form.
+    const exempt = packageEngine(
+      "acmeexempt",
+      (engine) => {
+        const sqlText = engine.sqlText as { grammar: { confirmExemptForms: string[][] } };
+        sqlText.grammar.confirmExemptForms = [["ALTER", "SESSION", "SET"]];
+      },
+      { confirmExemptForms: [["ALTER", "SESSION", "SET"]] },
+    );
     const run = (engine: EngineRecord, sql: string) =>
       gateRun(request({ connection: connectionOf(engine.id), engine, sql, confirmation: "ask" }), clock).then(outcome);
 
@@ -881,8 +890,9 @@ describe("one gate for every engine, reading the record's confirmation reader", 
     const unread = standInRecord({ read: (text) => (text.trim().toUpperCase() === "FLUSHALL" ? undefined : []) });
     expect(await run(unread, "FLUSHALL")).toBe("428");
     expect(await run(Object.freeze({ ...unread, statementLanguageRow: null }), "FLUSHALL")).toBe("run");
-    expect(await run(servedEngineRecord("snowflake"), "ALTER SESSION SET QUERY_TAG = 'x'")).toBe("run");
-    // A package's engine is read under the grammar its declaration states, and neither ungranted claim is counted.
+    // A package's engine is read under the grammar its declaration states, a granted exempt form is counted, and neither
+    // ungranted claim is.
+    expect(await run(exempt, "ALTER SESSION SET QUERY_TAG = 'x'")).toBe("run");
     expect(await run(loose, "ALTER SESSION SET QUERY_TAG = 'x'")).toBe("428");
     expect(await run(loose, "SELECT 1")).toBe("run");
     expect(await run(loose, "FLUSHALL")).toBe("run");
@@ -901,8 +911,8 @@ describe("one gate for every engine, reading the record's confirmation reader", 
     expect(
       [...LEGACY_ENGINE_IDS].filter((id) => servedEngineRecord(id).statementLanguageRow?.decidesAlone === false),
     ).toEqual([]);
-    const legacy = ["postgres", "snowflake"].map((type) => servedEngineRecord(type));
-    for (const engine of [...legacy, loose, packageEngine("acmeplain")]) {
+    const legacy = ["postgres"].map((type) => servedEngineRecord(type));
+    for (const engine of [...legacy, loose, exempt, packageEngine("acmeplain")]) {
       for (const sql of statements) {
         const { name, environment } = connectionOf(engine.id);
         // A legacy engine's record reads as the reading of its type, and a package's as its own members, its explain

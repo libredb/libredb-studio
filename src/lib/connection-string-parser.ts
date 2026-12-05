@@ -16,11 +16,6 @@ export type { ParsedConnection } from "@/lib/db/connection-string/types";
 export { ENGINE_URI_SCHEMES } from "@/lib/db/connection-string";
 
 /**
- * The sentences of a Snowflake paste, declared beside its provider and re-exported here for the form that shows them.
- */
-export { SNOWFLAKE_PASTE_SENTENCES } from "@/lib/db/providers/sql/snowflake/paste";
-
-/**
  * The text every row's `claims` and `parse` read: the paste trimmed, with its scheme lower-cased.
  *
  * URI schemes ignore case (RFC 3986 6.2.2.1; #1916); every character after `://` keeps its case.

@@ -49,8 +49,6 @@
  */
 import {
   type ByteRequest,
-  type ByteRequestTarget,
-  type ByteResponse,
   type ByteTransport,
   createByteTransport,
   createTextTransport,
@@ -87,7 +85,7 @@ import {
 } from "@/lib/types";
 
 export { IDLE_SOCKET_MS, isTlsFailureCode } from "@libredb/provider-sdk/net";
-export type { JsonContentType, RequestSigner, ResponseHeader, SigningInput };
+export type { JsonContentType, RequestSigner, SigningInput };
 /** The byte transport's response-header selection, which Studio's byte tests read directly. */
 export { selectedHeaders };
 
@@ -183,9 +181,7 @@ export interface NodeByteTransportOptions
   readonly signer?: RequestSigner;
 }
 
-export type RequestTarget = ByteRequestTarget;
 export type NodeByteRequest = ByteRequest;
-export type NodeByteResponse = ByteResponse;
 export type NodeByteTransport = ByteTransport;
 
 /**

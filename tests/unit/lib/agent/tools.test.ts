@@ -110,7 +110,7 @@ import { createHostCore, type HostCore } from "@/lib/provider-host/core/host-cor
 import { forgetHostCore, hostCore, installHostCore } from "@/lib/provider-host/instance";
 import { LEGACY_RUN_SESSIONS } from "../../../helpers/agent-engine-sessions";
 import { agentPackageLanguageCatalog } from "../../../helpers/agent-package-catalog";
-import { admittedFor, admittedManifest, withCatalog } from "../../../helpers/package-catalog";
+import { admittedFor, admittedManifest, craftedCatalog, withCatalog } from "../../../helpers/package-catalog";
 import { plantedOverlayRun, plantedSqlOverlay } from "../../../helpers/planted-sql-overlay";
 
 // The curated readings run through the host core's monitoring calls, so the file installs one for its cases.
@@ -4017,7 +4017,7 @@ describe("inspectSchemaTool — the server composes the catalog statement", () =
   });
 
   test("a dialect with no verified catalog composition is reported the same way", async () => {
-    const h = harness({ connection: { ...connection, type: "snowflake" } });
+    const h = harness({ connection: { ...connection, type: "libredb" } });
 
     const outcome = await inspectSchemaTool(h.context, {});
 
@@ -5968,9 +5968,9 @@ function curatedHarness(
     mode: "agent",
     workflowType: "operations",
     actor: { sessionId: "session-1", role: "user" },
-    // A connection type with no read-only statement path at all, which is the whole
-    // point: this is the engine the other tools are refused on.
-    connection: { ...connection, type: "snowflake" },
+    // A connection type that offers every operational reading. Snowflake, whose provider had no read-only statement
+    // path at all, held this place until it moved into its provider package (backlog PP392).
+    connection: { ...connection, type: "oracle" },
     capabilities,
     labels: TABLE_LABELS,
     registry: createCanonicalOperationRegistry(),
@@ -7920,11 +7920,14 @@ describe("a provider that answers past the run's budget", () => {
 
 describe("an engine the review record does not list", () => {
   test("a statement on it is refused by core with PROFILE_ENGINE_NOT_REVIEWED for a connection of that type whatever acquirer hands its provider over, and the provider's queryReadOnly is never called", async () => {
-    const h = harness({ connection: { ...connection, type: "snowflake" } });
+    // Every legacy engine is on the review record since Snowflake's move, so PostgreSQL's record is crafted off it.
+    const h = harness({ connection: { ...connection, type: "postgres" } });
 
-    const error = await runReadQueryTool(h.context, { sql: "SELECT 1" }).then(
-      () => null,
-      (thrown: unknown) => thrown,
+    const error = await withCatalog(craftedCatalog({ postgres: { agentExecution: false } }), () =>
+      runReadQueryTool(h.context, { sql: "SELECT 1" }).then(
+        () => null,
+        (thrown: unknown) => thrown,
+      ),
     );
 
     expect(error).toBeInstanceOf(ExecutionProfileError);

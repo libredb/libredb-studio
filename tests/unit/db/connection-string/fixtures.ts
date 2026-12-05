@@ -50,10 +50,6 @@ const PARSE_URLS: readonly string[] = [
   "mongodb://u:p@h:27017/d?tls=true",
 ];
 
-/** The fields a type's own load checks need beyond a generic entry, as `tests/unit/seed/types.test.ts` gives them. */
-const completeFor = (type: string): Record<string, unknown> =>
-  type === "snowflake" ? { user: "u", role: "r", privateKey: "${SNOWFLAKE_PRIVATE_KEY}" } : {};
-
 /** The smallest valid seed entry for a type, after `validConn` in `tests/unit/seed/types.test.ts`. */
 export function seedBase(type: DatabaseType): Record<string, unknown> {
   return {
@@ -63,7 +59,6 @@ export function seedBase(type: DatabaseType): Record<string, unknown> {
     host: "localhost",
     port: 5432,
     roles: ["admin"],
-    ...completeFor(type),
   };
 }
 

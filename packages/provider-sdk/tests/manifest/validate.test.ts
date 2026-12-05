@@ -2643,6 +2643,18 @@ describe("schema refusals", () => {
     ]);
   });
 
+  test("a stated column profile withholding is admitted only as true", () => {
+    const AT = "/engines/0/editor/withholdsColumnProfile";
+    const withholding = (claim: unknown) => manifest((m) => (editorOf(m).withholdsColumnProfile = claim));
+
+    expect("withholdsColumnProfile" in editorOf(manifest())).toBe(false);
+    expect(refusalsFor(withholding(true))).toEqual([]);
+    expect(validator.validateEngine(withholding(true).engines[0]).admitted).toBe(true);
+    for (const claim of [false, "true", 1, null]) {
+      expect(refusalsFor(withholding(claim))).toEqual([refusal("value-not-allowed", AT)]);
+    }
+  });
+
   test("an object model may state whether the engine declares foreign keys", () => {
     for (const claim of [true, false]) {
       expect(refusalsFor(modelled((m) => (objectsOf(m).declaresForeignKeys = claim)))).toEqual([]);

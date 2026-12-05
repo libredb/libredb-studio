@@ -636,17 +636,6 @@ describe("the formatters", () => {
     );
   });
 
-  // SF-041: formatted as PostgreSQL, QUALIFY was lower-cased and joined to the GROUP BY list.
-  test("SQL on Snowflake's grammar formats QUALIFY as a clause of its own", () => {
-    const typed =
-      "select p.pid,p.name,count(*) from d_parent p join d_child c on c.pid=p.pid where p.pid>1 group by 1,2 qualify row_number() over (order by p.pid)<=5 order by 1";
-    const formatted = formatterForLanguage("sql")?.(typed, resolveSqlGrammar("snowflake")) ?? "";
-    expect(formatted).toContain("GROUP BY  1,\n          2\nQUALIFY   row_number()");
-    expect(formatted).not.toContain(" qualify ");
-    // A stage reference the PostgreSQL language broke into `@ stage` is refused instead, so the text stays as written.
-    expect(() => formatterForLanguage("sql")?.("SELECT $1 FROM @stage t", resolveSqlGrammar("snowflake"))).toThrow();
-  });
-
   test("the SQL formatter refuses, by name, a formatter language sql-formatter does not format", () => {
     const sql = formatterForLanguage("sql");
     const typed = "select a from t";
@@ -660,11 +649,11 @@ describe("the formatters", () => {
     expect(sql?.(typed, { ...grammar, formatterLanguage: "postgresql" })).toBe(sql?.(typed));
   });
 
-  test("every dialect but Snowflake formats SQL exactly as before", () => {
+  test("every bundled dialect formats SQL exactly as before", () => {
     const typed = "select a, b from t where a = 1 group by 1 qualify x = 1 order by 2";
     const sql = formatterForLanguage("sql");
     const before = sql?.(typed);
-    for (const type of SHIPPED_DATABASE_TYPES.filter((t) => t !== "snowflake")) {
+    for (const type of SHIPPED_DATABASE_TYPES) {
       expect(sql?.(typed, resolveSqlGrammar(type)), type).toBe(before);
     }
   });

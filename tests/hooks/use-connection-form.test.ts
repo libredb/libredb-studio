@@ -14,6 +14,7 @@ import {
 } from "../helpers/package-catalog";
 import { plantedClientCatalog, withGrants } from "../helpers/planted-client-catalog";
 import { mockGlobalFetch, restoreGlobalFetch } from "../helpers/mock-fetch";
+import { pemArmour } from "../helpers/pem-armour";
 
 // ── Shared mocks — process-wide singletons (no contamination) ────────────────
 import { mockToastSuccess, mockToastError } from "../helpers/mock-sonner";
@@ -64,7 +65,7 @@ const DEFAULT_PORTS: Record<string, string> = {
   etcd: "2379",
   milvus: "19530",
   oxia: "6648",
-  snowflake: "",
+  acmesignin: "",
 };
 
 // The engines whose addressing fields diverge from the networked default. Spelled out
@@ -105,8 +106,8 @@ const MOCK_CONNECTION_FIELDS: Record<string, string[]> = {
   // The project, the database and one credential; no host, port, user or connection string (Firestore spec 4.1).
   firestore: ["database", "schema", "password"],
   rabbitmq: ["host", "port", "user", "password", "apiPath", "allowInsecureAuth"],
-  // The account in Host with no port, the sign-in method and its two credentials, and the role: Snowflake's own fields.
-  snowflake: [
+  // A planted engine addressed by an account in Host with no port, a sign-in method and its two credentials, and a role.
+  acmesignin: [
     "host",
     "user",
     "authMethod",
@@ -154,16 +155,16 @@ const mockFieldRefusal = (config: { label: string }, connection: Record<string, 
   return undefined;
 };
 
-// Snowflake's one-credential-at-a-time declaration, as in the real table, and a reader that mirrors the real one: an
-// unset controlling field reads as its first option. tests/unit/lib/db-ui-config.test.ts tests the real reader.
+// The planted sign-in engine's one-credential-at-a-time declaration, and a reader that mirrors the real one: an unset
+// controlling field reads as its first option. tests/unit/lib/db-ui-config.test.ts tests the real reader.
 const MOCK_SHOWN_WHEN: Record<string, Record<string, { field: string; equals: string }>> = {
-  snowflake: {
+  acmesignin: {
     privateKey: { field: "authMethod", equals: "keypair" },
     privateKeyPassphrase: { field: "authMethod", equals: "keypair" },
     password: { field: "authMethod", equals: "pat" },
   },
 };
-const MOCK_FIRST_OPTIONS: Record<string, Record<string, string>> = { snowflake: { authMethod: "keypair" } };
+const MOCK_FIRST_OPTIONS: Record<string, Record<string, string>> = { acmesignin: { authMethod: "keypair" } };
 const mockFieldShown = (config: { label: string }, field: string, connection: Record<string, unknown>): boolean => {
   const type = config.label.toLowerCase();
   const condition = MOCK_SHOWN_WHEN[type]?.[field];
@@ -189,9 +190,9 @@ mock.module("@/lib/db-ui-config", () => ({
     icon: "Database",
     color: "#000",
     defaultPort: DEFAULT_PORTS[type] ?? "5432",
-    // Mirrors the real config: Snowflake's Account opens empty when it is chosen after another engine, and its Sign-in
-    // select offers no None choice, so a new form starts at its declared absent value.
-    ...(type === "snowflake"
+    // The planted sign-in engine's Account opens empty when it is chosen after another engine, and its Sign-in select
+    // offers no None choice, so a new form starts at its declared absent value.
+    ...(type === "acmesignin"
       ? {
           defaultHost: "",
           fieldOptions: {
@@ -253,7 +254,6 @@ mock.module("@/lib/db-ui-config", () => ({
 import { CONNECTION_FORM_DEFAULTS, readOnlyControl, useConnectionForm } from "@/hooks/use-connection-form";
 import { resolveAgentRunConnectionId } from "@/hooks/use-connection-payload";
 import { ENVIRONMENT_LABELS, type DatabaseConnection, type DatabaseType } from "@/lib/types";
-import { SNOWFLAKE_PASTE_SENTENCES } from "@/lib/connection-string-parser";
 import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { providerCacheKey } from "@/lib/db/provider-cache-key";
 import { CONNECTION_FORM } from "@/lib/db/connection-form";
@@ -3579,54 +3579,6 @@ describe("useConnectionForm", () => {
     expect(body.apiKeySecret).toBeUndefined();
   });
 
-  test("buildConnection includes the Snowflake schema", async () => {
-    const fetchMock = mockGlobalFetch({
-      "/api/db/test-connection": { ok: true, json: { success: true, latency: 20 } },
-    });
-
-    const { result } = renderHook(() => useConnectionForm(defaultProps));
-    act(() => result.current.setType("postgres"));
-
-    act(() => {
-      result.current.setType("snowflake");
-      result.current.setSchema("default");
-    });
-
-    await act(async () => {
-      await result.current.handleTestConnection();
-    });
-
-    const testCall = fetchMock.mock.calls.find(
-      (call) => typeof call[0] === "string" && call[0].includes("/api/db/test-connection"),
-    );
-    const body = JSON.parse(testCall![1]!.body as string);
-    expect(body.schema).toBe("default");
-  });
-
-  test.each(["default", ""])("saving an edited Snowflake connection writes schema %s", async (schema) => {
-    mockGlobalFetch({
-      "/api/db/test-connection": { ok: true, json: { success: true } },
-    });
-    const onConnect = mock<(connection: DatabaseConnection) => void>(() => {});
-    const editConnection: DatabaseConnection = {
-      id: "snowflake-1",
-      name: "Snowflake",
-      type: "snowflake",
-      host: "localhost",
-      database: "memory",
-      schema: "tiny",
-      createdAt: new Date(),
-    };
-    const { result } = renderHook(() => useConnectionForm({ ...defaultProps, onConnect, editConnection }));
-    act(() => result.current.setSchema(schema));
-    await act(async () => {
-      await result.current.handleConnect();
-    });
-    expect(onConnect).toHaveBeenCalledWith(expect.objectContaining({ database: "memory" }));
-    const saved = onConnect.mock.calls[0]![0];
-    expect(saved.schema).toBe(schema || undefined);
-  });
-
   test("a schema typed for another engine is not sent", async () => {
     const fetchMock = mockGlobalFetch({
       "/api/db/test-connection": { ok: true, json: { success: true, latency: 20 } },
@@ -3651,38 +3603,8 @@ describe("useConnectionForm", () => {
     expect(body.schema).toBeUndefined();
   });
 
-  test("populates the Snowflake schema in edit mode, and clears it when there is none", () => {
-    const withSchema: DatabaseConnection = {
-      id: "m1",
-      name: "Shop",
-      type: "snowflake",
-      host: "myorg-acct",
-      port: 10000,
-      database: "memory",
-      schema: "default",
-      createdAt: new Date(),
-    };
-    const withoutSchema: DatabaseConnection = {
-      id: "m2",
-      name: "Other",
-      type: "snowflake",
-      host: "myorg-acct2",
-      port: 10000,
-      database: "memory",
-      createdAt: new Date(),
-    };
-
-    const { result, rerender } = renderHook((props) => useConnectionForm(props), {
-      initialProps: { ...defaultProps, editConnection: withSchema },
-    });
-
-    expect(result.current.schema).toBe("default");
-
-    rerender({ ...defaultProps, editConnection: withoutSchema });
-
-    expect(result.current.schema).toBe("");
-  });
-
+  // The schema a Snowflake connection builds, saves and loads in edit mode has no legacy engine to run on since its move
+  // into its provider package (backlog PP392).
   test("clearing the modal clears the schema before the next new connection", () => {
     const { result, rerender } = renderHook((props) => useConnectionForm(props), {
       initialProps: { ...defaultProps, isOpen: true },
@@ -3690,7 +3612,6 @@ describe("useConnectionForm", () => {
     act(() => result.current.setType("postgres"));
 
     act(() => {
-      result.current.setType("snowflake");
       result.current.setSchema("default");
     });
 
@@ -3948,7 +3869,14 @@ describe("the warehouse field", () => {
   });
 });
 
-describe("Snowflake's sign-in method, key, passphrase and role", () => {
+/**
+ * A planted package engine that signs in by a key pair or an access token chosen in a select, each method showing its
+ * own secret fields, rendered in a catalog that serves it: the mocked form answers its fields by type.
+ */
+const SIGNIN_ENGINE = "acmesignin";
+const signinCatalog = plantedClientCatalog([SIGNIN_ENGINE]).client;
+
+describe("a sign-in select's method, key, passphrase and role", () => {
   const props = {
     isOpen: true,
     onClose: mock(() => {}),
@@ -3968,32 +3896,33 @@ describe("Snowflake's sign-in method, key, passphrase and role", () => {
     return props.onConnect.mock.calls[0][0];
   };
 
-  const PEM = "-----BEGIN PRIVATE KEY-----\r\nstand-in\r\n-----END PRIVATE KEY-----\n";
+  const PEM = `${pemArmour("BEGIN")}\r\nstand-in\r\n${pemArmour("END")}\n`;
+  const PASSPHRASE = crypto.randomUUID();
 
   test("buildConnection carries the four fields byte for byte for a type that takes them", async () => {
-    const { result } = renderHook(() => useConnectionForm(props));
-    act(() => result.current.setType("snowflake"));
+    const { result } = renderHook(() => useConnectionForm(props), { catalog: signinCatalog });
+    act(() => result.current.setType(SIGNIN_ENGINE));
     act(() => result.current.setHost("myorg-myaccount"));
     act(() => result.current.setUser("studio_svc"));
     act(() => result.current.setPrivateKey(PEM));
-    act(() => result.current.setPrivateKeyPassphrase("stand-in-pass"));
+    act(() => result.current.setPrivateKeyPassphrase(PASSPHRASE));
     act(() => result.current.setRole('"Studio RO"'));
     const connection = await saved(result);
     expect(connection.authMethod).toBe("keypair");
     expect(connection.privateKey).toBe(PEM);
-    expect(connection.privateKeyPassphrase).toBe("stand-in-pass");
+    expect(connection.privateKeyPassphrase).toBe(PASSPHRASE);
     expect(connection.role).toBe('"Studio RO"');
   });
 
   test("empty boxes write no key, and a type that does not take the fields drops them", async () => {
-    const empty = renderHook(() => useConnectionForm(props));
-    act(() => empty.result.current.setType("snowflake"));
+    const empty = renderHook(() => useConnectionForm(props), { catalog: signinCatalog });
+    act(() => empty.result.current.setType(SIGNIN_ENGINE));
     const blank = await saved(empty.result);
     for (const field of ["privateKey", "privateKeyPassphrase", "role"]) expect(blank).not.toHaveProperty(field);
 
     props.onConnect.mockClear();
-    const switched = renderHook(() => useConnectionForm(props));
-    act(() => switched.result.current.setType("snowflake"));
+    const switched = renderHook(() => useConnectionForm(props), { catalog: signinCatalog });
+    act(() => switched.result.current.setType(SIGNIN_ENGINE));
     act(() => switched.result.current.setAuthMethod("pat"));
     act(() => switched.result.current.setPrivateKey(PEM));
     act(() => switched.result.current.setRole("STUDIO_RO"));
@@ -4008,11 +3937,11 @@ describe("Snowflake's sign-in method, key, passphrase and role", () => {
     const stored: DatabaseConnection = {
       id: "c1",
       name: "Account",
-      type: "snowflake",
+      type: SIGNIN_ENGINE as DatabaseConnection["type"],
       host: "myorg-myaccount",
       authMethod: "pat",
       privateKey: PEM,
-      privateKeyPassphrase: "stand-in-pass",
+      privateKeyPassphrase: PASSPHRASE,
       role: "STUDIO_RO",
       createdAt: new Date(),
     };
@@ -4026,10 +3955,11 @@ describe("Snowflake's sign-in method, key, passphrase and role", () => {
     };
     const { result, rerender } = renderHook((p) => useConnectionForm(p), {
       initialProps: { ...props, editConnection: stored },
+      catalog: signinCatalog,
     });
     expect(result.current.authMethod).toBe("pat");
     expect(result.current.privateKey).toBe(PEM);
-    expect(result.current.privateKeyPassphrase).toBe("stand-in-pass");
+    expect(result.current.privateKeyPassphrase).toBe(PASSPHRASE);
     expect(result.current.role).toBe("STUDIO_RO");
     rerender({ ...props, editConnection: bare });
     expect(result.current.authMethod).toBe("keypair");
@@ -4039,8 +3969,8 @@ describe("Snowflake's sign-in method, key, passphrase and role", () => {
   });
 
   const keyPairForm = () => {
-    const rendered = renderHook(() => useConnectionForm(props));
-    act(() => rendered.result.current.setType("snowflake"));
+    const rendered = renderHook(() => useConnectionForm(props), { catalog: signinCatalog });
+    act(() => rendered.result.current.setType(SIGNIN_ENGINE));
     act(() => rendered.result.current.setHost("myorg-myaccount"));
     act(() => rendered.result.current.setUser("studio_svc"));
     act(() => rendered.result.current.setRole("STUDIO_RO"));
@@ -4050,13 +3980,13 @@ describe("Snowflake's sign-in method, key, passphrase and role", () => {
   test("a key pair saves the key and the passphrase byte for byte and no token", async () => {
     const { result } = keyPairForm();
     act(() => result.current.setPrivateKey(PEM));
-    act(() => result.current.setPrivateKeyPassphrase("stand-in-pass"));
+    act(() => result.current.setPrivateKeyPassphrase(PASSPHRASE));
     // A value typed into the hidden token box under another method is never saved with a key pair.
     act(() => result.current.setPassword("left-behind"));
     const connection = await saved(result);
     expect(connection.authMethod).toBe("keypair");
     expect(connection.privateKey).toBe(PEM);
-    expect(connection.privateKeyPassphrase).toBe("stand-in-pass");
+    expect(connection.privateKeyPassphrase).toBe(PASSPHRASE);
     expect(connection.role).toBe("STUDIO_RO");
     expect(connection).not.toHaveProperty("password");
   });
@@ -4064,7 +3994,7 @@ describe("Snowflake's sign-in method, key, passphrase and role", () => {
   test("switching to an access token clears the key and the passphrase, and saves the token alone", async () => {
     const { result } = keyPairForm();
     act(() => result.current.setPrivateKey(PEM));
-    act(() => result.current.setPrivateKeyPassphrase("stand-in-pass"));
+    act(() => result.current.setPrivateKeyPassphrase(PASSPHRASE));
     act(() => result.current.setAuthMethod("pat"));
     expect(result.current.privateKey).toBe("");
     expect(result.current.privateKeyPassphrase).toBe("");
@@ -4089,16 +4019,18 @@ describe("Snowflake's sign-in method, key, passphrase and role", () => {
     const stored: DatabaseConnection = {
       id: "c1",
       name: "Account",
-      type: "snowflake",
+      type: SIGNIN_ENGINE as DatabaseConnection["type"],
       host: "myorg-myaccount",
       user: "studio_svc",
       authMethod: "keypair",
       privateKey: PEM,
-      privateKeyPassphrase: "stand-in-pass",
+      privateKeyPassphrase: PASSPHRASE,
       role: "STUDIO_RO",
       createdAt: new Date(),
     };
-    const { result } = renderHook(() => useConnectionForm({ ...props, editConnection: stored }));
+    const { result } = renderHook(() => useConnectionForm({ ...props, editConnection: stored }), {
+      catalog: signinCatalog,
+    });
     expect(result.current.privateKey).toBe(PEM);
     act(() => result.current.setAuthMethod("pat"));
     act(() => result.current.setAuthMethod("keypair"));
@@ -4113,7 +4045,7 @@ describe("Snowflake's sign-in method, key, passphrase and role", () => {
   });
 
   test("a method set on a type that declares no conditional field clears nothing", () => {
-    const { result } = renderHook(() => useConnectionForm(props));
+    const { result } = renderHook(() => useConnectionForm(props), { catalog: signinCatalog });
     act(() => result.current.setType("postgres"));
     act(() => result.current.setPassword("pw"));
     act(() => result.current.setAuthMethod("keypair"));
@@ -4126,7 +4058,7 @@ describe("Snowflake's sign-in method, key, passphrase and role", () => {
       "/api/db/test-connection": {
         status: 401,
         ok: false,
-        json: { error: "Snowflake refused the key.", code: "AUTH_ERROR", statusCode: 401, fixStatement: statement },
+        json: { error: "The engine refused the key.", code: "AUTH_ERROR", statusCode: 401, fixStatement: statement },
       },
     });
     try {
@@ -4138,7 +4070,7 @@ describe("Snowflake's sign-in method, key, passphrase and role", () => {
       });
       expect(result.current.testResult).toEqual({
         tone: "error",
-        message: "Snowflake refused the key.",
+        message: "The engine refused the key.",
         fixStatement: statement,
         latency: undefined,
       });
@@ -4147,7 +4079,7 @@ describe("Snowflake's sign-in method, key, passphrase and role", () => {
       });
       expect(result.current.testResult).toEqual({
         tone: "error",
-        message: "Snowflake refused the key.",
+        message: "The engine refused the key.",
         fixStatement: statement,
       });
     } finally {
@@ -4180,6 +4112,7 @@ describe("Snowflake's sign-in method, key, passphrase and role", () => {
   test("closing the dialog resets them", () => {
     const { result, rerender } = renderHook((p) => useConnectionForm(p), {
       initialProps: { ...props, isOpen: true },
+      catalog: signinCatalog,
     });
     act(() => result.current.setType("postgres"));
     act(() => result.current.setAuthMethod("pat"));
@@ -4187,12 +4120,12 @@ describe("Snowflake's sign-in method, key, passphrase and role", () => {
     act(() => result.current.setRole("STUDIO_RO"));
     rerender({ ...props, isOpen: false });
     rerender({ ...props, isOpen: true, editConnection: null });
-    // With no engine chosen every field is the empty box; choosing Snowflake starts its Sign-in at the key pair.
+    // With no engine chosen every field is the empty box; choosing the sign-in engine starts its Sign-in at the key pair.
     expect(result.current.authMethod).toBe("");
     expect(result.current.privateKey).toBe("");
     expect(result.current.role).toBe("");
     expect(CONNECTION_FORM_DEFAULTS.authMethod).toBe("");
-    act(() => result.current.setType("snowflake"));
+    act(() => result.current.setType(SIGNIN_ENGINE));
     expect(result.current.authMethod).toBe("keypair");
   });
 });
@@ -4544,7 +4477,7 @@ describe("a paste and the fields of the form it replaces", () => {
   test("a paste of another engine's string clears a leftover warehouse too, which that engine never sends", () => {
     const result = paste(
       "postgres://app:pw@db.example.com:5432/prod",
-      (form) => form.setType("snowflake"),
+      (form) => form.setType("mysql"),
       (form) => form.setWarehouse("w1"),
     );
     expect(result.current.type).toBe("postgres");
@@ -4552,104 +4485,6 @@ describe("a paste and the fields of the form it replaces", () => {
   });
 
   // A refused paste that keeps its text and changes nothing left with the same moves (backlog PP391).
-});
-
-describe("a Snowflake paste, applied field by field", () => {
-  const props = {
-    isOpen: true,
-    onClose: mock(() => {}),
-    onConnect: mock((_connection: DatabaseConnection) => {}),
-    onTestConnection: mock(async (_connection: DatabaseConnection) => ({ success: true })),
-    editConnection: null as DatabaseConnection | null,
-  };
-  // Each setup step runs in its own act, so a step after one that chooses the engine reads that engine.
-  const paste = (text: string, ...setups: ((form: ReturnType<typeof useConnectionForm>) => void)[]) => {
-    const { result } = renderHook(() => useConnectionForm(props));
-    for (const setup of setups) act(() => setup(result.current));
-    act(() => result.current.setShowPasteInput(true));
-    act(() => result.current.setPasteInput(text));
-    act(() => result.current.handlePasteConnectionString());
-    return result;
-  };
-
-  test("a JDBC URL with a token fills Account, User, Warehouse and the token, signs in by token and keeps no text", async () => {
-    const result = paste(
-      "jdbc:snowflake://myorg-myacct.snowflakecomputing.com/?user=u&token=S-SENT&warehouse=wh&db=SALES&schema=PUBLIC&role=STUDIO_RO",
-    );
-    expect(result.current.type).toBe("snowflake");
-    expect(result.current.host).toBe("myorg-myacct.snowflakecomputing.com");
-    expect(result.current.user).toBe("u");
-    expect(result.current.warehouse).toBe("wh");
-    expect(result.current.database).toBe("SALES");
-    expect(result.current.schema).toBe("PUBLIC");
-    expect(result.current.role).toBe("STUDIO_RO");
-    expect(result.current.password).toBe("S-SENT");
-    expect(result.current.authMethod).toBe("pat");
-    expect(result.current.connectionString).toBe("");
-    expect(result.current.pasteInput).toBe("");
-    expect(result.current.showPasteInput).toBe(false);
-    expect(result.current.testResult?.tone).toBe("success");
-
-    await act(async () => {
-      await result.current.handleConnect();
-    });
-    const saved = props.onConnect.mock.calls.at(-1)?.[0];
-    expect(saved).not.toHaveProperty("connectionString");
-    expect(saved).toMatchObject({ type: "snowflake", authMethod: "pat", password: "S-SENT" });
-    expect(JSON.stringify(saved)).not.toContain("jdbc:");
-  });
-
-  test("a token paste over a key pair clears the key and the passphrase", () => {
-    const result = paste("jdbc:snowflake://myorg-myacct.snowflakecomputing.com/?user=u&token=S-SENT", (form) => {
-      form.setType("snowflake");
-    });
-    expect(result.current.authMethod).toBe("pat");
-    const keyed = renderHook(() => useConnectionForm(props));
-    act(() => keyed.result.current.setType("snowflake"));
-    act(() => keyed.result.current.setPrivateKey("-----BEGIN PRIVATE KEY-----"));
-    act(() => keyed.result.current.setPrivateKeyPassphrase("pass"));
-    act(() => keyed.result.current.setPasteInput("jdbc:snowflake://myorg-myacct.snowflakecomputing.com/?token=S-SENT"));
-    act(() => keyed.result.current.handlePasteConnectionString());
-    expect(keyed.result.current.authMethod).toBe("pat");
-    expect(keyed.result.current.password).toBe("S-SENT");
-    expect(keyed.result.current.privateKey).toBe("");
-    expect(keyed.result.current.privateKeyPassphrase).toBe("");
-  });
-
-  test("a key-pair paste carries the passphrase to its field, and a paste that names no role leaves none behind", () => {
-    const result = paste(
-      "jdbc:snowflake://myorg-myacct.snowflakecomputing.com/?user=u&authenticator=SNOWFLAKE_JWT&private_key_pwd=PW",
-      (form) => form.setType("snowflake"),
-      (form) => {
-        form.setAuthMethod("pat");
-        form.setPassword("old-token");
-        form.setRole("OLD_ROLE");
-      },
-    );
-    expect(result.current.authMethod).toBe("keypair");
-    expect(result.current.privateKeyPassphrase).toBe("PW");
-    expect(result.current.password).toBe("");
-    expect(result.current.role).toBe("");
-  });
-
-  test("an inline key is refused by name, and nothing of the paste is applied", () => {
-    const result = paste(
-      "jdbc:snowflake://myorg-myacct.snowflakecomputing.com/?user=u&token=S-SENT&private_key_base64=K-SENTINEL",
-    );
-    expect(result.current.testResult).toEqual({
-      tone: "error",
-      message: SNOWFLAKE_PASTE_SENTENCES.inlineKey("private_key_base64"),
-    });
-    expect(result.current.testResult?.message).not.toContain("K-SENTINEL");
-    // The text may hold a secret, so it does not stay in the paste box to be corrected.
-    expect(result.current.pasteInput).toBe("");
-    // The form shows Snowflake's fields, so the Private key box the sentence names is in view, and fills none of them.
-    expect(result.current.type).toBe("snowflake");
-    expect(result.current.host).toBe("");
-    expect(result.current.user).toBe("");
-    expect(result.current.password).toBe("");
-    expect(result.current.authMethod).toBe("keypair");
-  });
 });
 
 describe("the form's values and setters by field, for the dialog's one field renderer", () => {
@@ -4719,8 +4554,8 @@ describe("the form's values and setters by field, for the dialog's one field ren
   });
 
   test("the Sign-in setter by field clears the credential the other method draws, as the select's own does", () => {
-    const { result } = renderHook(() => useConnectionForm(props));
-    act(() => result.current.setType("snowflake"));
+    const { result } = renderHook(() => useConnectionForm(props), { catalog: signinCatalog });
+    act(() => result.current.setType(SIGNIN_ENGINE));
     act(() => result.current.setPrivateKey("not-a-real-key"));
     act(() => result.current.setFieldValue("authMethod", "pat"));
     expect(result.current.authMethod).toBe("pat");

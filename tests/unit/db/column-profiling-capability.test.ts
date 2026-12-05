@@ -8,25 +8,19 @@ import { CENSUS_CONNECTION, censusConnection } from "../../helpers/census-connec
  * `supportsColumnProfiling` across every shipped provider.
  *
  * The opt-out withholds the column profiler from an SQL engine, whose profile is otherwise offered by the language
- * rule alone. Snowflake declares it because a profile's full-column scans bill a warehouse on every click and cannot
- * be cancelled; declared anywhere else it would take the profiler from an engine where it costs nothing. So the
- * declaring set is held to `["snowflake"]`, read from the census connection, and every other provider leaves the
- * field absent.
+ * rule alone. No legacy provider declares it since Snowflake and Apache Spark, the last, moved into their packages;
+ * declared anywhere it would take the profiler from an engine where it costs nothing. So the declaring set is held to
+ * `[]`, read from the census connection, and every provider leaves the field absent. A package's SQL engine withholds
+ * the profile as manifest data (`editor.withholdsColumnProfile`), held in tests/unit/lib/db/server-catalog.test.ts.
  */
 describe("supportsColumnProfiling across the shipped providers", () => {
-  test("snowflake is the one declarer", async () => {
+  test("no legacy provider declares it", async () => {
     const declarers: string[] = [];
     for (const type of SHIPPED_DATABASE_TYPES) {
       const capabilities = (await createDatabaseProvider(CENSUS_CONNECTION[type])).getCapabilities();
       if (capabilities.supportsColumnProfiling !== undefined) declarers.push(type);
     }
-    expect(declarers).toEqual(["snowflake"]);
-  });
-
-  test("snowflake declares false and is not offered the profiler", async () => {
-    const capabilities = (await createDatabaseProvider(censusConnection("snowflake"))).getCapabilities();
-    expect(capabilities.supportsColumnProfiling).toBe(false);
-    expect(offersColumnProfiling(capabilities, null)).toBe(false);
+    expect(declarers).toEqual([]);
   });
 });
 

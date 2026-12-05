@@ -944,8 +944,8 @@ function refuseByFieldRules(engine: EngineRecord, literalValues: boolean) {
 /**
  * The load's refusal of each select field of `checked` whose value is not one of the choices the engine declares for it
  * (`connection.dialog.options`), as the dialog offers only those choices: every select field of a provider package's
- * engine, and each select field a bundled engine declares for itself (`legacySeedSchema`), so a core select such as
- * Snowflake's sign-in method keeps the checks of its own. A value not judged whole (`judgedWhole`) is not checked, since
+ * engine, and each select field a bundled engine declares for itself (`legacySeedSchema`), so a core select of a
+ * bundled engine keeps the checks of its own. A value not judged whole (`judgedWhole`) is not checked, since
  * the file does not hold the value the provider receives. Names the connection, the field and the engine, and neither
  * the value written nor the declared choices: a choice is package text with no character pattern, and this sentence
  * reaches the server log and the admin seed report.

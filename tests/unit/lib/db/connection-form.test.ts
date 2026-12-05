@@ -30,11 +30,6 @@ import {
 } from "@/lib/db/connection-form";
 import { CREDENTIAL_WARNINGS } from "@/lib/db/credential-warnings";
 import { type ConnectionFormEntry, projectConnectionForms } from "@/lib/db/engine-catalog/projection";
-import {
-  snowflakeAccountRefusal,
-  snowflakeHostHint,
-  snowflakeHostIdentity,
-} from "@/lib/db/providers/sql/snowflake/account-host";
 import type { DatabaseType } from "@/lib/types";
 import { LEGACY_STAND_IN } from "../../../helpers/fake-legacy-provider";
 import { fixtureEngineDeclaration } from "../../../helpers/fixture-engine-declaration";
@@ -348,9 +343,6 @@ describe("CONNECTION_FORM, composed from each engine's declaration and Studio's 
 
     expect(differing).toEqual([]);
     // Every function is Studio's own, by identity, at its slot.
-    expect(CONNECTION_FORM.snowflake.fieldRules?.host?.check).toBe(snowflakeAccountRefusal);
-    expect(CONNECTION_FORM.snowflake.hostHint).toBe(snowflakeHostHint);
-    expect(CONNECTION_FORM.snowflake.hostIdentity).toBe(snowflakeHostIdentity);
     // Databend was the last legacy entry whose rules state a format pattern, so none is compiled until another does.
     expect(
       EVERY_TYPE.flatMap((type) =>
@@ -362,8 +354,6 @@ describe("CONNECTION_FORM, composed from each engine's declaration and Studio's 
     // The record, each entry and each of its records are frozen; the declaration's lists are not handed out.
     expect(Object.isFrozen(CONNECTION_FORM)).toBe(true);
     expect(EVERY_TYPE.every((type) => Object.isFrozen(CONNECTION_FORM[type]))).toBe(true);
-    expect(Object.isFrozen(CONNECTION_FORM.snowflake.fieldShownWhen)).toBe(true);
-    expect(Object.isFrozen(CONNECTION_FORM.snowflake.fieldRules?.host)).toBe(true);
   });
 
   test("a declaration naming a function Studio holds none for is refused by name when its form is composed", () => {
@@ -381,29 +371,22 @@ describe("CONNECTION_FORM, composed from each engine's declaration and Studio's 
       "Acme Foo",
     );
 
-    // Snowflake's account check renamed: no default, no skipped slot.
-    const snowflake = formOf("snowflake");
-    const renamed: ConnectionFormEntry = {
-      ...snowflake,
-      fieldRules: snowflake.fieldRules.map((rule) => (rule.check === null ? rule : { ...rule, check: "hostCheckV2" })),
+    // A field rule's check naming a function Studio holds none for: no default, no skipped slot.
+    const checking: ConnectionFormEntry = {
+      ...plain,
+      fieldRules: [{ field: "host", required: null, format: null, charRange: null, check: "hostCheckV2" }],
     };
-    expect(() => composeConnectionForm("snowflake", renamed, CONNECTION_FORM_FUNCTIONS, [])).toThrow(
-      'snowflake names the function "hostCheckV2", which Studio holds no function for.',
+    expect(() => composeConnectionForm("acmefoo" as BundledEngineId, checking, CONNECTION_FORM_FUNCTIONS, [])).toThrow(
+      'acmefoo names the function "hostCheckV2", which Studio holds no function for.',
     );
-    // A bundled declaration naming an importer is refused by name: an import is read on the server by a package's
-    // importer, so Studio's table holds none.
-    const importing: ConnectionFormEntry = {
-      ...snowflake,
-      import: { label: "Import a profile", importer: "importer" },
-    };
-    expect(() => composeConnectionForm("snowflake", importing, CONNECTION_FORM_FUNCTIONS, [])).toThrow(
-      'snowflake names the function "importer", which Studio holds no function for.',
+    // A declaration naming an importer is refused by name: an import is read on the server by a package's importer, so
+    // Studio's table holds none.
+    const importing: ConnectionFormEntry = { ...plain, import: { label: "Import a profile", importer: "importer" } };
+    expect(() => composeConnectionForm("acmefoo" as BundledEngineId, importing, CONNECTION_FORM_FUNCTIONS, [])).toThrow(
+      'acmefoo names the function "importer", which Studio holds no function for.',
     );
     // An engine whose table holds nothing at all names the engine and the name.
     const empty: ConnectionFormFunctions = { checks: {}, hostHints: {}, hostIdentities: {}, importers: {} };
-    expect(() => composeConnectionForm("snowflake", snowflake, empty, [])).toThrow(
-      'snowflake names the function "hostCheck", which Studio holds no function for.',
-    );
     // A table holding only what the declarations name composes every engine.
     for (const type of EVERY_TYPE) {
       const declared = BUNDLED_DECLARED_FIELDS[type].map(({ name }) => name);
@@ -439,34 +422,6 @@ describe("CONNECTION_FORM, composed from each engine's declaration and Studio's 
     expect(panelOf(["verify-full"])).toBeUndefined();
     expect(panelOf(["verify-system", "verify-full"])).toBeUndefined();
     expect(panelOf(["disable", "require", "verify-system", "verify-ca", "verify-full"])).toBeUndefined();
-  });
-
-  test("a name Studio holds only for another slot is refused by name", () => {
-    const snowflake = formOf("snowflake");
-
-    for (const [type, entry, name] of [
-      ["snowflake", { ...snowflake, hostIdentity: "hostHint" }, "hostHint"],
-      ["snowflake", { ...snowflake, hostHint: "hostIdentity" }, "hostIdentity"],
-      [
-        "snowflake",
-        {
-          ...snowflake,
-          fieldRules: snowflake.fieldRules.map(({ field, required, format, charRange, check }) => ({
-            field,
-            required,
-            format,
-            charRange,
-            check: check === null ? null : "hostHint",
-          })),
-        },
-        "hostHint",
-      ],
-      ["snowflake", { ...snowflake, import: { label: "Import a profile", importer: "hostCheck" } }, "hostCheck"],
-    ] as const satisfies readonly (readonly [DatabaseType, ConnectionFormEntry, string])[]) {
-      expect(() => composeConnectionForm(type, entry, CONNECTION_FORM_FUNCTIONS, [])).toThrow(
-        `${type} names the function "${name}", which Studio holds no function for.`,
-      );
-    }
   });
 
   test("a form entry for a field the connection dialog does not draw is refused by name when its form is composed", () => {

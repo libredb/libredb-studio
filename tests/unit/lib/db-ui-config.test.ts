@@ -17,8 +17,6 @@ import {
   offersSslPanel,
   READ_ONLY_FIXED_HINT,
   READ_ONLY_TOGGLE_HINT,
-  SNOWFLAKE_FIELD_HINTS,
-  SNOWFLAKE_FIELD_RULES,
   takesConnectionField,
   type ConnectionField,
   type DatabaseUIConfig,
@@ -30,13 +28,6 @@ import type { EngineRecord } from "@/lib/db/server-catalog";
 import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import { UnknownProviderError } from "@/lib/db/errors";
 import type { DatabaseConnection, DatabaseType } from "@/lib/types";
-import { SnowflakeIcon } from "@/components/icons/db-icons";
-import {
-  snowflakeAccountRefusal,
-  SNOWFLAKE_FIELD_SENTENCES,
-  SNOWFLAKE_SIGN_IN_DEFAULT,
-  snowflakeHostHint,
-} from "@/lib/db/providers/sql/snowflake/account-host";
 import { CONNECTION_FIELDS as FIELD_CLASS } from "@/lib/storage/secret-fields";
 import { CREDENTIAL_WARNINGS } from "@/lib/db/credential-warnings";
 import {
@@ -212,8 +203,8 @@ describe("db-ui-config", () => {
           offered: getDBConfig(type).showSslPanel !== false,
         });
       }
+      // No legacy engine withholds the panel since Snowflake, the last, moved into its package (backlog PP392).
       const withheld = ALL_TYPES.filter((type) => censusOf(type).sslPanelWithheld);
-      expect(withheld.length).toBeGreaterThan(0);
       expect(ALL_TYPES.filter((type) => !offersSslPanel(type)).sort()).toEqual([...withheld].sort());
     });
 
@@ -627,58 +618,24 @@ describe("Host box addresses and credential warnings", () => {
   });
 });
 
-describe("the Snowflake entry", () => {
-  const snowflake = getDBConfig("snowflake");
-  const connection = (fields: Record<string, unknown>): DatabaseConnection =>
-    ({
-      id: "sf",
-      name: "Snowflake",
-      type: "snowflake",
-      host: "myorg-myaccount",
-      user: "studio_svc",
-      role: "STUDIO_RO",
-      privateKey: "-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----\n",
-      createdAt: new Date(0),
-      ...fields,
-    }) as DatabaseConnection;
-
-  test("Snowflake's declared rule sentences and Sign-in absent value are the account module's own", () => {
-    // The declaration holds a copy of each sentence and of the absent value, since a declaration is data; each copy
-    // must be the account module's own words, which connect() refuses with.
-    const declaration = JSON.parse(
-      readFileSync(path.join(import.meta.dir, "../../../src/lib/db/engine-declarations/snowflake.json"), "utf8"),
-    ) as EngineDeclaration;
-    const required = Object.fromEntries(
-      declaration.connection.fieldRules.map(({ field, required }) => [field, required]),
-    );
-
-    expect(required).toEqual({
-      host: SNOWFLAKE_FIELD_SENTENCES.accountEmpty,
-      user: SNOWFLAKE_FIELD_SENTENCES.userEmpty,
-      privateKey: SNOWFLAKE_FIELD_SENTENCES.keyEmpty,
-      password: SNOWFLAKE_FIELD_SENTENCES.tokenEmpty,
-      role: SNOWFLAKE_FIELD_SENTENCES.roleEmpty,
-    });
-    expect(declaration.connection.dialog.absentValues).toEqual([
-      { field: "authMethod", value: SNOWFLAKE_SIGN_IN_DEFAULT },
-    ]);
-    expect(snowflake.fieldDefaults).toEqual({ authMethod: SNOWFLAKE_SIGN_IN_DEFAULT });
-    expect(
-      Object.fromEntries(Object.entries(SNOWFLAKE_FIELD_RULES).map(([field, rule]) => [field, rule?.required ?? null])),
-    ).toEqual(required);
-  });
-
-  test("declares its icon, hue, fields, labels, the method select, placeholders and hints, and no panel", () => {
-    expect(snowflake).toMatchObject({
-      icon: SnowflakeIcon,
-      color: "text-hue-mist",
-      label: "Snowflake",
-      defaultPort: "",
-      defaultHost: "",
-      showConnectionStringToggle: false,
-      showSslPanel: false,
-    });
-    expect(snowflake.connectionFields).toEqual([
+describe("an entry whose sign-in select shows one secret at a time", () => {
+  /**
+   * A synthetic entry, built over PostgreSQL's: an account in Host with no port, a Sign-in select whose declared absent
+   * value is the key pair, each method showing its own secret, every field the provider needs required in a sentence
+   * generated at run time and naming its label, and a Host check that refuses a URL with a scheme.
+   */
+  const words = (text: string) => `${text} (${crypto.randomUUID()}). Nothing was sent.`;
+  const SENTENCES = {
+    accountEmpty: words("Enter Account"),
+    accountFormat: words("Account takes no scheme"),
+    userEmpty: words("Enter the user"),
+    roleEmpty: words("Enter the role"),
+    keyEmpty: words("Paste the private key"),
+    tokenEmpty: words("Enter the access token"),
+  };
+  const signin: DatabaseUIConfig = {
+    ...getDBConfig("postgres"),
+    connectionFields: [
       "host",
       "user",
       "authMethod",
@@ -689,83 +646,76 @@ describe("the Snowflake entry", () => {
       "database",
       "schema",
       "role",
-    ]);
-    expect(connectionFieldLabel(snowflake, "host", "Host")).toBe("Account");
-    expect(connectionFieldLabel(snowflake, "password", "Password")).toBe("Access token");
-    expect(snowflake.fieldOptions?.authMethod).toEqual([
-      { value: "keypair", label: "Key pair" },
-      { value: "pat", label: "Programmatic access token" },
-    ]);
-    expect(connectionFieldPlaceholder(snowflake, "privateKey", "")).toBe("-----BEGIN PRIVATE KEY-----");
-    for (const field of ["user", "database", "schema"] as const) {
-      expect(connectionFieldPlaceholder(snowflake, field, "fallback")).toBe("");
-    }
-    expect(snowflake.fieldHints).toBe(SNOWFLAKE_FIELD_HINTS);
-    expect(connectionFieldHint(snowflake, "role")).toBe(
-      "Every statement runs as this role; Studio checks it when it connects.",
-    );
-  });
-
-  test("checks the account, the user and the role in the provider's own sentences", () => {
-    expect(snowflake.fieldRules).toBe(SNOWFLAKE_FIELD_RULES);
-    expect(SNOWFLAKE_FIELD_RULES.host?.check).toBe(snowflakeAccountRefusal);
-    // connect()'s reading, so a padded account passes and an account URL with a path is refused (SF-025).
-    expect(connectionFieldRefusal(snowflake, connection({ host: "  myorg-myaccount " }))).toBeUndefined();
-    expect(
-      connectionFieldRefusal(snowflake, connection({ host: "https://myorg-myaccount.snowflakecomputing.com/console" })),
-    ).toBe(SNOWFLAKE_FIELD_SENTENCES.accountFormat);
-    expect(connectionFieldRefusal(snowflake, connection({}))).toBeUndefined();
-    expect(connectionFieldRefusal(snowflake, connection({ host: "" }))).toBe(SNOWFLAKE_FIELD_SENTENCES.accountEmpty);
-    expect(connectionFieldRefusal(snowflake, connection({ host: "jdbc:snowflake://myorg-myaccount" }))).toBe(
-      SNOWFLAKE_FIELD_SENTENCES.accountFormat,
-    );
-    expect(connectionFieldRefusal(snowflake, connection({ user: "" }))).toBe(SNOWFLAKE_FIELD_SENTENCES.userEmpty);
-    expect(connectionFieldRefusal(snowflake, connection({ role: "" }))).toBe(SNOWFLAKE_FIELD_SENTENCES.roleEmpty);
-  });
-
-  test("refuses each empty required field in the sentence of its own", () => {
-    expect(SNOWFLAKE_FIELD_SENTENCES.accountEmpty).toBe(
-      "Enter Account: an account identifier such as myorg-myaccount, or its URL. Nothing was sent.",
-    );
-    expect(SNOWFLAKE_FIELD_SENTENCES.userEmpty).toBe("Enter the user's login name. Nothing was sent.");
-    expect(SNOWFLAKE_FIELD_SENTENCES.roleEmpty).toBe("Enter the role every statement runs as. Nothing was sent.");
-    expect(SNOWFLAKE_FIELD_SENTENCES.keyEmpty).toBe("Paste the private key for key-pair sign-in. Nothing was sent.");
-    expect(SNOWFLAKE_FIELD_SENTENCES.tokenEmpty).toBe("Enter the programmatic access token. Nothing was sent.");
-    expect(connectionFieldRefusal(snowflake, connection({ host: undefined }))).toBe(
-      "Enter Account: an account identifier such as myorg-myaccount, or its URL. Nothing was sent.",
-    );
-    expect(connectionFieldRefusal(snowflake, connection({ user: undefined }))).toBe(
-      "Enter the user's login name. Nothing was sent.",
-    );
-    expect(connectionFieldRefusal(snowflake, connection({ role: undefined }))).toBe(
-      "Enter the role every statement runs as. Nothing was sent.",
-    );
-    expect(connectionFieldRefusal(snowflake, connection({ privateKey: "" }))).toBe(
-      "Paste the private key for key-pair sign-in. Nothing was sent.",
-    );
-    expect(connectionFieldRefusal(snowflake, connection({ authMethod: "pat", privateKey: undefined }))).toBe(
-      "Enter the programmatic access token. Nothing was sent.",
-    );
-  });
-
-  test("shows the key and the passphrase for a key pair and the token for an access token", () => {
-    expect(snowflake.fieldShownWhen).toEqual({
+    ],
+    fieldLabels: { host: "Account", authMethod: "Sign-in", privateKey: "Private key", password: "Access token" },
+    fieldOptions: {
+      authMethod: [
+        { value: "keypair", label: "Key pair" },
+        { value: "pat", label: "Access token" },
+      ],
+    },
+    fieldDefaults: { authMethod: "keypair" },
+    fieldShownWhen: {
       privateKey: { field: "authMethod", equals: "keypair" },
       privateKeyPassphrase: { field: "authMethod", equals: "keypair" },
       password: { field: "authMethod", equals: "pat" },
-    });
+    },
+    fieldRules: {
+      host: {
+        required: SENTENCES.accountEmpty,
+        check: (value) => (value.includes("://") ? SENTENCES.accountFormat : undefined),
+      },
+      user: { required: SENTENCES.userEmpty },
+      privateKey: { required: SENTENCES.keyEmpty },
+      password: { required: SENTENCES.tokenEmpty },
+      role: { required: SENTENCES.roleEmpty },
+    },
+  };
+  const connection = (fields: Record<string, unknown>): DatabaseConnection =>
+    ({
+      id: "signin",
+      name: "Sign-in",
+      type: "postgres",
+      host: "myorg-myaccount",
+      user: "studio_svc",
+      role: "STUDIO_RO",
+      privateKey: crypto.randomUUID(),
+      createdAt: new Date(0),
+      ...fields,
+    }) as DatabaseConnection;
+
+  test("checks the account with its check function, and refuses each empty required field in the sentence of its own", () => {
+    expect(connectionFieldRefusal(signin, connection({}))).toBeUndefined();
+    expect(connectionFieldRefusal(signin, connection({ host: "jdbc:acme://myorg-myaccount" }))).toBe(
+      SENTENCES.accountFormat,
+    );
+    for (const [fields, sentence] of [
+      [{ host: "" }, SENTENCES.accountEmpty],
+      [{ host: undefined }, SENTENCES.accountEmpty],
+      [{ user: "" }, SENTENCES.userEmpty],
+      [{ user: undefined }, SENTENCES.userEmpty],
+      [{ role: "" }, SENTENCES.roleEmpty],
+      [{ role: undefined }, SENTENCES.roleEmpty],
+      [{ privateKey: "" }, SENTENCES.keyEmpty],
+      [{ authMethod: "pat", privateKey: undefined }, SENTENCES.tokenEmpty],
+    ] as const) {
+      expect(connectionFieldRefusal(signin, connection(fields))).toBe(sentence);
+    }
+  });
+
+  test("shows the key and the passphrase for a key pair and the token for an access token", () => {
     // A field with no condition is always shown.
-    expect(connectionFieldShown(snowflake, "role", {})).toBe(true);
-    expect(connectionFieldShown(snowflake, "privateKey", { authMethod: "keypair" })).toBe(true);
-    expect(connectionFieldShown(snowflake, "privateKeyPassphrase", { authMethod: "keypair" })).toBe(true);
-    expect(connectionFieldShown(snowflake, "password", { authMethod: "keypair" })).toBe(false);
-    expect(connectionFieldShown(snowflake, "password", { authMethod: "pat" })).toBe(true);
-    expect(connectionFieldShown(snowflake, "privateKey", { authMethod: "pat" })).toBe(false);
-    expect(connectionFieldShown(snowflake, "privateKeyPassphrase", { authMethod: "pat" })).toBe(false);
+    expect(connectionFieldShown(signin, "role", {})).toBe(true);
+    expect(connectionFieldShown(signin, "privateKey", { authMethod: "keypair" })).toBe(true);
+    expect(connectionFieldShown(signin, "privateKeyPassphrase", { authMethod: "keypair" })).toBe(true);
+    expect(connectionFieldShown(signin, "password", { authMethod: "keypair" })).toBe(false);
+    expect(connectionFieldShown(signin, "password", { authMethod: "pat" })).toBe(true);
+    expect(connectionFieldShown(signin, "privateKey", { authMethod: "pat" })).toBe(false);
+    expect(connectionFieldShown(signin, "privateKeyPassphrase", { authMethod: "pat" })).toBe(false);
     // An unset method reads as its declared default, the key pair.
-    expect(connectionFieldShown(snowflake, "privateKey", {})).toBe(true);
-    expect(connectionFieldShown(snowflake, "password", {})).toBe(false);
-    expect(connectionFieldShown(snowflake, "password", { authMethod: undefined })).toBe(false);
+    expect(connectionFieldShown(signin, "privateKey", {})).toBe(true);
+    expect(connectionFieldShown(signin, "password", {})).toBe(false);
+    expect(connectionFieldShown(signin, "password", { authMethod: undefined })).toBe(false);
   });
 
   test("reads a condition on a field with no options as unmet while that field is unset", () => {
@@ -781,61 +731,52 @@ describe("the Snowflake entry", () => {
 
   test("checks the key only under a key pair and the token only under an access token", () => {
     // The token's rule is skipped under a key pair, and the key's under an access token.
-    expect(connectionFieldRefusal(snowflake, connection({ authMethod: "keypair", password: "" }))).toBeUndefined();
-    expect(connectionFieldRefusal(snowflake, connection({ password: undefined }))).toBeUndefined();
+    expect(connectionFieldRefusal(signin, connection({ authMethod: "keypair", password: "" }))).toBeUndefined();
+    expect(connectionFieldRefusal(signin, connection({ password: undefined }))).toBeUndefined();
     expect(
-      connectionFieldRefusal(snowflake, connection({ authMethod: "pat", privateKey: "", password: "S-TOKEN" })),
+      connectionFieldRefusal(signin, connection({ authMethod: "pat", privateKey: "", password: crypto.randomUUID() })),
     ).toBeUndefined();
-    expect(connectionFieldRefusal(snowflake, connection({ authMethod: "keypair", privateKey: "" }))).toBe(
-      SNOWFLAKE_FIELD_SENTENCES.keyEmpty,
+    expect(connectionFieldRefusal(signin, connection({ authMethod: "keypair", privateKey: "" }))).toBe(
+      SENTENCES.keyEmpty,
     );
-    expect(connectionFieldRefusal(snowflake, connection({ authMethod: "pat", password: "" }))).toBe(
-      SNOWFLAKE_FIELD_SENTENCES.tokenEmpty,
-    );
-    expect(SNOWFLAKE_FIELD_RULES.privateKey).toEqual({ required: SNOWFLAKE_FIELD_SENTENCES.keyEmpty });
-    expect(SNOWFLAKE_FIELD_RULES.password).toEqual({ required: SNOWFLAKE_FIELD_SENTENCES.tokenEmpty });
+    expect(connectionFieldRefusal(signin, connection({ authMethod: "pat", password: "" }))).toBe(SENTENCES.tokenEmpty);
   });
 
-  test("refuses a key or a token that is not text or holds only whitespace, as connect() does", () => {
+  test("refuses a key or a token that is not text or holds only whitespace, as core does", () => {
     const blanks: readonly unknown[] = [undefined, "", "   ", "\n\t", null, 42];
     for (const sign of [{ authMethod: "keypair" }, { authMethod: undefined }, { authMethod: null }]) {
       for (const blank of blanks) {
-        expect(connectionFieldRefusal(snowflake, connection({ ...sign, privateKey: blank }))).toBe(
-          SNOWFLAKE_FIELD_SENTENCES.keyEmpty,
-        );
+        expect(connectionFieldRefusal(signin, connection({ ...sign, privateKey: blank }))).toBe(SENTENCES.keyEmpty);
       }
     }
     for (const blank of blanks) {
-      expect(connectionFieldRefusal(snowflake, connection({ authMethod: "pat", password: blank }))).toBe(
-        SNOWFLAKE_FIELD_SENTENCES.tokenEmpty,
+      expect(connectionFieldRefusal(signin, connection({ authMethod: "pat", password: blank }))).toBe(
+        SENTENCES.tokenEmpty,
       );
     }
   });
 
-  test("checks neither secret under a Sign-in that is neither method, which connect() refuses by its own sentence", () => {
+  test("checks neither secret under a Sign-in that is neither method, which the provider refuses by its own sentence", () => {
     for (const authMethod of ["", "oauth"]) {
       expect(
-        connectionFieldRefusal(snowflake, connection({ authMethod, privateKey: "   ", password: undefined })),
+        connectionFieldRefusal(signin, connection({ authMethod, privateKey: "   ", password: undefined })),
       ).toBeUndefined();
     }
     // Under a key pair the token is not read, and under a token the key is not read.
-    expect(connectionFieldRefusal(snowflake, connection({ authMethod: "keypair", password: "  " }))).toBeUndefined();
+    expect(connectionFieldRefusal(signin, connection({ authMethod: "keypair", password: "  " }))).toBeUndefined();
     expect(
       connectionFieldRefusal(
-        snowflake,
+        signin,
         connection({ authMethod: "pat", privateKey: null, password: crypto.randomUUID() }),
       ),
     ).toBeUndefined();
   });
 
   test("reads an absent or null Sign-in as its declared default, not as the select's first option", () => {
-    expect(SNOWFLAKE_SIGN_IN_DEFAULT).toBe("keypair");
-    expect(snowflake.fieldOptions?.authMethod?.map((option) => option.value)).toContain(SNOWFLAKE_SIGN_IN_DEFAULT);
-    expect(snowflake.fieldDefaults).toEqual({ authMethod: SNOWFLAKE_SIGN_IN_DEFAULT });
     // The options reversed: the default still reads as the key pair, so the order of the select decides nothing.
     const reversed: DatabaseUIConfig = {
-      ...snowflake,
-      fieldOptions: { authMethod: [...(snowflake.fieldOptions?.authMethod ?? [])].reverse() },
+      ...signin,
+      fieldOptions: { authMethod: [...(signin.fieldOptions?.authMethod ?? [])].reverse() },
     };
     for (const sign of [{}, { authMethod: undefined }, { authMethod: null }]) {
       expect(connectionFieldShown(reversed, "privateKey", sign)).toBe(true);
@@ -845,8 +786,8 @@ describe("the Snowflake entry", () => {
   });
 
   test("reads a whitespace value as before where the field is not a required secret", () => {
-    // The dialog reads a padded Snowflake user as filled; connect() trims it and refuses it.
-    expect(connectionFieldRefusal(snowflake, connection({ user: "  " }))).toBeUndefined();
+    // The dialog reads a padded user as filled; the provider trims it and refuses it.
+    expect(connectionFieldRefusal(signin, connection({ user: "  " }))).toBeUndefined();
     // A secret without `required` still reaches its format rule with a whitespace value: a planted form whose one rule
     // is the password's format.
     const sentence = `Token takes no space at either end (${crypto.randomUUID()}).`;
@@ -864,9 +805,9 @@ describe("the Snowflake entry", () => {
     ).toBe(sentence);
   });
 
-  test("declares exactly Snowflake's key and token as required secrets, each sentence naming its field's label, and a default for every controlling select", () => {
+  test("a required secret's sentence names its field's label, and every controlling select has a default, on every bundled entry and on this one", () => {
     const declared: string[] = [];
-    for (const [type, config] of Object.entries(DB_UI_CONFIG)) {
+    for (const [type, config] of [...Object.entries(DB_UI_CONFIG), ["acmesignin", signin] as const]) {
       for (const field of config.connectionFields) {
         const required = config.fieldRules?.[field]?.required;
         // Every bundled engine's field is one of core's: no bundled declaration declares a field of its own.
@@ -884,7 +825,8 @@ describe("the Snowflake entry", () => {
         expect(config.connectionFields).toContain(field as ConnectionField);
       }
     }
-    expect(declared).toEqual(["snowflake.privateKey", "snowflake.password"]);
+    // No bundled entry declares a required secret since the last that did moved into its package.
+    expect(declared).toEqual(["acmesignin.privateKey", "acmesignin.password"]);
   });
 
   test("the dialog refuses exactly what core refuses of a required secret", () => {
@@ -893,25 +835,17 @@ describe("the Snowflake entry", () => {
     for (const authMethod of signIns) {
       for (const secret of secrets) {
         const record = connection({ authMethod, privateKey: secret, password: secret });
-        expect(connectionFieldRefusal(snowflake, record)).toBe(
-          requiredSecretOf(recordOf("snowflake").fieldRules, record),
-        );
+        expect(connectionFieldRefusal(signin, record)).toBe(requiredSecretOf(signin, record));
       }
     }
-    expect(requiredSecretOf(recordOf("snowflake").fieldRules, connection({ privateKey: "  " }))).toBe(
-      SNOWFLAKE_FIELD_SENTENCES.keyEmpty,
-    );
-    expect(requiredSecretOf(recordOf("snowflake").fieldRules, connection({ authMethod: "pat", password: null }))).toBe(
-      SNOWFLAKE_FIELD_SENTENCES.tokenEmpty,
-    );
+    expect(requiredSecretOf(signin, connection({ privateKey: "  " }))).toBe(SENTENCES.keyEmpty);
+    expect(requiredSecretOf(signin, connection({ authMethod: "pat", password: null }))).toBe(SENTENCES.tokenEmpty);
     // Core reads only the required secrets: a blank user or role is the provider's to refuse at connect.
-    expect(
-      requiredSecretOf(recordOf("snowflake").fieldRules, connection({ user: "", role: undefined })),
-    ).toBeUndefined();
+    expect(requiredSecretOf(signin, connection({ user: "", role: undefined }))).toBeUndefined();
   });
 
   test("core's reading answers nothing for an engine that declares no required secret", () => {
-    for (const type of ALL_TYPES.filter((candidate) => candidate !== "snowflake")) {
+    for (const type of ALL_TYPES) {
       expect(
         requiredSecretOf(recordOf(type).fieldRules, {
           id: type,
@@ -923,36 +857,34 @@ describe("the Snowflake entry", () => {
     }
   });
 
-  test("derives the host it connects to for the Account hint, and declares the account placeholder", () => {
-    expect(snowflake.hostHint).toBe(snowflakeHostHint);
-    expect(snowflake.hostHint?.("myorg-myacct")).toBe("Studio connects to myorg-myacct.snowflakecomputing.com.");
-    expect(snowflake.hostHint?.("")).toBeUndefined();
-    // The identifier alone, which fits the box; the hint says the URL form (SF-043).
-    expect(connectionFieldPlaceholder(snowflake, "host", "localhost")).toBe("myorg-myaccount");
+  test("every bundled engine that takes a host takes its port, as its declaration states, so every host row keeps its Port box", () => {
+    // An engine addressed by an account host or by an endpoint URL takes no port box, since a second box would ask
+    // twice; no bundled declaration states such a host since the last that did moved into its package.
+    expect(
+      ALL_TYPES.filter((type) => takesConnectionField(type, "host") && !takesConnectionField(type, "port")),
+    ).toEqual([]);
+    expect(
+      LEGACY_DECLARATIONS.filter(
+        ({ declaration }) =>
+          declaration.connection.fields.includes("host") && !declaration.connection.fields.includes("port"),
+      ),
+    ).toEqual([]);
   });
 
-  test("only the engines whose declaration takes a host and no port take a host without a port, so every other host row keeps its Port box", () => {
-    // A Snowflake account host has no port to type, and OPC UA's Endpoint URL carries its port inside the address, so
-    // a second box would ask twice: each declaration states it in its fields.
-    expect<readonly string[]>(
-      ALL_TYPES.filter((type) => takesConnectionField(type, "host") && !takesConnectionField(type, "port")).sort(),
-    ).toEqual(legacyStating(({ fields }) => fields.includes("host") && !fields.includes("port")));
-  });
-
-  test("only snowflake declares a derived host hint, so every other Host box keeps its static hint", () => {
+  test("no bundled entry declares a derived host hint, so every Host box keeps its static hint", () => {
     expect(
       Object.entries(DB_UI_CONFIG)
         .filter(([, config]) => config.hostHint !== undefined)
         .map(([type]) => type),
-    ).toEqual(["snowflake"]);
+    ).toEqual([]);
   });
 
-  test("only snowflake declares a field shown while another field holds a value, so every other dialog is unchanged", () => {
+  test("no bundled entry declares a field shown while another field holds a value, so every bundled dialog shows each field", () => {
     const declaring = Object.entries(DB_UI_CONFIG)
       .filter(([, config]) => config.fieldShownWhen !== undefined)
       .map(([type]) => type);
-    expect(declaring).toEqual(["snowflake"]);
-    for (const type of ALL_TYPES.filter((candidate) => candidate !== "snowflake")) {
+    expect(declaring).toEqual([]);
+    for (const type of ALL_TYPES) {
       const config = getDBConfig(type);
       for (const field of config.connectionFields) {
         expect(connectionFieldShown(config, field, {})).toBe(true);

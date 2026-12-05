@@ -269,7 +269,7 @@ describe("runReadOnlyExecute", () => {
     expect((bytes as QueryError).query).toBe(statement);
   });
 
-  test("an engine off the review record, a budget that is not whole positive numbers and a provider without a read-only path are each refused by name before any provider call", async () => {
+  test("a budget that is not whole positive numbers and a provider without a read-only path are each refused by name before any provider call", async () => {
     const { provider, queryReadOnly } = providerOf(async () => resultOf([]));
     const plain: DatabaseProvider = createMockProvider();
     const seen: string[] = [];
@@ -284,12 +284,6 @@ describe("runReadOnlyExecute", () => {
       }),
       async () => [
         await failure(() =>
-          runReadOnlyExecute(
-            providerReadOnlyTarget(provider),
-            callOf({ type: "snowflake", budget: budgetOf({ maxResultRows: 0 }) }),
-          ),
-        ),
-        await failure(() =>
           runReadOnlyExecute(providerReadOnlyTarget(provider), callOf({ budget: budgetOf({ maxResultRows: 1.5 }) })),
         ),
         await failure(() =>
@@ -298,10 +292,10 @@ describe("runReadOnlyExecute", () => {
         await failure(() => runReadOnlyExecute(providerReadOnlyTarget(plain), callOf({ type: "mysql" }))),
       ],
     );
-    const [notReviewed, fractional, zeroTime, without] = refusals;
+    // Every legacy engine is on the review record since Snowflake's move; the refusal of one off it is held on a crafted
+    // record by the agent tools' and the hand-over route's tests (backlog PP392).
+    const [fractional, zeroTime, without] = refusals;
 
-    expect(notReviewed).toBeInstanceOf(ExecutionProfileError);
-    expect((notReviewed as ExecutionProfileError).reasonCode).toBe("PROFILE_ENGINE_NOT_REVIEWED");
     for (const error of [fractional, zeroTime]) {
       expect(error).toBeInstanceOf(QueryError);
       expect((error as Error).message).toMatch(/^Read-only execution budget field \w+ must be a positive integer/);

@@ -2,9 +2,11 @@ import { describe, expect, test } from "bun:test";
 import { engineStatementLanguageRow } from "@/lib/db/destructive-commands";
 import { rowRefusal, rowTextByteLimit, rowTypedAsk } from "@/lib/db/statement-language-row";
 import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
+import type { ClientEngine } from "@/lib/catalog/client-catalog";
 import {
   isDangerousQuery as gateAsks,
   grantsWithoutGrammarDefect,
+  isDangerousQuery as entryIsDangerousQuery,
   readingOfEngine,
   readingOfRecord,
   statementAsks,
@@ -156,6 +158,36 @@ function costInRuns(
  */
 describe("isDangerousQuery's cost grows with its text and no faster", () => {
   /**
+   * A planted package engine whose reviewed grammar asks about many forms that open with CREATE and about CREATE STAGE
+   * only where a URL follows it: the forms a gate once walked the text for, once each.
+   */
+  const STAGED: ClientEngine = plantedSqlEngine({
+    reviewed: true,
+    edit: (engine) => {
+      const grammar = (engine.sqlText as { grammar: Record<string, unknown> }).grammar;
+      grammar.confirmForms = [
+        ["CREATE", "OR", "REPLACE"],
+        ["CREATE", "OR", "ALTER"],
+        ["CREATE", "WAREHOUSE"],
+        ["CREATE", "SHARE"],
+        ["CREATE", "ROLE"],
+        ["CREATE", "USER"],
+        ["EXECUTE", "IMMEDIATE"],
+        ["CALL"],
+      ];
+      grammar.confirmFormsWhen = [
+        { form: ["CREATE", "STAGE"], when: "URL" },
+        { form: ["CREATE", "TEMPORARY", "STAGE"], when: "URL" },
+      ];
+    },
+  }).engine;
+  /** The gate's answer for `text` on `target`, a bundled engine by its id or a planted engine's catalog entry. */
+  const asks = (text: string, target: DatabaseType | ClientEngine): boolean =>
+    typeof target === "string" ? isDangerousQuery(text, target) : entryIsDangerousQuery(text, target);
+  const nameOf = (target: DatabaseType | ClientEngine): string =>
+    typeof target === "string" ? target : "planted staged engine";
+
+  /**
    * Shapes whose cost grew with the square of the text, each with the verdict it has to keep. Each copy nests in the
    * one before it, or repeats a word whose check read the whole rest of the text: a CTE body that opens with `WITH` had
    * its list read again from that `WITH`, crossing every body nested inside it once per level; a `CREATE STAGE` looked
@@ -163,7 +195,7 @@ describe("isDangerousQuery's cost grows with its text and no faster", () => {
    * pattern against the whole text before it, once per copy. Quadratic, eight times the text costs about 64 times as
    * much; linear, about 8.
    */
-  const NESTED: readonly [string, DatabaseType, number, (copies: number) => string][] = [
+  const NESTED: readonly [string, DatabaseType | ClientEngine, number, (copies: number) => string][] = [
     [
       "CTE bodies nested in CTE bodies",
       "postgres",
@@ -179,23 +211,23 @@ describe("isDangerousQuery's cost grows with its text and no faster", () => {
       180,
       (k) => `${"WITH a AS (".repeat(k)}SELECT 1${") SELECT 1".repeat(k)}`,
     ],
-    ["stages created in a block, none at a URL", "snowflake", 180, (k) => `BEGIN ${"CREATE STAGE ".repeat(k)}`],
+    ["stages created in a block, none at a URL", STAGED, 180, (k) => `BEGIN ${"CREATE STAGE ".repeat(k)}`],
     // The pattern scanned the text before each copy fast, so the square shows only on a longer text.
     ["cursor lock clauses in a block", "oracle", 1_000, (k) => `BEGIN ${"FOR UPDATE ".repeat(k)}`],
   ];
 
-  test.each(NESTED.map(([label, type, copies, textOf]) => [label, type, copies, textOf] as const))(
+  test.each(NESTED.map(([label, type, copies, textOf]) => [label, nameOf(type), type, copies, textOf] as const))(
     `%s (%s): eight times the text costs less than ${BOUND} times as much`,
-    (_label, type, copies, textOf) => {
+    (_label, _name, type, copies, textOf) => {
       const short = textOf(copies);
       const long = textOf(8 * copies);
       // A correct answer AND a bounded one: a fast wrong answer is not a pass.
-      expect(isDangerousQuery(short, type)).toBe(false);
-      expect(isDangerousQuery(long, type)).toBe(false);
+      expect(asks(short, type)).toBe(false);
+      expect(asks(long, type)).toBe(false);
       // Two runs of the long text a round: one lasts a few milliseconds, which a preemption misses whole or doubles.
       const { cost: growth, rounds } = costInRuns(
-        () => isDangerousQuery(long, type),
-        () => isDangerousQuery(short, type),
+        () => asks(long, type),
+        () => asks(short, type),
         BOUND,
         2,
       );
@@ -209,24 +241,25 @@ describe("isDangerousQuery's cost grows with its text and no faster", () => {
 
   /**
    * Texts the gate read in linear time but walked once for every form and word it asks about: more than 40 walks of
-   * each of these, more than 100 of a Snowflake block of `BEGIN` words and more than 200 of a block of `CREATE` words,
+   * each of these, more than 100 of a block of `BEGIN` words and more than 200 of a block of `CREATE` words,
    * which made 1,000,000 units of those cost more than a second. The yardstick is one walk of the same text by
    * `findCodeWord`, the reader every one of those walks was. The gate reads the text, cuts it into its statements and
    * reads each of them, which costs a few walks, and about a dozen for a script of short statements or a run of quoted
    * names, whose own walk is cheap.
    */
-  const WALKED: readonly [string, DatabaseType, string][] = [
-    ["a block of BEGIN words", "snowflake", "BEGIN ".repeat(16_000)],
-    ["a block of CREATE words", "snowflake", `BEGIN ${"CREATE ".repeat(14_000)}`],
+  const WALKED: readonly [string, DatabaseType | ClientEngine, string][] = [
+    ["a block of BEGIN words", STAGED, "BEGIN ".repeat(16_000)],
+    ["a block of CREATE words", STAGED, `BEGIN ${"CREATE ".repeat(14_000)}`],
   ];
 
-  test.each(WALKED.map(([label, type, text]) => [label, type, text] as const))(
+  test.each(WALKED.map(([label, type, text]) => [label, nameOf(type), type, text] as const))(
     `%s (%s): the gate costs less than ${BOUND} walks of the text`,
-    (_label, type, text) => {
-      const grammar = resolveSqlGrammar(type);
-      expect(isDangerousQuery(text, type)).toBe(false);
+    (_label, _name, type, text) => {
+      const grammar = typeof type === "string" ? resolveSqlGrammar(type) : readingOfEngine(type).grammar;
+      if (grammar === null) throw new Error(`${nameOf(type)} reads no SQL grammar`);
+      expect(asks(text, type)).toBe(false);
       const { cost: walks, rounds } = costInRuns(
-        () => isDangerousQuery(text, type),
+        () => asks(text, type),
         () => findCodeWord(text, "ABSENT", 0, grammar),
         BOUND,
         1,

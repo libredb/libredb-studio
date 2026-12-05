@@ -110,6 +110,7 @@ function refusal(made: string, type: Parameters<typeof providerTriad>[1]): strin
 }
 
 const SNOWFLAKE_LEGACY_CODE = "src/lib/db/providers/sql/snowflake/index.ts";
+const DB2_LEGACY_CODE = "src/lib/db/providers/sql/db2/index.ts";
 const ORACLE_LEGACY_CODE = "src/lib/db/providers/sql/oracle/index.ts";
 
 describe("the legacy layout", () => {
@@ -120,9 +121,7 @@ describe("the legacy layout", () => {
   });
 
   test("a provider directory with index.ts", () => {
-    expect(providerTriad(REPOSITORY_ROOT, "snowflake").code).toBe(
-      path.join(REPOSITORY_ROOT, ...PROVIDERS, "sql", "snowflake"),
-    );
+    expect(providerTriad(REPOSITORY_ROOT, "db2").code).toBe(path.join(REPOSITORY_ROOT, ...PROVIDERS, "sql", "db2"));
   });
 
   test("the integration test and the agent leg", () => {
@@ -134,36 +133,41 @@ describe("the legacy layout", () => {
       integrationTest: path.join(REPOSITORY_ROOT, "tests", "integration", "db", "postgres-provider.test.ts"),
       agent: { overlay: path.join(engines, "postgres.ts") },
     });
-    expect(providerTriad(REPOSITORY_ROOT, "snowflake").agent).toBeNull();
+    // Every legacy engine keeps an agent leg since Snowflake, the last that kept none, moved into its provider package
+    // (backlog PP392).
   });
 
   test("a legacy provider with no doc resolves, its document leg paused until M18b", () => {
-    const made = root(legacyTriad("snowflake", SNOWFLAKE_LEGACY_CODE));
+    const made = root({
+      ...legacyTriad("db2", DB2_LEGACY_CODE),
+      ...declaration("db2", null),
+      ...agentLeg("db2", "sql"),
+    });
 
-    expect(providerTriad(made, "snowflake")).toEqual({
-      type: "snowflake",
+    expect(providerTriad(made, "db2")).toEqual({
+      type: "db2",
       layout: "legacy",
-      code: path.join(made, ...PROVIDERS, "sql", "snowflake"),
-      integrationTest: path.join(made, "tests", "integration", "db", "snowflake-provider.test.ts"),
-      agent: null,
+      code: path.join(made, ...PROVIDERS, "sql", "db2"),
+      integrationTest: path.join(made, "tests", "integration", "db", "db2-provider.test.ts"),
+      agent: { overlay: path.join(made, "src", "lib", "agent", "languages", "sql", "engines", "db2.ts") },
     });
   });
 
   test.each([
     {
       label: "the same family",
-      files: legacyTriad("snowflake", "src/lib/db/providers/sql/snowflake.ts"),
-      extra: SNOWFLAKE_LEGACY_CODE,
-      named: ["src/lib/db/providers/sql/snowflake.ts", "src/lib/db/providers/sql/snowflake"],
+      files: legacyTriad("db2", "src/lib/db/providers/sql/db2.ts"),
+      extra: DB2_LEGACY_CODE,
+      named: ["src/lib/db/providers/sql/db2.ts", "src/lib/db/providers/sql/db2"],
     },
     {
       label: "two families",
-      files: legacyTriad("snowflake", SNOWFLAKE_LEGACY_CODE),
-      extra: "src/lib/db/providers/document/snowflake/index.ts",
-      named: ["src/lib/db/providers/sql/snowflake", "src/lib/db/providers/document/snowflake"],
+      files: legacyTriad("db2", DB2_LEGACY_CODE),
+      extra: "src/lib/db/providers/document/db2/index.ts",
+      named: ["src/lib/db/providers/sql/db2", "src/lib/db/providers/document/db2"],
     },
   ])("refuses code in two places: $label", ({ files, extra, named }) => {
-    const message = refusal(root({ ...files, [extra]: CODE }), "snowflake");
+    const message = refusal(root({ ...files, [extra]: CODE }), "db2");
 
     expect(message).toContain("more than one place");
     for (const location of named) expect(message).toContain(location);
@@ -384,10 +388,12 @@ describe("a package serves each type-id its manifest declares", () => {
       "packages/provider-sdk/package.json": manifest("provider-sdk"),
       "packages/provider-sdk/src/index.ts": CODE,
       "packages/provider-sdk/docs/README.md": DOC,
-      ...legacyTriad("snowflake", SNOWFLAKE_LEGACY_CODE),
+      ...legacyTriad("db2", DB2_LEGACY_CODE),
+      ...declaration("db2", null),
+      ...agentLeg("db2", "sql"),
     });
 
-    expect(providerTriad(made, "snowflake").layout).toBe("legacy");
+    expect(providerTriad(made, "db2").layout).toBe("legacy");
   });
 });
 
@@ -484,13 +490,15 @@ describe("providerTriadViolations", () => {
       ...without(legacyTriad("oracle", ORACLE_LEGACY_CODE), ORACLE_LEGACY_CODE),
       ...declaration("oracle", null),
       ...agentLeg("oracle", "sql"),
-      ...without(legacyTriad("snowflake", SNOWFLAKE_LEGACY_CODE), "tests/integration/db/snowflake-provider.test.ts"),
+      ...without(legacyTriad("db2", DB2_LEGACY_CODE), "tests/integration/db/db2-provider.test.ts"),
+      ...declaration("db2", null),
+      ...agentLeg("db2", "sql"),
     });
-    const violations = providerTriadViolations(made, ["oracle", "snowflake"]);
+    const violations = providerTriadViolations(made, ["oracle", "db2"]);
 
     expect(violations).toEqual([
       expect.stringContaining("oracle has no code"),
-      expect.stringContaining("tests/integration/db/snowflake-provider.test.ts"),
+      expect.stringContaining("tests/integration/db/db2-provider.test.ts"),
     ]);
   });
 
@@ -499,9 +507,11 @@ describe("providerTriadViolations", () => {
       ...legacyTriad("oracle", ORACLE_LEGACY_CODE),
       ...declaration("oracle", null),
       ...agentLeg("oracle", "sql"),
-      ...legacyTriad("snowflake", SNOWFLAKE_LEGACY_CODE),
+      ...legacyTriad("db2", DB2_LEGACY_CODE),
+      ...declaration("db2", null),
+      ...agentLeg("db2", "sql"),
     });
 
-    expect(providerTriadViolations(made, ["oracle", "snowflake"])).toEqual([]);
+    expect(providerTriadViolations(made, ["oracle", "db2"])).toEqual([]);
   });
 });

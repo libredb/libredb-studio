@@ -2813,14 +2813,21 @@ describe("useQueryExecution", () => {
   });
 
   /**
-   * SF-001: Snowflake's compiler evaluates a SYSTEM$ function while it explains the statement, so the Explain button
-   * and the background estimate, which both skip the gate, may never send one. Measured on the trial (Snowflake
-   * 10.37.100): Explain of `SELECT SYSTEM$CANCEL_QUERY('<id>')` cancelled the other statement, and a confirmed RUN of
-   * `SELECT SYSTEM$WAIT(60)` evaluated the wait a second time in its background plan.
+   * SF-001: an engine whose compiler evaluates a function while it explains the statement states that function's
+   * prefix as a confirmation code form, so the Explain button and the background estimate, which both skip the gate,
+   * may never send one: a planted package engine whose grammar states `SYSTEM$` and whose plans read as the
+   * snowflake-json strategy reads them.
    */
-  describe("Snowflake SYSTEM$ statements are never explained (SF-001)", () => {
-    const snowflakeConnection = { ...mockConnection, type: "snowflake" as const };
-    const snowflakeMetadata: ProviderMetadata = {
+  describe("a statement calling a confirmation code form is never explained (SF-001)", () => {
+    const planted = plantedSqlEngine({
+      reviewed: true,
+      edit: (engine) => {
+        const sqlText = engine.sqlText as { grammar: Record<string, unknown> };
+        sqlText.grammar.confirmCodeForms = [{ prefix: "SYSTEM$" }];
+      },
+    });
+    const gatedConnection = { ...mockConnection, type: planted.engine.id as typeof mockConnection.type };
+    const gatedMetadata: ProviderMetadata = {
       ...mockMetadata,
       capabilities: { ...mockMetadata.capabilities, explainFormat: "snowflake-json" as const },
     };
@@ -2828,8 +2835,8 @@ describe("useQueryExecution", () => {
 
     test("the Explain button sends nothing and says why", async () => {
       const fetchMock = mockGlobalFetch({ "/api/db/query": { ok: true, json: mockQueryResult } });
-      const params = createDefaultParams({ activeConnection: snowflakeConnection, metadata: snowflakeMetadata });
-      const { result } = renderHook(() => useQueryExecution(params));
+      const params = createDefaultParams({ activeConnection: gatedConnection, metadata: gatedMetadata });
+      const { result } = renderHook(() => useQueryExecution(params), { catalog: planted.catalog });
 
       let answer: boolean | undefined;
       await act(async () => {
@@ -2847,8 +2854,8 @@ describe("useQueryExecution", () => {
     // The gate's own verdict on a SYSTEM$ call is pinned in tests/components/QuerySafetyDialog.test.tsx.
     test("a confirmed RUN sends no background plan beside it", async () => {
       const fetchMock = mockGlobalFetch({ "/api/db/query": { ok: true, json: mockQueryResult } });
-      const params = createDefaultParams({ activeConnection: snowflakeConnection, metadata: snowflakeMetadata });
-      const { result } = renderHook(() => useQueryExecution(params));
+      const params = createDefaultParams({ activeConnection: gatedConnection, metadata: gatedMetadata });
+      const { result } = renderHook(() => useQueryExecution(params), { catalog: planted.catalog });
 
       await act(async () => {
         await result.current.executeQuery(cancelCall, undefined, false, { skipSafety: true });
@@ -2862,8 +2869,8 @@ describe("useQueryExecution", () => {
 
     test("a SELECT without one keeps its background plan", async () => {
       const fetchMock = mockGlobalFetch({ "/api/db/query": { ok: true, json: mockQueryResult } });
-      const params = createDefaultParams({ activeConnection: snowflakeConnection, metadata: snowflakeMetadata });
-      const { result } = renderHook(() => useQueryExecution(params));
+      const params = createDefaultParams({ activeConnection: gatedConnection, metadata: gatedMetadata });
+      const { result } = renderHook(() => useQueryExecution(params), { catalog: planted.catalog });
 
       await act(async () => {
         await result.current.executeQuery("SELECT 'SYSTEM$WAIT(1)' AS s");

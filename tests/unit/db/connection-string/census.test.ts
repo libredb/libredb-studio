@@ -142,7 +142,6 @@ describe("connection string registry census", () => {
     for (const [row, member] of [
       ["scheme", "scheme"],
       ["readTls", "urlTls"],
-      ["validateSeed", "seedCheck"],
     ] as const) {
       const declaring = stating(member);
       expect({ member, some: declaring.length > 0, all: declaring.length === ALL.length }).toEqual({
@@ -152,6 +151,9 @@ describe("connection string registry census", () => {
       });
       expect(idsWhere((id) => CONNECTION_STRING[id][row] !== null)).toEqual(declaring);
     }
+    // No committed declaration states a seed check since the last that did moved into its package, and no row holds one.
+    expect(stating("seedCheck")).toEqual([]);
+    expect(idsWhere((id) => CONNECTION_STRING[id].validateSeed !== null)).toEqual([]);
     for (const id of ALL) {
       const scheme = CONNECTION_STRING[id].scheme;
       if (scheme !== null) expect(scheme).toBe(id);

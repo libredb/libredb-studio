@@ -3,7 +3,10 @@ import "../../setup-dom";
 import React from "react";
 import { afterEach, describe, expect, test } from "bun:test";
 import { cleanup, fireEvent } from "@testing-library/react";
-import { bundledClientCatalog, renderWithEngineCatalog as render } from "../../helpers/engine-catalog";
+import { renderWithEngineCatalog as render } from "../../helpers/engine-catalog";
+import { AGENT_PACKAGE_ENGINES, agentPackageCatalog } from "../../helpers/agent-package-catalog";
+import { agentRailOfRecords } from "../../helpers/bundled-agent-registry";
+import { clientCatalogOf } from "@/lib/catalog/client-catalog-of";
 import { SafetyStrip } from "@/components/agent/SafetyStrip";
 import { type AgentPosture, type AgentPostureTone, agentPosture } from "@/lib/agent/posture";
 import { getDBConfig } from "@/lib/db-ui-config";
@@ -36,10 +39,16 @@ afterEach(cleanup);
 /** The engines whose legacy row of the grant register grants agent execution, in catalog order. */
 const AGENT_EXECUTION = legacyRegisterEngines("agentExecution");
 
-/** An engine agent mode has no read-only statement path on, taken from the real gate. */
-const UNSUPPORTED_ENGINE: DatabaseType = (["snowflake", "oracle", "mysql"] as DatabaseType[]).filter(
-  (type) => !AGENT_EXECUTION.includes(type),
-)[0] as DatabaseType;
+/** Studio's engines and the planted agent package engines, as the browser reads them. */
+const SERVER = agentPackageCatalog();
+const CATALOG = clientCatalogOf(SERVER.engines, SERVER.unavailable, agentRailOfRecords(SERVER.engines));
+
+/**
+ * An engine agent mode has no read-only statement path on: the planted package engine its register grants nothing,
+ * since every legacy engine has one after Snowflake's move into its provider package.
+ */
+const UNSUPPORTED_ENGINE = AGENT_PACKAGE_ENGINES.BARE as DatabaseType;
+const UNSUPPORTED_LABEL = "Acme Agent Bare";
 
 /** An engine it does, so this file cannot pin a tone the gate no longer produces. */
 const SUPPORTED_ENGINE: DatabaseType = AGENT_EXECUTION[0] as DatabaseType;
@@ -56,11 +65,12 @@ const WIDENED: StripCase = { mode: "agent", engine: SUPPORTED_ENGINE, handover: 
 const BLOCKED: StripCase = { mode: "agent", engine: UNSUPPORTED_ENGINE, handover: false };
 const UNRESOLVED: StripCase = { mode: "agent", engine: null, handover: false };
 
-const labelFor = (engine: DatabaseType | null): string => (engine === null ? "" : getDBConfig(engine).label);
+const labelFor = (engine: DatabaseType | null): string =>
+  engine === null ? "" : engine === UNSUPPORTED_ENGINE ? UNSUPPORTED_LABEL : getDBConfig(engine).label;
 
 const postureFor = (input: StripCase): AgentPosture =>
   agentPosture({
-    catalog: bundledClientCatalog(),
+    catalog: CATALOG,
     mode: input.mode,
     engine: input.engine,
     engineLabel: labelFor(input.engine),
@@ -75,6 +85,7 @@ function renderStrip(input: StripCase) {
       engineLabel={labelFor(input.engine)}
       handover={input.handover}
     />,
+    { catalog: CATALOG },
   );
 }
 
@@ -269,7 +280,7 @@ describe("SafetyStrip's accessible description", () => {
     expect(claim.textContent).toContain(expected.title);
     expect(claim.textContent).toContain(expected.body);
     // The engine the mode cannot execute on is named, not implied.
-    expect(claim.textContent).toContain(getDBConfig(UNSUPPORTED_ENGINE).label);
+    expect(claim.textContent).toContain(UNSUPPORTED_LABEL);
   });
 
   test("the claim reaches assistive tech while the popover is visually shut", () => {

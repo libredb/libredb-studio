@@ -1,6 +1,7 @@
 import { describe, test, expect } from "bun:test";
 import {
   analyzeQuery,
+  analyzeUnderGrammar,
   appendedBoundNote,
   applyLimitUnderGrammar,
   applyQueryLimit,
@@ -1920,28 +1921,35 @@ describe("a comment before a trailing clause keeps the bound in code (#1398 revi
 });
 
 describe("a dialect's declared non-numeric LIMIT and OFFSET values are bounds (SF-021)", () => {
-  // Measured on Snowflake (2026-10-14): `LIMIT NULL`, `LIMIT ''` and `LIMIT $$$$` return every row, and `OFFSET NULL`,
-  // `OFFSET ''` and `OFFSET $$$$` skip none, any case. Appending a second LIMIT after one of them is a syntax error.
+  // Measured on the engine whose grammar first stated them (2026-10-14): `LIMIT NULL`, `LIMIT ''` and `LIMIT $$$$`
+  // return every row, and `OFFSET NULL`, `OFFSET ''` and `OFFSET $$$$` skip none, any case. Appending a second LIMIT
+  // after one of them is a syntax error. A planted grammar states them, with `$$` as its one dollar-quoted form and a
+  // trailing FOR UPDATE as the clause a row bound goes before.
   const read = "SELECT ID FROM E_TYPES ORDER BY ID";
+  const BOUNDS = plantedSqlGrammar((facts) => {
+    facts.nonNumericRowBounds = ["NULL", "''", "$$$$"];
+    facts.dollarTags = false;
+    facts.trailingLimitClauses = [{ source: "\\s+FOR\\s+UPDATE(?:\\s+NOWAIT|\\s+WAIT\\s+\\d+)?\\s*$", flags: "i" }];
+  });
 
   for (const value of ["NULL", "null", "''", "$$$$"]) {
-    test(`Snowflake LIMIT ${value} is an existing, unlimited bound: nothing is appended`, () => {
-      const result = applyQueryLimit(`${read} LIMIT ${value}`, 501, 0, {}, "snowflake");
+    test(`LIMIT ${value} is an existing, unlimited bound: nothing is appended`, () => {
+      const result = applyLimitUnderGrammar(`${read} LIMIT ${value}`, 501, 0, BOUNDS, {});
       expect(result.sql).toBe(`${read} LIMIT ${value}`);
       expect(result.wasLimited).toBe(false);
       expect(result.appliedLimit).toBe(0);
-      const info = analyzeQuery(`${read} LIMIT ${value}`, "snowflake");
+      const info = analyzeUnderGrammar(`${read} LIMIT ${value}`, BOUNDS);
       expect(info.hasLimit).toBe(true);
       expect(info.existingLimit).toBeUndefined();
     });
 
-    test(`Snowflake LIMIT 2 OFFSET ${value} keeps its count and skips nothing`, () => {
-      const result = applyQueryLimit(`${read} LIMIT 2 OFFSET ${value}`, 501, 0, {}, "snowflake");
+    test(`LIMIT 2 OFFSET ${value} keeps its count and skips nothing`, () => {
+      const result = applyLimitUnderGrammar(`${read} LIMIT 2 OFFSET ${value}`, 501, 0, BOUNDS, {});
       expect(result.sql).toBe(`${read} LIMIT 2 OFFSET ${value}`);
       expect(result.wasLimited).toBe(false);
       expect(result.appliedLimit).toBe(2);
       expect(result.appliedOffset).toBe(0);
-      expect(analyzeQuery(`${read} LIMIT 2 OFFSET ${value}`, "snowflake")).toMatchObject({
+      expect(analyzeUnderGrammar(`${read} LIMIT 2 OFFSET ${value}`, BOUNDS)).toMatchObject({
         hasLimit: true,
         existingLimit: 2,
         hasOffset: true,
@@ -1950,7 +1958,7 @@ describe("a dialect's declared non-numeric LIMIT and OFFSET values are bounds (S
     });
   }
 
-  test("Snowflake LIMIT NULL OFFSET 1, a trailing comment and a FOR UPDATE run all read as bounded", () => {
+  test("LIMIT NULL OFFSET 1, a trailing comment and a FOR UPDATE run all read as bounded", () => {
     for (const sql of [
       `${read} LIMIT NULL OFFSET 1`,
       `${read} limit null offset null`,
@@ -1959,69 +1967,69 @@ describe("a dialect's declared non-numeric LIMIT and OFFSET values are bounds (S
       `${read} OFFSET NULL ROWS FETCH NEXT NULL ROWS ONLY`,
       `${read} FETCH FIRST $$$$ ROWS ONLY`,
     ]) {
-      expect(applyQueryLimit(sql, 501, 0, {}, "snowflake")).toMatchObject({ sql, wasLimited: false });
+      expect(applyLimitUnderGrammar(sql, 501, 0, BOUNDS, {})).toMatchObject({ sql, wasLimited: false });
     }
-    expect(analyzeQuery(`${read} LIMIT NULL OFFSET 1`, "snowflake")).toMatchObject({ existingOffset: 1 });
+    expect(analyzeUnderGrammar(`${read} LIMIT NULL OFFSET 1`, BOUNDS)).toMatchObject({ existingOffset: 1 });
   });
 
   for (const value of ["NULL", "null", "''", "$$$$"]) {
-    test(`Snowflake lone OFFSET ${value} is the statement's own bound: nothing is appended after it`, () => {
-      // Measured on Snowflake (2026-10-14): a lone OFFSET, with or without ROWS, is "unexpected '<EOF>'", and an
-      // OFFSET followed by LIMIT is "unexpected 'LIMIT'". Appending nothing leaves Snowflake's own error, about the
+    test(`a lone OFFSET ${value} is the statement's own bound: nothing is appended after it`, () => {
+      // Measured on the same engine (2026-10-14): a lone OFFSET, with or without ROWS, is "unexpected '<EOF>'", and an
+      // OFFSET followed by LIMIT is "unexpected 'LIMIT'". Appending nothing leaves the engine's own error, about the
       // text as written, instead of one that names a LIMIT Studio added.
       const sql = `${read} OFFSET ${value}`;
-      const result = applyQueryLimit(sql, 501, 0, {}, "snowflake");
+      const result = applyLimitUnderGrammar(sql, 501, 0, BOUNDS, {});
       expect(result).toMatchObject({ sql, wasLimited: false, appliedLimit: 0, appliedOffset: 0 });
       expect(result.originalLimit).toBeUndefined();
-      expect(analyzeQuery(sql, "snowflake")).toMatchObject({
+      expect(analyzeUnderGrammar(sql, BOUNDS)).toMatchObject({
         hasLimit: true,
         existingLimit: undefined,
         hasOffset: true,
         existingOffset: 0,
       });
-      expect(applyQueryLimit(`${read} OFFSET ${value} -- skip none`, 501, 0, {}, "snowflake").wasLimited).toBe(false);
+      expect(applyLimitUnderGrammar(`${read} OFFSET ${value} -- skip none`, 501, 0, BOUNDS, {}).wasLimited).toBe(false);
     });
   }
 
   test("forceLimit drops a lone non-numeric OFFSET, which skips nothing, and writes its own bound", () => {
-    expect(applyQueryLimit(`${read} OFFSET NULL`, 10, 0, { forceLimit: true }, "snowflake").sql).toBe(
+    expect(applyLimitUnderGrammar(`${read} OFFSET NULL`, 10, 0, BOUNDS, { forceLimit: true }).sql).toBe(
       `${read} LIMIT 10`,
     );
-    expect(applyQueryLimit(`${read} offset $$$$`, 10, 20, { forceLimit: true }, "snowflake").sql).toBe(
+    expect(applyLimitUnderGrammar(`${read} offset $$$$`, 10, 20, BOUNDS, { forceLimit: true }).sql).toBe(
       `${read} LIMIT 10 OFFSET 20`,
     );
   });
 
   test("a lone OFFSET spelled inside a literal is not a bound, and a lone digit OFFSET reads as before", () => {
-    expect(analyzeQuery("SELECT $$ OFFSET $$$$", "snowflake")).toMatchObject({ hasLimit: false, hasOffset: false });
-    expect(applyQueryLimit(`${read} OFFSET 2`, 501, 0, {}, "snowflake").sql).toBe(`${read} OFFSET 2 LIMIT 501`);
-    expect(analyzeQuery(`${read} OFFSET 2`, "snowflake")).toMatchObject({
+    expect(analyzeUnderGrammar("SELECT $$ OFFSET $$$$", BOUNDS)).toMatchObject({ hasLimit: false, hasOffset: false });
+    expect(applyLimitUnderGrammar(`${read} OFFSET 2`, 501, 0, BOUNDS, {}).sql).toBe(`${read} OFFSET 2 LIMIT 501`);
+    expect(analyzeUnderGrammar(`${read} OFFSET 2`, BOUNDS)).toMatchObject({
       hasLimit: false,
       hasOffset: true,
       existingOffset: 2,
     });
     // forceLimit over a TOP leaves a digit OFFSET where it stood, as it always did.
     expect(
-      applyQueryLimit("SELECT TOP 5 * FROM t ORDER BY a OFFSET 2", 10, 0, { forceLimit: true }, "snowflake").sql,
+      applyLimitUnderGrammar("SELECT TOP 5 * FROM t ORDER BY a OFFSET 2", 10, 0, BOUNDS, { forceLimit: true }).sql,
     ).toBe("SELECT TOP 5 * FROM t ORDER BY a OFFSET 2 LIMIT 10");
   });
 
   test("forceLimit replaces a non-numeric bound instead of appending a second one", () => {
-    expect(applyQueryLimit(`${read} LIMIT NULL OFFSET ''`, 10, 0, { forceLimit: true }, "snowflake").sql).toBe(
+    expect(applyLimitUnderGrammar(`${read} LIMIT NULL OFFSET ''`, 10, 0, BOUNDS, { forceLimit: true }).sql).toBe(
       `${read} LIMIT 10`,
     );
   });
 
   test("a value only spelled like one, inside a literal or a comment, is not a bound", () => {
-    expect(applyQueryLimit("SELECT 'LIMIT NULL' AS x", 501, 0, {}, "snowflake").sql).toBe(
+    expect(applyLimitUnderGrammar("SELECT 'LIMIT NULL' AS x", 501, 0, BOUNDS, {}).sql).toBe(
       "SELECT 'LIMIT NULL' AS x LIMIT 501",
     );
-    expect(applyQueryLimit("SELECT 1 /* LIMIT NULL */", 501, 0, {}, "snowflake").sql).toBe(
+    expect(applyLimitUnderGrammar("SELECT 1 /* LIMIT NULL */", 501, 0, BOUNDS, {}).sql).toBe(
       "SELECT 1 LIMIT 501 /* LIMIT NULL */",
     );
-    expect(applyQueryLimit(`${read} LIMIT 'x'`, 501, 0, {}, "snowflake").sql).toBe(`${read} LIMIT 'x' LIMIT 501`);
+    expect(applyLimitUnderGrammar(`${read} LIMIT 'x'`, 501, 0, BOUNDS, {}).sql).toBe(`${read} LIMIT 'x' LIMIT 501`);
     // `LIMIT` inside a dollar string, the text ending in `$$$$`: the end-anchored pattern matches, the word is not code.
-    expect(analyzeQuery("SELECT $$ LIMIT $$$$", "snowflake").hasLimit).toBe(false);
+    expect(analyzeUnderGrammar("SELECT $$ LIMIT $$$$", BOUNDS).hasLimit).toBe(false);
   });
 
   test("every other dialect reads these forms exactly as before: a LIMIT is appended", () => {
@@ -2073,7 +2081,7 @@ describe("PostgreSQL's LIMIT ALL is the statement's own unlimited bound (#1926)"
   });
 
   test("a word only spelled like the value, inside a literal or a comment, is not a bound", () => {
-    // `ALL` is a word, so unlike Snowflake's quoted values the literal case cannot end in it;
+    // `ALL` is a word, so unlike a quoted declared value the literal case cannot end in it;
     // the comment case can, and the code-word check must still keep it out.
     expect(applyQueryLimit("SELECT 'ALL' AS x FROM t", 501, 0, {}, "postgres").sql).toBe(
       "SELECT 'ALL' AS x FROM t LIMIT 501",
@@ -2084,7 +2092,7 @@ describe("PostgreSQL's LIMIT ALL is the statement's own unlimited bound (#1926)"
   });
 
   test("every other dialect keeps reading LIMIT ALL as before: a LIMIT is appended", () => {
-    for (const type of ["mysql", "duckdb", "snowflake"] as const) {
+    for (const type of ["mysql", "duckdb"] as const) {
       const result = applyQueryLimit(`${read} LIMIT ALL`, 501, 0, {}, type);
       expect(result.sql).toBe(`${read} LIMIT ALL LIMIT 501`);
       expect(analyzeQuery(`${read} LIMIT ALL`, type).hasLimit).toBe(false);
@@ -2565,7 +2573,6 @@ describe("the trailing-clause strip stays linear in the statement's length", () 
   test.each([
     ["postgres", "AS"],
     ["cassandra", "ALLOW"],
-    ["snowflake", "FOR"],
     ["mysql", "FOR"],
     ["mysql", "LOCK"],
   ] as const)(

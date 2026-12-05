@@ -9,7 +9,6 @@ import { LIBREDB_ENGINE_FACETS } from "@/lib/db/providers/embedded/libredb-engin
 import { MYSQL_ENGINE_FACETS } from "@/lib/db/providers/sql/mysql-engine-facets";
 import { ORACLE_ENGINE_FACETS } from "@/lib/db/providers/sql/oracle-engine-facets";
 import { POSTGRES_ENGINE_FACETS } from "@/lib/db/providers/sql/postgres-engine-facets";
-import { SNOWFLAKE_ENGINE_FACETS } from "@/lib/db/providers/sql/snowflake/engine-facets";
 
 /** Each legacy engine's facets row, imported from the module beside its provider, read by `ENGINE_FACETS`. */
 export const LEGACY_ENGINE_FACETS: Readonly<Record<BundledEngineId, EngineFacets>> = Object.freeze({
@@ -20,5 +19,4 @@ export const LEGACY_ENGINE_FACETS: Readonly<Record<BundledEngineId, EngineFacets
   mysql: MYSQL_ENGINE_FACETS,
   oracle: ORACLE_ENGINE_FACETS,
   postgres: POSTGRES_ENGINE_FACETS,
-  snowflake: SNOWFLAKE_ENGINE_FACETS,
 });

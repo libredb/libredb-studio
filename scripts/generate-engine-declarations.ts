@@ -161,12 +161,11 @@
  * listed Studio's names. This script also holds a declaration's query dialect to `QUERY_DIALECTS` itself
  * (`unrowedDialectPointers`), which admission does not, since a package names its own dialect (clause M-50); its
  * pointer follows the held names' pointers. The explain formats and the query languages are code tables, the explain
- * strategies and the tab types. The dialects, the Monaco languages and the formatter languages are projected from the
- * committed declarations themselves, so for those the check holds a declaration to the committed projection, and
- * Studio's code holds the names further: a dialect by the provider's typed capabilities, a Monaco language by the type
- * of `DIALECT_EDITORS` and by `EDITOR_LANGUAGES`' refusal at load of a language it holds neither code nor console data
- * for, and a formatter
- * language by the SQL formatter, which refuses a language sql-formatter does not format.
+ * strategies and the tab types, and the formatter languages are the ones sql-formatter formats. The dialects and the
+ * Monaco languages are projected from the committed declarations themselves, so for those the check holds a
+ * declaration to the committed projection, and Studio's code holds the names further: a dialect by the provider's
+ * typed capabilities, and a Monaco language by the type of `DIALECT_EDITORS` and by `EDITOR_LANGUAGES`' refusal at
+ * load of a language it holds neither code nor console data for.
  *
  * Run: bun scripts/generate-engine-declarations.ts --write | --check [--out <directory>]
  * --write writes every declaration and removes a `.json` file for an id no longer shipped, --check exits 1 naming each

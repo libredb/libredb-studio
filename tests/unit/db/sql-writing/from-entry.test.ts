@@ -64,12 +64,13 @@ describe("an engine's SQL writing from its catalog entry", () => {
       expectSameRow(sqlWritingOf(engine), SQL_WRITING[engine.id as BundledEngineId], engine.id);
     }
     // Vacuity: the census reads every kind of function member a bundled row binds, and a changed name composes a
-    // different row. No bundled row binds a document insert since MongoDB's move into its provider package.
+    // different row. No bundled row binds a document insert or a declaration from a sample since the last engines that
+    // did moved into their packages.
     const paths = new Set(engines.flatMap((engine) => functionsOf(sqlWritingOf(engine)).map(([at]) => at)));
+    expect(paths.has("row.export.declareFromSample")).toBe(false);
     for (const at of [
       "row.inlineEdit.boundEdit",
       "row.export.rewriteDeclared",
-      "row.export.declareFromSample",
       "row.export.typedLiteral",
       "row.export.columnWriters",
       "row.export.createTableKey.clause",

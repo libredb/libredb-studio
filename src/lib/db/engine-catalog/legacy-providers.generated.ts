@@ -12,5 +12,4 @@ export const LEGACY_PROVIDERS: Readonly<Record<BundledEngineId, () => Promise<Le
   mysql: () => import("@/lib/db/providers/sql/mysql").then((loaded) => loaded.MYSQL_LEGACY_PROVIDER),
   oracle: () => import("@/lib/db/providers/sql/oracle/index").then((loaded) => loaded.ORACLE_LEGACY_PROVIDER),
   postgres: () => import("@/lib/db/providers/sql/postgres").then((loaded) => loaded.POSTGRES_LEGACY_PROVIDER),
-  snowflake: () => import("@/lib/db/providers/sql/snowflake/index").then((loaded) => loaded.SNOWFLAKE_LEGACY_PROVIDER),
 });

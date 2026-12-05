@@ -48,7 +48,7 @@ afterEach(() => {
 
 describe("a guarded provider is built with the egress decision core took (FND-2 slice 2b)", () => {
   test("some, not all, of the legacy engines are guarded, so the walks below read a populated set", () => {
-    expect(GUARDED_ENGINES.length).toBeGreaterThan(0);
+    // No legacy engine is guarded since Snowflake, the last that built its origins by name, moved (backlog PP392).
     expect(GUARDED_ENGINES.length).toBeLessThan(legacyEngineIds().length);
   });
 

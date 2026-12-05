@@ -204,9 +204,9 @@ describe("filterByRoles: engine-specific fields", () => {
       ).toThrow('Seed connection "test" of type "mysql" carries an Acme Key API key pair.');
     });
   });
-  it("carries a Snowflake connection's schema through to the managed connection", () => {
+  it("carries a connection's schema through to the managed connection", () => {
     const [managed] = filterByRoles(
-      [{ ...baseConn, type: "snowflake", port: undefined, database: "memory", schema: "default" }],
+      [{ ...baseConn, port: undefined, database: "memory", schema: "default" }],
       ["user"],
     );
 
@@ -281,7 +281,7 @@ describe("filterByRoles: engine-specific fields", () => {
   });
 
   it("a seed's warehouse is copied onto the managed connection", () => {
-    const result = filterByRoles([{ ...baseConn, type: "snowflake", warehouse: "small-xy2t" }], ["user"]);
+    const result = filterByRoles([{ ...baseConn, warehouse: "small-xy2t" }], ["user"]);
     const [none] = filterByRoles([{ ...baseConn }], ["user"]);
 
     expect(result).toHaveLength(1);

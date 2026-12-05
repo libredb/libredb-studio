@@ -419,8 +419,8 @@ export interface EngineOffers {
    * A column profile (`POST /api/db/profile`), which runs on the engine's editor session and writes the names in its
    * statements with the SQL generator forms of the engine's catalog entry. Every legacy record offers it; a provider
    * package's record offers it exactly where its declaration's query language is SQL, its execute serves the editor's
-   * session and its declaration states no SQL generator forms of its own (`packageProfileOffer` in
-   * ./server-catalog-compose). The route refuses an engine whose record does not offer it by name before any open, and
+   * session, its declaration states no SQL generator forms of its own and its editor facts state no
+   * `withholdsColumnProfile` (`packageProfileOffer` in ./server-catalog-compose). The route refuses an engine whose record does not offer it by name before any open, and
    * provider-meta withholds the profiler from it (`recordCapabilities` in ./client-capabilities).
    */
   readonly columnProfile: boolean;

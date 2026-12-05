@@ -1,7 +1,6 @@
 /**
  * The seam around each engine's connection string module: an engine module reads only the registry's leaves
- * (`types`, `shared`) and the modules of its own provider directory (Snowflake's browser-safe `account-host`, a paste
- * reader beside its provider), never the parser, the seed loader, the dialog's table, the registry index or another
+ * (`types`, `shared`) and the modules of its own provider directory (a paste reader beside its provider), never the parser, the seed loader, the dialog's table, the registry index or another
  * engine's module, so one engine's URL TLS reader, paste reader or seed check can never reach another's output. Only an
  * engine whose declaration names a connection string function has a module: the registry index imports its
  * `<ID>_URL_TLS`, `<ID>_PASTE_READER` and `<ID>_SEED_CHECK` exports. The seed loader and the connection-field record
@@ -25,7 +24,8 @@ const BOUND_EXPORT = /^([A-Z0-9]+)_(URL_TLS|PASTE_READER|SEED_CHECK)$/;
 
 const TYPES = "@/lib/db/connection-string/types";
 const SHARED = "@/lib/db/connection-string/shared";
-const ACCOUNT_HOST = "@/lib/db/providers/sql/snowflake/account-host";
+/** A module of the Db2 provider's own directory, which only Db2's connection string module may import. */
+const DB2_OWN = "@/lib/db/providers/sql/db2/params";
 const PARSER = join(ROOT, "src/lib/connection-string-parser.ts");
 const PROVIDERS = join(ROOT, "src/lib/db/providers");
 
@@ -129,7 +129,7 @@ const MODULES = engineModules();
 
 /**
  * The provider directory an engine module owns: the directory it sits in when that directory is named for the engine
- * (`sql/snowflake/connection-string.ts`), otherwise none, since a flat module shares its directory with other engines.
+ * (`sql/db2/connection-string.ts`), otherwise none, since a flat module shares its directory with other engines.
  */
 function ownDirectory(id: string, path: string): string | null {
   return basename(dirname(path)) === id ? slashed(dirname(path)) : null;
@@ -206,18 +206,14 @@ describe("the engine connection string modules", () => {
     ]) {
       expect(engineFindings("mysql", mysql.path, `import { x } from "${forbidden}";\n`)).toHaveLength(1);
     }
-    expect(engineFindings("mysql", mysql.path, `import { x } from "${ACCOUNT_HOST}";\n`)).toHaveLength(1);
-    const snowflake = MODULES.find(({ id }) => id === "snowflake");
-    if (snowflake === undefined) throw new Error("no snowflake module");
-    expect(engineFindings("snowflake", snowflake.path, `import { x } from "${ACCOUNT_HOST}";\n`)).toEqual([]);
-    expect(engineFindings("snowflake", snowflake.path, 'import { x } from "./paste";\n')).toEqual([]);
-    expect(
-      engineFindings(
-        "snowflake",
-        snowflake.path,
-        'import { x } from "@/lib/db/providers/sql/db2/connection-string";\n',
-      ),
-    ).toHaveLength(1);
+    expect(engineFindings("mysql", mysql.path, `import { x } from "${DB2_OWN}";\n`)).toHaveLength(1);
+    const db2 = MODULES.find(({ id }) => id === "db2");
+    if (db2 === undefined) throw new Error("no db2 module");
+    expect(engineFindings("db2", db2.path, `import { x } from "${DB2_OWN}";\n`)).toEqual([]);
+    expect(engineFindings("db2", db2.path, 'import { x } from "./params";\n')).toEqual([]);
+    expect(engineFindings("db2", db2.path, 'import { x } from "@/lib/db/providers/sql/duckdb/client";\n')).toHaveLength(
+      1,
+    );
     // A flat module shares its directory with other engines, so a sibling engine's module there is another engine's.
     expect(engineFindings("mysql", mysql.path, 'import { x } from "./postgres-connection-string";\n')).toEqual([
       `mysql: ${relative(ROOT, mysql.path)} imports ./postgres-connection-string`,

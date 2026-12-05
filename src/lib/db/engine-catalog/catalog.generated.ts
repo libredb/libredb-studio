@@ -11,6 +11,5 @@ export const BUNDLED_CATALOG = Object.freeze({
   mysql: Object.freeze({ location: "external", connectBudgetMs: null }),
   oracle: Object.freeze({ location: "external", connectBudgetMs: null }),
   postgres: Object.freeze({ location: "external", connectBudgetMs: null }),
-  snowflake: Object.freeze({ location: "external", connectBudgetMs: 80000 }),
 }) satisfies Readonly<Record<string, CatalogEntry>>;
 export type BundledEngineId = keyof typeof BUNDLED_CATALOG;

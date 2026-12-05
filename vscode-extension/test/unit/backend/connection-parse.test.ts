@@ -1,8 +1,6 @@
 import assert from "node:assert/strict";
 import { parseConnectionString } from "@/lib/connection-string-parser";
-import { CONNECTION_FORM } from "@/lib/db/connection-form";
 import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
-import { typeIdRow } from "@/lib/db/type-id";
 import { type BackendFactory, createHandlers } from "../../../src/backend/handlers";
 import { TEST_PASSWORD } from "../../fakes/credentials";
 import { PACKAGE_ENGINE, PACKAGE_FORM, plantedPackageCatalog } from "../../fakes/package-catalog";
@@ -39,13 +37,8 @@ describe("connection/parse", () => {
     });
   }
 
-  it("answers a refusal with the refused type's label", () => {
-    const text = "snowflake://u@myorg-myacct/?private_key=K";
-    const parsed = parseConnectionString(text);
-    // Precondition: a text the parser refuses.
-    assert.ok(parsed !== null && typeof parsed.refusal === "string");
-    assert.deepEqual(answerOf(text), json({ parsed, label: typeIdRow(CONNECTION_FORM, parsed.type).label }));
-  });
+  // No bundled reader refuses a paste since Snowflake's, the last, moved into its provider package, so the refusal's
+  // label has no bundled subject (backlog PP392).
 
   it("answers no reading and no label for a text it cannot read", () => {
     assert.deepEqual(answerOf("hello"), { parsed: null, label: null });

@@ -113,7 +113,7 @@ describe("SQL writing census", () => {
 // The expected values are copied as data from the tables `src/lib/export/result-export.ts`
 // read before each engine stated its export facts: `DIALECT_TYPES`, `STANDS_ALONE`,
 // `DIALECT_BARE_SPELLING`, `BINARY_LITERAL`, `NON_FINITE_LITERALS`, `INSERT_SELECT_DIALECTS`,
-// `TYPED_WRITERS`, `DECLARED_TYPE_REWRITE` and the snowflake, oracle and cassandra branches.
+// `TYPED_WRITERS`, `DECLARED_TYPE_REWRITE` and the oracle and cassandra branches.
 // The bare spellings stay below; the DDL types, the binary literal, the non-finite literals,
 // the bare names standing alone and the export hooks are each legacy engine's census
 // (tests/helpers/engine-census/).
@@ -226,9 +226,10 @@ describe("SQL export census", () => {
     });
   });
 
-  test("only snowflake writes its INSERT as a SELECT", () => {
+  test("no bundled engine writes its INSERT as a SELECT, and every engine states one of the two forms", () => {
+    // The one engine that wrote an INSERT ... SELECT moved into its package.
     const select = rows.filter(([, spec]) => spec.export.insertForm === "select").map(([id]) => id);
-    expect(select).toEqual(["snowflake"]);
+    expect(select).toEqual([]);
     for (const [, spec] of rows) expect(["values", "select"]).toContain(spec.export.insertForm);
   });
 
@@ -277,13 +278,6 @@ describe("SQL export census", () => {
     );
     expect(text?.("2026-09-01 10:30:00")).toBeUndefined();
     expect(text?.(5)).toBeUndefined();
-  });
-
-  test("snowflake declares a VECTOR column from its first value and nothing else", () => {
-    const declare = SQL_WRITING.snowflake.export.declareFromSample;
-    expect(declare?.(" vector ", "[1, 2, 3]")).toBe("VECTOR(INT, 3)");
-    expect(declare?.("VECTOR", undefined)).toBe("ARRAY");
-    expect(declare?.("NUMBER", 1)).toBeUndefined();
   });
 
   test("cassandra keys its CREATE TABLE on the first column under a note", () => {

@@ -791,48 +791,6 @@ const MODIFIED_COLUMN_COVERAGE = LEGACY.map(({ id, declaration }) => ({
  * through `@duckdb/node-api` 1.5.5-r.4, so this block is where the measurement is
  * pinned rather than only described in a comment.
  */
-describe("generateMigrationSQL: snowflake", () => {
-  test("a modified column takes Snowflake's ALTER COLUMN ... SET DATA TYPE, and its nullability", () => {
-    const sql = generateMigrationSQL(makeModifiedTableDiff(), "snowflake");
-
-    expect(sql).toContain('ALTER TABLE "users" ALTER COLUMN "name" SET DATA TYPE varchar(255);');
-    expect(sql).toContain('ALTER TABLE "users" ALTER COLUMN "name" SET NOT NULL;');
-    expect(sql).not.toMatch(/ALTER COLUMN "name" TYPE /);
-  });
-
-  test("a default other than a sequence's is declined in words, and a removed one is dropped", () => {
-    const sql = generateMigrationSQL(makeModifiedTableDiff(), "snowflake");
-    expect(sql).toContain(
-      `-- Snowflake: Cannot set the default of column "name". ALTER COLUMN sets a default only to a sequence's NEXTVAL; recreate the column with its default.`,
-    );
-    expect(sql).not.toContain("SET DEFAULT");
-
-    const removed = makeModifiedTableDiff();
-    removed.tables[0].columns[2] = {
-      action: "modified",
-      columnName: "name",
-      sourceType: "varchar(255)",
-      targetType: "varchar(255)",
-      sourceNullable: false,
-      targetNullable: false,
-      sourceDefault: "'unknown'",
-      targetDefault: undefined,
-      changes: ["Default changed"],
-    };
-    expect(generateMigrationSQL(removed, "snowflake")).toContain(
-      'ALTER TABLE "users" ALTER COLUMN "name" DROP DEFAULT;',
-    );
-  });
-
-  test("index DDL is declined, a foreign key follows as ADD CONSTRAINT, and nothing is wrapped in BEGIN", () => {
-    const sql = generateMigrationSQL(makeModifiedTableDiff(), "snowflake");
-    expect(sql).toContain("-- Snowflake: Cannot generate index DDL.");
-    expect(sql).not.toMatch(/^CREATE INDEX/m);
-    expect(sql).toMatch(/^ALTER TABLE "users" ADD CONSTRAINT .*FOREIGN KEY \("dept_id"\)/m);
-    expect(sql).not.toContain("BEGIN");
-  });
-});
-
 describe("generateMigrationSQL: duckdb", () => {
   test("a modified column emits the real ALTER COLUMN DDL, not a limitation comment", () => {
     const sql = generateMigrationSQL(makeModifiedTableDiff(), "duckdb");
@@ -1498,7 +1456,7 @@ describe("generateMigrationSQL: qualified names and non-table objects", () => {
   test("an empty source creates each table in the session's own schema, not in the target's database", () => {
     const sql = generateMigrationSQL(
       diffSchemas([], [object(["DB2", "D_DIFF", "T1"], [col("A", "INTEGER")])]),
-      "snowflake",
+      "postgres",
     );
     expect(sql).toContain('CREATE TABLE "T1" (');
     expect(sql).not.toContain('"DB2"');

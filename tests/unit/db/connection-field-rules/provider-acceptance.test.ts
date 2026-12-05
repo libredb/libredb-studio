@@ -9,10 +9,6 @@
  * the value and dialled. Only the connections the rules refuse are dialled, and each engine's base once, as the control
  * that a refusal is the field's own and not the base's.
  *
- * Snowflake is left out: its endpoint is a public host by construction, so no Snowflake connection can be dialled on
- * loopback. Its Account check is `connect()`'s own function by identity and its required sentences are the account
- * module's own, which tests/unit/lib/db/connection-form.test.ts and tests/unit/lib/db-ui-config.test.ts hold.
- *
  * Kubernetes refuses plain HTTP unless KUBERNETES_ALLOW_LOOPBACK_PLAINTEXT is on, which this file sets for its own
  * process before the factory loads, and restores after.
  */
@@ -35,8 +31,8 @@ afterAll(() => {
 });
 const { createDatabaseProvider } = await import("@/lib/db/factory");
 
-/** The engines the oracle can dial on loopback: every engine with field rules but Snowflake. */
-const DIALLED: readonly DatabaseType[] = fieldRuleEngines().filter((type) => type !== "snowflake");
+/** The engines the oracle can dial on loopback: every engine with field rules. */
+const DIALLED: readonly DatabaseType[] = fieldRuleEngines();
 
 const REFUSED = "refused before a socket";
 
@@ -64,10 +60,10 @@ async function providerAnswer(connection: DatabaseConnection): Promise<string> {
 
 describe("the shared field rules against their providers", () => {
   test("each engine's base connection passes its provider's checks and reaches the loopback socket", async () => {
-    // The engines whose census states a field rule base, but Snowflake.
+    // The engines whose census states a field rule base.
     expect([...DIALLED].sort()).toEqual(
       legacyEngineIds()
-        .filter((id) => censusOf(id).fieldRuleBaseOverrides !== null && id !== "snowflake")
+        .filter((id) => censusOf(id).fieldRuleBaseOverrides !== null)
         .sort(),
     );
     for (const type of DIALLED) {

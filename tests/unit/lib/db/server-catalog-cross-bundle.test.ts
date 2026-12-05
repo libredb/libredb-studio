@@ -115,7 +115,7 @@ describe("one server engine catalog across two bundles", () => {
   test("a catalog installed by the boot bundle is the one a route bundle reads", () => {
     expect(route.serverCatalogInstalled()).toBe(false);
     expect(route.serverEngine("acmecrossserved").kind).toBe("refused");
-    expect(route.serverEngine("snowflake").kind).toBe("served");
+    expect(route.serverEngine("postgres").kind).toBe("served");
 
     boot.installServerCatalog(
       boot.composeServerCatalog(
@@ -153,24 +153,12 @@ describe("one server engine catalog across two bundles", () => {
 
   test("a legacy record installed by the boot bundle answers the route bundle as the route's own tables do", () => {
     boot.installServerCatalog(boot.composeServerCatalog([], [], STUDIO_GRANT_REGISTER));
-    // Snowflake's Account rule binds Studio's own check, a closure the boot bundle composed.
-    const answer = route.serverEngine("snowflake");
-    if (answer.kind !== "served" || answer.engine === undefined) throw new Error(`answered ${answer.kind}`);
-    const rules = answer.engine.fieldRules;
-    const connection = (fields: Record<string, unknown>) =>
-      ({ id: "c", name: "c", type: "snowflake", ...fields }) as unknown as DatabaseConnection;
-    for (const fields of [
-      {},
-      { host: "not an account" },
-      { host: "https://xy12345.snowflakecomputing.com" },
-      { host: "xy12345" },
-    ]) {
-      expect(route.connectionFieldRefusal(rules, connection(fields))).toBe(
-        route.connectionFieldRefusal(route.CONNECTION_FORM.snowflake as object, connection(fields)),
-      );
-    }
+    // No legacy engine states a field rule since Snowflake, the last, moved into its provider package, so the record's
+    // compiled rules have no legacy subject here (backlog PP392).
     // The grammar the boot bundle's record holds reads as the route bundle's own row of it.
-    expect(answer.engine.statementGrammar).toEqual(route.sqlGrammarFor("snowflake").grammar);
-    expect(() => route.legacyProviderEngine("snowflake")).not.toThrow();
+    const postgres = route.serverEngine("postgres");
+    if (postgres.kind !== "served" || postgres.engine === undefined) throw new Error(`answered ${postgres.kind}`);
+    expect(postgres.engine.statementGrammar).toEqual(route.sqlGrammarFor("postgres").grammar);
+    expect(() => route.legacyProviderEngine("postgres")).not.toThrow();
   });
 });

@@ -725,7 +725,13 @@ describe("the published packages' records", () => {
         if (example === undefined) continue;
         const engine = catalog.engines.get(declared.id) as EngineRecord;
         const port = engine.connection.fields.includes("port") ? { port: declared.connection.defaults.port } : {};
-        const fields = { host: example, ...port };
+        // Every other field the engine's rules declare required holds a value, so the required secret check passes.
+        const required = Object.fromEntries(
+          declared.connection.fieldRules
+            .filter(({ field, required }) => required !== null && field !== "host" && field !== "port")
+            .map(({ field }) => [field, randomUUID()]),
+        );
+        const fields = { ...required, host: example, ...port };
         expect(() => assertOpenable(engine, connectionOf(engine, fields), {}, "connect")).not.toThrow();
         if (engine.offers.sshTunnel) {
           const on = connectionOf(engine, { ...fields, sshTunnel: tunnelOn() });

@@ -1,4 +1,5 @@
 import { describe, expect, mock, spyOn, test } from "bun:test";
+import { craftedCatalog, withCatalog } from "../../../helpers/package-catalog";
 import path from "node:path";
 import { errorKind } from "@/lib/db/error-record";
 import {
@@ -694,6 +695,8 @@ describe("Studio's own class for core's refusals of an answer", () => {
 });
 
 describe("the review record", () => {
+  /** Studio's catalog with PostgreSQL's record crafted off the review record. */
+  const UNREVIEWED = craftedCatalog({ postgres: { agentExecution: false } });
   const notReviewed = (type: string) =>
     `Provider type "${type}" is not on the review record of engines that run agent and MCP statements, so no statement is sent on it, whatever its provider implements`;
 
@@ -701,18 +704,21 @@ describe("the review record", () => {
     const queryReadOnly = mock(async () => answer([{ id: 1 }]));
     const { provider, query } = providerAnswering(queryReadOnly);
     const holdUntilSettled = mock(() => {});
-    const error = await settled(
-      readStatement(provider, {
-        type: "snowflake",
-        scrub: noForms("snowflake"),
-        statement: "SELECT 1",
-        budget,
-        holdUntilSettled,
-      }),
+    // Every legacy engine is on the review record since Snowflake's move, so PostgreSQL's record is crafted off it.
+    const error = await withCatalog(UNREVIEWED, () =>
+      settled(
+        readStatement(provider, {
+          type: "postgres",
+          scrub: noForms("postgres"),
+          statement: "SELECT 1",
+          budget,
+          holdUntilSettled,
+        }),
+      ),
     );
     expect(error).toBeInstanceOf(ExecutionProfileError);
     expect((error as ExecutionProfileError).reasonCode).toBe("PROFILE_ENGINE_NOT_REVIEWED");
-    expect((error as ExecutionProfileError).message).toBe(notReviewed("snowflake"));
+    expect((error as ExecutionProfileError).message).toBe(notReviewed("postgres"));
     expect(queryReadOnly).not.toHaveBeenCalled();
     expect(query).not.toHaveBeenCalled();
     expect(holdUntilSettled).not.toHaveBeenCalled();
@@ -720,20 +726,22 @@ describe("the review record", () => {
 
   test("refuses a budgeted reading on such an engine the same way, and never makes the read", async () => {
     const read = mock(async () => answer([{ id: 1 }]));
-    const error = await settled(
-      runReadOnlyReading({
-        type: "snowflake",
-        scrub: noForms("snowflake"),
-        statement: "catalog",
-        budget,
-        read,
-        servedRows: (result) => result.rows,
-        maxRows: budget.maxResultRows,
-      }),
+    const error = await withCatalog(UNREVIEWED, () =>
+      settled(
+        runReadOnlyReading({
+          type: "postgres",
+          scrub: noForms("postgres"),
+          statement: "catalog",
+          budget,
+          read,
+          servedRows: (result) => result.rows,
+          maxRows: budget.maxResultRows,
+        }),
+      ),
     );
     expect(error).toBeInstanceOf(ExecutionProfileError);
     expect((error as ExecutionProfileError).reasonCode).toBe("PROFILE_ENGINE_NOT_REVIEWED");
-    expect((error as ExecutionProfileError).message).toBe(notReviewed("snowflake"));
+    expect((error as ExecutionProfileError).message).toBe(notReviewed("postgres"));
     expect(read).not.toHaveBeenCalled();
   });
 

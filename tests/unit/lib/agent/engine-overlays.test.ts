@@ -1,4 +1,5 @@
 import { legacyAgentEngine } from "../../../helpers/legacy-agent-engine";
+import { CLOSED_ENGINE, closedAgentEngine } from "../../../helpers/closed-agent-engine";
 import { describe, expect, test } from "bun:test";
 import { parseGrantRegister } from "@libredb/grant-register";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
@@ -164,9 +165,6 @@ describe("the engine registry", () => {
     ).toThrow(new Error("no engine pack for toString"));
     // The resolver reads the engine's record first: a name the server catalog serves no record of is refused by it.
     expect(() => agentEnginePack("toString")).toThrow(UnknownProviderError);
-    expect(() => agentEnginePack("snowflake")).toThrow(
-      new Error("no engine pack for snowflake: Studio grants it no statement language"),
-    );
   });
 
   test("every engine module's server overlay holds a dialect and overridable members (ruling 2)", () => {
@@ -241,13 +239,12 @@ describe("the engine packs", () => {
     }
     // A name that is no own key holds no row, and a type with no language has no pack.
     expect(engineFamily({ id: "toString", grants: { statementLanguage: null } }, BUNDLED_CLIENT_PACKS)).toBeNull();
-    expect(engineFamily(legacyAgentEngine("snowflake"), BUNDLED_CLIENT_PACKS)).toBeNull();
-    expect(() => engineClientPack(legacyAgentEngine("snowflake"), BUNDLED_CLIENT_PACKS)).toThrow(
-      new Error("no engine pack for snowflake"),
+    expect(engineFamily(closedAgentEngine(), BUNDLED_CLIENT_PACKS)).toBeNull();
+    expect(() => engineClientPack(closedAgentEngine(), BUNDLED_CLIENT_PACKS)).toThrow(
+      new Error(`no engine pack for ${CLOSED_ENGINE}`),
     );
-    expect(() => agentEnginePack("snowflake")).toThrow(
-      new Error("no engine pack for snowflake: Studio grants it no statement language"),
-    );
+    // No legacy record grants no language since Snowflake's move, so the server resolver's refusal of one has no
+    // installed subject here (backlog PP392).
   });
 
   test("an engine whose overlays are empty is its family's pack itself", () => {
@@ -323,7 +320,8 @@ describe("engineServerDialect", () => {
         rowed.manifest.engines[0]?.agent.overlay?.dialect?.planEstimate ?? "unsupported",
       );
       expect(engineServerDialect("acmerowed").catalogRead).not.toBe("unsupported");
-      expect(engineServerDialect("acmebare")).toEqual(engineServerDialect("snowflake"));
+      expect(engineServerDialect("acmebare").catalogRead).toBe("unsupported");
+      expect(engineServerDialect("acmebare").planEstimate).toBe("unsupported");
       expect(runServerPack(undefined, "acmerowed")).toBe(sql.server);
       expect(runServerPack(undefined, "acmebare")).toBe(sql.server);
       // A legacy engine still reads its own overlay with a catalog installed.

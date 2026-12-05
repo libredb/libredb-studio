@@ -262,7 +262,7 @@ import { CONSOLE_ROUTE_DATA } from "../helpers/console-route-engine";
 import { plantedSqlEngine } from "../helpers/planted-sql-engine";
 import { withBatchScript } from "../helpers/planted-sql-grammar";
 import { servedEngine } from "@/lib/catalog/client-catalog";
-import { FORMATTER_LANGUAGES, sqlTextOf } from "@/lib/db/sql-grammar";
+import { sqlTextOf } from "@/lib/db/sql-grammar";
 import type { SchemaCompletionCache } from "@/lib/editor/sql-completions";
 import type { MaintenanceType } from "@/lib/db/types";
 import { UnknownProviderError } from "@/lib/db/errors";
@@ -660,10 +660,9 @@ describe("QueryEditor", () => {
     expect(onChange).toHaveBeenCalled();
   });
 
-  // SF-041: Format reads the connection's dialect, so a Snowflake buffer formats with sql-formatter's Snowflake
-  // language (QUALIFY is a clause there) and every other connection keeps the PostgreSQL one.
+  // SF-041: Format reads the connection's dialect: every bundled legacy connection formats with the PostgreSQL language,
+  // and a package engine with the formatter language its grammar states (held below on a planted engine).
   test.each([
-    ["snowflake", "snowflake"],
     ["postgres", "postgresql"],
     ["mysql", "postgresql"],
     [undefined, "postgresql"],
@@ -3065,8 +3064,8 @@ describe("QueryEditor on a package SQL engine", () => {
   // caret on the second line the statement is the whole first one, where the no-connection grammar sends `y\n, 2`.
   const TEXT = "SELECT 1 // x; y\n, 2;\nSELECT 3";
   const CARET = TEXT.indexOf(", 2");
-  /** A formatter language Studio's engines state other than the no-connection default, read at run time. */
-  const LANGUAGE = FORMATTER_LANGUAGES.find((language) => language !== "postgresql") as string;
+  /** A formatter language sql-formatter formats other than the no-connection default, and no engine's id. */
+  const LANGUAGE = "plsql";
   const declaring = (engine: Record<string, Record<string, unknown>>) => {
     const grammar = (engine.sqlText as Record<string, Record<string, unknown>>).grammar as Record<string, unknown>;
     grammar.doubleSlashComment = true;

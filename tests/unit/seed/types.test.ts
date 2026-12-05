@@ -122,13 +122,6 @@ const agentCredential = legacyAgentCredentialTable();
 
 const STAND_IN_MARKER = ["not", "a", "real", "marker"].join("-");
 
-/**
- * The fields a type's own load checks need beyond a generic entry (SF-038): a Snowflake entry is refused without a
- * user, a role and a key, so a loop over every engine gives it these and judges only what the loop is about.
- */
-const completeFor = (type: string): Record<string, unknown> =>
-  type === "snowflake" ? { user: "u", role: "r", privateKey: "${SNOWFLAKE_PRIVATE_KEY}" } : {};
-
 describe("SeedConnectionSchema", () => {
   const validConn = {
     id: "test-pg",
@@ -276,7 +269,7 @@ describe("SeedConnectionSchema", () => {
    */
   it("accepts every type-id the product ships", () => {
     const refused = SHIPPED_DATABASE_TYPES.filter(
-      (type) => !SeedConnectionSchema.safeParse({ ...validConn, type, ...completeFor(type) }).success,
+      (type) => !SeedConnectionSchema.safeParse({ ...validConn, type }).success,
     );
     // Vacuity, by name: an empty registry would refuse nothing and pass.
     expect(SHIPPED_DATABASE_TYPES.length).toBeGreaterThan(0);
@@ -454,38 +447,8 @@ describe("SeedConnectionSchema: an engine's API key pair", () => {
   });
 });
 
-describe("SeedConnectionSchema: Snowflake's schema", () => {
-  it("accepts a seeded connection that names its session schema", () => {
-    const result = SeedConnectionSchema.safeParse({
-      id: "memory",
-      name: "Shop",
-      type: "snowflake",
-      host: "myorg-acct",
-      user: "studio",
-      privateKey: "pasted-key",
-      role: "analyst",
-      database: "memory",
-      schema: "default",
-      roles: ["*"],
-    });
-
-    expect(result.success).toBe(true);
-    if (result.success) expect(result.data.schema).toBe("default");
-  });
-
-  it("rejects a session schema that is not a string", () => {
-    const result = SeedConnectionSchema.safeParse({
-      id: "memory",
-      name: "Shop",
-      type: "snowflake",
-      host: "myorg-acct",
-      schema: 1,
-      roles: ["*"],
-    });
-
-    expect(result.success).toBe(false);
-  });
-});
+// A seed's session schema has no legacy engine to name since Snowflake, the last that took one, moved into its
+// provider package (backlog PP392).
 
 describe("SeedDefaultsSchema and the MCP opt-in", () => {
   it("refuses mcp in defaults, naming the per-connection rule, because a default would opt in every later connection", () => {
@@ -539,7 +502,6 @@ describe("SeedConnectionSchema: the MCP opt-in where MCP is not offered (#1089)"
         SeedConnectionSchema.safeParse({
           ...connection,
           type,
-          ...completeFor(type),
           ...agentKey(type),
           ...roots(type),
           mcp: true,
@@ -944,34 +906,6 @@ describe("SeedConfigSchema: a select field's value and its engine's declared cho
 });
 
 /**
- * A select of a bundled engine's core field is not checked against its choices at load: only a field an engine declares
- * for itself is (`refuseUndeclaredChoices`). Snowflake's sign-in method is any text in a seed file, judged by
- * Snowflake's own static checks, so the load's choice check reaching a core select would change its answer.
- */
-describe("SeedConfigSchema: a bundled engine's core select", () => {
-  it("a bundled engine's core select is not checked against its choices at load", () => {
-    const method = `method-${randomUUID()}`;
-    const result = SeedConfigSchema.safeParse({
-      version: "1",
-      connections: [
-        {
-          id: "sf",
-          name: "Snowflake",
-          type: "snowflake",
-          host: "myorg-myaccount",
-          user: "STUDIO_SVC",
-          authMethod: method,
-          password: "${SNOWFLAKE_PAT}",
-          roles: ["admin"],
-        },
-      ],
-    });
-    const messages = (result.error?.issues ?? []).map((issue) => issue.message);
-    expect(messages.filter((message) => message.includes("is not one of the choices"))).toEqual([]);
-  });
-});
-
-/**
  * Read roots on a seed, as core frames them for every engine: a seed of an engine whose grant reads none is refused,
  * the same entry loads where the installed record states the grant, mcp: true is refused without roots where the grant
  * reads them, and defaults never carry them. Each case is held on PostgreSQL's row and a crafted grant of it, with a
@@ -1104,7 +1038,7 @@ describe("SeedConnectionSchema: the read-only mode (#1089)", () => {
     // Vacuity, by name: an empty population would refuse nothing and pass.
     expect(refusing).toContain("postgres");
     for (const type of refusing) {
-      const result = SeedConnectionSchema.safeParse({ ...validConn, type, ...completeFor(type), readOnly: true });
+      const result = SeedConnectionSchema.safeParse({ ...validConn, type, readOnly: true });
       expect({ type, issues: result.error?.issues.map((issue) => [issue.path.join("."), issue.message]) }).toEqual({
         type,
         issues: [["readOnly", unenforced(type)]],
@@ -1121,8 +1055,8 @@ describe("SeedConnectionSchema: the read-only mode (#1089)", () => {
     const secret = ["${SEED", "SECRET}"].join("_");
     const refused = keeping.filter(
       (type) =>
-        SeedConnectionSchema.safeParse({ ...validConn, type, ...completeFor(type), password: secret, readOnly: true })
-          .data?.readOnly !== true,
+        SeedConnectionSchema.safeParse({ ...validConn, type, password: secret, readOnly: true }).data?.readOnly !==
+        true,
     );
     expect(refused).toEqual([]);
   });
@@ -1202,7 +1136,6 @@ describe("SeedConnectionSchema: the read-only mode (#1089)", () => {
           {
             ...validConn,
             type,
-            ...completeFor(type),
             password: ["${SEED", "SECRET}"].join("_"),
             readOnly: true,
             managed: false,
@@ -1390,8 +1323,6 @@ describe("SeedConnectionSchema: a connectionString the provider does not read (S
     host: "db.internal",
     connectionString,
     roles: ["admin"],
-    // What a Snowflake entry needs to pass its own load checks (SF-038), so only the connection string is judged.
-    ...(type === "snowflake" ? { user: "u", role: "r", privateKey: "${SNOWFLAKE_PRIVATE_KEY}" } : {}),
   });
 
   const refusal = (type: string) =>
@@ -1482,86 +1413,6 @@ describe("SeedConnectionSchema: a connectionString the provider does not read (S
 });
 
 /**
- * SF-038: a Snowflake seed entry is held at load to the checks `connect()` makes before any socket (account, user,
- * sign-in method, the credential that method needs, role), so a seed that can never open is refused by name in the
- * Seed sources card instead of loading and failing only when it is opened. A `${ENV}` or `${vault:...}` reference is
- * resolved after the file is validated, so a field holding one is not judged here.
- */
-describe("SeedConnectionSchema: Snowflake's static checks (SF-038)", () => {
-  const valid = {
-    id: "sf",
-    name: "Snowflake",
-    type: "snowflake",
-    host: "myorg-myaccount",
-    user: "STUDIO_SVC",
-    authMethod: "keypair",
-    privateKey: "${SNOWFLAKE_PRIVATE_KEY}",
-    role: "STUDIO_RO",
-    roles: ["admin"],
-  };
-  const issues = (overrides: Record<string, unknown>) =>
-    SeedConnectionSchema.safeParse({ ...valid, ...overrides }).error?.issues.map((issue) => [
-      issue.path.join("."),
-      issue.message,
-    ]) ?? [];
-
-  it("accepts a complete entry, with references in every field that takes one", () => {
-    expect(issues({})).toEqual([]);
-    expect(issues({ authMethod: "pat", privateKey: undefined, password: "${SNOWFLAKE_PAT}" })).toEqual([]);
-    expect(issues({ host: "${SNOWFLAKE_ACCOUNT}", user: "${U}", role: "${R}" })).toEqual([]);
-    // A referenced method may be either, so neither credential is required of it.
-    expect(issues({ authMethod: "${SNOWFLAKE_METHOD}", privateKey: undefined })).toEqual([]);
-    // An absent method reads as a key pair, as connect() reads it.
-    expect(issues({ authMethod: undefined })).toEqual([]);
-  });
-
-  it("refuses an account connect() refuses, naming the entry and the field and never the value", () => {
-    const found = issues({ host: "https://attacker.example.com/x" });
-    expect(found).toEqual([
-      [
-        "host",
-        'Seed connection "sf": host is refused: Enter an account identifier such as myorg-myaccount, or its https URL; a jdbc: or snowflake:// URL goes into Paste URL instead.',
-      ],
-    ]);
-    expect(JSON.stringify(found)).not.toContain("attacker");
-    expect(issues({ host: undefined })[0]).toEqual([
-      "host",
-      'Seed connection "sf": host is refused: Enter Account: an account identifier such as myorg-myaccount, or its URL.',
-    ]);
-  });
-
-  it("refuses an entry without a role, a user, or the credential its method needs", () => {
-    expect(issues({ role: undefined })).toEqual([
-      ["role", 'Seed connection "sf": role is refused: Enter the role every statement runs as.'],
-    ]);
-    expect(issues({ user: " " })).toEqual([
-      ["user", 'Seed connection "sf": user is refused: Enter the user\'s login name.'],
-    ]);
-    expect(issues({ privateKey: undefined })).toEqual([
-      ["privateKey", 'Seed connection "sf": privateKey is refused: Paste the private key for key-pair sign-in.'],
-    ]);
-    expect(issues({ authMethod: "pat", privateKey: undefined })).toEqual([
-      ["password", 'Seed connection "sf": password is refused: Enter the programmatic access token.'],
-    ]);
-  });
-
-  it("refuses a sign-in method other than keypair and pat", () => {
-    expect(issues({ authMethod: "password" })).toEqual([
-      [
-        "authMethod",
-        'Seed connection "sf": authMethod is refused: Choose Key pair or Programmatic access token for Sign-in.',
-      ],
-    ]);
-  });
-
-  it("is refused with the file, so the Seed sources card names the entry", () => {
-    const result = SeedConfigSchema.safeParse({ version: "1", connections: [{ ...valid, role: undefined }] });
-    expect(result.success).toBe(false);
-    expect(result.error?.issues[0].path.join(".")).toBe("connections.0.role");
-  });
-});
-
-/**
  * Studio's own catalog with the postgres record crafted to take the agent's credential as a token alone (the token
  * form, its secret superseded by nothing) and to state `warnings` as its credential warnings: the holder of the rules a
  * seed reads from an engine of that form, on the file's own PostgreSQL stand-in.
@@ -1621,7 +1472,6 @@ describe("SeedConnectionSchema: an agent credential", () => {
     type,
     host: "db.internal",
     roles: ["admin"],
-    ...completeFor(type),
     ...fields,
   });
   const issues = (type: string, fields: Record<string, unknown> = {}) =>
@@ -1666,7 +1516,7 @@ describe("SeedConnectionSchema: an agent credential", () => {
     expect(result.data?.agentPassword).toBeUndefined();
   });
 
-  it.each(["snowflake", "libredb"])("refuses either field on a %s seed, which takes no agent credential", (type) => {
+  it.each(["libredb"])("refuses either field on a %s seed, which takes no agent credential", (type) => {
     expect(issues(type, { agentUser: "agent", agentPassword: "${AGENT_SECRET}" })).toEqual(
       ["agentUser", "agentPassword"].map((field) => [
         field,
@@ -1678,7 +1528,7 @@ describe("SeedConnectionSchema: an agent credential", () => {
   it.each(["agentUser", "agentPassword"])(
     "refuses an empty %s on a seed that takes no agent credential, since the field is present",
     (field) => {
-      const type = "snowflake";
+      const type = "libredb";
       expect(issues(type, { [field]: "" })).toEqual([
         [
           field,

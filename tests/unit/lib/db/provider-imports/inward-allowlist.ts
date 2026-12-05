@@ -17,21 +17,12 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
     modules: ["embedded/libredb-command.ts"],
   },
   {
-    file: "src/lib/connection-string-parser.ts",
-    modules: ["sql/snowflake/paste.ts"],
-  },
-  {
-    file: "src/lib/db/connection-form.ts",
-    modules: ["sql/snowflake/account-host.ts"],
-  },
-  {
     file: "src/lib/db/connection-string/index.ts",
     modules: [
       "sql/db2/connection-string.ts",
       "sql/mysql-connection-string.ts",
       "sql/oracle-connection-string.ts",
       "sql/postgres-connection-string.ts",
-      "sql/snowflake/connection-string.ts",
     ],
   },
   {
@@ -57,7 +48,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
       "sql/mysql-engine-facets.ts",
       "sql/oracle-engine-facets.ts",
       "sql/postgres-engine-facets.ts",
-      "sql/snowflake/engine-facets.ts",
     ],
   },
   {
@@ -68,7 +58,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
       "sql/duckdb/migration-ddl.ts",
       "sql/mysql-migration-ddl.ts",
       "sql/oracle-migration-ddl.ts",
-      "sql/snowflake/migration-ddl.ts",
     ],
   },
   {
@@ -81,7 +70,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
       "sql/mysql.ts",
       "sql/oracle/index.ts",
       "sql/postgres.ts",
-      "sql/snowflake/index.ts",
     ],
   },
   {
@@ -104,8 +92,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
       "sql/duckdb/typed-literals.ts",
       "sql/oracle-sql-writing.ts",
       "sql/postgres-typed-literals.ts",
-      "sql/snowflake/sql-writing.ts",
-      "sql/snowflake/typed-literals.ts",
     ],
   },
 ];

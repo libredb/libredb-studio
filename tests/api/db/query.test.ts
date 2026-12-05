@@ -10,11 +10,6 @@ import { discoverRoutes } from "../../security/helpers/discover-routes";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
 import { agentReadSqlInput } from "@/lib/db/operations/statement-guard";
 import {
-  SNOWFLAKE_ERROR_SENTENCES,
-  SnowflakeError,
-  toDatabaseError as toSnowflakeDatabaseError,
-} from "@/lib/db/providers/sql/snowflake/errors";
-import {
   QueryError,
   TimeoutError,
   DatabaseError,
@@ -658,13 +653,12 @@ describe("POST /api/db/query", () => {
     expect(data.error).toContain("timed out");
   });
 
-  test("a Snowflake statement past its deadline answers 400 QUERY_ERROR, not a retryable timeout, so the person is not invited to run it again", async () => {
-    // A TimeoutError is retryable, and a second run would start the statement on the warehouse a second time; the Snowflake
-    // provider cancels the statement at its deadline and throws a QueryError naming the timeout instead.
-    const sql = "SELECT SYSTEM$WAIT(700000)";
-    (mockProvider.query as ReturnType<typeof mock>).mockRejectedValueOnce(
-      toSnowflakeDatabaseError(new SnowflakeError("query", SNOWFLAKE_ERROR_SENTENCES.deadline(604_800)), sql),
-    );
+  test("a statement past its deadline that the provider cancelled and raised as a QueryError answers 400 QUERY_ERROR, not a retryable timeout, so the person is not invited to run it again", async () => {
+    // A TimeoutError is retryable, and a second run would start the statement on the engine a second time; a provider
+    // that cancels the statement at its deadline raises a QueryError naming the timeout instead.
+    const sql = "SELECT 1";
+    const sentence = `The statement ran past its deadline and was cancelled (${crypto.randomUUID()}).`;
+    (mockProvider.query as ReturnType<typeof mock>).mockRejectedValueOnce(new QueryError(sentence, "postgres", sql));
 
     const req = createMockRequest("/api/db/query", {
       method: "POST",
@@ -677,7 +671,7 @@ describe("POST /api/db/query", () => {
     expect(res.status).toBe(400);
     expect(res.status).not.toBe(504);
     expect(data.code).toBe("QUERY_ERROR");
-    expect(data.error).toBe(SNOWFLAKE_ERROR_SENTENCES.deadline(604_800));
+    expect(data.error).toBe(sentence);
   });
 
   test("returns 500 for DatabaseError", async () => {

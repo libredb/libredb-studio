@@ -12,9 +12,10 @@
  * The second describe holds that a connection that sets a field its engine refuses (`REFUSED_CONNECTION_FIELDS`) is
  * refused by `createDatabaseProvider` with the declared sentence, which names the field, before any provider is built.
  *
- * The third holds that a connection whose engine declares a required secret (a `fieldRules` entry with `required` on a
- * field the storage classification calls secret) is refused by `createDatabaseProvider` with the declared sentence
- * when that secret is blank, before any provider is built, while `readProviderDeclarations` still reads it.
+ * The third holds that no bundled engine's form declares a required secret (a `fieldRules` entry with `required` on a
+ * field the storage classification calls secret): the open check's refusal of a blank one, before any provider is
+ * built, is held on planted engine records in tests/unit/lib/db/open-check.test.ts, and a bundled declarer would need
+ * its own cases here.
  */
 import { describe, expect, spyOn, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -22,9 +23,9 @@ import { join } from "node:path";
 import ts from "typescript";
 import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { REFUSED_CONNECTION_FIELDS, type ConnectionField } from "@/lib/db/connection-fields";
-import { CONNECTION_FORM, type DialogField } from "@/lib/db/connection-form";
+import { CONNECTION_FORM } from "@/lib/db/connection-form";
 import { DatabaseConfigError } from "@/lib/db/errors";
-import { createDatabaseProvider, readProviderDeclarations } from "@/lib/db/factory";
+import { createDatabaseProvider } from "@/lib/db/factory";
 import { providerFields } from "@/lib/db/provider-connection";
 import type { DatabaseConnection, DatabaseProvider } from "@/lib/db/types";
 import { databaseErrorBody } from "@/lib/api/error-body";
@@ -279,93 +280,18 @@ describe("a field its engine refuses is refused by core, by name, before the pro
   );
 });
 
-interface RequiredSecret {
-  readonly type: DatabaseType;
-  readonly field: DialogField;
-  readonly sentence: string;
-  /** The field and value that show it, when a `fieldShownWhen` condition does. */
-  readonly shownWhen?: { readonly field: DialogField; readonly equals: string };
-  /** Whether that value is the controlling field's declared default, so a record without the field shows it too. */
-  readonly byDefault: boolean;
-}
-
-/** Every declared required secret of every form entry, with the condition that shows it. */
-const REQUIRED_SECRETS: readonly RequiredSecret[] = Object.entries(CONNECTION_FORM).flatMap(([type, config]) =>
+/** Every declared required secret of every bundled form entry, as `type.field`. */
+const REQUIRED_SECRETS: readonly string[] = Object.entries(CONNECTION_FORM).flatMap(([type, config]) =>
   config.connectionFields.flatMap((field) => {
     const sentence = config.fieldRules?.[field]?.required;
     // Every bundled engine's field is one of core's: no bundled declaration declares a field of its own.
     if (sentence === undefined || FIELD_CLASS[field as ConnectionField] !== "secret") return [];
-    const shownWhen = config.fieldShownWhen?.[field];
-    const byDefault = shownWhen !== undefined && config.fieldDefaults?.[shownWhen.field] === shownWhen.equals;
-    return [{ type: type as DatabaseType, field, sentence, shownWhen, byDefault }];
+    return [`${type}.${field}`];
   }),
 );
 
-/** The blank forms of a secret: absent, empty, only whitespace and not text. */
-const BLANKS: readonly (readonly [string, unknown])[] = [
-  ["absent", undefined],
-  ["empty", ""],
-  ["whitespace", " \n\t "],
-  ["null", null],
-];
-
-/** The census record of the secret's type, its controlling field set (or removed) and the secret set to `value`. */
-function secretRecord(secret: RequiredSecret, value: unknown, selector: "set" | "absent"): DatabaseConnection {
-  const record: Record<string, unknown> = { ...censusConnection(secret.type) };
-  if (secret.shownWhen !== undefined) {
-    if (selector === "set") record[secret.shownWhen.field] = secret.shownWhen.equals;
-    else delete record[secret.shownWhen.field];
-  }
-  delete record[secret.field];
-  if (value !== undefined) record[secret.field] = value;
-  return record as unknown as DatabaseConnection;
-}
-
-const SECRET_CASES = REQUIRED_SECRETS.flatMap((secret) =>
-  (secret.byDefault ? (["set", "absent"] as const) : (["set"] as const)).flatMap((selector) =>
-    BLANKS.map(([form, value]) => [`${secret.type}.${secret.field}`, form, selector, secret, value] as const),
-  ),
-);
-
 describe("a connection whose declared required secret is blank is refused by name before the provider is built (FND-2 slice 6b)", () => {
-  test("the declared required secrets are Snowflake's key under Key pair and its token under a programmatic access token", () => {
-    expect(
-      REQUIRED_SECRETS.map(({ type, field, shownWhen, byDefault }) => ({ type, field, shownWhen, byDefault })),
-    ).toEqual([
-      {
-        type: "snowflake",
-        field: "privateKey",
-        shownWhen: { field: "authMethod", equals: "keypair" },
-        byDefault: true,
-      },
-      { type: "snowflake", field: "password", shownWhen: { field: "authMethod", equals: "pat" }, byDefault: false },
-    ]);
+  test("no bundled engine declares a required secret, so the refusal is held on planted engine records", () => {
+    expect(REQUIRED_SECRETS).toEqual([]);
   });
-
-  test.each(SECRET_CASES)(
-    "%s %s, its selector %s: createDatabaseProvider refuses it with the declared sentence, readProviderDeclarations reads it",
-    async (_name, _form, selector, secret, value) => {
-      const record = secretRecord(secret, value, selector);
-      const before = structuredClone(record);
-      const error: unknown = await createDatabaseProvider(record).then(
-        () => undefined,
-        (caught: unknown) => caught,
-      );
-      expect(error).toBeInstanceOf(DatabaseConfigError);
-      expect((error as DatabaseConfigError).message).toBe(secret.sentence);
-      expect((error as DatabaseConfigError).provider).toBe(secret.type);
-      expect(record).toEqual(before);
-      const declarations = await readProviderDeclarations(record);
-      expect(declarations.capabilities).toBeDefined();
-      expect(declarations.labels).toBeDefined();
-    },
-  );
-
-  test.each(REQUIRED_SECRETS.map((secret) => [`${secret.type}.${secret.field}`, secret] as const))(
-    "%s holding a generated secret builds an unconnected provider",
-    async (_name, secret) => {
-      const provider = await createDatabaseProvider(secretRecord(secret, crypto.randomUUID(), "set"));
-      expect(provider.isConnected()).toBe(false);
-    },
-  );
 });

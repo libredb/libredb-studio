@@ -109,7 +109,7 @@ export const DECLARED_DDL_NAMES: readonly string[] = Object.freeze([
   "year",
 ]);
 
-/** Every Snowflake VECTOR sample shape, including no value to read and one it cannot read. */
+/** Every VECTOR sample shape a declaration from a sample reads, including no value to read and one it cannot read. */
 const VECTOR_SAMPLES: readonly unknown[] = [[1.5, 2], "[1,2,3]", null, { bad: 1 }];
 
 const NON_FINITE_WORDS = ["NaN", "Infinity", "-Infinity"];

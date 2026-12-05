@@ -205,23 +205,13 @@ describe("the answer", () => {
     // The expected tool of each row comes from the served-engine resolver, which list_connections also answers from,
     // so the two independent pins are the wire's own tools/list and the records read directly, in both directions:
     // a row names a tool exactly when agent mode executes on the engine, MCP offers it, its statement read is open
-    // and its language declares a facet, and then the facet's own tool. Trino is the control seed that only its
-    // statement-read record keeps closed; Snowflake is closed by its other records.
-    const WAREHOUSE = {
-      id: "warehouse",
-      type: "snowflake",
-      host: "org-account",
-      user: "svc",
-      role: "RO",
-      password: "token",
-      authMethod: "pat",
-    };
+    // and its language declares a facet, and then the facet's own tool. No legacy engine is closed since Snowflake, the
+    // last, moved into its provider package, so every seed below is open (backlog PP392).
     const seeds = [
       { id: "ledger", type: "oracle", host: "127.0.0.1", port: 1521, database: "FREEPDB1" },
       { id: "mainframe", type: "db2", host: "127.0.0.1", port: 50000, database: "SAMPLE" },
       { id: "ring", type: "cassandra", host: "127.0.0.1", port: 9042, database: "shop" },
       { id: "kv", type: "libredb", database: join(dir, "kv.libredb") },
-      WAREHOUSE,
     ];
     writeSeedFile(dir, seeds);
     const session = await connectClient(serve);
@@ -242,11 +232,6 @@ describe("the answer", () => {
         const open = AGENT_EXECUTION.includes(type) && exposable[type] && statementRead[type];
         expect([row.id, row.read_tool]).toEqual([row.id, open && facet !== null ? facet.tool : null]);
       }
-      // Trino, the closed engine granted agent execution, left with its move into its provider package.
-      const closed = new Set(["seed:warehouse"]);
-      expect(rows.filter((row) => closed.has(row.id)).map((row) => [row.id, row.read_tool])).toEqual([
-        ["seed:warehouse", null],
-      ]);
     } finally {
       await session.close();
     }

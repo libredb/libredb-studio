@@ -17,13 +17,7 @@ import type { SqlTextEntry } from "@/lib/db/engine-catalog/projection";
 import { POSTGRES_FORMAT_SEGMENT, POSTGRES_READ_QUOTED_QUALIFIER } from "@/lib/db/providers/sql/postgres-sql-grammar";
 import { canonicalJsonText } from "@/lib/db/canonical-json";
 import { servedEngineRecord } from "@/lib/db/server-catalog";
-import {
-  byCodeUnit,
-  composeSqlGrammar,
-  FORMATTER_LANGUAGES,
-  SQL_GRAMMAR,
-  SQL_GRAMMAR_FUNCTIONS,
-} from "@/lib/db/sql-grammar";
+import { byCodeUnit, composeSqlGrammar, SQL_GRAMMAR, SQL_GRAMMAR_FUNCTIONS } from "@/lib/db/sql-grammar";
 import { resolveSqlGrammar } from "@/lib/sql/grammar";
 import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 import { censusOf } from "../../../helpers/engine-census";
@@ -127,7 +121,7 @@ describe("Studio's SQL grammar, composed from the declarations", () => {
       confirmCodeForms: [{ prefix: "SYS" }],
       confirmFormsWhen: [{ form: ["ALTER", "TABLE"], when: "DROP" }],
       confirmExemptForms: [["DELETE", "FROM"]],
-      formatterLanguage: "snowflake",
+      formatterLanguage: "plsql",
       completionWords: { keywords: ["QUALIFY"], functions: [] },
       confirmConfigKeys: [],
       explainExecutesWithAnalyze: true,
@@ -146,13 +140,9 @@ describe("Studio's SQL grammar, composed from the declarations", () => {
       ...stated,
     });
     // The facts in the declaration's member order: a declaration stating them in another order composes in that order.
-    const reordered = Object.fromEntries(Object.entries(BUNDLED_SQL_TEXT.snowflake.grammar).reverse()) as GrammarFacts;
-    const snowflake = composeSqlGrammar(
-      "snowflake",
-      { ...BUNDLED_SQL_TEXT.snowflake, grammar: reordered },
-      SQL_GRAMMAR_FUNCTIONS,
-    );
-    expect(Object.keys(snowflake.grammar)).toEqual([...Object.keys(SQL_GRAMMAR.snowflake.grammar)].reverse());
+    const reordered = Object.fromEntries(Object.entries(BUNDLED_SQL_TEXT.mysql.grammar).reverse()) as GrammarFacts;
+    const mysql = composeSqlGrammar("mysql", { ...BUNDLED_SQL_TEXT.mysql, grammar: reordered }, SQL_GRAMMAR_FUNCTIONS);
+    expect(Object.keys(mysql.grammar)).toEqual([...Object.keys(SQL_GRAMMAR.mysql.grammar)].reverse());
   });
 
   test("a fact at the reading its absence has is left out whatever order its members are stated in", () => {
@@ -270,19 +260,10 @@ describe("Studio's SQL grammar, composed from the declarations", () => {
   });
 });
 
-describe("FORMATTER_LANGUAGES", () => {
+describe("byCodeUnit", () => {
   test("byCodeUnit orders by UTF-16 code unit, not by locale, and holds equal names equal", () => {
     expect(byCodeUnit("Z", "a")).toBe(-1);
     expect(byCodeUnit("a", "Z")).toBe(1);
     expect(byCodeUnit("mysql", "mysql")).toBe(0);
-  });
-
-  test("the formatter languages are the distinct names the rows state, in code-unit order and frozen", () => {
-    const stated = new Set(IDS.map((id) => BUNDLED_SQL_TEXT[id].grammar.formatterLanguage));
-
-    expect(new Set(FORMATTER_LANGUAGES)).toEqual(stated);
-    expect(FORMATTER_LANGUAGES.length).toBe(stated.size);
-    expect(FORMATTER_LANGUAGES.every((name, index) => index === 0 || FORMATTER_LANGUAGES[index - 1] < name)).toBe(true);
-    expect(Object.isFrozen(FORMATTER_LANGUAGES)).toBe(true);
   });
 });

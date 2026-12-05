@@ -11,7 +11,7 @@ const isSqlLanguage = (language: string): language is SqlLanguage => supportedDi
  * one declared its own (SF-041).
  *
  * @throws {Error} Naming the language, when sql-formatter does not format it. Admission holds a package engine's
- * formatter language to the ones Studio's own engines state, so only a grammar no declaration states reaches this.
+ * formatter language to the ones sql-formatter formats, so only a grammar no declaration states reaches this.
  */
 function formatterLanguageOf(grammar: SqlGrammar | undefined): SqlLanguage {
   const language = grammar?.formatterLanguage ?? "postgresql";

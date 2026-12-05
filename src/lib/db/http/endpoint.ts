@@ -30,7 +30,6 @@ import {
   expandIPv6,
   type HttpOrigin,
   type HttpScheme,
-  onOrigin,
   endpointUrl as sdkEndpointUrl,
   originHost as sdkOriginHost,
   redirectSentence,
@@ -132,13 +131,6 @@ export function endpointUrl(origin: HttpOrigin, pathname: string, params?: URLSe
   return sdkEndpointUrl(origin, pathname, configRefusal, params);
 }
 
-/** The origin as a URL serializes it: scheme and host, with the port only when it is not the scheme's default. */
-function originString(origin: HttpOrigin): string {
-  const url = new URL(`${origin.scheme}://${origin.host}`);
-  url.port = String(origin.port);
-  return url.origin;
-}
-
 const INVALID_TEXT = "Invalid text: expected well-formed Unicode, so it cannot be percent-encoded";
 
 /**
@@ -176,33 +168,6 @@ export function rfc3986Query(pairs: readonly (readonly [name: string, value: str
  */
 export function originHost(origin: HttpOrigin): string {
   return sdkOriginHost(origin, configRefusal);
-}
-
-/**
- * Refuse a link the server handed back unless it sits on the configured origin.
- *
- * A transport that follows links from a response body (a `nextUri` chain) would
- * otherwise send the connection's credential wherever the body points. The
- * refusal names only the two origins: a link's path and query can identify a
- * running query or carry a token.
- */
-export function rejectForeignLink(link: string, origin: HttpOrigin): void {
-  let target: URL;
-  try {
-    target = new URL(link);
-  } catch {
-    throw new ConnectionError("The server advertised a link that is not a URL, so it was not followed");
-  }
-
-  if (target.protocol !== "http:" && target.protocol !== "https:") {
-    throw new ConnectionError("The server advertised a link that is not an http or https URL, so it was not followed");
-  }
-
-  if (onOrigin(target, origin)) return;
-
-  throw new ConnectionError(
-    `The server advertised a link on ${target.origin}, not on ${originString(origin)}, the address the connection uses, so it was not followed. A proxy that rewrites the Host header can cause this`,
-  );
 }
 
 /**

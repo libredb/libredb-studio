@@ -78,14 +78,8 @@ describe("runServerPack", () => {
     }
   });
 
-  test("an engine with no family reads the family pack itself", () => {
-    // Read at run time: the first shipped type no bundled pack gives a family, throwing when none is left.
-    const familyless = SHIPPED_DATABASE_TYPES.find(
-      (type) => engineFamily(legacyAgentEngine(type), BUNDLED_CLIENT_PACKS) === null,
-    );
-    if (familyless === undefined) throw new Error("every shipped type has an agent family");
-    expect(runServerPack(undefined, familyless)).toBe(SQL_SERVER_PACK);
-  });
+  // Every shipped legacy engine has an agent family since Snowflake, the last that had none, moved into its provider
+  // package, so an engine with no family has no legacy subject (backlog PP392).
 
   test("an engine whose family is not the run's reads the run's family pack itself", () => {
     expect(runServerPack("libredbkv", "postgres")).toBe(LIBREDBKV_SERVER_PACK);

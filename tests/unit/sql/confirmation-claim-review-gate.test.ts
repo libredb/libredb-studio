@@ -189,12 +189,18 @@ describe("a listed claim", () => {
     expect(gate.isDangerousQuery("update t set a = 1", granted.entry)).toBe(true);
   });
 
-  test("snowflake's session forms stay exempt", () => {
-    expect(isDangerousQuery("ALTER SESSION SET QUERY_TAG = 'x'", "snowflake")).toBe(false);
-    expect(isDangerousQuery("ALTER SESSION UNSET QUERY_TAG", "snowflake")).toBe(false);
-    expect(isDangerousQuery("BEGIN ALTER SESSION SET TIMEZONE = 'UTC'; END", "snowflake")).toBe(false);
+  test("a granted exempt form stays exempt, inside a block too, and a longer form that only begins with its words asks", () => {
+    const sessions = [
+      ["ALTER", "SESSION", "SET"],
+      ["ALTER", "SESSION", "UNSET"],
+    ];
+    const granted = rowListedEngine(sessions, sessions);
+    expect(granted.record.grants.confirmExemptForms).toEqual(sessions);
+    expect(gate.isDangerousQuery("ALTER SESSION SET QUERY_TAG = 'x'", granted.engine)).toBe(false);
+    expect(gate.isDangerousQuery("ALTER SESSION UNSET QUERY_TAG", granted.engine)).toBe(false);
+    expect(gate.isDangerousQuery("BEGIN ALTER SESSION SET TIMEZONE = 'UTC'; END", granted.engine)).toBe(false);
     // An account object outlives the statement, so this form was never exempt.
-    expect(isDangerousQuery("ALTER SESSION POLICY p", "snowflake")).toBe(true);
+    expect(gate.isDangerousQuery("ALTER SESSION POLICY p", granted.engine)).toBe(true);
   });
 
   // The case of a text that is not SQL left: MongoDB's move took the last legacy engine whose text is not SQL (backlog PP383 plants one).

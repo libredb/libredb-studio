@@ -32,8 +32,6 @@ import {
   ORACLE_TEMPORAL_LITERAL,
 } from "@/lib/db/providers/sql/oracle-sql-writing";
 import { postgresLiteral } from "@/lib/db/providers/sql/postgres-typed-literals";
-import { SNOWFLAKE_DECLARE_FROM_SAMPLE } from "@/lib/db/providers/sql/snowflake/sql-writing";
-import { snowflakeLiteral } from "@/lib/db/providers/sql/snowflake/typed-literals";
 import { typeIdRow } from "@/lib/db/type-id";
 import type { DatabaseType } from "@/lib/types";
 import {
@@ -195,14 +193,11 @@ export const SQL_WRITING_FUNCTIONS: SqlWritingFunctions = Object.freeze({
   rewriteDeclareds: slotFunctionTable("rewriteDeclared", {
     cassandra: cqlFrozenNested,
   }),
-  declareFromSamples: slotFunctionTable("declareFromSample", {
-    snowflake: SNOWFLAKE_DECLARE_FROM_SAMPLE,
-  }),
+  declareFromSamples: slotFunctionTable<NonNullable<ExportSpec["declareFromSample"]>>("declareFromSample", {}),
   typedLiterals: slotFunctionTable("typedLiteral", {
     cassandra: cassandraLiteral,
     duckdb: duckdbLiteral,
     postgres: postgresLiteral,
-    snowflake: snowflakeLiteral,
   }),
   columnWriters: slotFunctionTable("columnWriters", {
     oracle: ORACLE_COLUMN_WRITERS,

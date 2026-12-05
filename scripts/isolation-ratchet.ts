@@ -704,6 +704,7 @@ export const EXCEPTIONS: readonly Exception[] = [
   { file: "src/lib/types.ts", ids: ["mssql"], line: '| "mssql"', reason: PUBLISHED_UNION },
   { file: "src/lib/types.ts", ids: ["mongodb"], line: '| "mongodb"', reason: PUBLISHED_UNION },
   { file: "src/lib/types.ts", ids: ["trino"], line: '| "trino"', reason: PUBLISHED_UNION },
+  { file: "src/lib/types.ts", ids: ["snowflake"], line: '| "snowflake"', reason: PUBLISHED_UNION },
 ];
 
 const GOVERNANCE_STORE =
@@ -730,13 +731,7 @@ export const SECOND_CONSUMER_PENDING: readonly SecondConsumerPending[] = [
     member: "engines[].migrationDdl.modifyColumn|columnRestatement",
     engines: ["mysql"],
     reason:
-      "MySQL's legacy migration DDL writer writes a column change as one restated statement, MODIFY COLUMN with the column's type, its nullability and its default: MYSQL_MODIFY_COLUMN in src/lib/db/providers/sql/mysql-migration-ddl.ts",
-  },
-  {
-    member: "compatibility[].versions|service",
-    engines: ["snowflake"],
-    reason:
-      "Snowflake's legacy provider reaches a managed service at a host the service fixes, with no server release of the operator's own to name, the fact this member states as data: the account host suffixes in src/lib/db/providers/sql/snowflake/account-host.ts",
+      "BigQuery's legacy provider reaches a managed service at a host the service fixes, with no server release of the operator's own to name, the fact this member states as data: API_HOST in src/lib/db/providers/sql/bigquery/transport.ts",
   },
 ];
 

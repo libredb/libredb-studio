@@ -13,17 +13,14 @@ import { CENSUS_CONNECTION } from "../../helpers/census-connection";
  * the health of a connection that costs nothing to check. So the census holds every shipped provider to the record
  * below, read from the census connection:
  *
- * - Snowflake declares it from configuration alone, because every statement that needs a warehouse can resume it and
- *   bills at least a minute.
  * - Every other provider keeps its pulse.
  *
  * Nothing here connects: `createDatabaseProvider` builds each provider over `CENSUS_CONNECTION`'s unconnected
  * configuration, and `getCapabilities()` is a declaration.
  */
-const EXPECTED: Readonly<Record<DatabaseType, boolean>> = {
-  ...Object.fromEntries(SHIPPED_DATABASE_TYPES.map((type) => [type, false])),
-  snowflake: true,
-} as Record<DatabaseType, boolean>;
+const EXPECTED: Readonly<Record<DatabaseType, boolean>> = Object.fromEntries(
+  SHIPPED_DATABASE_TYPES.map((type) => [type, false]),
+) as Record<DatabaseType, boolean>;
 
 describe("resumesBilledCompute across the shipped providers", () => {
   test.each([...SHIPPED_DATABASE_TYPES])("%s declares it exactly where the record says", async (type) => {
@@ -33,8 +30,10 @@ describe("resumesBilledCompute across the shipped providers", () => {
     if (!EXPECTED[type]) expect(provider.getCapabilities().resumesBilledCompute).toBeUndefined();
   });
 
-  test("the record names only shipped types, and snowflake is the one declarer of the census connection", () => {
+  test("the record names only shipped types, and no provider declares it of the census connection", () => {
+    // The one engine that declared it from configuration alone moved into its package, which states no such hold (the
+    // parity ledger's open billedComputeHold gap).
     expect(Object.keys(EXPECTED).sort()).toEqual([...SHIPPED_DATABASE_TYPES].sort());
-    expect(SHIPPED_DATABASE_TYPES.filter((type) => EXPECTED[type])).toEqual(["snowflake"]);
+    expect(SHIPPED_DATABASE_TYPES.filter((type) => EXPECTED[type])).toEqual([]);
   });
 });

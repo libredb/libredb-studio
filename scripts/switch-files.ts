@@ -100,7 +100,6 @@ export const GENERATED_TEST_OUTPUTS: readonly GeneratedTestOutput[] = [
     "tests/fixtures/agent/posture/golden-posture",
     "tests/fixtures/dialect-registry/golden-dialect-outputs",
     "tests/fixtures/query-generators/generator-corpus",
-    "tests/fixtures/agent/no-family-surface/golden-no-family-agent-surface",
     "tests/fixtures/agent/sql-surface/golden-sql-agent-surface",
     "tests/fixtures/agent/engine-dialect/golden-engine-dialect",
   ].map((module) => ({ path: `${module}.json`, writer: `bun ${module}.ts > ${module}.json` })),

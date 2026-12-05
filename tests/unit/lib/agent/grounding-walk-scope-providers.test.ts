@@ -8,8 +8,8 @@
  * its session's catalog, failing to list, would be named as not read, and the run grounded on nothing of the session's.
  *
  * So each scoped provider with a level above the deepest is driven here through its provider class's own
- * `listContainers`, connected on one session through the seam its own tests use: Snowflake over the scripted node
- * transport, which answers its connect, SHOW DATABASES and SHOW SCHEMAS. A provider class that stops passing the mark
+ * `listContainers`, connected on one session through the seam its own tests use; none is held since Snowflake and Apache
+ * Spark, the last, moved into their provider packages. A provider class that stops passing the mark
  * through to either level the walk reads fails here by name. A provider whose census states one container level
  * (`groundingWalkScope` in tests/helpers/engine-census/index.ts) lists no parent, so `scopeReadsUnder` is never asked;
  * its depth is held instead. The census builds every shipped provider unconnected, as the capability censuses do, and
@@ -23,16 +23,12 @@ import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { scopeReadsUnder, sessionDefaultContainer } from "@/lib/db/container-walk";
 import { createDatabaseProvider } from "@/lib/db/factory";
 import { containerDepth } from "@/lib/db/object-kinds";
-import { SnowflakeProvider } from "@/lib/db/providers/sql/snowflake/index";
 import type { Container, DatabaseProvider, ProviderCapabilities } from "@/lib/db/types";
 import type { DatabaseConnection, DatabaseType } from "@/lib/types";
 import { ALLOWS_PRIVATE_HOSTS } from "../../../helpers/egress-decisions";
 import { censusConnection } from "../../../helpers/census-connection";
 import { censusOf } from "../../../helpers/engine-census";
 import { legacyEngineIds } from "../../../helpers/shipped-engines";
-import { resultAnswer } from "../../../helpers/snowflake-answers";
-import { fakeClock, scriptedTransports, testDeps } from "../../../helpers/snowflake-node-transport";
-import { roleAnswer, SUBMIT } from "../../../helpers/snowflake-statements";
 
 /** A provider's `listContainers` on one session: the top level, or the level below `parent`. */
 type Listing = (parent?: readonly string[]) => Promise<readonly Container[]>;
@@ -55,52 +51,8 @@ const listingOf =
   (parent) =>
     parent === undefined ? provider.listContainers() : provider.listContainers(parent);
 
-/** A Snowflake answer of one `name` column, as SHOW DATABASES and SHOW SCHEMAS answer. */
-const names = (...rows: string[]) =>
-  resultAnswer({ columns: [{ name: "name", type: "text" }], rows: rows.map((name) => [name]) });
-
 /** Every shipped provider whose census states a level above the deepest, with the proof of its parent's mark. */
-const HELD: Readonly<Partial<Record<DatabaseType, ParentProof>>> = {
-  // A connection whose Database is `sales` and whose Schema is `public`, which Snowflake folds to upper case.
-  snowflake: {
-    sessionDefault: ["SALES", "PUBLIC"],
-    connected: async () => {
-      const transports = scriptedTransports();
-      const provider = new SnowflakeProvider(
-        {
-          id: "sf",
-          name: "Snowflake",
-          type: "snowflake",
-          host: "myorg-myacct",
-          user: "studio_svc",
-          role: "STUDIO_RO",
-          warehouse: "STUDIO_WH",
-          database: "sales",
-          schema: "public",
-          authMethod: "pat",
-          password: ["stand", "in", "pat"].join("-"),
-          createdAt: new Date(0),
-        } as DatabaseConnection,
-        {},
-        { egress: ALLOWS_PRIVATE_HOSTS },
-        testDeps(transports, fakeClock()),
-      );
-      // The connect statement's warehouse row, then the role check answering the configured role and, since a token
-      // signs in only as its own user, the connection's user.
-      transports.answer(
-        SUBMIT,
-        resultAnswer({
-          columns: ["name", "state", "size", "auto_resume"].map((name) => ({ name, type: "text" })),
-          rows: [["STUDIO_WH", "STARTED", "X-Small", "true"]],
-        }),
-        roleAnswer("STUDIO_RO", undefined, "STUDIO_SVC"),
-      );
-      await provider.connect();
-      transports.answer(SUBMIT, names("ANALYTICS", "OTHER", "SALES"), names("INFORMATION_SCHEMA", "PUBLIC", "RAW"));
-      return { listing: listingOf(provider), done: () => provider.disconnect() };
-    },
-  },
-};
+const HELD: Readonly<Partial<Record<DatabaseType, ParentProof>>> = {};
 
 /** The engines whose census states one container level. */
 const ONE_LEVEL = legacyEngineIds().filter((id) => censusOf(id).groundingWalkScope === "one level");
@@ -171,8 +123,9 @@ describe("the shipped providers that declare a grounding walk scope", () => {
       (_type, index) => declared[index].agentWalkScope !== undefined,
     );
 
+    // No legacy provider declares a grounding walk scope since Snowflake, the last, moved into its package, so the
+    // census states none and none is declared (backlog PP392).
     const stated = legacyEngineIds().filter((id) => censusOf(id).groundingWalkScope !== null);
-    expect(stated.length).toBeGreaterThan(0);
     expect(scoped.sort()).toStrictEqual(stated.sort());
     expect(Object.keys(HELD).sort()).toStrictEqual(
       legacyEngineIds()

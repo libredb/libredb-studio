@@ -228,43 +228,4 @@ export const BUNDLED_CLAIM_REQUESTS = Object.freeze({
     }),
     agent: Object.freeze({ statementLanguage: "sql", catalogReadCommandShaped: false }),
   }),
-  snowflake: Object.freeze({
-    policy: Object.freeze({
-      writeReach: "open",
-      readsFileAccessPosture: false,
-      deniedFileAccessRefusal: null,
-      singleWriterFile: false,
-      readRootsRequired: false,
-      agentCredentialForm: "pair",
-      maskingExemptColumns: null,
-    }),
-    mcp: Object.freeze({
-      exposable: true,
-      statementRead: false,
-      metadataReadChangesState: false,
-      agentCredentialRequired: false,
-    }),
-    connection: Object.freeze({
-      sshTunnel: Object.freeze({
-        offered: false,
-        refusal:
-          "Snowflake does not run through an SSH tunnel: the driver reaches the account's Snowflake hosts over HTTPS, and a tunnel forwards one address. Turn the tunnel off.",
-      }),
-      hostPathFields: Object.freeze([] as const),
-      opensLocalFile: false,
-      serverLevelWithoutDatabase: false,
-      agentCredential: null,
-    }),
-    facets: Object.freeze({
-      agentReadings: Object.freeze([
-        "sessions",
-        "slow-queries",
-        "table-stats",
-        "index-stats",
-        "storage",
-        "health",
-      ] as const),
-    }),
-    agent: Object.freeze({ statementLanguage: null, catalogReadCommandShaped: false }),
-  }),
 }) satisfies Readonly<Record<BundledEngineId, ClaimRequestEntry>>;

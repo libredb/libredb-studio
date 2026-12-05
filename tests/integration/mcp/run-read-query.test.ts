@@ -29,7 +29,6 @@ import { secretForms } from "@/lib/db/utils/server-text";
 import { LibreDBProvider } from "@/lib/db/providers/embedded/libredb";
 import { forgetServerCatalog, installServerCatalog, servedEngineRecord } from "@/lib/db/server-catalog";
 import { DuckDBProvider } from "@/lib/db/providers/sql/duckdb";
-import { SnowflakeProvider } from "@/lib/db/providers/sql/snowflake/index";
 import { READ_ALLOWANCE_PREFIX, RunReadAllowance } from "@/lib/db/read-allowance";
 import type { DatabaseProvider, ReadOnlyStatementBudget } from "@/lib/db/types";
 import { logger } from "@/lib/logger";
@@ -635,38 +634,6 @@ describe("the boundary", () => {
       ]);
     },
   );
-
-  test("a Snowflake connection is listed for inspect_schema, and run_read_query refuses it before connect()", async () => {
-    // A warehouse connection opted in to MCP: listed, so inspect_schema can reach it, while run_read_query refuses it
-    // before any provider is acquired, since Snowflake is not an engine it serves.
-    const warehouse = {
-      id: "warehouse",
-      type: "snowflake",
-      host: "myorg-myaccount",
-      user: "studio_svc",
-      role: "STUDIO_RO",
-      authMethod: "pat",
-      password: "stand-in-token",
-    };
-    writeSeedFile(dir, [warehouse]);
-    const session = await connectClient(serve, { negotiation: "legacy" });
-    try {
-      const listed = (await session.client.callTool({ name: "list_connections", arguments: {} })) as Answered;
-      expect(listed.structuredContent?.connections).toEqual([
-        { id: "seed:warehouse", name: "warehouse", engine: "snowflake", read_tool: null },
-      ]);
-    } finally {
-      await session.close();
-    }
-    const connects = countMethod(SnowflakeProvider.prototype, "connect");
-    try {
-      const result = await direct({ connection_id: "seed:warehouse", sql: "SELECT 1" });
-      expect(result.content).toEqual([{ type: "text", text: notServed("Snowflake") }]);
-      expect(connects.calls).toBe(0);
-    } finally {
-      connects.restore();
-    }
-  });
 
   test("the statement core never calls query()", () => {
     const source = readFileSync(join(import.meta.dir, "../../../src/lib/mcp/tools/run-statement.ts"), "utf8");

@@ -2,7 +2,6 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, spy
 import type { CallContext } from "@libredb/provider-sdk/calls";
 import { connectBudgetFor } from "@/lib/db/connect-budget";
 import { ConnectionError, DatabaseConfigError, ProviderTextWithheldError, TimeoutError } from "@/lib/db/errors";
-import { snowflakeAccountRefusal } from "@/lib/db/providers/sql/snowflake/account-host";
 import { PROVIDER_TEXT_WITHHELD, withheldErrorMessage } from "@/lib/db/operations/provider-text";
 import type { DatabaseProvider, EditorExecutionContext } from "@/lib/db/types";
 import { logger } from "@/lib/logger";
@@ -457,29 +456,8 @@ describe("testConnection", () => {
       expect(steps).toEqual(["tunnel open", "create", "connect", "disconnect", "tunnel close"]);
     });
 
-    test("the deadline names the engine's own budget", async () => {
-      const pending = Promise.withResolvers<void>();
-      built = recording({ connect: () => pending.promise });
-      const snowflake = {
-        ...connection,
-        type: "snowflake",
-        user: "app",
-        authMethod: "pat",
-        role: "STUDIO_RO",
-        warehouse: "STUDIO_WH",
-        password: crypto.randomUUID(),
-      } as DatabaseConnection;
-
-      const caught = await testConnection(snowflake, execution, route, deadlineIn(30, 80_000)).catch(
-        (error: unknown) => error,
-      );
-
-      expect(caught).toBeInstanceOf(ConnectionError);
-      expect((caught as Error).message).toBe(SENTENCE(80));
-      expect((caught as ConnectionError).provider).toBe("snowflake");
-      pending.resolve();
-    });
-
+    // No legacy engine states a connect budget of its own since Snowflake, the last, moved into its package, so the
+    // deadline above names the default one (backlog PP392).
     test("the health read is one host core health call on the bridged session of the provider the test holds, under the test's own deadline", async () => {
       const calls: { session: HealthSession; ctx: CallContext }[] = [];
       const real = hostCore();
@@ -612,31 +590,31 @@ describe("testConnection", () => {
 
   test("a connection its engine's field rules refuse is refused with the rule's sentence before the tunnel opens or anything is built, and its statement was not sent", async () => {
     built = recording();
-    // An IPv4 address is not a Snowflake account, which Snowflake's declared Account check refuses, and the tunnel is
-    // on, so a tunnel dialled before the refusal would show in the steps.
+    // The engine's record is planted with a Host check that refuses an address literal, and the tunnel is on, so a
+    // tunnel dialled before the refusal would show in the steps.
+    const sentence = `An address is not a host here (${crypto.randomUUID()}).`;
+    const engine = servedEngineRecord(connection.type);
+    const checksHost = {
+      ...engine,
+      fieldRules: {
+        connectionFields: ["host"],
+        fieldRules: { host: { check: (value: string) => (/^\d+(\.\d+){3}$/.test(value) ? sentence : undefined) } },
+      },
+    } as typeof engine;
     const refused = {
-      id: "sf",
-      name: "sf",
-      type: "snowflake",
+      ...connection,
       host: "1.2.3.4",
-      user: "analyst",
-      role: "analyst",
-      authMethod: "pat",
-      password: crypto.randomUUID(),
       sshTunnel: { enabled: true, host: "bastion.example.com", port: 22, username: "jump", authMethod: "password" },
-      createdAt: new Date(0),
     } as DatabaseConnection;
     let thrown: unknown;
     try {
-      await testConnection(refused, execution, route);
+      await core.testConnection(refused, checksHost, execution, route, { logged: false });
     } catch (error) {
       thrown = error;
     }
     expect(thrown).toBeInstanceOf(DatabaseConfigError);
-    const sentence = snowflakeAccountRefusal("1.2.3.4");
-    expect(sentence).toBeString();
-    expect((thrown as DatabaseConfigError).message).toBe(sentence as string);
-    expect((thrown as DatabaseConfigError).provider).toBe("snowflake");
+    expect((thrown as DatabaseConfigError).message).toBe(sentence);
+    expect((thrown as DatabaseConfigError).provider).toBe(connection.type);
     expect((thrown as DatabaseConfigError).outcome).toBe("not-sent");
     expect(steps).toEqual([]);
     expect(created).toEqual([]);

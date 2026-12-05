@@ -189,9 +189,9 @@ describe("the accepted forms each engine's refusal names", () => {
   });
 
   test("an engine with no row is refused by name, never answered with another engine's forms", () => {
-    expect(READ_QUERY_FORMS.snowflake).toBeNull();
-    expect(() => readQueryFormsOf(servedEngineRecord("snowflake"))).toThrow(
-      "run_read_query has no read query forms for snowflake",
+    expect(READ_QUERY_FORMS.libredb).toBeNull();
+    expect(() => readQueryFormsOf(servedEngineRecord("libredb"))).toThrow(
+      "run_read_query has no read query forms for libredb",
     );
   });
 });

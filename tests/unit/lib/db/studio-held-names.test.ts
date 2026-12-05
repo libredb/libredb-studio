@@ -41,14 +41,15 @@ function bundledPackageQueryLanguages(): ReadonlySet<string> {
 }
 
 describe("STUDIO_HELD_NAMES", () => {
-  test("Studio's held names are its editor languages, the installed editor's own languages, the formatter languages its declarations state, its explain strategies and its query languages' tab types", () => {
-    const stated = new Set(Object.values(BUNDLED_SQL_TEXT).map((entry) => entry.grammar.formatterLanguage));
+  test("Studio's held names are its editor languages, the installed editor's own languages, the languages its SQL formatter formats, its explain strategies and its query languages' tab types", () => {
     const tabTypes: Readonly<Record<string, string>> = QUERY_LANGUAGE_TAB_TYPES;
 
     expect(STUDIO_HELD_NAMES.monacoLanguages).toEqual(Object.keys(HELD_EDITOR_LANGUAGES));
     expect(sorted(STUDIO_HELD_NAMES.monacoLanguages)).toEqual(sorted(Object.keys(EDITOR_LANGUAGES)));
-    expect(STUDIO_HELD_NAMES.formatterLanguages).toEqual(sorted(stated));
-    expect(STUDIO_HELD_NAMES.formatterLanguages.filter((name) => !supportedDialects.includes(name))).toEqual([]);
+    expect(STUDIO_HELD_NAMES.formatterLanguages).toEqual(sorted(supportedDialects));
+    // Every formatter language a committed declaration states is one of them.
+    const stated = new Set(Object.values(BUNDLED_SQL_TEXT).map((entry) => entry.grammar.formatterLanguage));
+    expect([...stated].filter((name) => !STUDIO_HELD_NAMES.formatterLanguages.includes(name))).toEqual([]);
     expect(STUDIO_HELD_NAMES.explainFormats).toEqual(EXPLAIN_FORMATS);
     expect(EXPLAIN_FORMATS.length).toBeGreaterThan(0);
     expect(EXPLAIN_FORMATS.filter((format) => getExplainStrategy(format)?.format !== format)).toEqual([]);

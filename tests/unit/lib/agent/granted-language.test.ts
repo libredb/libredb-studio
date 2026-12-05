@@ -7,9 +7,8 @@ describe("grantedAgentLanguage", () => {
     expect(grantedAgentLanguage("postgres")).toBe("sql");
   });
 
-  test("an engine whose record grants no statement language has none", () => {
-    expect(grantedAgentLanguage("snowflake")).toBeNull();
-  });
+  // Every legacy record grants a statement language since Snowflake, the last that granted none, moved into its
+  // package (backlog PP392).
 
   test("the installed record is what is read, not Studio's tables", async () => {
     const language = await withCatalog(craftedCatalog({ postgres: { statementLanguage: "libredbkv" } }), () =>

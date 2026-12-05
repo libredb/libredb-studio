@@ -130,7 +130,6 @@ import { renderWithEngineCatalog as render } from "../../helpers/engine-catalog"
 import React from "react";
 
 import { OperationsTab } from "@/components/admin/tabs/OperationsTab";
-import { SNOWFLAKE_MONITORING_LABELS } from "@/lib/db/providers/sql/snowflake/monitoring";
 import { ENGINE_FACETS } from "@/lib/db/engine-facets";
 import { randomUUID } from "node:crypto";
 import { packageEngineCapabilities } from "../../helpers/package-engine-capabilities";
@@ -1952,13 +1951,13 @@ describe("OperationsTab", () => {
   });
 
   // #D48. The default sentence reads as "no session is open right now", which misleads
-  // on an engine whose offered list is something else: Snowflake lists running statements.
+  // on an engine whose offered list is something else, such as one that lists running statements.
   // Both branches are pinned so the fallback cannot quietly become the only path again.
   test("an engine declaring sessionsEmptyState replaces the empty-state copy", async () => {
-    const snowflake = SNOWFLAKE_MONITORING_LABELS.sessionsEmptyState;
+    const declared = `No statement is running (${randomUUID()}).`;
     mockMetadata = {
       capabilities: { supportsMaintenance: true, maintenanceOperations: ["analyze"] },
-      labels: { sessionsEmptyState: snowflake },
+      labels: { sessionsEmptyState: declared },
     };
     monitoringOverride = { data: { activeSessions: [], tables: defaultTables } };
     let renderResult: ReturnType<typeof render>;
@@ -1966,13 +1965,13 @@ describe("OperationsTab", () => {
       renderResult = render(<OperationsTab />);
     });
 
-    expect(renderResult!.getByTestId("operations-sessions-empty").textContent).toBe(snowflake);
+    expect(renderResult!.getByTestId("operations-sessions-empty").textContent).toBe(declared);
   });
 
   test("a refused read outranks the label, because a refusal is not an absence", async () => {
     mockMetadata = {
       capabilities: { supportsMaintenance: true, maintenanceOperations: ["analyze"] },
-      labels: { sessionsEmptyState: SNOWFLAKE_MONITORING_LABELS.sessionsEmptyState },
+      labels: { sessionsEmptyState: `No statement is running (${randomUUID()}).` },
     };
     monitoringOverride = {
       data: { tables: defaultTables, errors: { activeSessions: "permission denied" } },

@@ -77,6 +77,7 @@ COPY packages/provider-redis/package.json ./packages/provider-redis/
 COPY packages/provider-s3/package.json ./packages/provider-s3/
 COPY packages/provider-snmp/package.json ./packages/provider-snmp/
 COPY packages/provider-spark/package.json ./packages/provider-spark/
+COPY packages/provider-snowflake/package.json ./packages/provider-snowflake/
 COPY packages/provider-sparkplug/package.json ./packages/provider-sparkplug/
 COPY packages/provider-sqlite/package.json ./packages/provider-sqlite/
 COPY packages/provider-trino/package.json ./packages/provider-trino/

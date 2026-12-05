@@ -270,17 +270,6 @@ describe("wire-compatibility registry", () => {
     expect(exposable.db2).toBe(true);
   });
 
-  test("snowflake ships as an external engine, offered to MCP, with no read-only promise and no relatives", () => {
-    expect(SHIPPED_DATABASE_TYPES).toContain("snowflake");
-    expect(isExternalDatabaseType("snowflake")).toBe(true);
-    expect(compatibleEnginesFor("snowflake")).toEqual([]);
-    expect(legacyEngineGrants("snowflake").readOnlyEnforced).toBe(false);
-    expect(exposable.snowflake).toBe(true);
-    expect(readsFileAccessPosture.snowflake).toBe(false);
-    expect(CONNECTION_FORM_URI_MODE.snowflake).toBe(false);
-    expect(CONNECTION_STRING_ACCEPTED.snowflake).toBe(false);
-  });
-
   test("duckdb ships as a driver and is a relative of nothing", () => {
     // The negative half is the load-bearing one. DuckDB speaks no wire protocol at all -
     // it is an in-process library reading a file - so no engine can be compatible with

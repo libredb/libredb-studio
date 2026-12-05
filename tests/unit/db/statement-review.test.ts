@@ -41,7 +41,8 @@ describe("the review record of agent and MCP statements", () => {
   });
 
   test("refuses by name, with a deny code of its own, every shipped type the record does not list", () => {
-    expect(unreviewed.length).toBeGreaterThan(0);
+    // Every shipped legacy type is on the record since Snowflake's move, so this walk reads none; the refusal itself is
+    // held on a crafted record by the hand-over route's and the agent tools' tests (backlog PP392).
     for (const type of unreviewed) {
       const error = thrownBy(() => assertStatementsReviewed(type));
       expect(error).toBeInstanceOf(ExecutionProfileError);

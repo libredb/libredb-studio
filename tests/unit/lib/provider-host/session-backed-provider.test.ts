@@ -2354,12 +2354,20 @@ async function overBundledEngines(
 /**
  * The address a bundled engine's connection names, on port 1 of loopback: where its manifest states that its host is
  * an endpoint URL (`connection.hostEndpoint`), that URL of the first scheme it lists, which carries the port, else the
- * bare host and the port.
+ * bare host and the port. Every other field its rules declare required holds a value generated at run time, so the
+ * open check's refusal of a blank required secret is never what answers.
  */
 function loopbackAddress(declared: ProviderManifest["engines"][number]): Record<string, unknown> {
   const endpoint = declared.connection.hostEndpoint;
   const scheme = endpoint?.schemes[0]?.scheme;
-  return scheme === undefined ? { host: "127.0.0.1", port: 1 } : { host: `${scheme}://127.0.0.1:1/` };
+  const required = Object.fromEntries(
+    declared.connection.fieldRules
+      .filter(({ field, required }) => required !== null && field !== "host" && field !== "port")
+      .map(({ field }) => [field, randomUUID()]),
+  );
+  return scheme === undefined
+    ? { ...required, host: "127.0.0.1", port: 1 }
+    : { ...required, host: `${scheme}://127.0.0.1:1/` };
 }
 
 /** Runs `member` and answers whether it reached the package's call `name`, refused not-sent where not. */

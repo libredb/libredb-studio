@@ -247,9 +247,8 @@ describe("useConnectionForm: applyImported fills a new connection", () => {
 
   test.each([
     ["oracle", { serviceName: "ORCLPDB1" }, "serviceName", "ORCLPDB1"],
+    // Warehouse and Schema are no legacy engine's fields since Snowflake's move into its provider package (PP392).
     ["cassandra", { localDataCenter: "dc1" }, "localDataCenter", "dc1"],
-    ["snowflake", { warehouse: "wh" }, "warehouse", "wh"],
-    ["snowflake", { schema: "public" }, "schema", "public"],
   ] as const)("%s takes %p", (type, fields, read, value) => {
     const { result } = renderForm();
     act(() => result.current.setType(type as DatabaseType));

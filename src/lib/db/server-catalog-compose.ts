@@ -264,18 +264,21 @@ function packagePlanOffer(
 /**
  * Whether Studio offers the column profile of a package engine (`POST /api/db/profile`): exactly where `queryLanguage`,
  * its declaration's query language, is SQL, the one language the route writes a package's statements in,
- * `editorStatements`, its execute serving the editor's session, which the route runs its reads on (clause C-118), and
+ * `editorStatements`, its execute serving the editor's session, which the route runs its reads on (clause C-118),
  * `generatorForms`, the SQL generator forms its declaration states, is null, so the route writes its names with
  * Studio's own forms: a stated forms object always names a quote function of the package's, which Studio does not run
- * for a package (`sqlFormsOf` in ./query-generators refuses it). The conditions are declared data, read with no
- * function table; an engine that misses one of them has stated the reason itself, so nothing is logged.
+ * for a package (`sqlFormsOf` in ./query-generators refuses it), and `withholds`, its declaration's
+ * `editor.withholdsColumnProfile`, is absent, so an engine whose profile's full-column scans cost what a click should
+ * not keeps the profile off its tables. The conditions are declared data, read with no function table; an engine that
+ * misses one of them has stated the reason itself, so nothing is logged.
  */
 function packageProfileOffer(
   queryLanguage: string,
   editorStatements: boolean,
   generatorForms: EngineDeclaration["sqlGenerators"],
+  withholds: EngineDeclaration["editor"]["withholdsColumnProfile"],
 ): boolean {
-  return queryLanguage === "sql" && editorStatements && generatorForms === null;
+  return queryLanguage === "sql" && editorStatements && generatorForms === null && withholds === undefined;
 }
 
 /**
@@ -1010,6 +1013,7 @@ export function composeServerCatalog(
             engine.editor.language.queryLanguage,
             executeServesEditor(pkg.manifest.calls),
             engine.sqlGenerators,
+            engine.editor.withholdsColumnProfile,
           ),
           hostFilesGranted(engine.connection.hostPathFields, grants.hostPathFields, row),
           database.offered,

@@ -1303,10 +1303,7 @@ describe("the editor call's open wait", () => {
       );
       return aborted as boolean;
     };
-    const budgets: readonly (readonly [DatabaseType, number])[] = [
-      ["postgres", 70_000],
-      ["snowflake", 80_000],
-    ];
+    const budgets: readonly (readonly [DatabaseType, number])[] = [["postgres", 70_000]];
 
     const seen = await Promise.all(
       budgets.map(async ([type, budget]) => [await abortedAt(type, budget - 1_000), await abortedAt(type, budget + 1)]),
@@ -1362,23 +1359,18 @@ describe("the editor call's open wait", () => {
   });
 
   test("an open past its allowance answers StudioTimeoutRefusal naming the engine's budget, not-sent", async () => {
-    const [snowflake, postgres] = await Promise.all(
-      (
-        [
-          ["snowflake", 80_000],
-          ["postgres", 70_000],
-        ] as const
-      ).map(([type, budget]) =>
-        openWithinCall(new AbortController().signal, type, openUntilWaitEnds([]), allowancePassed(budget)).catch(
-          (error: unknown) => error,
-        ),
-      ),
-    );
+    // No legacy engine states a connect budget of its own since Snowflake's move, so the default one is what is named
+    // (backlog PP392).
+    const postgres = await openWithinCall(
+      new AbortController().signal,
+      "postgres",
+      openUntilWaitEnds([]),
+      allowancePassed(70_000),
+    ).catch((error: unknown) => error);
 
-    expect(snowflake).toBeInstanceOf(StudioTimeoutRefusal);
-    expect((snowflake as Error).message).toBe(OPEN_SENTENCE(80));
+    expect(postgres).toBeInstanceOf(StudioTimeoutRefusal);
     expect((postgres as Error).message).toBe(OPEN_SENTENCE(70));
-    for (const caught of [snowflake, postgres]) {
+    for (const caught of [postgres]) {
       expect(errorOutcome(caught)).toBe("not-sent");
       expect(databaseErrorBody(caught)?.body).toMatchObject({
         code: "TIMEOUT_ERROR",

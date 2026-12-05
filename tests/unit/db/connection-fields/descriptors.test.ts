@@ -220,7 +220,33 @@ describe("the connection form layout", () => {
   });
 
   test("draws a field the engine shows under a condition at its own place, outside the login row", () => {
-    expect(bodyOf("snowflake")).toEqual([
+    // A sign-in select whose key pair, its declared absent value, shows the key and its passphrase, and whose access
+    // token shows the password box.
+    const signin = spec(
+      [
+        "host",
+        "user",
+        "authMethod",
+        "privateKey",
+        "privateKeyPassphrase",
+        "password",
+        "warehouse",
+        "database",
+        "schema",
+        "role",
+      ],
+      {
+        fieldShownWhen: {
+          privateKey: { field: "authMethod", equals: "keypair" },
+          privateKeyPassphrase: { field: "authMethod", equals: "keypair" },
+          password: { field: "authMethod", equals: "pat" },
+        },
+        fieldDefaults: { authMethod: "keypair" },
+      },
+    );
+    const body = (values: Partial<Record<ConnectionField, string>> = {}) =>
+      connectionFormLayout(signin, values).body.map(word);
+    expect(body()).toEqual([
       "address",
       "login(user)",
       "authMethod",
@@ -231,7 +257,7 @@ describe("the connection form layout", () => {
       "schema",
       "role",
     ]);
-    expect(bodyOf("snowflake", { authMethod: "pat" })).toEqual([
+    expect(body({ authMethod: "pat" })).toEqual([
       "address",
       "login(user)",
       "authMethod",

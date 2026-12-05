@@ -3966,6 +3966,10 @@
         },
         "schemaRefresh": {
           "$ref": "#/$defs/schemaRefreshPattern"
+        },
+        "withholdsColumnProfile": {
+          "description": "Present where the engine withholds Studio's column profile from its SQL tables, because a profile's full-column scans cost what a click should not; absent where its query language's rule decides.",
+          "const": true
         }
       },
       "required": ["commitKeyword", "consentDeadline", "fenceAliases", "explainFormat", "dialect", "language"],
@@ -5504,7 +5508,7 @@
       "additionalProperties": false
     },
     "formatterLanguage": {
-      "description": "The sql-formatter language the editor's Format uses for the engine: a lower-case letter, then up to 31 lower-case letters or digits; Studio admits only a formatter language its own engines state. postgresql where the engine declares none, the language every engine formatted with before an engine declared one.",
+      "description": "The sql-formatter language the editor's Format uses for the engine: a lower-case letter, then up to 31 lower-case letters or digits; Studio admits only a formatter language its SQL formatter formats. postgresql where the engine declares none, the language every engine formatted with before an engine declared one.",
       "type": "string",
       "pattern": "^[a-z][a-z0-9]{0,31}$"
     },
