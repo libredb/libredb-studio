@@ -21,6 +21,7 @@ import {
   mapOIDCClaimRoles,
   readRoleClaimValues,
   getPublicOrigin,
+  readOidcPublicOrigin,
 } from "@/lib/oidc";
 import { isEmailDomainAllowed, oidcUsername } from "@/lib/oidc-identity";
 import { logger } from "@/lib/logger";
@@ -66,10 +67,11 @@ function auditFailure(reason: AuditReason, ip: string, user = "anonymous"): void
 }
 
 export async function GET(request: Request) {
-  const origin = getPublicOrigin(request);
+  let origin: string | undefined;
   const ip = clientAddress(request);
 
   try {
+    origin = readOidcPublicOrigin() ?? getPublicOrigin(request);
     const cookieStore = await cookies();
     const stateScope = await studioCookie(OIDC_STATE_COOKIE, getBasePath() || "/");
     const stateCookie = cookieStore.get(stateScope.name)?.value;
@@ -262,6 +264,6 @@ export async function GET(request: Request) {
     // configured but the server's auth secret isn't" with one type check.
     const errorCode = error instanceof AuthConfigError ? "oidc_config" : "oidc_failed";
     auditFailure(errorCode, ip);
-    return NextResponse.redirect(`${origin}${withBasePath("/login")}?error=${errorCode}`);
+    return NextResponse.redirect(`${origin ?? getPublicOrigin(request)}${withBasePath("/login")}?error=${errorCode}`);
   }
 }

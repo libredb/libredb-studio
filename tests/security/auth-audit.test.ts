@@ -52,6 +52,7 @@ mock.module("@/lib/oidc", () => ({
   mapOIDCClaimRoles: mock(() => ({ roles: [], overflow: false })),
   resetDiscoveryCache: mock(() => {}),
   buildLogoutUrl: mock(async () => null as string | null),
+  readOidcPublicOrigin: () => undefined,
   getPublicOrigin: mock((req: Request) => new URL(req.url).origin),
 }));
 
