@@ -119,7 +119,7 @@ RUN set -eux; \
 # keeps is the package this image loads. The DuckDB driver no longer takes part:
 # it ships inside its provider package, whose musl pair the bundled-providers
 # stage keeps by name.
-FROM node:26.13.1-alpine3.23 AS builder
+FROM node:26.14.0-alpine3.23 AS builder
 WORKDIR /usr/src/app
 # bash for scripts/lib/prune-standalone-payload.sh below: it is the deny-list the
 # release artifacts share, and it is a bash script (arrays), not a POSIX one.
@@ -224,7 +224,7 @@ RUN set -eux; \
 # Production image.
 # alpine3.23: musl must match the stage where the native payload was selected
 # (see builder).
-FROM node:26.13.1-alpine3.23 AS runner
+FROM node:26.14.0-alpine3.23 AS runner
 WORKDIR /app
 
 ENV NODE_ENV=production
