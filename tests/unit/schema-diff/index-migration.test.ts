@@ -15,14 +15,14 @@ function table(columns: string[], indexColumns: string[], unique = false): Detai
 }
 
 describe("schema comparison through index migration", () => {
-  for (const dialect of ["duckdb"] as const) {
+  for (const dialect of ["postgres"] as const) {
   }
 
   test("a composite index's column order is a schema change and the index is recreated in the target order", () => {
     const diff = diffSchemas([table(["a", "b"], ["a", "b"])], [table(["a", "b"], ["b", "a"])]);
     expect(diff.hasChanges).toBe(true);
     expect(diff.tables[0].indexes[0].action).toBe("modified");
-    expect(generateMigrationSQL(diff, "duckdb")).toContain('CREATE INDEX "idx_items" ON "items" ("b", "a");');
+    expect(generateMigrationSQL(diff, "postgres")).toContain('CREATE INDEX "idx_items" ON "items" ("b", "a");');
   });
 
   test("commas in column names cannot hide a changed index", () => {
@@ -31,7 +31,7 @@ describe("schema comparison through index migration", () => {
       [table(["a,b", "c", "a", "b,c"], ["a", "b,c"])],
     );
     expect(diff.hasChanges).toBe(true);
-    expect(generateMigrationSQL(diff, "duckdb")).toContain('CREATE INDEX "idx_items" ON "items" ("a", "b,c");');
+    expect(generateMigrationSQL(diff, "postgres")).toContain('CREATE INDEX "idx_items" ON "items" ("a", "b,c");');
   });
 
   // No legacy dialect declines index DDL since Snowflake, the last, moved into its provider package (backlog PP392).

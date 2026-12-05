@@ -43,14 +43,22 @@ afterAll(forgetHostCore);
 const PLANTED_NONE = "acmemaintnone";
 
 // The routes read an engine's maintenance list off its installed record, before the factory, so this file installs a
-// catalog of its own: Studio's, with the planted engine above admitted and the stand-in's record offering the
-// synthetic declaration's `compact`, `defragment` and `disarm`.
+// catalog of its own: Studio's, with the planted engine above admitted, the stand-in's record offering the synthetic
+// declaration's `compact`, `defragment` and `disarm`, and LibreDB's record offering `analyze`.
 beforeAll(() =>
   installServerCatalog(
     withEngineRecord(
-      composeServerCatalog([admittedFor("acme-maint-none", admittedManifest(PLANTED_NONE))], [], STUDIO_GRANT_REGISTER),
-      STAND_IN_TYPE,
-      (engine) => ({ ...engine, maintenance: Object.freeze(["compact", "defragment", "disarm"] as const) }),
+      withEngineRecord(
+        composeServerCatalog(
+          [admittedFor("acme-maint-none", admittedManifest(PLANTED_NONE))],
+          [],
+          STUDIO_GRANT_REGISTER,
+        ),
+        STAND_IN_TYPE,
+        (engine) => ({ ...engine, maintenance: Object.freeze(["compact", "defragment", "disarm"] as const) }),
+      ),
+      "libredb",
+      (engine) => ({ ...engine, maintenance: Object.freeze(["analyze"] as const) }),
     ),
   ),
 );
@@ -195,7 +203,7 @@ const { POST } = await import("@/app/api/db/maintenance/preview/route");
 /**
  * A connection on the stand-in type, whose record this file installs with the synthetic declaration's `compact`,
  * `defragment` and `disarm` as its maintenance list: the route reads that list before the factory. Its `analyze` is
- * offered by DuckDB's row, and the test that posts it says so.
+ * offered by LibreDB's installed record, and the test that posts it says so.
  */
 const validConnection = {
   id: "test-1",
@@ -422,8 +430,8 @@ describe("POST /api/db/maintenance/preview", () => {
 
   test.each<[string, string, string]>([
     ["a typed-target operation", "disarm", STAND_IN_TYPE],
-    // The installed record offers no analyze, so this one posts a connection whose row does.
-    ["an operation with no confirmation", "analyze", "duckdb"],
+    // The installed record offers no analyze, so this one posts a connection whose installed record does.
+    ["an operation with no confirmation", "analyze", "libredb"],
   ])("%s whose spec declares no preview answers 400", async (_label, type, engine) => {
     const res = await preview({ type, target: "orders", connection: { ...validConnection, type: engine } });
 

@@ -1174,65 +1174,65 @@ describe("the committed declarations", () => {
       "mcp",
       "safeguards",
     ]);
-    const duckdb = declared("duckdb");
-    expect(authored("duckdb")).toEqual({
-      id: "duckdb",
-      displayName: duckdb.displayName,
-      location: duckdb.location,
+    const subject = declared("postgres");
+    expect(authored("postgres")).toEqual({
+      id: "postgres",
+      displayName: subject.displayName,
+      location: subject.location,
       connection: {
-        fields: duckdb.connection.fields,
-        declaredFields: duckdb.connection.declaredFields,
-        defaults: duckdb.connection.defaults,
-        seedOnly: duckdb.connection.seedOnly,
-        refused: duckdb.connection.refused,
-        connectionString: duckdb.connection.connectionString,
-        tls: duckdb.connection.tls,
-        readsTrustMaterial: duckdb.connection.readsTrustMaterial,
-        sshTunnel: duckdb.connection.sshTunnel,
-        hostPathFields: duckdb.connection.hostPathFields,
-        opensLocalFile: duckdb.connection.opensLocalFile,
-        serverLevelWithoutDatabase: duckdb.connection.serverLevelWithoutDatabase,
-        agentCredential: duckdb.connection.agentCredential,
-        dialog: duckdb.connection.dialog,
-        hostUriSchemes: duckdb.connection.hostUriSchemes,
-        credentialWarnings: duckdb.connection.credentialWarnings,
-        fieldRules: duckdb.connection.fieldRules,
-        hostHint: duckdb.connection.hostHint,
-        hostIdentity: duckdb.connection.hostIdentity,
-        import: duckdb.connection.import,
-        connectBudgetMs: duckdb.connection.connectBudgetMs,
+        fields: subject.connection.fields,
+        declaredFields: subject.connection.declaredFields,
+        defaults: subject.connection.defaults,
+        seedOnly: subject.connection.seedOnly,
+        refused: subject.connection.refused,
+        connectionString: subject.connection.connectionString,
+        tls: subject.connection.tls,
+        readsTrustMaterial: subject.connection.readsTrustMaterial,
+        sshTunnel: subject.connection.sshTunnel,
+        hostPathFields: subject.connection.hostPathFields,
+        opensLocalFile: subject.connection.opensLocalFile,
+        serverLevelWithoutDatabase: subject.connection.serverLevelWithoutDatabase,
+        agentCredential: subject.connection.agentCredential,
+        dialog: subject.connection.dialog,
+        hostUriSchemes: subject.connection.hostUriSchemes,
+        credentialWarnings: subject.connection.credentialWarnings,
+        fieldRules: subject.connection.fieldRules,
+        hostHint: subject.connection.hostHint,
+        hostIdentity: subject.connection.hostIdentity,
+        import: subject.connection.import,
+        connectBudgetMs: subject.connection.connectBudgetMs,
       },
-      facets: duckdb.facets,
-      agent: duckdb.agent,
-      statementLanguageData: duckdb.statementLanguageData,
+      facets: subject.facets,
+      agent: subject.agent,
+      statementLanguageData: subject.statementLanguageData,
       editor: {
-        commitKeyword: duckdb.editor.commitKeyword,
-        consentDeadline: duckdb.editor.consentDeadline,
-        fenceAliases: duckdb.editor.fenceAliases,
-        dialect: duckdb.editor.dialect,
-        language: duckdb.editor.language,
+        commitKeyword: subject.editor.commitKeyword,
+        consentDeadline: subject.editor.consentDeadline,
+        fenceAliases: subject.editor.fenceAliases,
+        dialect: subject.editor.dialect,
+        language: subject.editor.language,
       },
       sqlText: {
-        readsSqlText: duckdb.sqlText.readsSqlText,
-        grammar: duckdb.sqlText.grammar,
-        redaction: duckdb.sqlText.redaction,
-        updateTarget: duckdb.sqlText.updateTarget,
-        completion: duckdb.sqlText.completion,
+        readsSqlText: subject.sqlText.readsSqlText,
+        grammar: subject.sqlText.grammar,
+        redaction: subject.sqlText.redaction,
+        updateTarget: subject.sqlText.updateTarget,
+        completion: subject.sqlText.completion,
       },
-      sqlWriting: duckdb.sqlWriting,
-      migrationDdl: duckdb.migrationDdl,
-      sqlGenerators: duckdb.sqlGenerators,
+      sqlWriting: subject.sqlWriting,
+      migrationDdl: subject.migrationDdl,
+      sqlGenerators: subject.sqlGenerators,
       policy: {
-        writeReach: duckdb.policy.writeReach,
-        readsFileAccessPosture: duckdb.policy.readsFileAccessPosture,
-        deniedFileAccessRefusal: duckdb.policy.deniedFileAccessRefusal,
-        singleWriterFile: duckdb.policy.singleWriterFile,
-        readRootsRequired: duckdb.policy.readRootsRequired,
-        agentCredentialForm: duckdb.policy.agentCredentialForm,
-        maskingExemptColumns: duckdb.policy.maskingExemptColumns,
+        writeReach: subject.policy.writeReach,
+        readsFileAccessPosture: subject.policy.readsFileAccessPosture,
+        deniedFileAccessRefusal: subject.policy.deniedFileAccessRefusal,
+        singleWriterFile: subject.policy.singleWriterFile,
+        readRootsRequired: subject.policy.readRootsRequired,
+        agentCredentialForm: subject.policy.agentCredentialForm,
+        maskingExemptColumns: subject.policy.maskingExemptColumns,
       },
-      mcp: duckdb.mcp,
-      safeguards: duckdb.safeguards,
+      mcp: subject.mcp,
+      safeguards: subject.safeguards,
     });
     // The policy and MCP segments are claims an engine requests, authored with the safeguards, the evidence its write
     // reach request summarizes; every gate reads Studio's grant of each claim, never the request.
@@ -1244,7 +1244,7 @@ describe("the committed declarations", () => {
     expect(authoredMembersOf(credentialed, `${PLANTED}.json`).mcp.agentCredentialRequired).toBe(true);
     // The connection claims are requests an engine states in its declaration: every connection gate reads Studio's
     // grant of each, never the request.
-    expect(declared("duckdb").connection.sshTunnel.offered).toBe(false);
+    expect(declared("libredb").connection.sshTunnel.offered).toBe(false);
     expect(authored("postgres").connection.sshTunnel).toEqual({ offered: true });
     expect(authored("postgres").connection.serverLevelWithoutDatabase).toBe(true);
     expect(plantedAuthored().connection.opensLocalFile).toBe(true);
@@ -1519,19 +1519,19 @@ describe("the committed declarations", () => {
   });
 
   test("a committed declaration lacking an authored member, or naming another id than its file, is refused by name", () => {
-    const committed = declared("duckdb");
+    const committed = declared("postgres");
     const without = (value: object, member: string) =>
       Object.fromEntries(Object.entries(value).filter(([key]) => key !== member));
     const withoutLocation = without(committed, "location");
 
-    expect(() => authoredMembersOf({ ...committed, id: undefined }, "duckdb.json")).toThrow(
-      "duckdb.json lacks its authored member id",
+    expect(() => authoredMembersOf({ ...committed, id: undefined }, "postgres.json")).toThrow(
+      "postgres.json lacks its authored member id",
     );
-    expect(() => authoredMembersOf(withoutLocation, "duckdb.json")).toThrow(
-      "duckdb.json lacks its authored member location",
+    expect(() => authoredMembersOf(withoutLocation, "postgres.json")).toThrow(
+      "postgres.json lacks its authored member location",
     );
-    expect(() => authoredMembersOf(without(committed, "displayName"), "duckdb.json")).toThrow(
-      "duckdb.json lacks its authored member displayName",
+    expect(() => authoredMembersOf(without(committed, "displayName"), "postgres.json")).toThrow(
+      "postgres.json lacks its authored member displayName",
     );
     for (const member of [
       "fields",
@@ -1550,73 +1550,73 @@ describe("the committed declarations", () => {
       "connectBudgetMs",
     ] as const) {
       expect(() =>
-        authoredMembersOf({ ...committed, connection: without(committed.connection, member) }, "duckdb.json"),
-      ).toThrow(`duckdb.json lacks its authored member connection.${member}`);
+        authoredMembersOf({ ...committed, connection: without(committed.connection, member) }, "postgres.json"),
+      ).toThrow(`postgres.json lacks its authored member connection.${member}`);
     }
     for (const member of ["accepted", "dialogOffersUri", "scheme", "urlTls", "paste", "seedCheck"] as const) {
       const connectionString = without(committed.connection.connectionString, member);
       expect(() =>
-        authoredMembersOf({ ...committed, connection: { ...committed.connection, connectionString } }, "duckdb.json"),
-      ).toThrow(`duckdb.json lacks its authored member connection.connectionString.${member}`);
+        authoredMembersOf({ ...committed, connection: { ...committed.connection, connectionString } }, "postgres.json"),
+      ).toThrow(`postgres.json lacks its authored member connection.connectionString.${member}`);
     }
     expect(() =>
       authoredMembersOf(
         { ...committed, connection: { ...committed.connection, connectionString: null } },
-        "duckdb.json",
+        "postgres.json",
       ),
-    ).toThrow("duckdb.json lacks its authored member connection.connectionString.accepted");
+    ).toThrow("postgres.json lacks its authored member connection.connectionString.accepted");
     for (const member of ["commitKeyword", "consentDeadline", "fenceAliases", "dialect", "language"] as const) {
       expect(() =>
-        authoredMembersOf({ ...committed, editor: without(committed.editor, member) }, "duckdb.json"),
-      ).toThrow(`duckdb.json lacks its authored member editor.${member}`);
+        authoredMembersOf({ ...committed, editor: without(committed.editor, member) }, "postgres.json"),
+      ).toThrow(`postgres.json lacks its authored member editor.${member}`);
     }
     for (const member of ["monitoring", "maintenance", "maintenanceSpecs", "agentReadings"] as const) {
       expect(() =>
-        authoredMembersOf({ ...committed, facets: without(committed.facets, member) }, "duckdb.json"),
-      ).toThrow(`duckdb.json lacks its authored member facets.${member}`);
+        authoredMembersOf({ ...committed, facets: without(committed.facets, member) }, "postgres.json"),
+      ).toThrow(`postgres.json lacks its authored member facets.${member}`);
     }
     expect(() =>
-      authoredMembersOf({ ...committed, agent: without(committed.agent, "statementLanguage") }, "duckdb.json"),
-    ).toThrow("duckdb.json lacks its authored member agent.statementLanguage");
+      authoredMembersOf({ ...committed, agent: without(committed.agent, "statementLanguage") }, "postgres.json"),
+    ).toThrow("postgres.json lacks its authored member agent.statementLanguage");
     // A statement language is authored as stated; no legacy engine speaks none since Snowflake's move (backlog PP392).
-    expect(authoredMembersOf(committed, "duckdb.json").agent.statementLanguage).toBe("sql");
-    expect(() => authoredMembersOf(without(committed, "statementLanguageData"), "duckdb.json")).toThrow(
-      "duckdb.json lacks its authored member statementLanguageData",
+    expect(authoredMembersOf(committed, "postgres.json").agent.statementLanguage).toBe("sql");
+    expect(() => authoredMembersOf(without(committed, "statementLanguageData"), "postgres.json")).toThrow(
+      "postgres.json lacks its authored member statementLanguageData",
     );
     // Statement language data stated as null is stated: an engine that speaks SQL or no language authors null.
-    expect(authoredMembersOf(committed, "duckdb.json").statementLanguageData).toBeNull();
-    expect(() => authoredMembersOf(without(committed, "editor"), "duckdb.json")).toThrow(
-      "duckdb.json lacks its authored member editor.commitKeyword",
+    expect(authoredMembersOf(committed, "postgres.json").statementLanguageData).toBeNull();
+    expect(() => authoredMembersOf(without(committed, "editor"), "postgres.json")).toThrow(
+      "postgres.json lacks its authored member editor.commitKeyword",
     );
     for (const member of ["readsSqlText", "grammar", "redaction", "updateTarget", "completion"] as const) {
       expect(() =>
-        authoredMembersOf({ ...committed, sqlText: without(committed.sqlText, member) }, "duckdb.json"),
-      ).toThrow(`duckdb.json lacks its authored member sqlText.${member}`);
+        authoredMembersOf({ ...committed, sqlText: without(committed.sqlText, member) }, "postgres.json"),
+      ).toThrow(`postgres.json lacks its authored member sqlText.${member}`);
     }
-    expect(() => authoredMembersOf(without(committed, "sqlWriting"), "duckdb.json")).toThrow(
-      "duckdb.json lacks its authored member sqlWriting",
+    expect(() => authoredMembersOf(without(committed, "sqlWriting"), "postgres.json")).toThrow(
+      "postgres.json lacks its authored member sqlWriting",
     );
-    expect(() => authoredMembersOf(without(committed, "migrationDdl"), "duckdb.json")).toThrow(
-      "duckdb.json lacks its authored member migrationDdl",
+    expect(() => authoredMembersOf(without(committed, "migrationDdl"), "postgres.json")).toThrow(
+      "postgres.json lacks its authored member migrationDdl",
     );
     expect(() => authoredMembersOf(without(declared("postgres"), "migrationDdl"), "postgres.json")).toThrow(
       "postgres.json lacks its authored member migrationDdl",
     );
-    expect(() => authoredMembersOf(without(committed, "sqlGenerators"), "duckdb.json")).toThrow(
-      "duckdb.json lacks its authored member sqlGenerators",
+    expect(() => authoredMembersOf(without(committed, "sqlGenerators"), "postgres.json")).toThrow(
+      "postgres.json lacks its authored member sqlGenerators",
     );
     for (const member of ["policy", "mcp", "safeguards"] as const) {
-      expect(() => authoredMembersOf(without(committed, member), "duckdb.json")).toThrow(
-        `duckdb.json lacks its authored member ${member}`,
+      expect(() => authoredMembersOf(without(committed, member), "postgres.json")).toThrow(
+        `postgres.json lacks its authored member ${member}`,
       );
     }
     // A segment stated as null is stated: an engine that writes the shared forms authors null.
     expect(authoredMembersOf(declared("postgres"), "postgres.json").sqlGenerators).toBeNull();
     for (const value of [null, [], "spark", { ...committed, connection: null }]) {
-      expect(() => authoredMembersOf(value, "duckdb.json")).toThrow("duckdb.json lacks its authored member");
+      expect(() => authoredMembersOf(value, "postgres.json")).toThrow("postgres.json lacks its authored member");
     }
     expect(() => authoredMembersOf(committed, "libredb.json")).toThrow(
-      'libredb.json names the engine id "duckdb", not its file name',
+      'libredb.json names the engine id "postgres", not its file name',
     );
   });
 
@@ -1806,13 +1806,13 @@ describe("the committed declarations", () => {
       expect(run("--check", "--out", out).exitCode).toBe(0);
 
       writeFileSync(path.join(out, "postgres.json"), "{}\n");
-      rmSync(path.join(out, "duckdb.json"));
+      rmSync(path.join(out, "libredb.json"));
       writeFileSync(path.join(out, "acmedb.json"), "{}\n");
       const stale = run("--check", "--out", out);
       expect(stale.exitCode).toBe(1);
       const report = stale.stderr.toString();
       expect(report).toContain("postgres.json differs");
-      expect(report).toContain("duckdb.json is missing");
+      expect(report).toContain("libredb.json is missing");
       expect(report).toContain("acmedb.json declares no shipped type-id");
       expect(report).toContain("bun run engines:generate");
 
@@ -2554,7 +2554,8 @@ describe("the census", () => {
     // Every legacy dialect states an estimate since Db2's, which stated none, moved into its provider package.
     expect(dialects.some((dialect) => dialect.catalogRead?.commandShaped === false)).toBe(true);
     expect(dialects.some((dialect) => dialect.catalogCapture !== null)).toBe(true);
-    expect(dialects.some((dialect) => dialect.catalogCapture === null)).toBe(true);
+    // Every legacy dialect states a capture since DuckDB's, which stated none, moved into its provider package (backlog
+    // PP398).
   });
 
   test("every engine's server facet, through runServerPack, is its family's with exactly the derivations its declaration names", () => {
@@ -3369,11 +3370,11 @@ describe("the census", () => {
     const ambient = process.env[AMBIENT_VARIABLE];
     process.env[AMBIENT_VARIABLE] = AMBIENT_VALUE;
     try {
-      // Vacuity: the variable changes what this process builds: DuckDB's provider is refused here.
-      await expect(createDatabaseProvider(censusConnection("duckdb"))).rejects.toThrow();
+      // Vacuity: the variable changes what this process builds: LibreDB's provider is refused here.
+      await expect(createDatabaseProvider(censusConnection("libredb"))).rejects.toThrow();
       const census = await readCensusCapabilities();
 
-      expect(census.duckdb).toEqual(CAPABILITIES.duckdb);
+      expect(census.libredb).toEqual(CAPABILITIES.libredb);
       expect(census).toEqual(CAPABILITIES);
     } finally {
       if (ambient === undefined) delete process.env[AMBIENT_VARIABLE];
@@ -3530,11 +3531,12 @@ describe("the census", () => {
     expect(differing((type, d) => sameValue(d.sqlText.redaction, declaredRedaction(statementRedaction(type))))).toEqual(
       [],
     );
-    // Vacuity: both kinds a legacy declaration states, and more than one name quote, are declared. A command reader is
-    // a provider package's alone, since no legacy engine reads its statements as commands.
+    // Vacuity: both kinds a legacy declaration states are declared. A command reader is a provider package's alone,
+    // since no legacy engine reads its statements as commands, and one name quote is left among the legacy
+    // declarations since DuckDB's, which stated none, moved into its provider package (backlog PP398).
     const redactions = SHIPPED_DATABASE_TYPES.map((type) => declared(type).sqlText.redaction);
     expect(new Set(redactions.map(({ kind }) => kind)).size).toBe(2);
-    expect(new Set(redactions.flatMap((r) => (r.kind === "sql" ? [r.nameQuote] : []))).size).toBeGreaterThan(1);
+    expect(new Set(redactions.flatMap((r) => (r.kind === "sql" ? [r.nameQuote] : []))).size).toBe(1);
   });
 
   test("each declaration's SQL text claims are its legacy row's: readsSqlText, the exempt forms, the redaction and the grammar's SHA-256", () => {
@@ -3565,13 +3567,14 @@ describe("the census", () => {
         );
       }),
     ).toEqual([]);
-    // Vacuity: each list is stated other than empty on some engine, but the extra set operators, which no shipped
-    // declaration states since Oracle's MINUS moved into its provider package (a planted engine states one in
-    // tests/unit/sql/update-target.test.ts); the census holds them empty, so it fails once a declaration states one. No
-    // legacy engine states a dash comment that needs a separator since MySQL's move into its provider package, whose
-    // manifest states it.
+    // No shipped declaration states an extra query opener since DuckDB's PIVOT, UNPIVOT, UNNEST, SUMMARIZE, DESCRIBE and
+    // SHOW moved into its provider package, whose manifest states them; the census holds them empty, so it fails once a
+    // declaration states one. No shipped declaration states an extra set operator since Oracle's MINUS moved into its provider package (a
+    // planted engine states one in tests/unit/sql/update-target.test.ts); the census holds them empty, so it fails once a
+    // declaration states one. No legacy engine states a dash comment that needs a separator since MySQL's move into its
+    // provider package, whose manifest states it.
     const targets = SHIPPED_DATABASE_TYPES.map((type) => declared(type).sqlText.updateTarget);
-    expect(targets.some((target) => target.extraQueryOpeners.length > 1)).toBe(true);
+    expect(targets.filter((target) => target.extraQueryOpeners.length > 0)).toEqual([]);
     expect(targets.filter((target) => target.extraSetOperators.length > 0)).toEqual([]);
   });
 
@@ -4028,14 +4031,16 @@ describe("the census", () => {
           : stated !== null && stated.begin === wrapper.begin && stated.commit === wrapper.commit;
       }),
     ).toEqual([]);
-    // Vacuity: some engine refuses and some writes, a written engine has no wrapper, and a written engine lists more than
-    // one reason, so their order is read. One wrapper spelling is left among the bundled engines since SQL Server, the
+    // Vacuity: some engine refuses and some writes, and a written engine has no wrapper. No written declaration lists
+    // more than one reason since DuckDB's move into its provider package, so the census holds one reason at most and
+    // fails once a declaration lists more. One wrapper spelling is left among the bundled engines since SQL Server, the
     // engine that wrote another, moved into its provider package; each wrapper is held to its row above.
     const segments = SHIPPED_DATABASE_TYPES.map((type) => declared(type).migrationDdl);
     const written = segments.filter((ddl) => ddl.tableDdl === "written");
     expect(segments.some((ddl) => ddl.tableDdl === "refused")).toBe(true);
-    // No legacy engine writes table DDL with no wrapper since Db2's move into its provider package.
-    expect(written.some((ddl) => ddl.reasons.length > 1)).toBe(true);
+    // No legacy engine writes table DDL with no wrapper since Db2's move into its provider package, and no written
+    // declaration lists more than one reason since DuckDB's.
+    expect(written.filter((ddl) => ddl.reasons.length > 1)).toEqual([]);
   });
 
   test("migrationDdl.createTable states the row's create table form", () => {
@@ -4081,7 +4086,8 @@ describe("the census", () => {
     const names = SHIPPED_DATABASE_TYPES.flatMap((type) => migrationDdlNames(declared(type)));
     expect(names.length).toBeGreaterThan(0);
     expect(names.filter(([path, name]) => sharedAt(path, name)).length).toBeGreaterThan(0);
-    expect(names.filter(([path, name]) => slots[name]?.path === path).length).toBeGreaterThan(0);
+    // No legacy declaration names a slot's own function since DuckDB's move into its provider package (backlog PP398).
+    expect(names.filter(([path, name]) => slots[name]?.path === path)).toEqual([]);
   });
 
   test("every function a migration DDL row holds is named at its slot by its engine's declaration, and no slot the row leaves empty is named", () => {

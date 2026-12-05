@@ -1,5 +1,5 @@
 /**
- * inspect_schema (#246), on the fake legacy provider, and real DuckDB and LibreDB files: the structured page behind the
+ * inspect_schema (#246), on the fake legacy provider, and real LibreDB files: the structured page behind the
  * untrusted-content notice, the 50-column and 25-index caps counted rather than faked, the page
  * fitted to 32 KiB at a table boundary, the container resolved through every level an engine
  * declares, and the decision recorded before anything is acquired.
@@ -28,7 +28,6 @@ import type { CallContext, TreeRequest } from "@libredb/provider-sdk/calls";
 import { getServerAuditBuffer } from "@/lib/audit";
 import type { Container, DatabaseProvider } from "@/lib/db/types";
 import { LibreDBProvider } from "@/lib/db/providers/embedded/libredb";
-import { DuckDBProvider } from "@/lib/db/providers/sql/duckdb";
 import { logger } from "@/lib/logger";
 import { MCP_CONNECTION_UNAVAILABLE_TEXT } from "@/lib/mcp/availability";
 import { McpConnectionContext } from "@/lib/mcp/context";
@@ -51,7 +50,6 @@ import { forgetHostCore, HostCoreBootOrderError, hostCore, installHostCore } fro
 import {
   APP_VERSION,
   countMethod,
-  createDuckdbFile,
   failNextCall,
   fakeTextScrub,
   gateMethod,
@@ -190,20 +188,56 @@ const TREES: Record<string, FakeLegacyTree> = {
       })),
     },
   ]),
+  warehouse: warehouseTree([
+    { name: "audit", path: ["warehouse", "audit"], level: 1 },
+    { name: "main", path: ["warehouse", "main"], level: 1, isSessionDefault: true },
+    { name: "sales", path: ["warehouse", "sales"], level: 1 },
+  ]),
 };
 
-// The DuckDB file is written through the real provider. On the Windows runner that
-// first native open takes long enough to blow bun's default hook timeout (measured
-// 2026-10-02: the hook died at 81s, before a single test), while the same hook is
-// 1.4s on Linux. The budget is for that one open, not for the tests.
+/**
+ * A database of two container levels, a catalog and its schemas, whose session is in the catalog `warehouse` and its
+ * schema `main`, as a file engine with schemas lists them: `schemas` under the one catalog, a table `facts` in `main`,
+ * and in `sales` a table `invoices` whose foreign key names the referenced table as the engine's schema reads it.
+ */
+function warehouseTree(schemas: readonly Container[]): FakeLegacyTree {
+  const relation = (path: readonly string[]) => ({ path, name: path[path.length - 1], kind: "table" });
+  return {
+    containerLevels: [
+      { id: "catalog", label: "Database", labelPlural: "Databases" },
+      { id: "schema", label: "Schema", labelPlural: "Schemas" },
+    ],
+    objectKinds: [{ id: "table", role: "relation", label: "Table", labelPlural: "Tables" }],
+    containers: [{ name: "warehouse", path: ["warehouse"], level: 0, isSessionDefault: true }, ...schemas],
+    objects: [
+      relation(["warehouse", "main", "facts"]),
+      relation(["warehouse", "sales", "customers"]),
+      relation(["warehouse", "sales", "invoices"]),
+    ],
+    details: [
+      {
+        path: ["warehouse", "main", "facts"],
+        columns: [column("id"), column("amount", "DOUBLE")],
+        indexes: [],
+        foreignKeys: [],
+      },
+      {
+        path: ["warehouse", "sales", "customers"],
+        columns: [column("id", "INTEGER", { isPrimary: true })],
+        indexes: [],
+        foreignKeys: [],
+      },
+      {
+        path: ["warehouse", "sales", "invoices"],
+        columns: [column("id"), column("customer_id")],
+        indexes: [],
+        foreignKeys: [{ columnName: "customer_id", referencedTable: "sales.customers", referencedColumn: "id" }],
+      },
+    ],
+  };
+}
+
 beforeAll(async () => {
-  await createDuckdbFile(join(dir, "warehouse.duckdb"), [
-    "CREATE TABLE facts (id INTEGER, amount DOUBLE)",
-    "CREATE SCHEMA sales",
-    "CREATE SCHEMA audit",
-    "CREATE TABLE sales.customers (id INTEGER PRIMARY KEY)",
-    "CREATE TABLE sales.invoices (id INTEGER, customer_id INTEGER REFERENCES sales.customers (id))",
-  ]);
   const libredb = open({ path: join(dir, "notes.libredb") });
   table(libredb, "employees", { primaryKey: "id", columns: { id: "string", name: "string" } }).insert({
     id: "1",
@@ -213,7 +247,7 @@ beforeAll(async () => {
   const documents = open({ path: join(dir, "documents.libredb") });
   doc(documents, "articles").put("a1", { title: "Hello", body: "world" });
   documents.close();
-}, 180_000);
+});
 
 beforeEach(() => {
   const standIn = (id: string) => ({ id, type: LEGACY_STAND_IN.type, host: "db.example.test", database: id });
@@ -222,7 +256,7 @@ beforeEach(() => {
     standIn("big"),
     standIn("huge"),
     standIn("named"),
-    { id: "warehouse", type: "duckdb", database: join(dir, "warehouse.duckdb") },
+    standIn("warehouse"),
     { id: "notes", type: "libredb", database: join(dir, "notes.libredb") },
     { id: "documents", type: "libredb", database: join(dir, "documents.libredb") },
     standIn("keys"),
@@ -407,29 +441,21 @@ describe("the container", () => {
   });
 
   test("prefers an exact match when two containers differ only by case, and falls back to case-insensitive", async () => {
-    const { DuckDBProvider } = await import("@/lib/db/providers/sql/duckdb");
-    const original = DuckDBProvider.prototype.listContainers;
-    DuckDBProvider.prototype.listContainers = async function (this: InstanceType<typeof DuckDBProvider>, parent) {
-      if (parent !== undefined) {
-        return [
-          { name: "Billing", path: ["warehouse", "Billing"], level: 1 },
-          { name: "billing", path: ["warehouse", "billing"], level: 1 },
-        ];
-      }
-      return original.call(this, parent);
+    FakeLegacyProvider.tree = {
+      ...TREES,
+      warehouse: warehouseTree([
+        { name: "Billing", path: ["warehouse", "Billing"], level: 1 },
+        { name: "billing", path: ["warehouse", "billing"], level: 1 },
+      ]),
     };
-    try {
-      const exact = await inspect({ connection_id: "seed:warehouse", schema: "billing" });
-      expect(exact.structuredContent?.schema).toBe("billing");
+    const exact = await inspect({ connection_id: "seed:warehouse", schema: "billing" });
+    expect(exact.structuredContent?.schema).toBe("billing");
 
-      const exactUpper = await inspect({ connection_id: "seed:warehouse", schema: "Billing" });
-      expect(exactUpper.structuredContent?.schema).toBe("Billing");
+    const exactUpper = await inspect({ connection_id: "seed:warehouse", schema: "Billing" });
+    expect(exactUpper.structuredContent?.schema).toBe("Billing");
 
-      const fallback = await inspect({ connection_id: "seed:warehouse", schema: "BILLING" });
-      expect(fallback.structuredContent?.schema).toBe("Billing");
-    } finally {
-      DuckDBProvider.prototype.listContainers = original;
-    }
+    const fallback = await inspect({ connection_id: "seed:warehouse", schema: "BILLING" });
+    expect(fallback.structuredContent?.schema).toBe("Billing");
   });
 
   test("named but absent answers the not-found error, with no default container's tables", async () => {
@@ -688,10 +714,8 @@ describe("the registration", () => {
         expect(tool?.title).toBe("Inspect schema");
         expect(tool?.description).toBe(INSPECT_SCHEMA_DESCRIPTION);
         expect(tool?.description?.endsWith(MCP_UNTRUSTED_NOTICE)).toBe(true);
-        // The seeds are the fake legacy provider's, DuckDB and LibreDB, and a LibreDB read takes the file's lock.
-        expect(tool?.annotations).toEqual(
-          metadataReadAnnotations(new Set([LEGACY_STAND_IN.type, "duckdb", "libredb"])),
-        );
+        // The seeds are the fake legacy provider's and LibreDB, and a LibreDB read takes the file's lock.
+        expect(tool?.annotations).toEqual(metadataReadAnnotations(new Set([LEGACY_STAND_IN.type, "libredb"])));
         expect(tool?.annotations).toEqual({ readOnlyHint: false, destructiveHint: false, openWorldHint: false });
         expect(tool?.outputSchema?.type).toBe("object");
       } finally {
@@ -1225,7 +1249,7 @@ describe("foreign keys", () => {
     expect(child?.foreign_keys_omitted).toBe(1);
   });
 
-  test("come back from a DuckDB schema, the referenced table named as the engine's schema reads it", async () => {
+  test("come back from a named schema, the referenced table named as the engine's schema reads it", async () => {
     const result = await inspect({
       connection_id: "seed:warehouse",
       schema: "sales",
@@ -1280,7 +1304,7 @@ describe("schema names", () => {
   const NO_SCHEMA_LEVEL =
     "This connection has no schema level: its tables are read at its root, and inspect_schema takes no schema.";
 
-  test("are a DuckDB file's schemas in the provider's order, after schema, and the same with a schema named", async () => {
+  test("are a two-level connection's schemas in the provider's order, after schema, and the same with a schema named", async () => {
     const result = await inspect({ connection_id: "seed:warehouse", include_schema_names: true });
     expect(result.structuredContent).toMatchObject({
       schema: "main",
@@ -1439,7 +1463,7 @@ describe("schema names", () => {
 
   test("come from the listings the call makes anyway, and timeout_ms and foreign keys beside columns add no call either", async () => {
     const counts = ["listContainers", "listObjects", "describeObject"].map((name) =>
-      countMethod(DuckDBProvider.prototype, name),
+      countMethod(FakeLegacyProvider.prototype, name),
     );
     const counted = async (args: Record<string, unknown>) => {
       const before = counts.map((count) => count.calls);

@@ -6,9 +6,11 @@
  *
  * Everything here calls the production handler directly with an identity built in the test;
  * the route's own admission is tested through the route. The `shop` seed is of the planted SQL engine
- * (tests/helpers/mcp-planted-sql-seed.ts), whose package answers the rows or the failure a case states.
+ * (tests/helpers/mcp-planted-sql-seed.ts), whose package answers the rows or the failure a case states. The `slow`
+ * seed's provider is the fake legacy provider (tests/helpers/fake-legacy-provider.ts), mounted on its engine's provider
+ * module at the file's top, whose read a case holds or answers with the values a legacy driver hands.
  */
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -17,14 +19,11 @@ import { decodeValue, MAX_VALUE_DEPTH } from "@libredb/provider-sdk/values";
 import { getServerAuditBuffer } from "@/lib/audit";
 import { providerAuthor } from "@/lib/db/operations/provider-text";
 import { forgetServerCatalog } from "@/lib/db/server-catalog";
-import { DuckDBProvider } from "@/lib/db/providers/sql/duckdb";
-import type { QueryResult } from "@/lib/types";
 import { logger } from "@/lib/logger";
 import { databaseContentNotice, MCP_CELL_FORM, MCP_CELL_REFUSED_PREFIX } from "@/lib/mcp/output";
 import { listedStatementArms } from "@/lib/mcp/tools/statement-arms";
 import {
   APP_VERSION,
-  createDuckdbFile,
   gateMethod,
   pinMcpTestEnvironment,
   resetMcpTestState,
@@ -41,11 +40,19 @@ import {
   readJsonRpc,
   testAuthInfo,
 } from "../../helpers/mcp-harness";
+import {
+  FakeLegacyProvider,
+  fakeLegacyModule,
+  LEGACY_STAND_IN,
+  resetFakeLegacy,
+} from "../../helpers/fake-legacy-provider";
 import { plantedRows, plantMcpSqlSeeds, servePlantedSql } from "../../helpers/mcp-planted-sql-seed";
 import { listedMcpToolNames, registeredMcpToolNames } from "../../helpers/mcp-tool-names";
 import { removeScratch, scratchDirectory } from "../../helpers/provider-artifacts";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
+
+mock.module(LEGACY_STAND_IN.module, fakeLegacyModule);
 
 beforeAll(() => installHostCore(createHostCore(), "test"));
 afterAll(forgetHostCore);
@@ -64,21 +71,16 @@ const providers = scratchDirectory("studio-mcp-protocol-");
 // At the module's top, so the lists below read the catalog the planted packages compose.
 const planted = await plantMcpSqlSeeds(providers);
 
-beforeAll(async () => {
-  await createDuckdbFile(join(dir, "slow.duckdb"), [
-    "CREATE TABLE answers (answer INTEGER)",
-    "INSERT INTO answers VALUES (42)",
-  ]);
-});
-
 beforeEach(() => {
   writeSeedFile(dir, [
     { id: "shop", type: planted.sql.id, host: "db.example.test" },
-    { id: "slow", type: "duckdb", database: join(dir, "slow.duckdb") },
+    { id: "slow", type: LEGACY_STAND_IN.type, host: "db.example.test", database: "shop" },
   ]);
+  FakeLegacyProvider.answer = () => ({ rows: [{ answer: 42 }], fields: ["answer"], rowCount: 1, executionTime: 1 });
 });
 
 afterEach(async () => {
+  resetFakeLegacy();
   await resetMcpTestState();
 });
 
@@ -89,8 +91,8 @@ afterAll(() => {
 });
 
 const TOOL_NAMES = registeredMcpToolNames();
-/** The admin token's list: this file seeds a planted SQL and a DuckDB connection offered to admins. */
-const LISTED = listedMcpToolNames(new Set([planted.sql.id, "duckdb"]));
+/** The admin token's list: this file seeds a planted SQL and a legacy SQL connection offered to admins. */
+const LISTED = listedMcpToolNames(new Set([planted.sql.id, LEGACY_STAND_IN.type]));
 const legacyInitialize = (protocolVersion: string) =>
   legacyPost(
     {
@@ -113,7 +115,9 @@ describe("the default legacy client", () => {
       expect(listed).toEqual(LISTED);
       // The wire order against the records themselves: the metadata tools first, then each serving arm in record order.
       expect(listed.slice(0, 2)).toEqual(["list_connections", "inspect_schema"]);
-      expect(listed.slice(2)).toEqual(listedStatementArms(new Set([planted.sql.id, "duckdb"])).map((arm) => arm.tool));
+      expect(listed.slice(2)).toEqual(
+        listedStatementArms(new Set([planted.sql.id, LEGACY_STAND_IN.type])).map((arm) => arm.tool),
+      );
 
       const result = await session.client.callTool({ name: "list_connections", arguments: {} });
       expect(result.isError ?? false).toBe(false);
@@ -300,7 +304,7 @@ describe("a cancel of a running call", () => {
       );
 
   test("in the modern era reaches the handler through the request's signal, and no answer is delivered", async () => {
-    const gate = gateMethod(DuckDBProvider.prototype, "queryReadOnly");
+    const gate = gateMethod(FakeLegacyProvider.prototype, "queryReadOnly");
     const session = await connectClient(serve, { negotiation: "auto" });
     try {
       const controller = new AbortController();
@@ -321,7 +325,7 @@ describe("a cancel of a running call", () => {
   });
 
   test("the control: the same call without an abort returns its result", async () => {
-    const gate = gateMethod(DuckDBProvider.prototype, "queryReadOnly");
+    const gate = gateMethod(FakeLegacyProvider.prototype, "queryReadOnly");
     const session = await connectClient(serve, { negotiation: "auto" });
     try {
       const call = session.client.callTool(slowCall);
@@ -337,7 +341,7 @@ describe("a cancel of a running call", () => {
   });
 
   test("in the legacy era reaches the handler when the request's signal aborts", async () => {
-    const gate = gateMethod(DuckDBProvider.prototype, "queryReadOnly");
+    const gate = gateMethod(FakeLegacyProvider.prototype, "queryReadOnly");
     try {
       const controller = new AbortController();
       const response = await serve(
@@ -415,20 +419,10 @@ describe("the cells of an answer", () => {
     }
   };
 
-  /** Runs `run` while DuckDB's queryReadOnly answers `rows`, as a driver that hands those values would. */
-  const withDuckdbRows = async <T>(rows: Record<string, unknown>[], run: () => Promise<T>): Promise<T> => {
-    const original = DuckDBProvider.prototype.queryReadOnly;
-    DuckDBProvider.prototype.queryReadOnly = async (): Promise<QueryResult> => ({
-      rows,
-      fields: Object.keys(rows[0]),
-      rowCount: rows.length,
-      executionTime: 1,
-    });
-    try {
-      return await run();
-    } finally {
-      DuckDBProvider.prototype.queryReadOnly = original;
-    }
+  /** Runs `run` while the fake legacy provider's read answers `rows`, as a driver that hands those values would. */
+  const withLegacyRows = async <T>(rows: Record<string, unknown>[], run: () => Promise<T>): Promise<T> => {
+    FakeLegacyProvider.answer = () => ({ rows, fields: Object.keys(rows[0]), rowCount: rows.length, executionTime: 1 });
+    return await run();
   };
 
   const lastRunEvent = () =>
@@ -478,7 +472,7 @@ describe("the cells of an answer", () => {
       lookalike: { $: "x", v: 1 },
       absent: undefined,
     };
-    const result = await withDuckdbRows([row], () => callRows("seed:slow", "SELECT answer FROM answers"));
+    const result = await withLegacyRows([row], () => callRows("seed:slow", "SELECT answer FROM answers"));
     expect(result.isError ?? false).toBe(false);
     const rows = (result.structuredContent as { rows: unknown }).rows;
     expect(rows).toEqual([
@@ -531,7 +525,7 @@ describe("the cells of an answer", () => {
   const expectRefused = (result: Awaited<ReturnType<typeof callRows>>, kind: string, path: string) => {
     expect(result.isError).toBe(true);
     expect(result.content).toEqual([
-      { type: "text", text: databaseContentNotice(providerAuthor("duckdb")) },
+      { type: "text", text: databaseContentNotice(providerAuthor(LEGACY_STAND_IN.type)) },
       { type: "text", text: `${MCP_CELL_REFUSED_PREFIX}The value codec cannot encode ${kind}, at "${path}".` },
     ]);
     expect(result.structuredContent).toEqual({
@@ -542,8 +536,8 @@ describe("the cells of an answer", () => {
 
   test("a class instance, with or without toJSON, a typed array, a Map and an invalid Date each refuse the answer by name behind the notice, with its record", async () => {
     for (const [, make, kind] of outsideTheCodec) {
-      // oxlint-disable-next-line no-await-in-loop -- each case swaps the DuckDB prototype's rows and reads the last audit event, so the cases run one at a time.
-      const result = await withDuckdbRows([{ c: make() }], () => callRows("seed:slow", "SELECT answer FROM answers"));
+      // oxlint-disable-next-line no-await-in-loop -- each case swaps the fake legacy provider's rows and reads the last audit event, so the cases run one at a time.
+      const result = await withLegacyRows([{ c: make() }], () => callRows("seed:slow", "SELECT answer FROM answers"));
       expectRefused(result, kind, "/0/c");
     }
   });
@@ -551,7 +545,7 @@ describe("the cells of an answer", () => {
   test("a document nested deeper than MAX_VALUE_DEPTH refuses the answer by the depth rule", async () => {
     let doc: unknown = 1;
     for (let level = 0; level < 300; level++) doc = { a: doc };
-    const result = await withDuckdbRows([{ c: doc }], () => callRows("seed:slow", "SELECT answer FROM answers"));
+    const result = await withLegacyRows([{ c: doc }], () => callRows("seed:slow", "SELECT answer FROM answers"));
     // The host core measures each row in the value codec's form as it pages the answer, so its refusal comes first, at
     // the cell's place in the row read positionally: the row is the first of the arrays and objects the bound counts.
     expectRefused(
@@ -563,7 +557,7 @@ describe("the cells of an answer", () => {
 
   test("a value in a row past max_rows is never encoded", async () => {
     const rows = [{ c: 1 }, { c: new Point(1, 2) }, { c: 3 }];
-    const result = await withDuckdbRows(rows, () =>
+    const result = await withLegacyRows(rows, () =>
       callRows("seed:slow", "SELECT answer FROM answers", { max_rows: 1 }),
     );
     expect(result.isError ?? false).toBe(false);

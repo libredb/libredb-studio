@@ -196,12 +196,11 @@ describe("the engine overlay types", () => {
         catalogCapture: "unsupported",
       },
     } as const;
-    // @ts-expect-error: the registry is total over the engines that speak a statement language, mysql included.
-    const missing: AgentEngineServerOverlays = {
-      postgres: sql,
-      duckdb: sql,
-    };
-    expect(Object.keys(missing)).not.toContain("mysql");
+    // The double is the overlay a row would state; the registry below states none.
+    expect(Object.keys(sql)).toEqual(["dialect"]);
+    // @ts-expect-error: the registry is total over the legacy engines that state an overlay, so an empty one does not type.
+    const missing: AgentEngineServerOverlays = {};
+    expect(Object.keys(missing)).toEqual([]);
   });
 
   test("refuse a bare function where a function-valued member can only be derived", () => {

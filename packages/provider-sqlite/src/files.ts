@@ -1,9 +1,9 @@
 /**
  * What the package asks of the file it opens, before any open: the package's own copies of the three checks Studio's
- * embedded engines share (src/lib/db/utils/regular-file.ts, unwritable-file.ts and create-directory.ts), since a package
- * imports nothing from Studio and the checks act on the file the package itself then opens (lead decision OQ11 of the
- * SQLite move: copies now, DuckDB's move re-measures). Each names no engine; the provider raises each refusal as its
- * own open failure.
+ * embedded engines shared (src/lib/db/utils/regular-file.ts, and create-directory.ts and unwritable-file.ts, both
+ * deleted with DuckDB's move), since a package imports nothing from Studio and the checks act on the file the package
+ * itself then opens (lead decision OQ11 of the SQLite move: copies now, DuckDB's move re-measures). Each names no
+ * engine; the provider raises each refusal as its own open failure.
  *
  * - A path that exists and is not a regular file is refused, and so is each file SQLite keeps beside it. Opening a FIFO
  *   for reading waits for a writer that never comes, and SQLite's read-only open of one never returned (measured on bun

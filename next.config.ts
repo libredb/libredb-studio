@@ -219,15 +219,10 @@ const nextConfig: NextConfig = {
 
   // Externalize native modules to reduce bundle size and memory usage
   // These packages will be loaded from node_modules at runtime
-  // `@duckdb/node-bindings` is listed next to `@duckdb/node-api` on purpose: it is
-  // the loader that does a bare top-level `require('@duckdb/node-bindings-<platform>-
-  // <arch>/duckdb.node')`, so it is the module that must never be bundled.
   serverExternalPackages: [
     "pg",
     "better-sqlite3",
     "ssh2",
-    "@duckdb/node-api",
-    "@duckdb/node-bindings",
     // The provider loader stays external so that instrumentation and every route share one module and one registry,
     // and its import() of a package entry runs as Node's own: bundled, Turbopack stubs that import with a throw
     // (docs/providers/CONTRACT.md, clause C-90; docs/TOOLCHAIN.md, "The provider loader").

@@ -918,14 +918,15 @@ describe("POST /api/db/test-connection", () => {
   // Since the non-admin DuckDB file-access change, a DuckDB handle is borrowed only under the
   // caller's own posture, so a file can be open under the OTHER posture with nothing to borrow. A
   // second read-write handle there checkpoints its own view over the file when it closes; the test
-  // handle opens read-only.
+  // handle opens read-only. A LibreDB connection stands in: its record keeps one handle per file, which is all the
+  // route reads.
 
   test("opens its own handle read-only when a handle of the other posture holds the file", async () => {
     mockIsSingleWriterFileOpen.mockImplementation(() => true);
 
     const req = createMockRequest("/api/db/test-connection", {
       method: "POST",
-      body: { ...validConnection, type: "duckdb", database: "/data/held.duckdb" },
+      body: { ...validConnection, type: "libredb", database: "/data/held.libredb" },
     });
 
     const data = await parseResponseJSON<{ success: boolean }>(await POST(req as never));
@@ -933,7 +934,7 @@ describe("POST /api/db/test-connection", () => {
     expect(data.success).toBe(true);
     expect(mockCreateDatabaseProvider).toHaveBeenCalledTimes(1);
     expect(mockCreateDatabaseProvider.mock.calls[0]).toEqual([
-      expect.objectContaining({ type: "duckdb", database: "/data/held.duckdb" }),
+      expect.objectContaining({ type: "libredb", database: "/data/held.libredb" }),
       {},
       { readOnly: true },
       10000,
@@ -945,7 +946,7 @@ describe("POST /api/db/test-connection", () => {
   test("opens its own handle under the caller's posture when nothing holds the file", async () => {
     const req = createMockRequest("/api/db/test-connection", {
       method: "POST",
-      body: { ...validConnection, type: "duckdb", database: "/data/free.duckdb" },
+      body: { ...validConnection, type: "libredb", database: "/data/free.libredb" },
     });
 
     await POST(req as never);
@@ -953,7 +954,7 @@ describe("POST /api/db/test-connection", () => {
     // The admin session of this file, on an inline connection: the requester decides.
     expect(mockCreateDatabaseProvider.mock.calls[0]?.[2]).toEqual({ allowExternalFileAccess: true });
     expect(mockFindOpenSingleWriterProvider.mock.calls[0]).toEqual([
-      expect.objectContaining({ database: "/data/free.duckdb" }),
+      expect.objectContaining({ database: "/data/free.libredb" }),
       true,
     ]);
   });

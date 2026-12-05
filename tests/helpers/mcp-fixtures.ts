@@ -1,7 +1,7 @@
 /**
  * Fixtures for the MCP server's tests (#246).
  *
- * A pinned environment, a real seed file, real DuckDB files, and patches of a real
+ * A pinned environment, a real seed file, and patches of a real
  * provider's prototype methods that count, hold or fail a call. A prototype patch reaches every
  * provider the factory builds, because the legacy provider index's dynamic import and a test's static
  * import load the same module record, and it leaves no process-wide module replacement behind: every
@@ -78,29 +78,6 @@ export function writeSeedFile(
   process.env.SEED_CONFIG_PATH = path;
   resetCache();
   return path;
-}
-
-/** A file-backed DuckDB database, checkpointed so a read-only handle sees every statement. */
-export async function createDuckdbFile(path: string, statements: readonly string[]): Promise<void> {
-  const { DuckDBProvider } = await import("@/lib/db/providers/sql/duckdb");
-  const { admittedFileConnection } = await import("@/lib/db/provider-files");
-  // Admitted as Studio's provider factory admits it, so the writer opens the file core decided (FND-2 slice 3).
-  const writer = new DuckDBProvider(
-    admittedFileConnection({
-      id: "fixture-writer",
-      name: "fixture writer",
-      type: "duckdb",
-      database: path,
-      createdAt: new Date(),
-    }),
-  );
-  await writer.connect();
-  try {
-    for (const statement of statements) await writer.query(statement);
-    await writer.query("CHECKPOINT");
-  } finally {
-    await writer.disconnect();
-  }
 }
 
 type AnyMethod = (this: unknown, ...args: unknown[]) => unknown;

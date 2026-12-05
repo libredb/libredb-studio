@@ -189,7 +189,7 @@ describe("analyzeQuery", () => {
         10,
       ],
     ])("detects %s across dialects (#1930)", (_label, sql, expectedLimit, expectedOffset) => {
-      const dialects = [undefined, "postgres", "duckdb"] as const;
+      const dialects = [undefined, "postgres"] as const;
       for (const info of [
         ...dialects.map((dialect) => analyzeQuery(sql, dialect)),
         analyzeUnderGrammar(sql, DB2_GRAMMAR),
@@ -235,7 +235,7 @@ describe("analyzeQuery", () => {
         "SELECT * FROM users /* OFFSET 10 ROWS FETCH NEXT 20 ROWS ONLY */",
       ],
     ])("does not count %s as the outer statement's bound (#1930)", (_label, sql) => {
-      const dialects = [undefined, "postgres", "duckdb"] as const;
+      const dialects = [undefined, "postgres"] as const;
       for (const info of [
         ...dialects.map((dialect) => analyzeQuery(sql, dialect)),
         analyzeUnderGrammar(sql, DB2_GRAMMAR),
@@ -2079,11 +2079,12 @@ describe("a dialect's declared non-numeric LIMIT and OFFSET values are bounds (S
   });
 
   test("every other dialect reads these forms exactly as before: a LIMIT is appended", () => {
-    for (const type of ["postgres", "duckdb"] as const) {
+    // PostgreSQL's grammar, and a planted grammar of the SDK's minimal manifest, a dialect that declares no such form.
+    for (const grammar of [resolveSqlGrammar("postgres"), plantedSqlGrammar()]) {
       for (const tail of ["LIMIT NULL", "LIMIT ''", "LIMIT 2 OFFSET NULL", "OFFSET NULL", "OFFSET $$$$"]) {
-        const result = applyQueryLimit(`${read} ${tail}`, 501, 0, {}, type);
+        const result = applyLimitUnderGrammar(`${read} ${tail}`, 501, 0, grammar);
         expect(result.sql).toBe(`${read} ${tail} LIMIT 501`);
-        expect(analyzeQuery(`${read} ${tail}`, type).hasLimit).toBe(false);
+        expect(analyzeUnderGrammar(`${read} ${tail}`, grammar).hasLimit).toBe(false);
       }
     }
   });
@@ -2138,11 +2139,12 @@ describe("PostgreSQL's LIMIT ALL is the statement's own unlimited bound (#1926)"
   });
 
   test("every other dialect keeps reading LIMIT ALL as before: a LIMIT is appended", () => {
-    for (const type of ["duckdb"] as const) {
-      const result = applyQueryLimit(`${read} LIMIT ALL`, 501, 0, {}, type);
-      expect(result.sql).toBe(`${read} LIMIT ALL LIMIT 501`);
-      expect(analyzeQuery(`${read} LIMIT ALL`, type).hasLimit).toBe(false);
-    }
+    // A planted grammar of the SDK's minimal manifest stands for the other dialects: no legacy SQL engine but
+    // PostgreSQL appends a LIMIT since DuckDB's move into its provider package.
+    const grammar = plantedSqlGrammar();
+    const result = applyLimitUnderGrammar(`${read} LIMIT ALL`, 501, 0, grammar);
+    expect(result.sql).toBe(`${read} LIMIT ALL LIMIT 501`);
+    expect(analyzeUnderGrammar(`${read} LIMIT ALL`, grammar).hasLimit).toBe(false);
   });
 });
 
@@ -2394,11 +2396,9 @@ describe("MySQL and MariaDB locking clauses follow the row bound (#1981)", () =>
     // landed, so the appended bound left a statement it still accepted; its own
     // "bound before the clause" reading has since arrived (#1964) and is covered
     // by its own block below. The rest have no locking clause at all, and the
-    // words read as ordinary trailing words.
-    for (const type of ["duckdb"] as const) {
-      const result = applyQueryLimit(`${read} FOR UPDATE`, 500, 0, {}, type);
-      expect(result.sql).toBe(`${read} FOR UPDATE LIMIT 500`);
-    }
+    // words read as ordinary trailing words: a planted grammar of the SDK's minimal manifest stands for them.
+    const result = applyLimitUnderGrammar(`${read} FOR UPDATE`, 500, 0, plantedSqlGrammar());
+    expect(result.sql).toBe(`${read} FOR UPDATE LIMIT 500`);
   });
 });
 
@@ -2537,11 +2537,10 @@ describe("PostgreSQL locking clauses take the row bound before them (#1964)", ()
   test("a dialect without the locking clauses reads the words as before", () => {
     // MySQL declares its own locking tails (#1981), so the postgres declaration
     // changes nothing there; the rest have no locking clause and the words read
-    // as ordinary trailing words the engine refuses bound or unbound.
-    for (const type of ["duckdb"] as const) {
-      const result = applyQueryLimit(`${read} FOR UPDATE`, 500, 0, {}, type);
-      expect(result.sql).toBe(`${read} FOR UPDATE LIMIT 500`);
-    }
+    // as ordinary trailing words the engine refuses bound or unbound: a planted grammar of the SDK's minimal manifest
+    // stands for them.
+    const result = applyLimitUnderGrammar(`${read} FOR UPDATE`, 500, 0, plantedSqlGrammar());
+    expect(result.sql).toBe(`${read} FOR UPDATE LIMIT 500`);
   });
 
   // A comment can END in the clause words, and the raw pattern would start its

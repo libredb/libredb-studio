@@ -256,7 +256,7 @@ describe("SeedConnectionSchema", () => {
   });
 
   it("accepts every valid database type", () => {
-    const allTypes = ["postgres", "duckdb", "libredb"];
+    const allTypes = ["postgres", "libredb"];
     for (const type of allTypes) {
       const result = SeedConnectionSchema.safeParse({ ...validConn, type });
       expect(result.success).toBe(true);
@@ -664,7 +664,7 @@ describe("SeedConfigSchema: a field a legacy engine declares for itself", () => 
     expect(number.success).toBe(false);
     expect(number.error?.issues.map((issue) => issue.path.join("."))).toEqual(["connections.0.brokerLane"]);
     // Another legacy engine, which declares no such field, strips it as any key its schema does not name.
-    const other = parsed(entry("duckdb", { brokerLane: lane }));
+    const other = parsed(entry("libredb", { brokerLane: lane }));
     expect(other.success).toBe(true);
     expect(Object.hasOwn(other.data?.connections[0] ?? {}, "brokerLane")).toBe(false);
     const [otherListed] = filterByRoles(other.data?.connections ?? [], ["admin"]);

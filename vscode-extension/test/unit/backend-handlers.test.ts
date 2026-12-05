@@ -1189,10 +1189,10 @@ const ASKED = {
 };
 
 /**
- * The stand-in type for a console text bound: duckdb, a legacy SQL type whose record states no text bound of its own and
- * which is not `WIRE`'s type, so a case can hold the bounded connection beside an unbounded one.
+ * The stand-in type for a console text bound: libredb, a legacy type which is not `WIRE`'s type, so a case can hold the
+ * bounded connection beside an unbounded one; DuckDB held this place until its move into its provider package.
  */
-const TEXT_BOUND_STAND_IN = "duckdb";
+const TEXT_BOUND_STAND_IN = "libredb";
 
 /**
  * Installs a served catalog in which the stand-in's record holds a frozen statement language row that reads no
@@ -2054,8 +2054,8 @@ describe("query/target", () => {
     // A stand-in type, as `STAND_IN_TYPE` of tests/helpers/stand-in-vocabulary.ts is Studio's, which this package's
     // tests cannot import: its record's statement language row is replaced by a frozen row that asks about one operation,
     // `wipe`, and asks for a text before `wipe-lease <id>`, installed as the sibling cases install a record, so the
-    // ask read is the row's. DuckDB's grammar reads the text as no write, so the row's ask is the whole answer.
-    const standIn = "duckdb";
+    // ask read is the row's. LibreDB's grammar reads the text as no write, so the row's ask is the whole answer.
+    const standIn = "libredb";
     const lease = crypto.randomUUID();
     const revoke = `wipe-lease ${lease}`;
     const row: DestructiveVocabulary = Object.freeze({
@@ -2159,12 +2159,12 @@ describe("query/target", () => {
 
   it("offers a confirmation for a statement a row's claim would spare when Studio's review record does not list the claim", async () => {
     // A row that decides alone is the gate's whole answer only where the engine's register row grants its claim
-    // (`legacyEngineGrants`); this one is planted under duckdb, whose text is SQL, so the DROP is read as SQL.
+    // (`legacyEngineGrants`); this one is planted under postgres, whose text is SQL, so the DROP is read as SQL.
     const table = NON_SQL_DESTRUCTIVE_VOCABULARY as unknown as Record<string, unknown>;
-    assert.equal(Object.hasOwn(table, "duckdb"), false);
-    table.duckdb = { operations: new Set<string>(), read: () => [], decidesAlone: true };
+    assert.equal(Object.hasOwn(table, "postgres"), false);
+    table.postgres = { operations: new Set<string>(), read: () => [], decidesAlone: true };
     try {
-      const duckdb = await openedOn(fakeProvider({ getCapabilities: () => SQL_CAPS }), { ...WIRE, type: "duckdb" });
+      const duckdb = await openedOn(fakeProvider({ getCapabilities: () => SQL_CAPS }), { ...WIRE, type: "postgres" });
       const drop = "DROP TABLE t";
       assert.deepEqual(shaped(await target(duckdb.handlers, drop, 0)), {
         statement: drop,
@@ -2172,7 +2172,7 @@ describe("query/target", () => {
         confirmation: ASKED,
       });
     } finally {
-      delete table.duckdb;
+      delete table.postgres;
     }
   });
 

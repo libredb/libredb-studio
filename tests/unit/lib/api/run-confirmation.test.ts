@@ -984,9 +984,9 @@ describe("one gate for every engine, reading the record's confirmation reader", 
       expect(await run(handed, "acmegate", "FLUSHALL")).toBe("428");
       expect(await run(handed, "acmegate", "GET k")).toBe("run");
 
-      // A connection of the stand-in's type read with Oracle's record answers Oracle's record's verdict.
-      expect(await run(servedEngineRecord("duckdb"), STAND_IN_TYPE, "FLUSHALL")).toBe(reads("duckdb", "FLUSHALL"));
-      expect(await run(servedEngineRecord("duckdb"), STAND_IN_TYPE, "FLUSHALL")).toBe("run");
+      // A connection of the stand-in's type read with LibreDB's record answers LibreDB's record's verdict.
+      expect(await run(servedEngineRecord("libredb"), STAND_IN_TYPE, "FLUSHALL")).toBe(reads("libredb", "FLUSHALL"));
+      expect(await run(servedEngineRecord("libredb"), STAND_IN_TYPE, "FLUSHALL")).toBe("run");
     } finally {
       remove();
     }

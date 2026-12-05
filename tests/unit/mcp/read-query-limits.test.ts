@@ -140,18 +140,19 @@ describe("the texts", () => {
 /**
  * The statements each served engine takes, among those the fence admits, so a refusal names only what the connection's
  * engine runs (MySQL's row is its provider package's, packages/provider-mysql). Oracle's row, measured on Oracle AI
- * Database 26ai Free 23.26.3, left with its move into its provider package, which serves no run_read_query.
- * Db2's row and its measurement left with its provider package.
+ * Database 26ai Free 23.26.3, left with its move into its provider package, which serves no run_read_query, and
+ * DuckDB's row is its provider package's (packages/provider-duckdb). Db2's row and its measurement left with its
+ * provider package.
  */
 describe("the accepted forms each engine's refusal names", () => {
-  test.each([
-    ["postgres", "a SELECT (a WITH is fine), VALUES, TABLE, or EXPLAIN without ANALYZE"],
-    ["duckdb", "a SELECT (a WITH is fine), VALUES, TABLE, or EXPLAIN without ANALYZE"],
-  ] as const)("%s: %s", (type, statements) => {
-    expect(fenceRefusalText("NON_READ_STATEMENT", type)).toBe(
-      `The statement was refused before it reached the database (NON_READ_STATEMENT). On this engine run_read_query runs one read-only statement: ${statements}.`,
-    );
-  });
+  test.each([["postgres", "a SELECT (a WITH is fine), VALUES, TABLE, or EXPLAIN without ANALYZE"]] as const)(
+    "%s: %s",
+    (type, statements) => {
+      expect(fenceRefusalText("NON_READ_STATEMENT", type)).toBe(
+        `The statement was refused before it reached the database (NON_READ_STATEMENT). On this engine run_read_query runs one read-only statement: ${statements}.`,
+      );
+    },
+  );
 
   test("every engine run_read_query serves has a row", () => {
     for (const type of RUN_READ_QUERY_TYPES) expect(READ_QUERY_FORMS[type]).not.toBeNull();
@@ -290,7 +291,11 @@ describe("a package engine's read query forms", () => {
 describe("the offset rule", () => {
   test.each([
     ["TABLE numbers", "postgres", "This statement's result cannot be paged. Call again without offset."],
-    ["EXPLAIN SELECT id FROM numbers", "duckdb", "This statement's result cannot be paged. Call again without offset."],
+    [
+      "EXPLAIN SELECT id FROM numbers",
+      "postgres",
+      "This statement's result cannot be paged. Call again without offset.",
+    ],
   ] as const)("answers %p on %s with the case that applies", (sql, type, expected) => {
     expect(offsetRefusalText(sql, type)).toBe(expected);
   });

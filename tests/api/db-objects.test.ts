@@ -686,7 +686,7 @@ describe("POST /api/db/objects/counts", () => {
   test("on a prefixes engine an outer-level container reaches the provider", async () => {
     const countObjects = mock(async () => ({}));
     activeProvider = objectProvider({
-      type: "duckdb",
+      type: "libredb",
       containerLevels: [CATALOG_LEVEL, SCHEMA_LEVEL],
       containerPathShapes: "prefixes",
       countObjects,
@@ -714,7 +714,7 @@ describe("POST /api/db/objects/counts", () => {
   test("on a prefixes engine the empty and the too-long container are refused naming every shape", async () => {
     const countObjects = mock(async () => ({}));
     activeProvider = objectProvider({
-      type: "duckdb",
+      type: "libredb",
       containerLevels: [CATALOG_LEVEL, SCHEMA_LEVEL],
       containerPathShapes: "prefixes",
       countObjects,
@@ -728,7 +728,7 @@ describe("POST /api/db/objects/counts", () => {
     );
     expect(empty.status).toBe(400);
     expect(await parseResponseJSON<Record<string, string>>(empty)).toEqual({
-      error: 'duckdb accepts "container" as [catalog] or [catalog, schema], received []',
+      error: 'libredb accepts "container" as [catalog] or [catalog, schema], received []',
       outcome: "not-sent",
     });
 
@@ -740,7 +740,7 @@ describe("POST /api/db/objects/counts", () => {
     );
     expect(long.status).toBe(400);
     expect(await parseResponseJSON<Record<string, string>>(long)).toEqual({
-      error: 'duckdb accepts "container" as [catalog] or [catalog, schema], received ["memory","app","x"]',
+      error: 'libredb accepts "container" as [catalog] or [catalog, schema], received ["memory","app","x"]',
       outcome: "not-sent",
     });
     expect(countObjects).toHaveBeenCalledTimes(0);
@@ -748,7 +748,7 @@ describe("POST /api/db/objects/counts", () => {
 
   test("an engine with no container level accepts only the empty container", async () => {
     const countObjects = mock(async () => ({}));
-    activeProvider = objectProvider({ type: "duckdb", containerLevels: [], countObjects });
+    activeProvider = objectProvider({ type: "postgres", containerLevels: [], countObjects });
 
     const named = await countsRoute.POST(
       createMockRequest("/api/db/objects/counts", {
@@ -758,7 +758,7 @@ describe("POST /api/db/objects/counts", () => {
     );
     expect(named.status).toBe(400);
     expect(await parseResponseJSON<Record<string, string>>(named)).toEqual({
-      error: 'duckdb accepts "container" as empty, received ["main"]',
+      error: 'postgres accepts "container" as empty, received ["main"]',
       outcome: "not-sent",
     });
     expect(countObjects).toHaveBeenCalledTimes(0);
@@ -911,7 +911,7 @@ describe("POST /api/db/objects/list", () => {
   test("on a prefixes engine an outer-level container reaches the provider", async () => {
     const listObjects = mock(async () => []);
     activeProvider = objectProvider({
-      type: "duckdb",
+      type: "libredb",
       containerLevels: [CATALOG_LEVEL, SCHEMA_LEVEL],
       containerPathShapes: "prefixes",
       listObjects,
@@ -1903,7 +1903,7 @@ describe("POST /api/db/objects/inventory", () => {
   test("on a prefixes engine outer-level named containers reach the provider", async () => {
     const listObjects = mock(async () => []);
     activeProvider = objectProvider({
-      type: "duckdb",
+      type: "libredb",
       containerLevels: [CATALOG_LEVEL, SCHEMA_LEVEL],
       containerPathShapes: "prefixes",
       objectKinds: [TABLE_KIND],

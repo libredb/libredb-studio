@@ -67,7 +67,7 @@ const opensLocalFile = legacyRegisterTable("opensLocalFile");
  * outside it the same engine is Studio's own record, an engine that opens no local file. No case builds a provider on
  * it; every refusal comes before the build.
  */
-const FILE_TYPES = ["duckdb", "libredb"] as const satisfies readonly DatabaseType[];
+const FILE_TYPES = ["libredb"] as const satisfies readonly DatabaseType[];
 
 /** The legacy stand-in, read under `FILED` as an engine granted a local file that accepts a connection string. */
 const STAND_IN = LEGACY_STAND_IN.type;
@@ -164,7 +164,7 @@ describe("core decides the file a local-file connection opens (FND-2 slice 3)", 
     },
   );
 
-  test("a connection string names the file before database, with a leading file: removed, and DuckDB and LibreDB read database", async () => {
+  test("a connection string names the file before database, with a leading file: removed, and LibreDB reads database", async () => {
     await withCatalog(FILED, () => {
       const viaScheme = admittedFileConnection(
         connection(STAND_IN, { database: "ignored.db", connectionString: `file:${path.join(scratch, "a.db")}` }),
@@ -180,7 +180,7 @@ describe("core decides the file a local-file connection opens (FND-2 slice 3)", 
       );
       expect(admitted(emptyString)).toBe(path.join(scratch, "c.db"));
     });
-    for (const type of ["duckdb", "libredb"] as const) {
+    for (const type of ["libredb"] as const) {
       const record = connection(type, {
         database: path.join(scratch, `${type}.db`),
         connectionString: path.join(scratch, "other.db"),
@@ -200,8 +200,8 @@ describe("core decides the file a local-file connection opens (FND-2 slice 3)", 
         path.join(scratch, ":MEMORY:"),
       );
     });
-    expect(admitted(admittedFileConnection(connection("duckdb", { database: ":memory:" })))).toBe(":memory:");
-    expect(admitted(admittedFileConnection(connection("duckdb", { database: " :memory: " })))).toBe(
+    expect(admitted(admittedFileConnection(connection("libredb", { database: ":memory:" })))).toBe(":memory:");
+    expect(admitted(admittedFileConnection(connection("libredb", { database: " :memory: " })))).toBe(
       path.join(scratch, " :memory: "),
     );
   });
@@ -920,17 +920,17 @@ describe("core refuses a file in a declared state directory", () => {
       const elsewhere = path.join(scratch, "elsewhere-state");
       process.env[STATE_VARIABLE] = `  ${elsewhere}  `;
       for (const file of [path.join(elsewhere, "x.db"), elsewhere, path.join(defaultRoot(), "x.db")]) {
-        expectStateRefusal(file, refusalOf(connection("duckdb", { database: file })), "duckdb");
+        expectStateRefusal(file, refusalOf(connection("libredb", { database: file })), "libredb");
       }
 
       process.chdir(scratch);
       process.env[STATE_VARIABLE] = "relative/state";
-      const outside = admittedFileConnection(connection("duckdb", { database: "relative/state/x.db" }));
+      const outside = admittedFileConnection(connection("libredb", { database: "relative/state/x.db" }));
       expect(admitted(outside)).toBe(path.join(scratch, "relative", "state", "x.db"));
       expectStateRefusal(
         "default",
-        refusalOf(connection("duckdb", { database: path.join(defaultRoot(), "x.db") })),
-        "duckdb",
+        refusalOf(connection("libredb", { database: path.join(defaultRoot(), "x.db") })),
+        "libredb",
       );
     });
   });
@@ -956,16 +956,16 @@ describe("core refuses a file in a declared state directory", () => {
         // check before it: the storage file and a file in the providers directory keep their own sentences.
         const { storageFile, dataDirectory } = storageLocation();
         process.env[STATE_VARIABLE] = dataDirectory;
-        expect((refusalOf(connection("duckdb", { database: storageFile })) as Error).message).toBe(
+        expect((refusalOf(connection("libredb", { database: storageFile })) as Error).message).toBe(
           RESERVED_STORAGE_PATH,
         );
         expectStateRefusal(
           "beside the storage file",
-          refusalOf(connection("duckdb", { database: path.join(dataDirectory, "mine.db") })),
-          "duckdb",
+          refusalOf(connection("libredb", { database: path.join(dataDirectory, "mine.db") })),
+          "libredb",
         );
         process.env[STATE_VARIABLE] = providers;
-        expect((refusalOf(connection("duckdb", { database: path.join(providers, "a.db") })) as Error).message).toBe(
+        expect((refusalOf(connection("libredb", { database: path.join(providers, "a.db") })) as Error).message).toBe(
           RESERVED_PROVIDERS_PATH,
         );
       });
@@ -1133,7 +1133,7 @@ describe("a package's declared state directory", () => {
       process.env[DECLARED.environment] = below;
       await withCatalog(catalog, () => {
         const database = path.join(scratch, "elsewhere.db");
-        const error = thrownBy(() => admittedFileConnection(connection("duckdb", { database })));
+        const error = thrownBy(() => admittedFileConnection(connection("libredb", { database })));
         expect(error).not.toBeInstanceOf(DatabaseConfigError);
         expect((error as NodeJS.ErrnoException).code).toBe("ENOTDIR");
         // The declaring engine's open is handed the path, and its own library fails when it makes the tree.

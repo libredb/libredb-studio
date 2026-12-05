@@ -9,7 +9,7 @@ import { CreateTableModal, type CreateTableNames } from "@/components/CreateTabl
 import { quoteObjectPath, quoteTypedName } from "@/lib/query-generators";
 import type { CreateTableSpec, ProviderCapabilities } from "@/lib/db/types";
 import { POSTGRES_CREATE_TABLE } from "@/lib/db/providers/sql/postgres-create-table";
-import { DUCKDB_CREATE_TABLE } from "@/lib/db/providers/sql/duckdb/create-table";
+import { committedPackageEngine } from "../helpers/committed-package-catalog";
 import { generatorEngine } from "../helpers/generator-engine";
 import { withWritingForms } from "../helpers/package-catalog";
 import { plantedSqlEngine, withPlantedSqlWriting } from "../helpers/planted-sql-engine";
@@ -25,6 +25,12 @@ type Engine = "postgres" | "duckdb" | "plain";
  * key and no PRIMARY KEY to attach one to, as a SQL engine without those clauses declares it (Trino's package states
  * this grammar). The `plain` engine of these tests is this grammar on DuckDB's quoting.
  */
+
+/**
+ * DuckDB as its provider package serves it (packages/provider-duckdb): the browser's entry of its engine, which quotes
+ * its names, and the capabilities provider-meta answers, whose `createTable` is the grammar its manifest states.
+ */
+const DUCKDB = committedPackageEngine("provider-duckdb", "duckdb");
 const PLAIN_CREATE_TABLE: CreateTableSpec = {
   columnConstraints: false,
   keyType: "INTEGER",
@@ -45,11 +51,17 @@ const PLAIN_CREATE_TABLE: CreateTableSpec = {
 /**
  * The fields of each engine's capabilities that the form reads: its create-table grammar, how it
  * quotes, and the identifier limit PostgreSQL truncates at. The values are the providers' own
- * declarations, and the grammars are the very constants each provider returns.
+ * declarations, and the grammars are the providers' own: the constant PostgreSQL's provider returns, and the one
+ * DuckDB's package manifest states.
  */
 const CAPS = {
   postgres: { queryLanguage: "sql", defaultPort: 5432, maxIdentifierBytes: 63, createTable: POSTGRES_CREATE_TABLE },
-  duckdb: { queryLanguage: "sql", defaultPort: null, identifierQuoting: "double", createTable: DUCKDB_CREATE_TABLE },
+  duckdb: {
+    queryLanguage: "sql",
+    defaultPort: null,
+    identifierQuoting: "double",
+    createTable: DUCKDB.capabilities.createTable,
+  },
   plain: { queryLanguage: "sql", defaultPort: null, identifierQuoting: "double", createTable: PLAIN_CREATE_TABLE },
 } as unknown as Record<Engine, ProviderCapabilities>;
 
@@ -57,10 +69,14 @@ const CAPS = {
  * The name quoting the shell binds for one engine's connection: its served engine and the capabilities the form is
  * handed, as `StudioOverlays` binds the active connection's.
  */
+function servedEngine(engine: Engine) {
+  return engine === "postgres" ? generatorEngine("postgres") : DUCKDB.engine;
+}
+
 function namesOf(engine: Engine, capabilities: ProviderCapabilities): CreateTableNames {
   return {
-    typed: (name) => quoteTypedName(name, generatorEngine(engine === "plain" ? "duckdb" : engine), capabilities),
-    container: (path) => quoteObjectPath(path, generatorEngine(engine === "plain" ? "duckdb" : engine), capabilities),
+    typed: (name) => quoteTypedName(name, servedEngine(engine), capabilities),
+    container: (path) => quoteObjectPath(path, servedEngine(engine), capabilities),
   };
 }
 
@@ -1046,25 +1062,14 @@ describe("CreateTableModal", () => {
     );
   });
 
-  test("DuckDB runs the generated statements for a typed name with an apostrophe and non-ASCII letters (#1435)", async () => {
+  test("the generated statements for a typed name with an apostrophe and non-ASCII letters are the ones DuckDB runs (#1435)", () => {
     const { sql } = typeNames("duckdb", "Ürün's Tablo", "başlık");
-    const [createSequence, createTable, ...rest] = sql.split(";\n");
-    expect(rest).toEqual([]);
-
-    const { DuckDBInstance } = await import("@duckdb/node-api");
-    const instance = await DuckDBInstance.create(":memory:");
-    const connection = await instance.connect();
-    try {
-      // The sequence first: the table's default reads it.
-      await connection.run(createSequence);
-      await connection.run(createTable);
-      await connection.run(`INSERT INTO "Ürün's Tablo" DEFAULT VALUES`);
-      const rows = await connection.runAndReadAll(`SELECT "başlık" AS value FROM "Ürün's Tablo"`);
-      expect(rows.getRowObjectsJson()).toEqual([{ value: 1 }]);
-    } finally {
-      connection.disconnectSync();
-      instance.closeSync();
-    }
+    // DuckDB runs these statements: packages/provider-duckdb/tests/integration/create-table-names.test.ts sends this very
+    // text, so the text the form writes is pinned here and run there.
+    expect(sql.split(";\n")).toEqual([
+      `CREATE SEQUENCE IF NOT EXISTS "Ürün's Tablo_başlık_seq"`,
+      `CREATE TABLE "Ürün's Tablo" (\n  "başlık" INTEGER PRIMARY KEY DEFAULT nextval('"Ürün''s Tablo_başlık_seq"')\n);`,
+    ]);
   });
 
   test("no container keeps the bare name (#1391)", () => {

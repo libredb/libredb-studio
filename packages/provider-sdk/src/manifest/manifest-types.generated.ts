@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "fb91c076fe39dc7da5dfa7e35752a6de7dfe639c4124977450688a565e89f640";
+export const MANIFEST_SCHEMA_SHA256 = "ae8e0437c1db83b749c791825783a5abb07e5a03aaafd5fbf5776721d02a639f";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -63,6 +63,8 @@ export interface NativeTarget {
   readonly libc?: TargetLibc;
   /** The package-relative POSIX path of the target's native addon, a .node file, with no dot segment. Studio admits a .node file only in a package of its own bundled providers directory, and only one a target of its manifest names here; a build may leave out the addons of targets it does not ship. */
   readonly file: string;
+  /** The package-relative POSIX paths of the shared libraries the target's addon loads from beside it, each with no dot segment, for an addon that links a library its package ships rather than one the system provides. A build that leaves out a target's addon leaves out its libraries with it. A library is no .node file: Studio judges only .node files, and admits one only as a target's file. */
+  readonly libraries?: readonly string[];
 }
 
 export type TargetOs = "aix" | "darwin" | "freebsd" | "linux" | "openbsd" | "sunos" | "win32";

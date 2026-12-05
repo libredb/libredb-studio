@@ -126,7 +126,9 @@ describe("migration DDL seam", () => {
       .map((id) => engineModulePath(ROOT, id, "migration-ddl"))
       .filter((file): file is string => file !== null)
       .sort((a, b) => a.localeCompare(b));
-    expect(held.length).toBeGreaterThan(0);
+    // No legacy engine holds a migration DDL function of its own since DuckDB's move into its provider package (backlog
+    // PP398), so the registry imports none.
+    expect(held).toEqual([]);
     expect(MODULES.map((engine) => engine.path)).toEqual(held);
     expect(MODULES.every((engine) => TYPE_IDS.has(engine.id))).toBe(true);
   });

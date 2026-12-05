@@ -29,10 +29,8 @@ describe("resolveSqlGrammar", () => {
 
   test.each<[DatabaseType, "comment" | "code"]>([
     ["postgres", "code"],
-    // DuckDB, probed 2026-08-27 on v1.5.5: `SELECT 1 # x` is `Parser Error: syntax
-    // error at or near "#"`, so the rest of the line is not hidden. NOT read off
-    // SQLite's row - each of DuckDB's five facts was taken against the engine.
-    ["duckdb", "code"],
+    // DuckDB's five facts, each taken against the engine, moved with its grammar into its provider package
+    // (packages/provider-duckdb/tests/unit/grammar.test.ts).
   ])("%s reads `#` as %s", (type, hash) => {
     expect(resolveSqlGrammar(type).hash).toBe(hash);
   });
@@ -82,12 +80,7 @@ describe("resolveSqlGrammar", () => {
     expect(plantedSqlGrammar(withProceduralScript).alternateQuoting).toBe(true);
   });
 
-  test.each<DatabaseType>([
-    "postgres",
-    // `SELECT q'[x]' AS a` on v1.5.5 is `Catalog Error: Type with name q does not
-    // exist!` - the `q` was read as a type name, so the form is not in the grammar.
-    "duckdb",
-  ])("%s does not read `q'…'` as a literal", (type) => {
+  test.each<DatabaseType>(["postgres"])("%s does not read `q'…'` as a literal", (type) => {
     expect(resolveSqlGrammar(type).alternateQuoting).toBe(false);
   });
 
@@ -105,15 +98,7 @@ describe("resolveSqlGrammar", () => {
   //   (4.2.12 Array Constructors). Identifiers there are quoted with double quotes
   //   (4.1.1), so `[` is never a name quote and the subscript reading is the only
   //   one the dialect has.
-  test.each<[DatabaseType, BracketGrammar]>([
-    ["postgres", "subscript"],
-    // DuckDB, probed on v1.5.5: `SELECT [1,2][1]` answers 1 - a LIST literal followed
-    // by a 1-based index. This is the one fact where copying the SQLite row would have
-    // been actively wrong, and the temptation to copy it is real: both engines open a
-    // local file through an in-process driver. The identifier reading would take an
-    // everyday DuckDB list literal for a name and lose the statement's bound.
-    ["duckdb", "subscript"],
-  ])("%s reads `[…]` as %s", (type, bracket) => {
+  test.each<[DatabaseType, BracketGrammar]>([["postgres", "subscript"]])("%s reads `[…]` as %s", (type, bracket) => {
     expect(resolveSqlGrammar(type).bracket).toBe(bracket);
   });
 
@@ -138,14 +123,12 @@ describe("resolveSqlGrammar", () => {
   // - PostgreSQL: block comments nest, "as specified in the SQL standard but
   //   unlike C" (PostgreSQL manual, 4.1.5 Comments).
 
-  test.each<[DatabaseType, BlockCommentGrammar]>([
-    ["postgres", "nesting"],
-    // DuckDB, probed on v1.5.5: `/* a /* b */ still */ SELECT 1` runs, so the inner
-    // `*/` did NOT close the run - the opposite reading from SQLite's.
-    ["duckdb", "nesting"],
-  ])("%s closes a block comment the %s way", (type, blockComment) => {
-    expect(resolveSqlGrammar(type).blockComment).toBe(blockComment);
-  });
+  test.each<[DatabaseType, BlockCommentGrammar]>([["postgres", "nesting"]])(
+    "%s closes a block comment the %s way",
+    (type, blockComment) => {
+      expect(resolveSqlGrammar(type).blockComment).toBe(blockComment);
+    },
+  );
 
   test("the compatibility default does not nest block comments", () => {
     // Today's reading again: every fixture written for #275, #280, #287, #291 and
@@ -172,15 +155,12 @@ describe("resolveSqlGrammar", () => {
   //  - `postgres` (18): `SELECT 1 // 2` is "operator does not exist: integer //
   //    integer", so `//` is an OPERATOR NAME there, and `SELECT 1 AS a // note` is
   //    "syntax error at or near \"//\"".
-  test.each<[DatabaseType, boolean]>([
-    ["postgres", false],
-    // DuckDB, probed on v1.5.5: `SELECT 1 AS a // note` is `Parser Error: syntax error
-    // at or near "//"`, so the characters are refused where they stand rather than
-    // hiding the rest of the line.
-    ["duckdb", false],
-  ])("%s reads `//` as a line comment: %s", (type, doubleSlashComment) => {
-    expect(resolveSqlGrammar(type).doubleSlashComment).toBe(doubleSlashComment);
-  });
+  test.each<[DatabaseType, boolean]>([["postgres", false]])(
+    "%s reads `//` as a line comment: %s",
+    (type, doubleSlashComment) => {
+      expect(resolveSqlGrammar(type).doubleSlashComment).toBe(doubleSlashComment);
+    },
+  );
 
   test("the compatibility default does not read `//` as a comment", () => {
     // Today's reading once more: no reader in this folder had a `//` branch before
@@ -199,7 +179,7 @@ describe("the grammar module", () => {
 describe("hashRunIsAmbiguous", () => {
   test("is true only where the reading is the undecided one", () => {
     expect(hashRunIsAmbiguous(DEFAULT_SQL_GRAMMAR)).toBe(true);
-    expect(hashRunIsAmbiguous(resolveSqlGrammar("duckdb"))).toBe(false);
+    expect(hashRunIsAmbiguous(resolveSqlGrammar("postgres"))).toBe(false);
   });
 });
 
@@ -246,7 +226,7 @@ describe("script", () => {
     });
   });
 
-  test.each<DatabaseType>(["postgres", "duckdb"])("%s keeps the default: every code `;` ends a statement", (type) => {
+  test.each<DatabaseType>(["postgres"])("%s keeps the default: every code `;` ends a statement", (type) => {
     expect(resolveSqlGrammar(type).script).toEqual(DEFAULT_SQL_GRAMMAR.script);
   });
 });

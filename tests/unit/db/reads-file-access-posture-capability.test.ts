@@ -38,8 +38,10 @@ describe("the legacy rows' file-access posture against each provider's own decla
   });
 
   test("the engines whose census states a file-access posture read it, and no other", () => {
+    // No legacy engine's census states a posture since DuckDB, the last that read one, moved into its provider
+    // package, whose register row grants the read; each legacy row is then held to read none.
     const stating = legacyEngineIds().filter((id) => censusOf(id).fileAccessPosture !== null);
-    expect(stating.length).toBeGreaterThan(0);
+    expect(stating).toEqual([]);
     for (const id of legacyEngineIds()) {
       expect({ id, reads: readsFileAccessPosture[id] }).toEqual({ id, reads: stating.includes(id) });
     }

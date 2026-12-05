@@ -1558,9 +1558,8 @@ export interface ProviderCapabilities {
    * True when this engine's provider reads `ProviderExecutionContext.allowExternalFileAccess` and
    * opens its editor handle under that file-access posture: `false` closes every statement-level file
    * and network route outside the handle's private temp directory and its database's own file names
-   * while the database stays writable, `true` keeps the full reach (DuckDB, the
-   * non-admin DuckDB file-access change). SQLite also reads this posture and refuses to open a
-   * denied handle, since its drivers cannot confine statement-level file access.
+   * while the database stays writable, `true` keeps the full reach (the non-admin DuckDB file-access change; DuckDB
+   * and SQLite read it in their provider packages since their moves, and no legacy provider declares it).
    *
    * It is what tells `src/lib/db` that an editor handle of this engine must be split by posture: the
    * writable cache key carries the deny posture as a segment, and the single-writer borrow lends a
@@ -1573,8 +1572,7 @@ export interface ProviderCapabilities {
    *
    * Optional for the same published-interface reason as `supportsInlineRowEdit`: a required field added
    * after the fact stops every external implementer compiling. Only the literal `true` is declared, so
-   * an absent flag reads as "this engine has no file-access posture", the answer for every engine but
-   * DuckDB and SQLite.
+   * an absent flag reads as "this engine has no file-access posture", the answer for every legacy engine.
    */
   readonly readsFileAccessPosture?: true;
   /**
@@ -2280,10 +2278,10 @@ export function newQueryCallScope(): string {
  * A runtime shape check, the same one `POST /api/db/transaction` uses for the interactive
  * session: the method is optional on `DatabaseProvider` because only a provider that can
  * name the session its statements ran on can answer truthfully (`endOpenQueryTransaction`'s
- * declaration argues why). `postgres` and `duckdb` implement
- * it; on the rest a caller leaves the handle exactly as it found it, because inventing a
- * rollback there would be guessing at another engine's state. Apache Spark, which releases
- * the scope's Spark session and answers `"none"`, ends its scope in its provider package
+ * declaration argues why). Of the legacy providers, `postgres` alone does implement
+ * it, and DuckDB ends its scope in its provider package since its move; on the rest a caller leaves the handle exactly
+ * as it found it, because inventing a rollback there would be guessing at another engine's state. Apache Spark, which
+ * releases the scope's Spark session and answers `"none"`, ends its scope in its provider package
  * since its move. Read by the legacy bridge alone, which offers `console.endScope` exactly where it
  * holds, so every caller that ends a run's scope asks the same provider the same question
  * (docs/providers/CONTRACT.md, clause C-60).
@@ -2463,9 +2461,9 @@ export interface DatabaseProvider {
    *
    * OPTIONAL, for the reason `queryReadOnly` is: only a provider that can name the session
    * its own `query()` ran on can answer truthfully, and a provider that cannot must say
-   * nothing rather than guess. `postgres` and `duckdb` implement
-   * it: they are engines D71 was measured on (its third, SQLite, ends its scope in
-   * its provider package since its move), and D75 walked every remaining type-id, added the
+   * nothing rather than guess. Of the legacy providers, `postgres` alone does implement
+   * it: it is one of the engines D71 was measured on (its second and third, DuckDB and SQLite, each end their scope
+   * in their provider package since their move), and D75 walked every remaining type-id, added the
    * one engine it could, which ends its scope in its provider package since its move too,
    * and wrote the absence down where it could not. Apache Spark, which releases the scope's
    * Spark session and answers `"none"` since Spark has no transaction across statements,
@@ -2487,8 +2485,8 @@ export interface DatabaseProvider {
    * the same string it passed to every `query()` it made, and nothing this scope did not
    * run on can be ended here. A scope that left nothing open answers `"none"`.
    *
-   * An implementer that holds ONE session for the whole provider, as `duckdb`
-   * does, has nothing to disambiguate and takes no argument at all, which is exactly
+   * An implementer that holds ONE session for the whole provider, as DuckDB's legacy provider
+   * did, has nothing to disambiguate and takes no argument at all, which is exactly
    * assignable to this declaration. The parameter is required rather than optional because
    * an unnamed call on a POOLED implementer has no truthful answer, and answering `"none"`
    * there would certify an absence nobody read.
@@ -2829,7 +2827,7 @@ export interface ProviderOptions {
  * writable providers.
  *
  * For an embedder of `@libredb/studio/providers` the posture is a behaviour change: a
- * factory called without a context opens a DuckDB handle with file access denied, see
+ * factory called without a context opens a provider that reads the posture with file access denied, see
  * `allowExternalFileAccess`.
  *
  * The legacy adapter's open (`openLegacyEngine` in src/lib/provider-host/legacy-adapter/open.ts) hands a provider a
@@ -2859,8 +2857,8 @@ export interface ProviderExecutionContext {
    *
    * A provider without `queryReadOnly` may read it too, to refuse its own writes for the
    * life of the handle, as etcd, Oxia, Milvus, Qdrant and S3 do. Whatever the engine, an
-   * open never changes what the server holds. Test Connection also passes it for a DuckDB
-   * test handle opened beside a writer of the other file-access posture, where only a
+   * open never changes what the server holds. Test Connection also passes it for a test
+   * handle of a single-writer engine opened beside a writer of the other file-access posture, where only a
    * read-only handle is safe.
    */
   readOnly?: boolean;
@@ -2881,20 +2879,18 @@ export interface ProviderExecutionContext {
    */
   sendsStatements?: boolean;
   /**
-   * Whether an ordinary (editor) DuckDB handle may reach files and the network (non-admin DuckDB file access).
+   * Whether an ordinary (editor) handle may reach files and the network (non-admin DuckDB file access).
    *
    * Server-derived and never taken from the request body: the db routes set it with
    * `editorExecutionContext(guard.session, connection)`, which answers `true` only for an
    * admin, and never on a seed a non-admin role can use, because that record is one handle
-   * for every role. DuckDB reads it on its writable (editor) open: `false`
-   * opens the handle with `enable_external_access: 'false'`, so no statement reaches the
-   * network, or a file other than the database's own and the handle's private temp directory,
-   * while that database stays read-write; `true` keeps the full editor reach. It closes
-   * statement-level reach only: the database path itself is the connection's. SQLite reads it
-   * on every open, a profiled one included, and refuses to open at all when it is `false`,
-   * because its drivers cannot confine a statement's file access. Every other engine ignores it.
+   * for every role. A provider that declares `readsFileAccessPosture` reads it on its writable (editor) open:
+   * `false` closes every statement-level file and network route while that database stays read-write (DuckDB's
+   * legacy provider opened its handle with `enable_external_access: 'false'`, as its provider package does since its
+   * move, reading the same posture from its open context's `policy`); `true` keeps the full editor reach. It closes
+   * statement-level reach only: the database path itself is the connection's. Every other engine ignores it.
    *
-   * On DuckDB, ABSENT MEANS DENY (fail closed): a caller that forgets to pass it gets the
+   * For such a provider, ABSENT MEANS DENY (fail closed): a caller that forgets to pass it gets the
    * denied handle, never the open one, so a forged or missing context cannot widen file access.
    * That includes an embedder calling `createDatabaseProvider` or `getOrCreateProvider` without
    * a context, which had the full reach before this field existed and now passes `true` to keep
@@ -2929,7 +2925,7 @@ export interface ProviderExecutionContext {
 }
 
 /**
- * What `editorExecutionContext` derives from the verified session and the resolved connection: the DuckDB editor
+ * What `editorExecutionContext` derives from the verified session and the resolved connection: the editor
  * file-access posture (non-admin DuckDB file access), and under governance the owner of a per-user provider
  * (docs/GOVERNANCE.md#per-user-providers). It is what `getOrCreateProvider` takes, and what an execution-profile
  * acquisition is told about the requester it serves, so it borrows only a handle opened under that requester's own

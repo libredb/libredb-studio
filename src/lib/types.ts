@@ -425,9 +425,9 @@ export interface WithLiteralSeedFile {
 }
 
 /**
- * The file a SQLite, DuckDB or LibreDB connection opens, as Studio's provider factory admitted it (FND-2 slice 3): an
- * absolute path, or `:memory:`, resolved against the working directory when the provider was built and checked against
- * Studio's own storage files there, so the provider opens it and resolves nothing itself.
+ * The file a connection of a legacy engine granted a local file opens, as Studio's provider factory admitted it (FND-2
+ * slice 3): an absolute path, or `:memory:`, resolved against the working directory when the provider was built and
+ * checked against Studio's own storage files there, so the provider opens it and resolves nothing itself.
  *
  * Set in one place, `admittedFileConnection` in `src/lib/db/provider-files.ts`, which replaces any value a caller set;
  * read through `requireAdmittedFile` in `src/lib/db/utils/admitted-file.ts`, which refuses a connection that carries

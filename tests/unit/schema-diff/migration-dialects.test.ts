@@ -78,10 +78,10 @@ describe("migration dialect regressions (#284)", () => {
   // Oracle's DEFAULT before NOT NULL left with Oracle's move into its provider package, whose migration DDL declines the
   // added and modified column forms (the parity ledger's migrationDdl gap).
 
-  for (const dialect of ["duckdb"] as const) {
+  for (const dialect of ["postgres"] as const) {
   }
 
-  for (const dialect of ["duckdb"] as const) {
+  for (const dialect of ["postgres"] as const) {
     test(`${dialect}: object names cannot escape generated comments with a newline`, () => {
       const attack = "x\r\nDELETE FROM valuable;\n--";
       const sql = generateMigrationSQL(

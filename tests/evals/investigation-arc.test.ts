@@ -264,7 +264,7 @@ describe("a planning run is judged by what planning mode can produce", () => {
     the engines whose grants hold agent execution: the real Oracle provider implements `queryReadOnly`.
   */
   test("a plan run on an engine this server cannot ground says so instead of inventing tables", async () => {
-    const run = await open("duckdb", { mode: "planning" });
+    const run = await open("libredb", { mode: "planning" });
 
     // And its refusal is an ANSWER: an ungrounded run has no other correct output,
     // so a verdict that failed it would push the model toward inventing table names

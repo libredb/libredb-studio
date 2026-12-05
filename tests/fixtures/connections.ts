@@ -61,11 +61,16 @@ export const mockOracleConnection: DatabaseConnection = {
   environment: "staging",
 };
 
-export const mockDuckDBConnection: DatabaseConnection = {
-  id: "test-duckdb-1",
-  name: "Test DuckDB",
-  type: "duckdb",
-  database: ":memory:",
+/** A second PostgreSQL connection, the legacy stand-in for another connection since DuckDB's move into its package. */
+export const mockSecondPostgresConnection: DatabaseConnection = {
+  id: "test-pg-2",
+  name: "Test PostgreSQL Two",
+  type: "postgres",
+  host: "localhost",
+  port: 5433,
+  user: "testuser",
+  password: "testpass",
+  database: "otherdb",
   createdAt: new Date("2025-01-01T00:00:00Z"),
   environment: "staging",
 };

@@ -1,5 +1,6 @@
 import { describe, test, expect, mock, beforeEach, afterEach } from "bun:test";
 import { createMockRequest, parseResponseJSON } from "../../helpers/mock-next";
+import { craftedCatalog, withCatalog } from "../../helpers/package-catalog";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
 import {
   QueryError,
@@ -289,25 +290,28 @@ describe("POST /api/db/disconnect without governance", () => {
   });
 
   test("without governance, the key frames the caller's own file-access posture", async () => {
-    // A DuckDB handle opens under the file-access posture of the session that opened it, and its key frames that
-    // posture (non-admin DuckDB file access), so an admin's disconnect names the key of the admin's own handle, which
-    // a key derived without the session would miss.
+    // A handle of an engine whose record grants the posture's read opens under the file-access posture of the session
+    // that opened it, and its key frames that posture (non-admin DuckDB file access), so an admin's disconnect names the
+    // key of the admin's own handle, which a key derived without the session would miss. No legacy record grants the
+    // read since DuckDB's move, so LibreDB's installed record is crafted to grant it.
     const local: DatabaseConnection = {
       id: "conn-local",
       name: "Local",
-      type: "duckdb",
-      database: "/data/local.duckdb",
+      type: "libredb",
+      database: "/data/local.libredb",
       createdAt: new Date("2026-10-15T00:00:00Z"),
     };
-    const adminKey = await keyOf(local, ADMIN);
-    expect(adminKey).not.toBe(await keyOf(local, ALICE));
-    const providers = providersByKey([{ connectionId: local.id, key: adminKey }]);
-    as(ADMIN);
+    await withCatalog(craftedCatalog({ libredb: { readsFileAccessPosture: true } }), async () => {
+      const adminKey = await keyOf(local, ADMIN);
+      expect(adminKey).not.toBe(await keyOf(local, ALICE));
+      const providers = providersByKey([{ connectionId: local.id, key: adminKey }]);
+      as(ADMIN);
 
-    expect((await disconnect({ connection: local })).status).toBe(200);
+      expect((await disconnect({ connection: local })).status).toBe(200);
 
-    expect(mockRemoveProvider).toHaveBeenCalledWith(local.id, { key: adminKey });
-    expect(providers.connected(adminKey)).toBe(false);
+      expect(mockRemoveProvider).toHaveBeenCalledWith(local.id, { key: adminKey });
+      expect(providers.connected(adminKey)).toBe(false);
+    });
   });
 
   test("without governance, a custom connection is refused while custom connections are off, and nothing is removed", async () => {

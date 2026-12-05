@@ -306,17 +306,17 @@ describe("Studio's grant of each policy and MCP claim", () => {
 
   test("a denied file access refusal requested keeps its own sentence, one offered against a record's refusal takes the record's, and one offered where no record exists takes core's own", () => {
     const own = "Connections of this engine refuse a denied file access for a reason of their own.";
-    // A record that refuses a denied file access, crafted on db2, whose committed row refuses none.
+    // A record that refuses a denied file access, crafted on libredb, whose committed row refuses none.
     const recorded = `Connections of this engine refuse a denied file access, as its record says ${crypto.randomUUID()}`;
-    const refusing = rowWith("duckdb", { deniedFileAccessRefusal: recorded });
+    const refusing = rowWith("libredb", { deniedFileAccessRefusal: recorded });
     const refusalOf = (engine: string, deniedFileAccessRefusal: string | null, row = shippedRow(engine)) =>
       grantOf(engine, request({ deniedFileAccessRefusal }), row).deniedFileAccessRefusal;
 
-    expect(legacyRegisterTable("deniedFileAccessRefusal").duckdb).toBeNull();
-    expect(refusalOf("duckdb", own, refusing)).toBe(own);
+    expect(legacyRegisterTable("deniedFileAccessRefusal").libredb).toBeNull();
+    expect(refusalOf("libredb", own, refusing)).toBe(own);
     expect(refusalOf("postgres", own)).toBe(own);
     expect(refusalOf(UNRECORDED, own)).toBe(own);
-    expect(refusalOf("duckdb", null, refusing)).toBe(recorded);
+    expect(refusalOf("libredb", null, refusing)).toBe(recorded);
     expect(refusalOf(UNRECORDED, null)).toBe(UNGRANTED_DENIED_FILE_ACCESS_SENTENCE);
     expect(refusalOf("postgres", null)).toBeNull();
     expect(UNGRANTED_DENIED_FILE_ACCESS_SENTENCE).toBe(
@@ -327,14 +327,14 @@ describe("Studio's grant of each policy and MCP claim", () => {
   test("a single-writer file request equal to its grant is read as granted, and any other request leaves the engine refused at every open, by name", () => {
     const of = (engine: string, singleWriterFile: boolean) => grantOf(engine, request({ singleWriterFile }));
 
-    expect(legacyRegisterTable("singleWriterFile").duckdb).toBe(true);
-    expect(of("duckdb", true)).toMatchObject({ singleWriterFile: true, ungrantedRefusals: null });
+    expect(legacyRegisterTable("singleWriterFile").libredb).toBe(true);
+    expect(of("libredb", true)).toMatchObject({ singleWriterFile: true, ungrantedRefusals: null });
     expect(of("postgres", false)).toMatchObject({ singleWriterFile: false, ungrantedRefusals: null });
     expect(of(UNRECORDED, false)).toMatchObject({ singleWriterFile: false, ungrantedRefusals: null });
     for (const [engine, singleWriterFile] of [
       [UNRECORDED, true],
       ["postgres", true],
-      ["duckdb", false],
+      ["libredb", false],
     ] as const) {
       expect(of(engine, singleWriterFile)).toMatchObject({
         singleWriterFile: false,
@@ -814,8 +814,8 @@ describe("Studio's grant of each connection claim", () => {
     expect(of("postgres", { form: "pair", supersededBy: ["connectionString"] })).toBeNull();
     expect(of("postgres", null)).toBeNull();
     // A row that grants no agent credential reads any request as null.
-    expect(legacyAgentCredentialTable().duckdb).toBeNull();
-    expect(of("duckdb", pair)).toBeNull();
+    expect(legacyAgentCredentialTable().libredb).toBeNull();
+    expect(of("libredb", pair)).toBeNull();
     expect(of(UNRECORDED, pair)).toBeNull();
     expect(of(UNRECORDED, null)).toBeNull();
   });
@@ -1085,16 +1085,16 @@ describe("the register's legacy rows the grant reader reads", () => {
   /** A register of two rows structured-cloned from the committed register, postgres's and db2's. */
   const twoRowRegister = () => {
     const committed = readGrantRegister(SHIPPED_DATABASE_TYPES);
-    const rows = ["postgres", "duckdb"].map((engine) => committed.rowFor({ legacy: LEGACY_KEY, engine }));
-    return parseGrantRegister(structuredClone(rows), ["postgres", "duckdb"]);
+    const rows = ["postgres", "libredb"].map((engine) => committed.rowFor({ legacy: LEGACY_KEY, engine }));
+    return parseGrantRegister(structuredClone(rows), ["postgres", "libredb"]);
   };
 
   test("legacyGrantRows answers each engine's legacy row of the register in the engines' order, frozen", () => {
     const register = twoRowRegister();
-    const rows = legacyGrantRows(register, ["duckdb", "postgres"]);
+    const rows = legacyGrantRows(register, ["libredb", "postgres"]);
 
-    expect(Object.keys(rows)).toEqual(["duckdb", "postgres"]);
-    expect(rows.duckdb).toBe(register.rowFor({ legacy: LEGACY_KEY, engine: "duckdb" }) as never);
+    expect(Object.keys(rows)).toEqual(["libredb", "postgres"]);
+    expect(rows.libredb).toBe(register.rowFor({ legacy: LEGACY_KEY, engine: "libredb" }) as never);
     expect(rows.postgres).toBe(register.rowFor({ legacy: LEGACY_KEY, engine: "postgres" }) as never);
     expect(Object.isFrozen(rows)).toBe(true);
     expect(Object.isFrozen(rows.postgres)).toBe(true);
@@ -1103,11 +1103,13 @@ describe("the register's legacy rows the grant reader reads", () => {
   });
 
   test("grantEngineClaims refuses by name a register row of another engine", () => {
-    expect(() => grantOf("duckdb", request(), rowWith("postgres"))).toThrow(
-      "grantEngineClaims was handed the register row of postgres for duckdb",
+    expect(() => grantOf("libredb", request(), rowWith("postgres"))).toThrow(
+      "grantEngineClaims was handed the register row of postgres for libredb",
     );
     // Vacuity: the same row keyed to the engine it is handed for is read.
-    expect(grantOf("duckdb", request(), rowWith("duckdb")).writeReach).toBe(legacyRegisterTable("writeReach").duckdb);
+    expect(grantOf("libredb", request(), rowWith("libredb")).writeReach).toBe(
+      legacyRegisterTable("writeReach").libredb,
+    );
   });
 
   test("the test helpers refuse by name an id with no legacy row, never reading another engine's SQL text request", () => {
@@ -1133,8 +1135,8 @@ describe("the register's legacy rows the grant reader reads", () => {
   });
 
   test("legacyGrantRows refuses an engine the register holds no legacy row for, naming it", () => {
-    expect(() => legacyGrantRows(twoRowRegister(), ["postgres", "duckdb", "libredb"])).toThrow(
-      "the grant register holds no legacy row for libredb, an engine the legacy adapter serves",
+    expect(() => legacyGrantRows(twoRowRegister(), ["postgres", "libredb", "duckdb"])).toThrow(
+      "the grant register holds no legacy row for duckdb, an engine the legacy adapter serves",
     );
   });
 
@@ -1146,21 +1148,19 @@ describe("the register's legacy rows the grant reader reads", () => {
 
   test("legacyAgentCredentials answers each engine's agent credential of its legacy row, each superseding field found among the fields it is handed, frozen", () => {
     // No legacy row names a superseding field since Elasticsearch moved into its provider package, so PostgreSQL's row
-    // is crafted to name the API key pair, beside LibreDB's and DuckDB's committed rows.
-    const rows = legacyGrantRows(readGrantRegister(SHIPPED_DATABASE_TYPES), ["libredb", "duckdb"]);
+    // is crafted to name the API key pair, beside LibreDB's committed row.
+    const rows = legacyGrantRows(readGrantRegister(SHIPPED_DATABASE_TYPES), ["libredb"]);
     const credentials = legacyAgentCredentials(
       {
         libredb: (rows.libredb as RegisterRow).grants,
-        duckdb: (rows.duckdb as RegisterRow).grants,
         postgres: supersededBy("apiKeyId", "apiKeySecret"),
       },
       BODY_CONNECTION_FIELDS,
     );
 
-    expect(Object.keys(credentials)).toEqual(["libredb", "duckdb", "postgres"]);
+    expect(Object.keys(credentials)).toEqual(["libredb", "postgres"]);
     expect(credentials.postgres).toEqual({ form: "pair", supersededBy: ["apiKeyId", "apiKeySecret"] });
     expect(credentials.libredb).toBeNull();
-    expect(credentials.duckdb).toBeNull();
     expect(Object.isFrozen(credentials)).toBe(true);
     expect(Object.isFrozen(credentials.postgres)).toBe(true);
     expect(Object.isFrozen(credentials.postgres?.supersededBy)).toBe(true);

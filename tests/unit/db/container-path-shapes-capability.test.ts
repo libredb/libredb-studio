@@ -64,7 +64,7 @@ function sourceFiles(dir: string): string[] {
 
 /**
  * The type-id a provider file serves: its basename, or its directory's name when the provider is
- * split across modules (`duckdb/objects.ts` is duckdb).
+ * split across modules (`libredb/objects.ts` is libredb).
  */
 function providerTypeId(file: string): string {
   const base = path.basename(file, ".ts");
@@ -74,7 +74,7 @@ function providerTypeId(file: string): string {
 /**
  * Each file whose mapped name is no type-id this census knows, paired with that name.
  *
- * A caller in a third layout (`sql/helpers.ts`, `duckdb/statements.ts`) maps to a name no engine
+ * A caller in a third layout (`sql/helpers.ts`, `libredb/statements.ts`) maps to a name no engine
  * has, and without this the only failure is a set mismatch that names neither the file nor why.
  */
 function unknownTypeIds(files: readonly string[]): Array<[string, string]> {
@@ -88,14 +88,14 @@ describe("the declaration follows the check (#1147)", () => {
     const providers = path.join(SRC, "lib/db/providers");
     expect(
       unknownTypeIds([
-        path.join(providers, "sql/duckdb/objects.ts"),
+        path.join(providers, "embedded/libredb/objects.ts"),
         path.join(providers, "sql/postgres.ts"),
         path.join(providers, "sql/helpers.ts"),
-        path.join(providers, "sql/duckdb/statements.ts"),
+        path.join(providers, "embedded/libredb/statements.ts"),
       ]),
     ).toEqual([
       ["src/lib/db/providers/sql/helpers.ts", "helpers"],
-      ["src/lib/db/providers/sql/duckdb/statements.ts", "statements"],
+      ["src/lib/db/providers/embedded/libredb/statements.ts", "statements"],
     ]);
   });
 

@@ -7,7 +7,7 @@ import type { AgentRunEvent, AgentRunWorkflowType } from "@/lib/agent/types";
 import { QueryError } from "@/lib/db/errors";
 import type { DatabaseProvider } from "@/lib/db/types";
 import type { QueryResult } from "@/lib/types";
-import * as DUCKDB from "@/lib/agent/languages/sql/engines/duckdb";
+import * as POSTGRES from "@/lib/agent/languages/sql/engines/postgres";
 import * as LEGACY_CLIENT from "@/lib/agent/languages/engines/legacy-client-overlays.generated";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
@@ -25,9 +25,9 @@ afterAll(forgetHostCore);
  * claim: an overlay that does not declare its catalog read a command, or one that does on an engine whose register row
  * does not grant it, gets the ordinary refusal.
  *
- * No shipped engine is that engine yet, so this file substitutes DuckDB's agent leg and its generated client row with a
- * double that declares exactly that dialect, and plants DuckDB's grants: the grant reader's `legacyEngineGrants`,
- * which DuckDB's legacy record holds, answers DuckDB's real grants with `catalogReadCommandShaped` as
+ * No shipped engine is that engine yet, so this file substitutes PostgreSQL's agent leg and its generated client row with a
+ * double that declares exactly that dialect, and plants PostgreSQL's grants: the grant reader's `legacyEngineGrants`,
+ * which PostgreSQL's legacy record holds, answers PostgreSQL's real grants with `catalogReadCommandShaped` as
  * `grantEngineClaims` grants it, true only where the double's request, `declaresCommand`, and its register row's
  * review, `rowGrantsCommand`, both are, read on every use, and every other engine's real grants. The real grant reader is captured as
  * a plain object before the substitution, and the substitute reads only that object. `mock.module` is process-wide, so
@@ -47,7 +47,7 @@ const RETRY_MESSAGE = "the catalog answer is not-a-real-refusal";
 let rewriteTo: (sql: string) => string = (sql) => sql;
 /** Whether the double declares its catalog read a command, read on every use. */
 let declaresCommand = true;
-/** Whether DuckDB's planted grants hold its register row's review of the claim, read on every use. */
+/** Whether PostgreSQL's planted grants hold its register row's review of the claim, read on every use. */
 let rowGrantsCommand = true;
 
 const CATALOG_READ: AgentCatalogRead = Object.freeze({
@@ -71,22 +71,22 @@ const CATALOG_READ: AgentCatalogRead = Object.freeze({
 });
 
 // Captured as plain objects before the substitution: a namespace follows its replacement.
-const REAL_DUCKDB = { ...DUCKDB };
+const REAL_POSTGRES = { ...POSTGRES };
 const REAL_LEGACY_CLIENT_OVERLAYS = { ...LEGACY_CLIENT.LEGACY_CLIENT_OVERLAYS };
 const REAL_CLAIM_GRANTS = { ...(await import("@/lib/db/claim-grants")) };
-const DUCKDB_GRANTS = Object.freeze(
-  Object.defineProperty({ ...REAL_CLAIM_GRANTS.legacyEngineGrants("duckdb") }, "catalogReadCommandShaped", {
+const POSTGRES_GRANTS = Object.freeze(
+  Object.defineProperty({ ...REAL_CLAIM_GRANTS.legacyEngineGrants("postgres") }, "catalogReadCommandShaped", {
     enumerable: true,
     get: () => declaresCommand && rowGrantsCommand,
   }),
 );
 mock.module("@/lib/db/claim-grants", () => ({
   ...REAL_CLAIM_GRANTS,
-  legacyEngineGrants: (id: string) => (id === "duckdb" ? DUCKDB_GRANTS : REAL_CLAIM_GRANTS.legacyEngineGrants(id)),
+  legacyEngineGrants: (id: string) => (id === "postgres" ? POSTGRES_GRANTS : REAL_CLAIM_GRANTS.legacyEngineGrants(id)),
 }));
-mock.module("@/lib/agent/languages/sql/engines/duckdb", () => ({
-  ...REAL_DUCKDB,
-  DUCKDB_SERVER_OVERLAY: {
+mock.module("@/lib/agent/languages/sql/engines/postgres", () => ({
+  ...REAL_POSTGRES,
+  POSTGRES_SERVER_OVERLAY: {
     dialect: Object.freeze({
       catalogRead: CATALOG_READ,
       planEstimate: "unsupported",
@@ -99,7 +99,7 @@ mock.module("@/lib/agent/languages/sql/engines/duckdb", () => ({
 mock.module("@/lib/agent/languages/engines/legacy-client-overlays.generated", () => ({
   LEGACY_CLIENT_OVERLAYS: Object.freeze({
     ...REAL_LEGACY_CLIENT_OVERLAYS,
-    duckdb: Object.freeze({
+    postgres: Object.freeze({
       family: "sql",
       overlay: Object.freeze({
         dialect: Object.freeze({
@@ -140,7 +140,7 @@ afterAll(() => {
   for (const dir of dataDirs) fs.rmSync(dir, { recursive: true, force: true });
 });
 
-const connection = censusConnection("duckdb");
+const connection = censusConnection("postgres");
 
 /** The engine's catalog answer, or one row for any other statement. */
 function engineAnswer(sql: string): QueryResult {
@@ -158,7 +158,7 @@ async function drive(
   const declared = await createDatabaseProvider(connection);
   const capabilities = declared.getCapabilities();
   const [listed] = capabilities.objectKinds ?? [];
-  if (listed === undefined) throw new Error("duckdb declares no object kind to list");
+  if (listed === undefined) throw new Error("postgres declares no object kind to list");
   const sent: string[] = [];
   const provider = {
     type: connection.type,
@@ -302,7 +302,7 @@ describe("an engine whose catalog read is a composed command", () => {
     declaresCommand = true;
     rewriteTo = rewrite;
     const { outcome, sent } = await readCatalogOnce((sql, attempt) => {
-      if (attempt === 1) throw new QueryError(RETRY_MESSAGE, "duckdb", sql);
+      if (attempt === 1) throw new QueryError(RETRY_MESSAGE, "postgres", sql);
       return engineAnswer(sql);
     });
     rewriteTo = (sql) => sql;
@@ -315,7 +315,7 @@ describe("an engine whose catalog read is a composed command", () => {
     declaresCommand = true;
     rewriteTo = () => "SELECT 1";
     const { outcome, sent } = await readCatalogOnce((sql, attempt) => {
-      if (attempt === 1) throw new QueryError(RETRY_MESSAGE, "duckdb", sql);
+      if (attempt === 1) throw new QueryError(RETRY_MESSAGE, "postgres", sql);
       return engineAnswer(sql);
     });
     rewriteTo = (sql) => sql;

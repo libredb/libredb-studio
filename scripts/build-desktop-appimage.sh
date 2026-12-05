@@ -189,20 +189,39 @@ done
 # smaller). The release tarball keeps them; only this bundle is pruned.
 rm -rf "$STAGE_PAYLOAD"/node_modules/@img/*musl*
 
-# The DuckDB driver hits the same wall from a third direction. bun installs the
-# optional bindings packages by platform and arch but ignores their `libc`
-# field, so a Linux tree carries BOTH @duckdb/node-bindings-linux-<arch> and its
-# -musl sibling; the musl one holds a duckdb.node and a ~70 MB libduckdb.so that
-# need libc.musl-x86_64.so.1 and can never load in a glibc bundle. Whole
-# DIRECTORIES, not the better-sqlite3 `find -name '*.node' -delete` shape:
-# duckdb.node links against libduckdb.so with RUNPATH $ORIGIN, so deleting the
-# addon alone would keep the 70 MB and lose the function.
-rm -rf "$STAGE_PAYLOAD"/node_modules/@duckdb/*-musl
+# The bundled providers directory hits the same wall from a third direction.
+# The Linux tarball's providers/ keeps the native files of both libcs for its
+# arch: the DuckDB driver's linux-<arch>-musl addon and the ~70 MB libduckdb.so
+# it links, and the Db2 driver's db2-node.linux-<arch>-musl.node, need
+# libc.musl-<arch>.so.1 and can never load in a glibc bundle. Its lock pins
+# every file's digest, so removing a file there would make boot refuse the whole
+# directory. Instead this bundle writes its own bundled providers directory with
+# the bundled step (scripts/bundled-providers.ts, the same command the payload
+# and the images run), keeping only the glibc target's native files and locking
+# what it keeps, and stages it in place of the payload's. The step needs the
+# repository's dependencies installed.
+GLIBC_PROVIDERS_DIR="$WORK_DIR/providers"
+mkdir "$GLIBC_PROVIDERS_DIR"
+bun scripts/bundled-providers.ts --out "$GLIBC_PROVIDERS_DIR" --native-target "linux-${ARCH}-glibc"
+rm -rf "$STAGE_PAYLOAD/providers"
+mv "$GLIBC_PROVIDERS_DIR" "$STAGE_PAYLOAD/providers"
 
-# ...and the positive half: a missing bindings package leaves the DuckDB
-# provider dead in the bundle while every other surface looks healthy.
-if [ ! -f "$STAGE_PAYLOAD/node_modules/@duckdb/node-bindings-linux-${ARCH}/duckdb.node" ]; then
-  echo "@duckdb ships no linux-${ARCH} binding in the payload - the bundle would have no DuckDB support" >&2
+# ...and the positive half: a DuckDB provider package without the glibc addon
+# or the library beside it leaves DuckDB dead in the bundle while every other
+# surface looks healthy.
+DUCKDB_DRIVER_DIR="$STAGE_PAYLOAD/providers/@libredb/provider-duckdb/0.1.0/dist/duckdb/linux-${ARCH}-glibc"
+for file in duckdb.node libduckdb.so; do
+  if [ ! -f "$DUCKDB_DRIVER_DIR/$file" ]; then
+    echo "the DuckDB provider package holds no linux-${ARCH}-glibc $file in the payload - the bundle would have no DuckDB support" >&2
+    exit 1
+  fi
+done
+
+# ...and the same for Db2: fail if the Db2 provider package holds no glibc
+# addon, since without it the bundle would have no Db2 support.
+DB2_DRIVER_DIR="$STAGE_PAYLOAD/providers/@libredb/provider-db2/0.1.0/dist/db2-node"
+if [ ! -f "$DB2_DRIVER_DIR/db2-node.linux-${ARCH}-gnu.node" ]; then
+  echo "the Db2 provider package holds no linux-${ARCH}-gnu addon in the payload - the bundle would have no Db2 support" >&2
   exit 1
 fi
 
@@ -222,31 +241,8 @@ if [ -d "$BETTER_SQLITE3_PREBUILDS" ]; then
   fi
 fi
 
-# The bundled providers directory hits it from a fourth direction. The Linux
-# tarball's providers/ keeps the native addons of both libcs for its arch (the
-# Db2 driver's db2-node.linux-<arch>-musl.node needs libc.musl-<arch>.so.1),
-# and its lock pins every file's digest, so removing an addon there would make
-# boot refuse the whole directory. Instead this bundle writes its own bundled
-# providers directory with the bundled step (scripts/bundled-providers.ts, the
-# same command the payload and the images run), keeping only the glibc
-# target's addons and locking what it keeps, and stages it in place of the
-# payload's. The step needs the repository's dependencies installed.
-GLIBC_PROVIDERS_DIR="$WORK_DIR/providers"
-mkdir "$GLIBC_PROVIDERS_DIR"
-bun scripts/bundled-providers.ts --out "$GLIBC_PROVIDERS_DIR" --native-target "linux-${ARCH}-glibc"
-rm -rf "$STAGE_PAYLOAD/providers"
-mv "$GLIBC_PROVIDERS_DIR" "$STAGE_PAYLOAD/providers"
-
-# ...and the positive half: fail if the Db2 provider package holds no glibc
-# addon, since without it the bundle would have no Db2 support.
-DB2_DRIVER_DIR="$STAGE_PAYLOAD/providers/@libredb/provider-db2/0.1.0/dist/db2-node"
-if [ ! -f "$DB2_DRIVER_DIR/db2-node.linux-${ARCH}-gnu.node" ]; then
-  echo "the Db2 provider package holds no linux-${ARCH}-gnu addon in the payload - the bundle would have no Db2 support" >&2
-  exit 1
-fi
-
 # Turbopack resolves the externalized database drivers (pg, ssh2,
-# better-sqlite3, @duckdb/node-api) through hashed SYMLINKS under
+# better-sqlite3) through hashed SYMLINKS under
 # .next/node_modules, and
 # Tauri's resource copy silently drops symlinks: the directory is simply absent
 # from the bundle and every request dies with

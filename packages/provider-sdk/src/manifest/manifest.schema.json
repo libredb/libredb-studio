@@ -158,6 +158,18 @@
           "type": "string",
           "pattern": "^(?:[A-Za-z0-9_-][A-Za-z0-9._-]*/)*[A-Za-z0-9_-][A-Za-z0-9._-]*\\.node$",
           "maxLength": 256
+        },
+        "libraries": {
+          "description": "The package-relative POSIX paths of the shared libraries the target's addon loads from beside it, each with no dot segment, for an addon that links a library its package ships rather than one the system provides. A build that leaves out a target's addon leaves out its libraries with it. A library is no .node file: Studio judges only .node files, and admits one only as a target's file.",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^(?:[A-Za-z0-9_-][A-Za-z0-9._-]*/)*[A-Za-z0-9_-][A-Za-z0-9._-]*$",
+            "maxLength": 256
+          },
+          "minItems": 1,
+          "maxItems": 8,
+          "uniqueItems": true
         }
       },
       "required": ["os", "cpu", "file"],

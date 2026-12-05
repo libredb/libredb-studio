@@ -5,28 +5,6 @@ import type { MigrationDdlEntry } from "./projection";
 
 /** Each engine's migration DDL, its data and its function names, read by `MIGRATION_DDL` (CONTRACT.md, M-80). */
 export const BUNDLED_MIGRATION_DDL: Readonly<Record<BundledEngineId, MigrationDdlEntry>> = Object.freeze({
-  duckdb: Object.freeze({
-    tableDdl: "written",
-    transactionWrapper: Object.freeze({ begin: "BEGIN;", commit: "COMMIT;" }),
-    createTable: Object.freeze({
-      kind: "written",
-      primaryKey: "createTablePrimaryKeyStandard",
-      foreignKey: "createTableForeignKey",
-    }),
-    columnDef: "columnDefStandard",
-    createIndex: "createIndexStandard",
-    dropIndex: "dropIndexStandard",
-    addForeignKey: "addForeignKey",
-    dropForeignKey: "dropForeignKey",
-    addColumn: "addColumnStandard",
-    dropColumn: "dropColumnStandard",
-    modifyColumn: "modifyColumnStandard",
-    dropTable: "dropTableStandard",
-    reasons: Object.freeze([
-      "ALTER TABLE cannot add one yet; recreate the table and copy the rows.",
-      "Requires table recreation.",
-    ] as const),
-  }),
   libredb: Object.freeze({
     tableDdl: "refused",
     refusal: "-- LibreDB: Cannot generate table DDL. The embedded engine speaks a JSON command grammar, not SQL DDL.",

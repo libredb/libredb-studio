@@ -11,6 +11,7 @@
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
+import { open } from "@libredb/libredb";
 import type { OpenContext } from "@libredb/provider-sdk/calls";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -41,7 +42,7 @@ import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
 import type { ManagedConnection } from "@/lib/seed";
 import type { DatabaseType } from "@/lib/types";
 import { resetVaultCache } from "@/lib/seed/vault-client";
-import { createDuckdbFile, pinMcpTestEnvironment, resetMcpTestState, writeSeedFile } from "../../helpers/mcp-fixtures";
+import { pinMcpTestEnvironment, resetMcpTestState, writeSeedFile } from "../../helpers/mcp-fixtures";
 import {
   admittedFor,
   admittedManifest,
@@ -220,19 +221,19 @@ describe("reachableTypes", () => {
   test("answers the engines of the connections the caller can read, and no other", async () => {
     writeSeedFile(dir, [
       { id: "shop", type: planted.sql.id, host: "db.example.test" },
-      { id: "ring", type: "duckdb", host: "127.0.0.1", port: 1521, database: "FREEPDB1" },
+      { id: "ring", type: "libredb", database: join(dir, "ring.libredb") },
       { id: "hidden", type: "postgres", host: "127.0.0.1", port: 5432, mcp: false },
-      { id: "users", type: "duckdb", database: join(dir, "users.duckdb"), roles: ["user"] },
+      { id: "users", type: "libredb", database: join(dir, "users.libredb"), roles: ["user"] },
     ]);
-    expect(await new McpConnectionContext(alice).reachableTypes()).toEqual(new Set([planted.sql.id, "duckdb"]));
+    expect(await new McpConnectionContext(alice).reachableTypes()).toEqual(new Set([planted.sql.id, "libredb"]));
   });
 
   test("leaves out a connection no MCP open can serve for the caller", async () => {
     writeSeedFile(dir, [
       { id: "files", type: planted.file.id, database: join(dir, "shop.db"), roles: ["*"] },
-      { id: "warehouse", type: "duckdb", database: join(dir, "warehouse.duckdb"), roles: ["*"] },
+      { id: "warehouse", type: "libredb", database: join(dir, "warehouse.libredb"), roles: ["*"] },
     ]);
-    expect(await new McpConnectionContext(bob).reachableTypes()).toEqual(new Set(["duckdb"]));
+    expect(await new McpConnectionContext(bob).reachableTypes()).toEqual(new Set(["libredb"]));
     // A seed another role can use opens with file access denied for every caller, admins included.
     writeSeedFile(dir, [{ id: "files", type: planted.file.id, database: join(dir, "shop.db"), roles: ["*"] }]);
     expect(await new McpConnectionContext(alice).reachableTypes()).toEqual(new Set());
@@ -298,13 +299,13 @@ describe("acquire", () => {
     },
   );
 
-  test("an admin's operations acquisition on an admin-only DuckDB seed borrows the editor's open handle", async () => {
-    // The non-admin DuckDB file-access change with B49: the editor holds the file under the admin
-    // posture, which is the posture this caller gets in the editor on a seed only admins can use, so
-    // the borrow lends it that handle rather than opening a second one beside it.
-    const file = join(dir, "admin-only.duckdb");
-    await createDuckdbFile(file, ["CREATE TABLE t (id INTEGER)"]);
-    writeSeedFile(dir, [{ id: "warehouse", type: "duckdb", database: file, roles: ["admin"] }]);
+  test("an admin's operations acquisition on an admin-only single-writer seed borrows the editor's open handle", async () => {
+    // The non-admin file-access change with B49, on LibreDB, a legacy engine whose record holds one handle per file:
+    // the editor holds the file under the admin posture, which is the posture this caller gets in the editor on a seed
+    // only admins can use, so the borrow lends it that handle rather than opening a second one beside it.
+    const file = join(dir, "admin-only.libredb");
+    open({ path: file }).close();
+    writeSeedFile(dir, [{ id: "warehouse", type: "libredb", database: file, roles: ["admin"] }]);
     const context = new McpConnectionContext(alice);
     const connection = await context.resolve("seed:warehouse");
     if (connection === null || connection === MCP_CONNECTIONS_UNREADABLE)
@@ -314,46 +315,17 @@ describe("acquire", () => {
     expect(await context.acquire(connection, "agent-operations", noWait())).toBe(editor);
   });
 
-  test("a user's operations acquisition is never lent an admin's full-reach handle on the same file", async () => {
-    // The MCP context must pass the CALLER'S own editor posture to the acquisition, not a constant.
-    // A user on a roles ["*"] mcp seed gets the denied posture, so even with an admin's full-reach
-    // handle open on the same file (an admin-only record naming it), the user's agent-operations
-    // borrow must not reach it. If the context passed a constant allow posture instead, the user
-    // would borrow the admin's handle: a wider handle than its own.
-    const file = join(dir, "shared-by-roles.duckdb");
-    await createDuckdbFile(file, ["CREATE TABLE t (id INTEGER)"]);
-    writeSeedFile(dir, [
-      { id: "warehouse", type: "duckdb", database: file, roles: ["*"], mcp: true },
-      { id: "warehouse-admin", type: "duckdb", database: file, roles: ["admin"], mcp: true },
-    ]);
-    // An admin's full-reach handle holds the file, opened under the admin-only record.
-    const adminContext = new McpConnectionContext(alice);
-    const adminConnection = await adminContext.resolve("seed:warehouse-admin");
-    if (adminConnection === null || adminConnection === MCP_CONNECTIONS_UNREADABLE)
-      throw new Error("seed:warehouse-admin did not resolve");
-    const adminEditor = await getOrCreateProvider(adminConnection, {}, { allowExternalFileAccess: true });
+  // A user's acquisition never lent an admin's full-reach handle on the same file was DuckDB's case in the legacy
+  // factory, whose single-writer borrow read the posture. No legacy engine reads the posture now (LibreDB's handle has no
+  // file access to narrow), and DuckDB's package shares one database per file inside the package (its
+  // single-writer.test.ts), so the case has no legacy subject and is not restated.
 
-    const context = new McpConnectionContext(bob);
-    const connection = await context.resolve("seed:warehouse");
-    if (connection === null || connection === MCP_CONNECTIONS_UNREADABLE)
-      throw new Error("seed:warehouse did not resolve");
-
-    if (process.platform === "win32") {
-      // Windows refuses any second handle on a file this process holds, and the user must not borrow
-      // the admin's, so the acquisition is refused rather than served the wider handle.
-      await expect(context.acquire(connection, "agent-operations", noWait())).rejects.toThrow();
-    } else {
-      const acquired = await context.acquire(connection, "agent-operations", noWait());
-      expect(acquired).not.toBe(adminEditor);
-    }
-  });
-
-  test("an admin's and a user's read acquisitions of a DuckDB seed offered to both are one provider", async () => {
+  test("an admin's and a user's read acquisitions of a LibreDB seed offered to both are one provider", async () => {
     // Each caller lists its own copy, ["admin"] for alice and ["user"] for bob; the posture, and so the
     // profiled key, comes from the operator's list, so both are served by one handle on the file.
-    const file = join(dir, "offered-to-both.duckdb");
-    await createDuckdbFile(file, ["CREATE TABLE t (id INTEGER)"]);
-    writeSeedFile(dir, [{ id: "warehouse", type: "duckdb", database: file, roles: ["admin", "user"] }]);
+    const file = join(dir, "offered-to-both.libredb");
+    open({ path: file }).close();
+    writeSeedFile(dir, [{ id: "warehouse", type: "libredb", database: file, roles: ["admin", "user"] }]);
     const providers = [];
     for (const caller of [alice, bob]) {
       const context = new McpConnectionContext(caller);
@@ -708,7 +680,7 @@ describe("an engine MCP reads only under an agent credential", () => {
   });
 
   test("admits every connection of an engine the registry does not name", () => {
-    expect(() => assertAgentCredentialWhereRequired(listed("duckdb"), required)).not.toThrow();
+    expect(() => assertAgentCredentialWhereRequired(listed("libredb"), required)).not.toThrow();
     expect(() => assertAgentCredentialWhereRequired(listed("postgres"))).not.toThrow();
   });
 });

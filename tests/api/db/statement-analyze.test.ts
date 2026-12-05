@@ -81,12 +81,11 @@ const ALICE: auth.UserPayload = {
 const governed = (id: string, type: DatabaseType) =>
   admittedConnection(id, { name: id, extra: { type, environment: "development" } });
 const ORDERS_PG = governed("orders-pg", "postgres");
-const ORDERS_DB2 = governed("orders-db2", "duckdb");
 const ORDERS_STAND_IN = governed("orders-stand-in", STAND_IN_TYPE);
 /** Admitted, and granted to nobody. */
 const BILLING_PG = governed("billing-pg", "postgres");
 
-const SNAPSHOT_GRANTS = [ORDERS_PG, ORDERS_DB2, ORDERS_STAND_IN].map((connection) => ({
+const SNAPSHOT_GRANTS = [ORDERS_PG, ORDERS_STAND_IN].map((connection) => ({
   subject: ALICE.idpSubject as string,
   connection,
   level: "read" as const,
@@ -208,7 +207,7 @@ describe("POST /api/db/statement/analyze under governance, on the connections gr
   let forgetStandIn: () => void = () => undefined;
   beforeEach(() => {
     process.env.GOVERNANCE_SOURCE = "postgres";
-    recordGovernanceSnapshot(grantedSnapshot([ORDERS_PG, ORDERS_DB2, ORDERS_STAND_IN, BILLING_PG], SNAPSHOT_GRANTS));
+    recordGovernanceSnapshot(grantedSnapshot([ORDERS_PG, ORDERS_STAND_IN, BILLING_PG], SNAPSHOT_GRANTS));
     // The stand-in's record carries a confirmation reader that refuses, so a refusal is read off an engine's record,
     // and a typed ask, so a typed confirmation is too.
     forgetStandIn = installStandInRecord({ ...WIPE_ALL_ASK, refuse: refuseSecondLine });
@@ -269,13 +268,13 @@ describe("POST /api/db/statement/analyze under governance, on the connections gr
 
   test("RT17, a selection sent without its ; on an engine whose statements take no terminator answers 200 with exactly its decision", async () => {
     // No engine Studio bundles declares `statementTerminator: "none"` since Oracle moved into its provider package, so
-    // Db2's shipped declarations are read with that one capability planted.
+    // PostgreSQL's shipped declarations are read with that one capability planted.
     readProviderDeclarations.mockImplementationOnce(async (...args) => {
       const declarations = await realReadProviderDeclarations(...args);
       built.push({ args });
       return { ...declarations, capabilities: { ...declarations.capabilities, statementTerminator: "none" } };
     });
-    const body = { connectionId: "seed:orders-db2", text: "SELECT 1 FROM dual;", ...selected(0, 19) };
+    const body = { connectionId: "seed:orders-pg", text: "SELECT 1 FROM dual;", ...selected(0, 19) };
     expect(await analyze(body)).toEqual({
       status: 200,
       body: { decision: "run", statement: "SELECT 1 FROM dual", range: { start: 0, end: 19 }, route: "query" },
@@ -412,7 +411,7 @@ describe("POST /api/db/statement/analyze under governance, on the connections gr
 
   // H8.
   test("a type LIBREDB_ENABLED_PROVIDERS leaves out answers 400 CONFIG_ERROR", async () => {
-    process.env.LIBREDB_ENABLED_PROVIDERS = "duckdb";
+    process.env.LIBREDB_ENABLED_PROVIDERS = "libredb";
 
     expect(await analyze({ connectionId: "seed:orders-pg", text: TWO, ...at(19) })).toEqual({
       status: 400,

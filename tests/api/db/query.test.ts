@@ -1985,8 +1985,8 @@ describe("POST /api/db/query: a declared console text bound", () => {
 
   test("an engine that declares no bound runs a 9 MiB statement as before", async () => {
     const sql = `SELECT 1 -- ${"x".repeat(9 * 1024 * 1024)}`;
-    // The stand-in is PostgreSQL's record, so the unbounded engine here is DuckDB.
-    const { res } = await post({ connection: { ...validConnection, type: "duckdb" }, sql });
+    // The stand-in is PostgreSQL's record, so the unbounded engine here is LibreDB.
+    const { res } = await post({ connection: { ...validConnection, type: "libredb" }, sql });
     expect(res.status).toBe(200);
     expect((mockProvider.prepareQuery as ReturnType<typeof mock>).mock.calls[0][0]).toHaveLength(sql.length);
   });
@@ -2823,7 +2823,7 @@ describe("POST /api/db/query: the server's confirmation of a run", () => {
   });
 
   describe("server confirmation, a statement the client let through", () => {
-    const oracle = { ...validConnection, type: "duckdb", port: 1521 };
+    const oracle = { ...validConnection, type: "postgres", port: 1521 };
     const merge = "MERGE INTO t USING s ON (t.id = s.id) WHEN MATCHED THEN UPDATE SET a = 1";
 
     test("required answers 428 for an Oracle MERGE sent without the field, and runs nothing", async () => {

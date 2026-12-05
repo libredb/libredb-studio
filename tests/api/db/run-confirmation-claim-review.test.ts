@@ -6,7 +6,7 @@
  *
  * The ungranted requests are planted, since no shipped declaration makes one: the two grammar claims are planted as a
  * declaration states them, in the generated SQL text the grammar is composed from: an exempt form is PostgreSQL's real entry
- * with `DELETE FROM` added to its `confirmExemptForms`, and a text-not-SQL claim is DuckDB's real entry with
+ * with `DELETE FROM` added to its `confirmExemptForms`, and a text-not-SQL claim is LibreDB's real entry with
  * `readsSqlText: false`. PostgreSQL's register row is planted to review no grammar, through the register's reader
  * (tests/helpers/planted-legacy-register.ts). Both modules are mocked before anything that reaches the grammar registry
  * or the grant reader is imported, because `SQL_GRAMMAR` and the legacy grants are composed from them when they load,
@@ -30,7 +30,7 @@ mock.module("@/lib/db/engine-catalog/sql-text.generated", () => ({
       ...BUNDLED_SQL_TEXT.postgres,
       grammar: { ...BUNDLED_SQL_TEXT.postgres.grammar, confirmExemptForms: [["DELETE", "FROM"]] },
     },
-    duckdb: { ...BUNDLED_SQL_TEXT.duckdb, readsSqlText: false },
+    libredb: { ...BUNDLED_SQL_TEXT.libredb, readsSqlText: false },
   },
 }));
 const { plantedRegisterReader } = await import("../../helpers/planted-legacy-register");
@@ -146,11 +146,11 @@ describe.each(ROUTES)("POST %s", (path, post, extra) => {
   });
 
   test("a text-not-sql claim the record does not list is answered 428 when asked, before any provider", async () => {
-    await expectAsked(await run("duckdb", "SELECT 1; DROP TABLE t", "ask"));
+    await expectAsked(await run("libredb", "SELECT 1; DROP TABLE t", "ask"));
   });
 
   test("an unreadable run under a text-not-sql plant says unreadable", async () => {
-    await expectAsked(await run("duckdb", "SELECT '\\'; DELETE FROM t", "ask"), true);
+    await expectAsked(await run("libredb", "SELECT '\\'; DELETE FROM t", "ask"), true);
   });
 
   test("a grammar no register row reviews is answered 428 when asked, a read included, before any provider", async () => {
@@ -162,6 +162,6 @@ describe.each(ROUTES)("POST %s", (path, post, extra) => {
   test("required mode answers 428 for each planted claim without the field", async () => {
     process.env.LIBREDB_RUN_CONFIRMATION = "required";
     await expectAsked(await run("postgres", "DELETE FROM t"));
-    await expectAsked(await run("duckdb", "SELECT 1; DROP TABLE t"));
+    await expectAsked(await run("libredb", "SELECT 1; DROP TABLE t"));
   });
 });

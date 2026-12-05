@@ -16,7 +16,7 @@ import type { DatabaseType } from "@/lib/types";
  * unbounded. Each case below runs under every type here, Cassandra's row (which ends the comment at the carriage
  * return) and the dialect-less reading among them.
  */
-const TYPES: readonly (DatabaseType | undefined)[] = [undefined, "postgres", "duckdb"];
+const TYPES: readonly (DatabaseType | undefined)[] = [undefined, "postgres", "libredb"];
 
 // Code after the carriage return that a reading which ends the comment there runs, while a reading that keeps the
 // comment to the line feed sees none of it.

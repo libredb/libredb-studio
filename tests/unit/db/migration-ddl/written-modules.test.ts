@@ -46,9 +46,10 @@ describe("a written module lists every refusal it prints", () => {
 
   test("a printed refusal missing from reasons is named, and a module that refuses nothing prints none", () => {
     expect(refusalLines("postgres")).toEqual([]);
-    // Handed no reasons, every written module whose golden prints a refusal names each line it prints, and some do.
+    // Handed no reasons, every written module whose golden prints a refusal names each line it prints. None does since
+    // DuckDB's, the last that printed one, moved into its provider package (backlog PP398).
     const printing = written.filter((id) => refusalLines(id).length > 0);
-    expect(printing.length).toBeGreaterThan(0);
+    expect(printing).toEqual([]);
     for (const id of printing) {
       expect({ id, unlisted: unlistedRefusals(id, []) }).toEqual({ id, unlisted: [...new Set(refusalLines(id))] });
     }

@@ -2790,12 +2790,12 @@ describe("useQueryExecution", () => {
         json: { rows: [{ "QUERY PLAN": {} }], fields: ["QUERY PLAN"], rowCount: 1, executionTime: 5 },
       },
     });
-    const duckdbConnection = { ...mockConnection, type: "duckdb" as const };
-    const duckdbMetadata: ProviderMetadata = {
+    const postgresConnection = { ...mockConnection, type: "postgres" as const };
+    const postgresMetadata: ProviderMetadata = {
       ...mockMetadata,
-      capabilities: { ...mockMetadata.capabilities, explainFormat: "duckdb-json" as const },
+      capabilities: { ...mockMetadata.capabilities, explainFormat: "postgres-json" as const },
     };
-    const params = createDefaultParams({ activeConnection: duckdbConnection, metadata: duckdbMetadata });
+    const params = createDefaultParams({ activeConnection: postgresConnection, metadata: postgresMetadata });
 
     const { result } = renderHook(() => useQueryExecution(params));
 
@@ -3157,7 +3157,7 @@ describe("useQueryExecution", () => {
   // not a SELECT, or not one statement.
   describe("an Explain the strategy declines with a reason of its own", () => {
     // A legacy engine's connection whose metadata names the strategy, so the hook reads the strategy's declines.
-    const declining: DatabaseConnection = { ...mockConnection, id: "qe-declining", type: "duckdb", port: 1521 };
+    const declining: DatabaseConnection = { ...mockConnection, id: "qe-declining", type: "postgres", port: 1521 };
     const decliningMetadata: ProviderMetadata = {
       ...mockMetadata,
       capabilities: { ...mockMetadata.capabilities, explainFormat: "databend-text" },
@@ -3656,7 +3656,7 @@ describe("useQueryExecution", () => {
     const fetchMock = mockGlobalFetch({
       "/api/db/query": { ok: true, json: mockQueryResult },
     });
-    const db2Connection = { ...mockConnection, type: "duckdb" as const };
+    const db2Connection = { ...mockConnection, type: "libredb" as const };
     const db2Metadata: ProviderMetadata = {
       ...mockMetadata,
       capabilities: { ...mockMetadata.capabilities, explainFormat: undefined },
@@ -6222,7 +6222,7 @@ describe("the server's confirmation", () => {
     const fetchMock = askingServer(token);
     const onFailure = mock(() => {});
     const { result } = renderHook(() =>
-      useQueryExecution(createDefaultParams({ activeConnection: { ...mockConnection, type: "duckdb" as const } })),
+      useQueryExecution(createDefaultParams({ activeConnection: { ...mockConnection, type: "postgres" as const } })),
     );
     let ran = true;
     await act(async () => {
@@ -6240,7 +6240,7 @@ describe("the server's confirmation", () => {
     const token = TOKEN();
     const fetchMock = askingServer(token);
     const { result } = renderHook(() =>
-      useQueryExecution(createDefaultParams({ activeConnection: { ...mockConnection, type: "duckdb" as const } })),
+      useQueryExecution(createDefaultParams({ activeConnection: { ...mockConnection, type: "postgres" as const } })),
     );
     await act(async () => {
       await result.current.executeQuery(MERGE_STATEMENT);
@@ -6257,7 +6257,7 @@ describe("the server's confirmation", () => {
     const token = TOKEN();
     const fetchMock = askingServer(token);
     const { result } = renderHook(() =>
-      useQueryExecution(createDefaultParams({ activeConnection: { ...mockConnection, type: "duckdb" as const } })),
+      useQueryExecution(createDefaultParams({ activeConnection: { ...mockConnection, type: "postgres" as const } })),
     );
     await act(async () => {
       await result.current.executeQuery(MERGE_STATEMENT);

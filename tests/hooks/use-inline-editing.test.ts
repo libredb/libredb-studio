@@ -1017,7 +1017,7 @@ describe("useInlineEditing", () => {
   test("binds the edited value in the placeholder form the dialect's driver expects", async () => {
     const cases: Array<{ type: DatabaseConnection["type"]; sql: string }> = [
       { type: "postgres", sql: `UPDATE users SET "name" = $1 WHERE "id" = $2` },
-      { type: "duckdb", sql: `UPDATE users SET "name" = ? WHERE "id" = ?` },
+      // The `?` form left with DuckDB, the last legacy engine binding it, for its provider package (backlog PP398).
     ];
 
     for (const { type, sql } of cases) {
@@ -2080,10 +2080,7 @@ describe("useInlineEditing", () => {
     // A bare `COUNT(*)` is named by the engine: `count` on PostgreSQL, `COUNT(*)` on MySQL
     // and SQLite, `2` on Db2. The statement names it instead, quoted so an engine that folds
     // an unquoted name (Oracle, Db2) keeps its case, and the answer is read by that name.
-    const cases: Array<[DatabaseConnection["type"], string]> = [
-      ["postgres", '"key_rows"'],
-      ["duckdb", '"key_rows"'],
-    ];
+    const cases: Array<[DatabaseConnection["type"], string]> = [["postgres", '"key_rows"']];
     for (const [type, quoted] of cases) {
       const seen: string[] = [];
       globalThis.fetch = mock((_url: string, init?: RequestInit) => {
@@ -2930,8 +2927,6 @@ describe("useInlineEditing", () => {
   test.each([
     ["postgres", "real"],
     ["postgres", "float4"],
-    ["duckdb", "REAL"],
-    ["duckdb", "FLOAT"],
   ] as const)("a %s %s key is still refused, because that word is 32 bits there", async (type, declared) => {
     // The other side, and why the dialect has to be read rather than the word. MEASURED
     // 2026-09-18 on the live engines:
@@ -2947,6 +2942,9 @@ describe("useInlineEditing", () => {
     //
     // 1.5 is exact at both widths, which is the point: what is refused is the WIDTH the
     // decimal will be read back at, and on these dialects nothing in front of us states it.
+    // DuckDB's rows left with its move into its provider package: its type words are that package's declared inline
+    // edit facts (its manifest test holds them equal to the legacy declaration), and the rule that reads declared words
+    // is held over a planted package engine above.
     const seen = countAsks();
     await applyKeyedBy(1.5, type, declared);
 
@@ -2963,23 +2961,23 @@ describe("useInlineEditing", () => {
   // and tedious hand a NUMBER(20,4) or decimal(20,4) key over as a double that rounded it, and sending it back wrote to
   // the neighbouring row. Both engines left for their provider packages; the rule that refuses such a key is held over a
   // planted package engine in "a package SQL engine's exact decimal key that declares its width" above.
-  test.each([
-    ["postgres", "numeric"],
-    ["duckdb", "DECIMAL(20,4)"],
-  ] as const)("a %s %s key arrives as its own digits and is written", async (type, declared) => {
-    // What those three drivers really hand over, measured 2026-09-19 on PostgreSQL 16.15
-    // (`pg`), MySQL 8.4.11 (mysql2, over the text AND the binary protocol) and DuckDB 1.5.5
-    // (`getRowObjectsJson()`, the call this provider reads): the STRING
-    // "1234567890123456.7891", exact to the last digit, for a column declared
-    // `numeric(20,4)` / `DECIMAL(20,4)`. Nothing rounded it, so the text is the row's own
-    // identity and the rule above has nothing to say about it.
-    const seen = countAsks();
-    await applyKeyedBy("1234567890123456.7891", type, declared);
+  test.each([["postgres", "numeric"]] as const)(
+    "a %s %s key arrives as its own digits and is written",
+    async (type, declared) => {
+      // What those three drivers really hand over, measured 2026-09-19 on PostgreSQL 16.15
+      // (`pg`), MySQL 8.4.11 (mysql2, over the text AND the binary protocol) and DuckDB 1.5.5
+      // (`getRowObjectsJson()`, the call this provider reads): the STRING
+      // "1234567890123456.7891", exact to the last digit, for a column declared
+      // `numeric(20,4)` / `DECIMAL(20,4)`. Nothing rounded it, so the text is the row's own
+      // identity and the rule above has nothing to say about it.
+      const seen = countAsks();
+      await applyKeyedBy("1234567890123456.7891", type, declared);
 
-    expect(seen).toHaveLength(1);
-    expect(updateCalls()).toHaveLength(1);
-    expect(mockToastError).not.toHaveBeenCalled();
-  });
+      expect(seen).toHaveLength(1);
+      expect(updateCalls()).toHaveLength(1);
+      expect(mockToastError).not.toHaveBeenCalled();
+    },
+  );
 
   test.each([
     ["postgres", "double precision", 1e21],

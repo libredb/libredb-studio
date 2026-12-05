@@ -206,24 +206,24 @@ describe("Studio's SQL writing, composed from the declarations", () => {
     }
     expect(SQL_WRITING.libredb.temporalLiteral).toBeNull();
     // Every hook stated by name is there, bound. No committed declaration states the declared type rewrite or the
-    // CREATE TABLE key, so duckdb's entry states both, each bound from a function table holding duckdb's own.
+    // CREATE TABLE key, so postgres's entry states both, each bound from a function table holding postgres's own.
     const rewriteDeclared = (declared: string) => `frozen<${declared}>`;
     const createTableKeyClause = (quotedColumns: readonly string[]) => `PRIMARY KEY (${quotedColumns[0]})`;
-    const duckdb = BUNDLED_SQL_WRITING.duckdb;
+    const postgresEntry = BUNDLED_SQL_WRITING.postgres;
     const hooked = composeSqlWriting(
-      "duckdb",
+      "postgres",
       {
-        ...duckdb,
+        ...postgresEntry,
         export: {
-          ...duckdb.export,
+          ...postgresEntry.export,
           rewriteDeclared: "rewriteDeclared",
           createTableKey: { note: "-- keyed on the first column", clause: "createTableKeyClause" },
         },
       },
       {
         ...SQL_WRITING_FUNCTIONS,
-        rewriteDeclareds: { duckdb: { rewriteDeclared } },
-        createTableKeyClauses: { duckdb: { createTableKeyClause } },
+        rewriteDeclareds: { postgres: { rewriteDeclared } },
+        createTableKeyClauses: { postgres: { createTableKeyClause } },
       },
     );
     expect(Object.keys(hooked.export)).toEqual([
@@ -392,12 +392,12 @@ describe("Studio's SQL writing, composed from the declarations", () => {
     }
     expect(bound).toBe(23);
     // A legacy engine whose own table holds functions binds a vocabulary name too.
-    const duckdb = composeSqlWriting(
-      "duckdb",
-      { ...BUNDLED_SQL_WRITING.duckdb, escapeLiteral: "literalUnicode" },
+    const postgres = composeSqlWriting(
+      "postgres",
+      { ...BUNDLED_SQL_WRITING.postgres, escapeLiteral: "literalUnicode" },
       SQL_WRITING_FUNCTIONS,
     );
-    expect(duckdb.escapeLiteral).toBe(shared.literalUnicode);
+    expect(postgres.escapeLiteral).toBe(shared.literalUnicode);
 
     // Any other name is refused naming the engine, the name and the slot: a slot's own name, another slot's vocabulary
     // name, a name no table holds and an inherited member of an object.

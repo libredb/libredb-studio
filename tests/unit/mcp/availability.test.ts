@@ -74,8 +74,8 @@ afterEach(() => {
 
 describe("mcpConnectionUnavailable", () => {
   test("answers null on an engine whose row is null, under a denied posture too", () => {
-    expect(mcpConnectionUnavailable(ADMIN, copyFor(ADMIN, "duckdb", ["*"]))).toBeNull();
-    expect(mcpConnectionUnavailable(USER, copyFor(USER, "duckdb", ["*"]))).toBeNull();
+    expect(mcpConnectionUnavailable(ADMIN, copyFor(ADMIN, "libredb", ["*"]))).toBeNull();
+    expect(mcpConnectionUnavailable(USER, copyFor(USER, "libredb", ["*"]))).toBeNull();
   });
 
   test("answers null wherever the record it is given holds the engine null", async () => {

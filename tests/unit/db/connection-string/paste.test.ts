@@ -379,14 +379,14 @@ describe("the parser names no engine", () => {
       "const b = `jdbc:sc://${host}`;",
       'const c = "keypair";',
       "if (CONNECTION_STRING.postgres.paste.claims(text)) return null;",
-      "const { duckdb } = CONNECTION_STRING;",
+      "const { libredb } = CONNECTION_STRING;",
     ].join("\n");
     expect(engineLiterals("planted.ts", planted)).toEqual([
       "postgres",
       "rediss://",
       "jdbc:sc://",
       "postgres",
-      "duckdb",
+      "libredb",
     ]);
   });
 });

@@ -1,10 +1,14 @@
 /**
  * Every route that opens a provider hands it the file-access posture the session and the resolved
- * connection decide, never a constant and never nothing. A DuckDB connection is the engine these
- * cases drive, since its provider reads the posture; what is held is core's: the context each route
- * hands the factory.
+ * connection decide, never a constant and never nothing. A LibreDB connection is the engine these
+ * cases drive, since it opens a local file and is served by a legacy provider, whose opens the factory this file
+ * replaces takes; what is held is core's: the context each route hands the factory, which no engine fact changes
+ * (`editorExecutionContext` reads the session and the connection's audience only). An engine that reads the posture
+ * (DuckDB's provider package) is held end to end by `tests/api/db/file-access-package-engine.test.ts`. LibreDB's
+ * record offers no maintenance, so this file installs Studio's catalog with that record offering `vacuum`, and the two
+ * maintenance routes reach the factory as they do for an engine that offers one.
  *
- * `tests/api/db/duckdb-file-access.test.ts` proves the posture end to end on the routes that run a
+ * `tests/api/db/file-access-package-engine.test.ts` proves the posture end to end on the routes that run a
  * caller's statement. This file holds the other half: each handle-opening route passes
  * `editorExecutionContext(session, connection)` to the factory, so a route that forged the admin
  * posture, took it from the request body, or dropped the argument and so took the admin's file access
@@ -22,17 +26,32 @@ import * as actualDb from "@/lib/db";
 import * as actualFactory from "@/lib/db/factory";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
 import { resetCache as resetSeedCache } from "@/lib/seed";
+import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
+import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
+import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
 import { createMockProvider } from "../../helpers/mock-provider";
 import { createMockRequest } from "../../helpers/mock-next";
 import { editorEntryOf } from "../../helpers/editor-session-entry";
+import { withEngineRecord } from "../../helpers/package-catalog";
 
-beforeAll(() => installHostCore(createHostCore(), "test"));
-afterAll(forgetHostCore);
+beforeAll(() => {
+  installHostCore(createHostCore(), "test");
+  installServerCatalog(
+    withEngineRecord(composeServerCatalog([], [], STUDIO_GRANT_REGISTER), "libredb", (engine) => ({
+      ...engine,
+      maintenance: Object.freeze(["vacuum"] as const),
+    })),
+  );
+});
+afterAll(() => {
+  forgetServerCatalog();
+  forgetHostCore();
+});
 
-// Every connection this file opens is a DuckDB one, so the stand-in carries that engine's type.
-const mockProvider = createMockProvider({ type: "duckdb" });
+// Every connection this file opens is a LibreDB one, so the stand-in carries that engine's type.
+const mockProvider = createMockProvider({ type: "libredb" });
 const mockGetOrCreateProvider = mock(async (...args: unknown[]) => {
   void args;
   return mockProvider;
@@ -219,15 +238,15 @@ writeFileSync(
   JSON.stringify({
     version: "1",
     connections: [
-      { id: "duck-shared", name: "Shared", type: "duckdb", database: join(workDir, "shared.duckdb"), roles: ["*"] },
+      { id: "store-shared", name: "Shared", type: "libredb", database: join(workDir, "shared.libredb"), roles: ["*"] },
       {
-        id: "duck-pair",
+        id: "store-pair",
         name: "Pair",
-        type: "duckdb",
-        database: join(workDir, "pair.duckdb"),
+        type: "libredb",
+        database: join(workDir, "pair.libredb"),
         roles: ["admin", "user"],
       },
-      { id: "duck-admin", name: "Admin", type: "duckdb", database: join(workDir, "admin.duckdb"), roles: ["admin"] },
+      { id: "store-admin", name: "Admin", type: "libredb", database: join(workDir, "admin.libredb"), roles: ["admin"] },
     ],
   }),
 );
@@ -235,7 +254,7 @@ const previousSeedConfigPath = process.env.SEED_CONFIG_PATH;
 process.env.SEED_CONFIG_PATH = seedConfigFile;
 
 const INLINE = {
-  connection: { id: "inline-duck", name: "Inline", type: "duckdb", database: join(workDir, "inline.duckdb") },
+  connection: { id: "inline-store", name: "Inline", type: "libredb", database: join(workDir, "inline.libredb") },
 };
 
 /** What the route handed the factory as the execution context. */
@@ -287,29 +306,29 @@ const ROUTES = Object.keys(handlers);
 const OPEN_TO_EVERY_ROLE = ROUTES.filter((route) => !ADMIN_ONLY.has(route));
 
 describe("each handle-opening route passes the posture the session and the connection decide", () => {
-  test.each(OPEN_TO_EVERY_ROLE)("%s: a user's inline DuckDB connection is denied file access", async (route) => {
+  test.each(OPEN_TO_EVERY_ROLE)("%s: a user's inline LibreDB connection is denied file access", async (route) => {
     role = "user";
     expect(await postureFrom(route, INLINE)).toEqual({ allowExternalFileAccess: false });
   });
 
-  test.each(ROUTES)("%s: an admin's inline DuckDB connection keeps the full reach", async (route) => {
+  test.each(ROUTES)("%s: an admin's inline LibreDB connection keeps the full reach", async (route) => {
     role = "admin";
     expect(await postureFrom(route, INLINE)).toEqual({ allowExternalFileAccess: true });
   });
 
   test.each(ROUTES)("%s: an admin on a seed every role can use is denied too", async (route) => {
     role = "admin";
-    expect(await postureFrom(route, { connectionId: "seed:duck-shared" })).toEqual({ allowExternalFileAccess: false });
+    expect(await postureFrom(route, { connectionId: "seed:store-shared" })).toEqual({ allowExternalFileAccess: false });
   });
 
   test.each(ROUTES)("%s: an admin on a seed offered to admin and user is denied too", async (route) => {
     role = "admin";
-    expect(await postureFrom(route, { connectionId: "seed:duck-pair" })).toEqual({ allowExternalFileAccess: false });
+    expect(await postureFrom(route, { connectionId: "seed:store-pair" })).toEqual({ allowExternalFileAccess: false });
   });
 
   test.each(ROUTES)("%s: an admin on a seed only admins can use keeps the full reach", async (route) => {
     role = "admin";
-    expect(await postureFrom(route, { connectionId: "seed:duck-admin" })).toEqual({ allowExternalFileAccess: true });
+    expect(await postureFrom(route, { connectionId: "seed:store-admin" })).toEqual({ allowExternalFileAccess: true });
   });
 
   test("test-connection asks the single-writer borrow under the same posture", async () => {
@@ -340,7 +359,7 @@ function forged(target: Record<string, unknown>): Record<string, unknown> {
 
 /** The shared seed claimed inline, the way a browser copy of a `managed: false` seed arrives. */
 const SHARED_SEED_CLAIM = {
-  connection: { id: "seed:duck-shared", name: "Shared", type: "duckdb", database: join(workDir, "shared.duckdb") },
+  connection: { id: "seed:store-shared", name: "Shared", type: "libredb", database: join(workDir, "shared.libredb") },
 };
 
 describe("no route takes the file-access posture from the request body", () => {
@@ -405,18 +424,18 @@ describe("POST /api/admin/fleet-health passes the same file-access posture for e
   test("a managed seed every role can use is resolved, and denied", async () => {
     expect(
       await fleetPosture({
-        id: "seed:duck-shared",
+        id: "seed:store-shared",
         name: "Shared",
-        type: "duckdb",
+        type: "libredb",
         managed: true,
-        seedId: "duck-shared",
+        seedId: "store-shared",
       }),
     ).toEqual({ allowExternalFileAccess: false });
   });
 
   test("a managed seed offered to admin and user is resolved, and denied", async () => {
     expect(
-      await fleetPosture({ id: "seed:duck-pair", name: "Pair", type: "duckdb", managed: true, seedId: "duck-pair" }),
+      await fleetPosture({ id: "seed:store-pair", name: "Pair", type: "libredb", managed: true, seedId: "store-pair" }),
     ).toEqual({ allowExternalFileAccess: false });
   });
 
@@ -434,7 +453,9 @@ describe("POST /api/admin/fleet-health passes the same file-access posture for e
       createMockRequest("/api/admin/fleet-health", {
         method: "POST",
         body: {
-          connections: [{ id: "seed:duck-gone", name: "Gone", type: "duckdb", database: join(workDir, "gone.duckdb") }],
+          connections: [
+            { id: "seed:store-gone", name: "Gone", type: "libredb", database: join(workDir, "gone.libredb") },
+          ],
         },
       }) as never,
     );
@@ -449,11 +470,11 @@ describe("POST /api/admin/fleet-health passes the same file-access posture for e
 
   test("a forged posture on the request or on a managed seed is ignored", async () => {
     const managedShared = {
-      id: "seed:duck-shared",
+      id: "seed:store-shared",
       name: "Shared",
-      type: "duckdb",
+      type: "libredb",
       managed: true,
-      seedId: "duck-shared",
+      seedId: "store-shared",
     };
     expect(await fleetPosture({ ...managedShared, ...FORGED_POSTURE, roles: ["admin"] }, FORGED_POSTURE)).toEqual({
       allowExternalFileAccess: false,

@@ -22,13 +22,13 @@ describe("the open refusal of an engine whose claims no grant covers", () => {
   test("assertClaimsGranted refuses an engine whose claims leave a refusal at open, naming the type, and passes one with none", () => {
     let thrown: unknown;
     try {
-      assertClaimsGranted(refusing("duckdb", UNGRANTED_SINGLE_WRITER_FILE_SENTENCE));
+      assertClaimsGranted(refusing("libredb", UNGRANTED_SINGLE_WRITER_FILE_SENTENCE));
     } catch (error) {
       thrown = error;
     }
     expect(thrown).toBeInstanceOf(DatabaseConfigError);
     expect((thrown as DatabaseConfigError).message).toBe(UNGRANTED_SINGLE_WRITER_FILE_SENTENCE);
-    expect((thrown as DatabaseConfigError).provider).toBe("duckdb");
+    expect((thrown as DatabaseConfigError).provider).toBe("libredb");
     expect(() => assertClaimsGranted(legacyProviderEngine("postgres"))).not.toThrow();
     // The bundled records refuse no shipped engine.
     for (const type of SHIPPED_DATABASE_TYPES) {

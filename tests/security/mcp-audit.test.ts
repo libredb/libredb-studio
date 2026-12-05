@@ -20,7 +20,6 @@ import { RunReadQueryInputSchema, runReadQuery } from "../helpers/run-read-query
 import type { McpStatementInput } from "@/lib/mcp/tools/run-statement";
 import {
   countMethod,
-  createDuckdbFile,
   failNextCall,
   gateMethod,
   pinMcpTestEnvironment,
@@ -42,9 +41,21 @@ import {
 
 mock.module(LEGACY_STAND_IN.module, fakeLegacyModule);
 
-/** The fake's read answers one row; a case that reads rows reads these. */
+/**
+ * The fake's read answers one row; a case that reads rows reads these. The `warehouse` database has one schema level
+ * holding `main`, so a schema named outside it is not found.
+ */
 beforeEach(() => {
   FakeLegacyProvider.answer = () => ({ rows: [{ id: 1 }], fields: ["id"], rowCount: 1, executionTime: 1 });
+  FakeLegacyProvider.tree = {
+    warehouse: {
+      containerLevels: [{ id: "schema", label: "Schema", labelPlural: "Schemas" }],
+      objectKinds: [{ id: "table", role: "relation", label: "Table", labelPlural: "Tables" }],
+      containers: [{ name: "main", path: ["main"], level: 0, isSessionDefault: true }],
+      objects: [],
+      details: [],
+    },
+  };
 });
 afterEach(resetFakeLegacy);
 
@@ -66,17 +77,13 @@ let token = "";
 let restoreChannel: () => void = () => {};
 let sink: ReturnType<typeof spyOn<Console, "log">>;
 
-beforeAll(async () => {
-  await createDuckdbFile(join(dir, "warehouse.duckdb"), ["CREATE TABLE facts (id INTEGER)"]);
-});
-
 beforeEach(async () => {
   clearRateLimitState();
   restoreChannel = useMcpChannel();
   token = await mintTestToken({ username: "alice", role: "admin" });
   writeSeedFile(dir, [
     { id: "shop", type: LEGACY_STAND_IN.type, host: "db.example.test", database: "shop" },
-    { id: "warehouse", type: "duckdb", database: join(dir, "warehouse.duckdb") },
+    { id: "warehouse", type: LEGACY_STAND_IN.type, host: "db.example.test", database: "warehouse" },
   ]);
   sink = spyOn(console, "log").mockImplementation(() => {});
 });

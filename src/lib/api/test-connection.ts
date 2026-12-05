@@ -280,7 +280,7 @@ function healthFailureSentence(engine: EngineRecord, error: unknown, scrub: Prov
  * `DatabaseConfigError` carrying the rule's sentence, marked `not-sent`, so this path refuses exactly the connections
  * the dialog refuses, with the same sentence, and answers as a provider's own refusal does (clause M-33).
  *
- * `execution` is the DuckDB editor file-access posture the caller derived (non-admin DuckDB file
+ * `execution` is the editor file-access posture the caller derived (non-admin DuckDB file
  * access): it opens any handle opened here with the right posture and keeps this from borrowing a
  * handle of the other posture below. `route` is the label every log line carries. `failure.logged` is set true when
  * a failure of the open this rejects with was logged here already, as a provider package's (`isPackageFailure`), so a
@@ -381,13 +381,14 @@ export async function testConnection(
     const singleWriter = engine.grants.singleWriterFile;
     const borrowed = singleWriter ? findOpenSingleWriterProvider(effective, execution.allowExternalFileAccess) : null;
     /*
-      Nothing to borrow, yet the file is open: a DuckDB handle of the OTHER file-access posture
-      holds it (non-admin DuckDB file access). A second read-write handle here would be the one thing this test must
-      not open, because closing it checkpoints its own view over the file and removes the
-      write-ahead log under the open handle. So the test handle opens read-only, with external
-      access off, which is the agent profile's handle: it reads the file beside the writer and
-      writes nothing when it closes. Windows refuses any second handle on a file this process
-      holds, so there the test reports that refusal (docs/providers/duckdb.md section 3.8).
+      Nothing to borrow, yet the file is open: a handle of the OTHER file-access posture holds it, on an engine whose
+      record grants both a single-writer file and the posture's read (non-admin DuckDB file access; DuckDB's legacy
+      provider was the one such engine until its move into packages/provider-duckdb, and none is now). A second
+      read-write handle here would be the one thing this test must not open, because closing it checkpointed its own
+      view over the file and removed the write-ahead log under the open handle. So the test handle opens read-only,
+      with external access off, which is the agent profile's handle: it reads the file beside the writer and
+      writes nothing when it closes. Windows refused any second handle on a file this process
+      held, so there the test reports that refusal (docs/providers/duckdb.md section 3.8).
     */
     const besideWriter = singleWriter && borrowed === null && isSingleWriterFileOpen(effective);
     /**

@@ -520,9 +520,9 @@ export function extractArchive(archivePath, destDir) {
  * for the agent runtime, which needs a modern Node and ESM).
  *
  * There is a floor but deliberately no ceiling. The payload carries two native
- * modules - better-sqlite3 (N-API since v13) and the DuckDB driver's
- * @duckdb/node-bindings-<platform>-<arch> addon (measured: it exports
- * napi_register_module_v1) - and both are therefore one prebuilt binary per
+ * modules - better-sqlite3 (N-API since v13) and the DuckDB driver's addon,
+ * which @libredb/provider-duckdb carries under its dist/duckdb/<target>/
+ * (measured: it exports napi_register_module_v1) - and both are therefore one prebuilt binary per
  * platform, valid across Node majors. Adding a THIRD native module that is not
  * N-API would reintroduce a ceiling; this reasoning does not generalise past
  * what is actually in the payload. So a payload built

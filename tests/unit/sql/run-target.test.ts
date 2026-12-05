@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { SqlGrammar } from "@libredb/provider-sdk/sql";
 import { resolveSqlGrammar } from "@/lib/sql/grammar";
+import { committedPackageGrammar } from "../../helpers/committed-package-catalog";
 import { batchScriptGrammar } from "../../helpers/planted-sql-grammar";
 import {
   cursorTarget,
@@ -13,7 +14,7 @@ import {
 
 const PG = resolveSqlGrammar("postgres");
 const BATCHES = batchScriptGrammar();
-const DUCKDB = resolveSqlGrammar("duckdb");
+const DUCKDB = committedPackageGrammar("provider-duckdb", "duckdb");
 const TWO = "SELECT 1;\n\nSELECT 2;"; // targets [0, 8) and [11, 19); length 20
 /** A rule that holds a grammar, as `runnableTarget` takes it. */
 type GrammarInput = RunTargetInput & { readonly grammar: SqlGrammar };

@@ -2365,7 +2365,7 @@ describe("planning mode runs no statement of the user's", () => {
       await runInvestigation(run.runId, {
         service: b.service,
         model: await modelOver(script.fetch),
-        resources: { ...b.resources, connection: { ...CONNECTION, type: "duckdb" } },
+        resources: { ...b.resources, connection: { ...CONNECTION, type: "libredb" } },
       });
 
       const rules = rulesOfTurn(script.turns[0] as Turn);
@@ -2373,7 +2373,7 @@ describe("planning mode runs no statement of the user's", () => {
       // The same permission the grounded path carries, spelled with this connection's
       // own tag so the hand-off is offered here too.
       expect(rules).toContain("A reading is not always prose");
-      expect(rules).toContain("fenced block tagged `duckdb`");
+      expect(rules).toContain("fenced block tagged `libredb`");
       expect(rules).toContain("READ WHAT THE ENGINE REPORTS ABOUT ITSELF");
       // And the line the permission may not cross: the engine's reporting objects are
       // not this database's schema, so naming one invents nothing — naming a table of
@@ -2490,11 +2490,11 @@ describe("planning mode runs no statement of the user's", () => {
         return { rules: rulesOfTurn(turn), transcript: turn.transcript };
       };
 
-      test("a grounded operations plan on DuckDB may name only readings DuckDB offers", async () => {
+      test("a grounded operations plan on LibreDB may name only readings LibreDB offers", async () => {
         // Grounded through the provider's own description of its objects (`OBJECT_CAPABILITIES`), so the
         // inventory holds one table whatever the engine's catalog SQL would be.
         const { rules } = await operationsPlanRulesOn(
-          "duckdb",
+          "libredb",
           {
             describesSchema: async () => [
               {
@@ -2510,8 +2510,8 @@ describe("planning mode runs no statement of the user's", () => {
         // Grounded, so this is the arm that produced the live defect: it names the real
         // tables AND the wrong engine's views.
         expect(rules).toContain("A schema inventory for this database is in this conversation");
-        expect(rules).toContain("This database is duckdb and nothing else");
-        expect(rules).toContain("every reading you name must be one a duckdb engine actually offers");
+        expect(rules).toContain("This database is libredb and nothing else");
+        expect(rules).toContain("every reading you name must be one a libredb engine actually offers");
         // The constraint has to bite on the readings rather than on the engine's name,
         // because naming the engine alone is what was already happening.
         expect(rules).toContain("belongs to a different engine");
@@ -2522,7 +2522,7 @@ describe("planning mode runs no statement of the user's", () => {
 
       /*
         The same rule on the other grounded engine, so the type is spliced from the
-        connection rather than written into the sentence. A rule that said "duckdb" for
+        connection rather than written into the sentence. A rule that said "libredb" for
         every engine would pass the test above and be worse than saying nothing.
       */
       test("the same plan on PostgreSQL names PostgreSQL, and no other engine", async () => {
@@ -2530,7 +2530,7 @@ describe("planning mode runs no statement of the user's", () => {
 
         expect(rules).toContain("This database is postgres and nothing else");
         expect(rules).toContain("every reading you name must be one a postgres engine actually offers");
-        expect(rules).not.toContain("duckdb");
+        expect(rules).not.toContain("libredb");
       });
 
       /*

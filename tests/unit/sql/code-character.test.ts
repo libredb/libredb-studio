@@ -1,5 +1,5 @@
 /**
- * `hasCodeCharacter`, the walk the DuckDB provider and the Apache Spark package share for their Unicode-space
+ * `hasCodeCharacter`, the walk the DuckDB and Apache Spark provider packages share for their Unicode-space
  * refusals: whether a character of a class stands at a code position under a grammar row, outside every span
  * `readSqlSpan` reads there. The raw-string row is crafted: a grammar with raw strings and `[` as a subscript, the
  * reading Apache Spark's package states.
@@ -8,9 +8,10 @@ import { describe, expect, test } from "bun:test";
 import { DEFAULT_SQL_GRAMMAR, type SqlGrammar } from "@libredb/provider-sdk/sql";
 import { resolveSqlGrammar } from "@/lib/sql/grammar";
 import { hasCodeCharacter } from "@/lib/sql/spans";
+import { committedPackageGrammar } from "../../helpers/committed-package-catalog";
 
 const NBSP = /[\u00A0]/;
-const DUCKDB = resolveSqlGrammar("duckdb");
+const DUCKDB = committedPackageGrammar("provider-duckdb", "duckdb");
 const RAW_STRINGS: SqlGrammar = {
   ...DEFAULT_SQL_GRAMMAR,
   bracket: "subscript",

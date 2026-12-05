@@ -84,13 +84,13 @@ const operationsArc = [reads("sessions"), reportOn("One session has been blocked
  */
 const arcOn = (engine: EvalEngine) => {
   if (engine === "package") return [reads("storage"), reportOn("The database file is ninety-one percent full.")];
-  // DuckDB offers no sessions reading (its declaration's `agentReadings`), so its arc reads the table statistics.
-  if (engine === "duckdb") return [reads("table-stats"), reportOn("One table holds most of the database's rows.")];
+  // LibreDB offers no sessions reading (its declaration's `agentReadings`), so its arc reads the table statistics.
+  if (engine === "libredb") return [reads("table-stats"), reportOn("One table holds most of the database's rows.")];
   return operationsArc;
 };
 
 describe("the operations arc, on every engine including one agent mode otherwise refuses", () => {
-  for (const engine of ["postgres", "package", "duckdb"] as const) {
+  for (const engine of ["postgres", "package", "libredb"] as const) {
     test(`${engine}: takes a reading, settles it as an artifact, and answers`, async () => {
       const run = await open(engine);
 
@@ -104,7 +104,7 @@ describe("the operations arc, on every engine including one agent mode otherwise
       // Oracle preset gets is `context-unavailable`, never a `context-captured` with a
       // zero count: this run read nothing, and a count would state that this database
       // has no tables.
-      const grounded = engine === "duckdb" ? ["context-unavailable"] : ["context-captured"];
+      const grounded = engine === "libredb" ? ["context-unavailable"] : ["context-captured"];
       expect(drive.kinds).toEqual([
         "run-started",
         "driver-resolved",
@@ -257,14 +257,14 @@ describe("an operations run is grounded in the objects its readings will name (#
   }
 
   for (const mode of ["agent", "planning"] as const) {
-    test(`db2: a ${mode} run this server cannot ground is told so, and is not told it has an inventory`, async () => {
+    test(`libredb: a ${mode} run this server cannot ground is told so, and is not told it has an inventory`, async () => {
       // PostgreSQL and the package engine supply a `catalogCapture`; since #414 every other dialect
       // asks its PROVIDER for the same inventory instead of refusing on the dialect.
       // This preset's provider carries only the curated readings — exactly as it did
       // before, and exactly as an engine whose provider cannot describe itself would
       // — so the capture is refused and the run continues ungrounded, which is why
       // this workflow still reaches MySQL, MongoDB and Redis at all.
-      const run = mode === "agent" ? await open("duckdb") : await openPlan("duckdb");
+      const run = mode === "agent" ? await open("libredb") : await openPlan("libredb");
 
       const drive = await run.drive([answersProse("Nothing to add.")]);
 

@@ -1249,7 +1249,7 @@ describe("one engine record for every engine", () => {
       `The server's engine catalog's record of ${JSON.stringify("acmeclaim")} offers a legacy provider, and the legacy adapter serves no engine of that id: a record offers a legacy provider exactly when its engine is a legacy engine.`,
     );
     expect(serverCatalogInstalled()).toBe(false);
-    const legacyId = SHIPPED_DATABASE_TYPES[2] as string;
+    const legacyId = SHIPPED_DATABASE_TYPES[1] as string;
     expect(() => installServerCatalog(withLegacyProviderOffers(composed, { [legacyId]: false }))).toThrow(
       `The server's engine catalog's record of the legacy engine ${JSON.stringify(legacyId)} offers no legacy provider: a record offers a legacy provider exactly when its engine is a legacy engine.`,
     );

@@ -160,33 +160,33 @@ describe("mcpStatementEngines", () => {
   });
 
   test("an agent engine whose MCP read row is false is not served, though every other record lets it through", () => {
-    expect(exposable.duckdb).toBe(true);
-    expect(agentExecution).toContain("duckdb");
-    expect(servedIds("sql", withRow("statementRead", "duckdb", false))).toEqual(
-      servedIds("sql").filter((type) => type !== "duckdb"),
+    expect(exposable.postgres).toBe(true);
+    expect(agentExecution).toContain("postgres");
+    expect(servedIds("sql", withRow("statementRead", "postgres", false))).toEqual(
+      servedIds("sql").filter((type) => type !== "postgres"),
     );
   });
 
   test("an engine MCP is not offered for is not served, whatever its MCP read row says", () => {
-    expect(servedIds("sql", withRow("exposable", "duckdb", false))).not.toContain("duckdb");
+    expect(servedIds("sql", withRow("exposable", "postgres", false))).not.toContain("postgres");
   });
 
   test("an engine agent mode does not execute on is not served, whatever its rows say", () => {
-    expect(servedIds("sql", withRow("agentExecution", "duckdb", false))).not.toContain("duckdb");
+    expect(servedIds("sql", withRow("agentExecution", "postgres", false))).not.toContain("postgres");
   });
 
   test("the gate reads the engine record's grants: an engine whose record grants exposure is served, and one whose record does not is not", async () => {
     // Studio's grants, read with nothing installed: what each crafted grant below differs from.
-    expect(servedIds("sql")).toContain("duckdb");
+    expect(servedIds("libredbkv")).toContain("libredb");
 
-    // One crafted grant at a time on DuckDB: Db2, which carried the other, moved into its provider package. PostgreSQL
-    // stays as it is for the vacuity check.
+    // One crafted grant at a time on LibreDB, the one legacy engine besides PostgreSQL since Db2's and DuckDB's moves
+    // into their provider packages. PostgreSQL stays as it is for the vacuity check.
     for (const grants of [{ exposable: false }, { statementRead: false }]) {
-      await withCatalog(craftedCatalog({ duckdb: grants }), () => {
-        const served = servedIds("sql");
-        expect(served).not.toContain("duckdb");
+      // oxlint-disable-next-line no-await-in-loop -- each crafted catalog is installed and forgotten before the next.
+      await withCatalog(craftedCatalog({ libredb: grants }), () => {
+        expect(servedIds("libredbkv")).not.toContain("libredb");
         // Vacuity: an engine the crafted catalog leaves as it is is still served.
-        expect(served).toContain("postgres");
+        expect(servedIds("sql")).toContain("postgres");
       });
     }
     expect(serverCatalogInstalled()).toBe(false);
@@ -194,25 +194,27 @@ describe("mcpStatementEngines", () => {
 
   test("the served set is composed from the installed catalog, not at module load", async () => {
     // The MCP modules loaded above, with nothing installed: the bundled set.
+    // PostgreSQL is the subject and LibreDB, in its own language's arm, the vacuity check: the two legacy engines left
+    // since DuckDB's move into its provider package.
     const bundled = mcpStatementSurface();
-    const name = servedEngineRecord("duckdb").displayName;
-    expect(typesOf(bundled.arms.sql)).toContain("duckdb");
-    expect(mcpStatementToolFor("duckdb")).toBe("run_read_query");
+    const name = servedEngineRecord("postgres").displayName;
+    expect(typesOf(bundled.arms.sql)).toContain("postgres");
+    expect(mcpStatementToolFor("postgres")).toBe("run_read_query");
     expect(bundled.arms.sql?.description).toContain(name);
-    await withCatalog(craftedCatalog({ duckdb: { exposable: false } }), () => {
+    await withCatalog(craftedCatalog({ postgres: { exposable: false } }), () => {
       const installed = mcpStatementSurface();
-      expect(typesOf(installed.arms.sql)).not.toContain("duckdb");
-      expect(mcpStatementToolFor("duckdb")).toBeNull();
-      expect(installed.arms.sql?.description).not.toContain(name);
+      expect(typesOf(installed.arms.sql)).not.toContain("postgres");
+      expect(mcpStatementToolFor("postgres")).toBeNull();
+      expect(installed.arms.sql?.description ?? "").not.toContain(name);
       // Vacuity: an engine the crafted catalog leaves as it is is still served.
-      expect(typesOf(installed.arms.sql)).toContain("postgres");
-      expect(installed.arms.sql?.description).toContain("PostgreSQL");
+      expect(typesOf(installed.arms.libredbkv)).toContain("libredb");
+      expect(mcpStatementToolFor("libredb")).toBe("run_libredb_read");
       // One composition per installed catalog.
       expect(mcpStatementSurface()).toBe(installed);
     });
     // Forgotten, as a new process would: the bundled set again, the one composed before.
     expect(mcpStatementSurface()).toBe(bundled);
-    expect(typesOf(mcpStatementSurface().arms.sql)).toContain("duckdb");
+    expect(typesOf(mcpStatementSurface().arms.sql)).toContain("postgres");
   });
 
   test("reading the served set before the catalog's install is a named host defect", () => {
@@ -307,17 +309,17 @@ describe("mcpStatementEngines", () => {
   test("the served set reads the record's execution profile offer, not its source", async () => {
     // A record that offers neither execution profiles nor a read-only statement session: the SQL arm also serves a
     // record that holds read query forms through its read-only statement session, so the record withdraws both.
-    const catalog = withEngineRecord(craftedCatalog({}), "duckdb", (engine) => ({
+    const catalog = withEngineRecord(craftedCatalog({}), "postgres", (engine) => ({
       ...engine,
       offers: Object.freeze({ ...engine.offers, executionProfiles: false, readOnlyStatements: false }),
     }));
     await withCatalog(catalog, () => {
-      expect(servedEngines().get("duckdb")?.source.package).toBeNull();
-      expect(servedIds("sql")).not.toContain("duckdb");
-      expect(typesOf(mcpStatementSurface().arms.sql)).not.toContain("duckdb");
-      expect(mcpStatementToolFor("duckdb")).toBeNull();
-      // Vacuity: a legacy record that keeps the offer is served.
-      expect(servedIds("sql")).toContain("postgres");
+      expect(servedEngines().get("postgres")?.source.package).toBeNull();
+      expect(servedIds("sql")).not.toContain("postgres");
+      expect(typesOf(mcpStatementSurface().arms.sql)).not.toContain("postgres");
+      expect(mcpStatementToolFor("postgres")).toBeNull();
+      // Vacuity: a legacy record that keeps the offer is served, LibreDB in its own language's arm since DuckDB's move.
+      expect(servedIds("libredbkv")).toContain("libredb");
     });
   });
 

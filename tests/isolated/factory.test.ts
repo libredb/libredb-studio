@@ -383,15 +383,6 @@ describe("createDatabaseProvider", () => {
     expect(provider.type).toBe("postgres");
   });
 
-  test('creates provider for type "duckdb"', async () => {
-    // `:memory:` rather than a path, so the case is exercised without the engine taking
-    // an exclusive lock on a file in the working tree.
-    const conn = makeConnection("duckdb", { database: ":memory:" });
-    const provider = await createDatabaseProvider(conn);
-    expect(provider).toBeDefined();
-    expect(provider.type).toBe("duckdb");
-  });
-
   test("a connection with readOnly: true on an engine that cannot honour it is refused before anything is built", async () => {
     const conn = { ...makeConnection("postgres"), readOnly: true };
     expect(() => assertReadOnlyHonoured(conn)).toThrow("readOnly: true is refused for postgres");
@@ -3458,14 +3449,16 @@ describe("acquireExecutionProfileProvider", () => {
     const libredbConn = (overrides: Partial<DatabaseConnection> = {}) =>
       makeConnection("libredb", { id: "libredb-agent", database: CENSUS_LIBREDB_FILE, ...overrides });
 
-    /** The token form on PostgreSQL and the service-account-key form on Db2, each granted by the crafted record. */
-    const AGENT_FORMS = craftedCatalog({
-      postgres: { agentCredentialForm: "token" },
-      duckdb: { agentCredentialForm: "service-account-key" },
-    });
+    /**
+     * The token form and the service-account-key form, each granted on PostgreSQL by a crafted record of its own: no
+     * legacy engine but PostgreSQL takes an agent credential since Db2's and DuckDB's moves into their provider
+     * packages, so the two forms are two catalogs.
+     */
+    const AGENT_FORMS = craftedCatalog({ postgres: { agentCredentialForm: "token" } });
+    const KEY_FORM = craftedCatalog({ postgres: { agentCredentialForm: "service-account-key" } });
 
     const keyConn = (overrides: Partial<DatabaseConnection> = {}) =>
-      makeConnection("duckdb", {
+      makeConnection("postgres", {
         id: "key-agent",
         user: "reader",
         database: "project",
@@ -3497,7 +3490,7 @@ describe("acquireExecutionProfileProvider", () => {
     test("a service-account-key engine refuses a sealed agent key without opening it", async () => {
       // A storage envelope opens only in the store it was sealed in, so the factory refuses it before the key check.
       await withStorageKey(() =>
-        withCatalog(AGENT_FORMS, async () => {
+        withCatalog(KEY_FORM, async () => {
           const conn = keyConn({ agentPassword: sealVersionOne(SERVICE_ACCOUNT_KEY.replace("agent@", "reader@")) });
           const connect = await connectStubbed(conn);
           try {
@@ -3514,10 +3507,10 @@ describe("acquireExecutionProfileProvider", () => {
     });
 
     test.each([
-      ["a service-account-key engine", "service-account key", () => keyConn({ agentPassword: "" })],
-      ["a token engine", "token", () => tokenConn({ agentPassword: "" })],
-    ] as const)("%s refuses an empty agent secret by naming the %s it takes", async (_label, secret, make) => {
-      await withCatalog(AGENT_FORMS, async () => {
+      ["a service-account-key engine", "service-account key", () => keyConn({ agentPassword: "" }), KEY_FORM],
+      ["a token engine", "token", () => tokenConn({ agentPassword: "" }), AGENT_FORMS],
+    ] as const)("%s refuses an empty agent secret by naming the %s it takes", async (_label, secret, make, catalog) => {
+      await withCatalog(catalog, async () => {
         const conn = make();
         const connect = await connectStubbed(conn);
         try {
@@ -3535,7 +3528,7 @@ describe("acquireExecutionProfileProvider", () => {
     });
 
     test("a service-account-key engine refuses an agent user beside the key before it connects", async () => {
-      await withCatalog(AGENT_FORMS, async () => {
+      await withCatalog(KEY_FORM, async () => {
         const conn = keyConn({ agentUser: "agent", agentPassword: SERVICE_ACCOUNT_KEY });
         const connect = await connectStubbed(conn);
         try {
@@ -3561,7 +3554,7 @@ describe("acquireExecutionProfileProvider", () => {
       ["a JSON value that is not an object", "null"],
       ["text that is not JSON", "{not json"],
     ])("a service-account-key engine refuses %s as the agent password before it connects", async (_label, secret) => {
-      await withCatalog(AGENT_FORMS, async () => {
+      await withCatalog(KEY_FORM, async () => {
         const conn = keyConn({ agentPassword: secret });
         const connect = await connectStubbed(conn);
         try {
@@ -3744,13 +3737,13 @@ describe("acquireExecutionProfileProvider", () => {
     });
 
     test.each([
-      ["none", () => libredbConn()],
-      ["service-account-key", () => keyConn()],
-      ["token", () => tokenConn()],
+      ["none", () => libredbConn(), AGENT_FORMS],
+      ["service-account-key", () => keyConn(), KEY_FORM],
+      ["token", () => tokenConn(), AGENT_FORMS],
     ] as const)(
       "the %s form refuses an agent credential beside a connection string, before the provider is built",
-      async (_form, build) => {
-        await withCatalog(AGENT_FORMS, async () => {
+      async (_form, build, catalog) => {
+        await withCatalog(catalog, async () => {
           const conn = { ...build(), connectionString: "scheme://host/db", agentPassword: "secret" };
 
           const error = await refusal(conn);
@@ -4183,34 +4176,21 @@ describe("single-writer file reuse", () => {
     expect(findOpenSingleWriterProvider(spelled)).toBe(writable);
   });
 
-  test("two anonymous in-memory DuckDB connections are not the same database", async () => {
-    // `:memory:` is not a file. Resolving it against the working directory gave two
-    // unrelated connections one identity, so the second borrowed the first's handle and
-    // read a database nobody pointed it at - DuckDB declares `singleWriterFile`, so the
-    // borrow fires. There is no file to share and no lock to work around here: an
-    // anonymous in-memory database is per-handle by definition.
-    const held = makeConnection("duckdb", { id: "duck-memory-a", database: ":memory:" });
-    const other = makeConnection("duckdb", { id: "duck-memory-b", database: ":memory:" });
-    await getOrCreateProvider(held);
+  // Two anonymous in-memory connections are not one database (`:memory:` names no file, so it has no file identity):
+  // DuckDB was the one single-writer engine that accepts `:memory:`, and it is served by its provider package now,
+  // whose own tests hold that an in-memory database is its own per session (packages/provider-duckdb, single-writer).
 
-    expect(findOpenSingleWriterProvider(other)).toBeNull();
-    // Nor does the holding record match itself: `getOrCreateProvider` serves it from the
-    // cache by id, and this lookup is about files.
-    expect(findOpenSingleWriterProvider(held)).toBeNull();
-    await removeProvider(held.id);
-  });
-
-  test("a real DuckDB file is still matched across its spellings", async () => {
+  test("a real file is still matched across its spellings", async () => {
     // The other direction of the same change: narrowing `fileIdentity` must not cost the
     // borrow the case it exists for. `..` and a relative spelling are what `path.resolve`
     // normalises and a string comparison would not.
-    const file = join(dir, "borrowed.duckdb");
-    const held = makeConnection("duckdb", { id: "duck-file-a", database: file });
+    const file = join(dir, "borrowed.libredb");
+    const held = makeConnection("libredb", { id: "libredb-file-a", database: file });
     const writable = await getOrCreateProvider(held);
 
-    const dotted = makeConnection("duckdb", {
-      id: "duck-file-b",
-      database: join(dir, "..", basename(dir), "borrowed.duckdb"),
+    const dotted = makeConnection("libredb", {
+      id: "libredb-file-b",
+      database: join(dir, "..", basename(dir), "borrowed.libredb"),
     });
     // Relative TO THE CWD, deliberately, and not to the file's own directory. `fileIdentity`
     // normalises with `path.resolve` (src/lib/db/factory.ts), which resolves against
@@ -4223,7 +4203,7 @@ describe("single-writer file reuse", () => {
     // the case below repeats the `dotted` one instead of adding the relative one. That is a
     // weaker test on that machine shape, never a false one, and no assertion is added to make
     // the premise hard: a legitimate Windows layout should not be reported as a defect.
-    const relative = makeConnection("duckdb", { id: "duck-file-c", database: relativePath(process.cwd(), file) });
+    const relative = makeConnection("libredb", { id: "libredb-file-c", database: relativePath(process.cwd(), file) });
 
     expect(findOpenSingleWriterProvider(dotted)).toBe(writable);
     expect(findOpenSingleWriterProvider(relative)).toBe(writable);
@@ -4298,138 +4278,9 @@ describe("single-writer file reuse", () => {
     expect(findOpenSingleWriterProvider(makeConnection("postgres", { database: undefined }))).toBeNull();
   });
 
-  // DuckDB file-access posture in the cache and the borrow (non-admin DuckDB file access). This is the
-  // critical ruling: an admin's full handle must never be shared with, nor borrowed
-  // by, a non-admin, and the reverse. Run against the real @duckdb/node-api driver.
-
-  test("an admin and a non-admin resolving the same DuckDB connection get two distinct handles", async () => {
-    // Same connection id and :memory: target; only the server-derived posture differs, so the
-    // cache key's posture segment is what keeps them apart. Reaching the admin handle would hand
-    // a non-admin full filesystem access, which is the whole of the fix.
-    const conn = makeConnection("duckdb", { id: "duck-posture-split", database: ":memory:" });
-    const admin = await getOrCreateProvider(conn, {}, { allowExternalFileAccess: true });
-    const nonAdmin = await getOrCreateProvider(conn, {}, { allowExternalFileAccess: false });
-
-    expect(nonAdmin).not.toBe(admin);
-    // Each asked again under its own posture is served from the cache, so the split is stable.
-    expect(await getOrCreateProvider(conn, {}, { allowExternalFileAccess: true })).toBe(admin);
-    expect(await getOrCreateProvider(conn, {}, { allowExternalFileAccess: false })).toBe(nonAdmin);
-    // And the handles really do differ in reach: the engine reports it.
-    const setting = "SELECT current_setting('enable_external_access') AS v";
-    expect((await admin.query!(setting)).rows).toEqual([{ v: true }]);
-    expect((await nonAdmin.query!(setting)).rows).toEqual([{ v: false }]);
-    await removeProvider(conn.id);
-  });
-
-  test("a file-backed DuckDB record reopened under a flipped posture closes the stale handle first", async () => {
-    // Two :memory: postures are two independent databases and may both stay open, but one FILE
-    // under two postures would be two read-write handles on one file (the operator-edits-roles case
-    // the api test reproduces end to end). The second open must close the first, leaving one writer.
-    const file = join(dir, "posture-flip-close.duckdb");
-    const conn = makeConnection("duckdb", { id: "duck-flip-close", database: file });
-    const admin = await getOrCreateProvider(conn, {}, { allowExternalFileAccess: true });
-    // The stale handle's disconnect rejects, so the warn-and-continue path runs; it still closes the
-    // real handle first, so the file lock is released for the reopen below.
-    // The order of the stale close and the new open is recorded, since the close has to come first:
-    // a stale handle merely dropped from the cache, or closed after the reopen, is still a second
-    // writer on the file while the new one opens.
-    const order: string[] = [];
-    const realDisconnect = admin.disconnect.bind(admin);
-    admin.disconnect = async () => {
-      await realDisconnect();
-      order.push("close");
-      throw new Error("disconnect failed");
-    };
-    const { DuckDBProvider } = await import("@/lib/db/providers/sql/duckdb");
-    const realConnect = DuckDBProvider.prototype.connect;
-    const connectSpy = spyOn(DuckDBProvider.prototype, "connect").mockImplementation(async function (
-      this: InstanceType<typeof DuckDBProvider>,
-    ) {
-      order.push("open");
-      return realConnect.call(this);
-    });
-
-    const nonAdmin = await getOrCreateProvider(conn, {}, { allowExternalFileAccess: false }).finally(() =>
-      connectSpy.mockRestore(),
-    );
-
-    expect(nonAdmin).not.toBe(admin);
-    expect(admin.isConnected()).toBe(false);
-    expect(order).toEqual(["close", "open"]);
-    // One record, one entry: the stale full-reach handle was closed rather than left beside the new
-    // one. On the base before the fix this was two entries on one file.
-    expect(getProviderCacheStats()).toEqual({ size: 1, connections: ["duck-flip-close"] });
-    await removeProvider(conn.id);
-  });
-
-  test("a stale handle's failed disconnect is logged as its own text, and withheld when it holds the record's credential", async () => {
-    // DuckDB receives no password; the record carries one all the same, and the stale handle's line reads the scrub of
-    // the record that handle was built from.
-    const password = randomUUID();
-    const conn = makeConnection("duckdb", {
-      id: "duck-flip-log",
-      database: join(dir, "posture-flip-log.duckdb"),
-      password,
-    });
-    /** Closes the real handle, so the file is released for the reopen, then rejects with `failure`. */
-    const closesThenFails = (provider: DatabaseProvider, failure: Error) => {
-      const realDisconnect = provider.disconnect.bind(provider);
-      provider.disconnect = async () => {
-        await realDisconnect();
-        throw failure;
-      };
-    };
-    const warn = spyOn(logger, "warn").mockImplementation(() => {});
-    try {
-      closesThenFails(
-        await getOrCreateProvider(conn, {}, { allowExternalFileAccess: true }),
-        new Error("disconnect failed"),
-      );
-      closesThenFails(await getOrCreateProvider(conn, {}, { allowExternalFileAccess: false }), echoing(password));
-      await getOrCreateProvider(conn, {}, { allowExternalFileAccess: true });
-
-      expect(warn.mock.calls).toEqual([
-        [
-          "[DB] Error disconnecting a stale single-writer handle before reopening",
-          { connectionId: "duck-flip-log", error: "Error: disconnect failed" },
-        ],
-        [
-          "[DB] Error disconnecting a stale single-writer handle before reopening",
-          { connectionId: "duck-flip-log", error: withheldLine("Error") },
-        ],
-      ]);
-      expect(JSON.stringify(warn.mock.calls)).not.toContain(password);
-    } finally {
-      warn.mockRestore();
-      await removeProvider(conn.id);
-    }
-  });
-
-  test("a reopen under a new key closes only the stale handle of its own record, not another record on the file", async () => {
-    // The stale close is bounded to one connection id. A different record naming the same file is
-    // the separate, pre-existing D240 case, and opening it must not tear down the first record's
-    // handle: otherwise anyone naming the path would close every handle on it.
-    const file = join(dir, "posture-flip-other-id.duckdb");
-    const first = makeConnection("duckdb", { id: "duck-flip-first", database: file });
-    const second = makeConnection("duckdb", { id: "duck-flip-second", database: file });
-    const held = await getOrCreateProvider(first, {}, { allowExternalFileAccess: true });
-
-    const opened = await getOrCreateProvider(second, {}, { allowExternalFileAccess: false }).then(
-      () => null,
-      (error: unknown) => error,
-    );
-
-    // Windows refuses a second read-write handle on a file this process holds; Linux and macOS open it.
-    if (process.platform === "win32") {
-      expect(opened).toBeInstanceOf(Error);
-    } else {
-      expect(opened).toBeNull();
-    }
-    expect(held.isConnected()).toBe(true);
-    expect(getProviderCacheStats().connections).toContain("duck-flip-first");
-    await removeProvider(second.id);
-    await removeProvider(first.id);
-  });
+  // The file-access posture in the cache key and the borrow (non-admin DuckDB file access) is held on a legacy engine
+  // whose register row is planted to read the posture, in tests/isolated/factory-file-posture.test.ts: no legacy
+  // engine reads it since DuckDB's move into its provider package, and the plant is one file's mock.
 
   test("a LibreDB record reopened under a new key on the same file closes its stale handle first", async () => {
     // LibreDB is the other engine that declares `singleWriterFile`. An edit that moves the key and keeps
@@ -4445,96 +4296,6 @@ describe("single-writer file reuse", () => {
     expect(after.isConnected()).toBe(true);
     expect(getProviderCacheStats()).toEqual({ size: 1, connections: [conn.id] });
     await removeProvider(conn.id);
-  });
-
-  test("findOpenSingleWriterProvider does not hand an admin DuckDB handle to a non-admin caller, nor the reverse", async () => {
-    const file = join(dir, "posture-borrow.duckdb");
-    const conn = makeConnection("duckdb", { id: "duck-borrow-admin", database: file });
-    const admin = await getOrCreateProvider(conn, {}, { allowExternalFileAccess: true });
-
-    // A non-admin borrow is refused the admin's full handle (it would open its own instead);
-    // the admin posture borrows its own handle back.
-    expect(findOpenSingleWriterProvider(conn, false)).toBeNull();
-    expect(findOpenSingleWriterProvider(conn, true)).toBe(admin);
-    // And a bare lookup (no posture) reads as deny, so it does not reach the admin handle either.
-    expect(findOpenSingleWriterProvider(conn)).toBeNull();
-    await removeProvider(conn.id);
-
-    // The reverse: a non-admin handle open, an admin borrow does not reach it.
-    const nonAdmin = await getOrCreateProvider(conn, {}, { allowExternalFileAccess: false });
-    expect(findOpenSingleWriterProvider(conn, true)).toBeNull();
-    expect(findOpenSingleWriterProvider(conn, false)).toBe(nonAdmin);
-    await removeProvider(conn.id);
-  });
-
-  test("an operations acquisition borrows the open DuckDB handle of its requester's editor posture (B49)", async () => {
-    // An admin running an Operate agent on a connection only admins use, while the editor holds
-    // the file under the admin's posture. The agent profile itself carries no posture, so before
-    // the requester's was passed the borrow read as deny, skipped the admin's handle, and the run
-    // opened a second, read-only handle: a frozen snapshot on Linux and macOS, a refusal on Windows.
-    const file = join(dir, "operations-admin.duckdb");
-    const conn = makeConnection("duckdb", { id: "duck-ops-admin", database: file });
-    const editor = await getOrCreateProvider(conn, {}, { allowExternalFileAccess: true });
-
-    const agent = await acquireExecutionProfileProvider(
-      conn,
-      "agent-operations",
-      {},
-      { allowExternalFileAccess: true },
-    );
-
-    expect(agent).toBe(editor);
-    // Borrowed, never owned, exactly as the posture-free borrow is.
-    expect(getExecutionProfileCacheStats()).toEqual({ size: 0, connections: [] });
-    await removeProvider(conn.id);
-  });
-
-  test("an operations acquisition never borrows a handle wider than its requester's posture", async () => {
-    // The fail-closed default: no requester posture reads as deny, so an admin's full handle is
-    // not lent to it. It opens its own read-only handle beside the writer instead, which Windows
-    // refuses for a file this process already holds (docs/providers/duckdb.md section 3.8).
-    const file = join(dir, "operations-deny.duckdb");
-    const conn = makeConnection("duckdb", { id: "duck-ops-deny", database: file });
-    const editor = await getOrCreateProvider(conn, {}, { allowExternalFileAccess: true });
-
-    const acquired = await acquireExecutionProfileProvider(conn, "agent-operations").then(
-      (provider) => provider,
-      (error: unknown) => error,
-    );
-
-    if (process.platform === "win32") {
-      expect(acquired).toBeInstanceOf(Error);
-    } else {
-      expect(acquired).not.toBe(editor);
-      expect(getExecutionProfileCacheStats().size).toBe(1);
-    }
-    await removeProvider(conn.id);
-  });
-
-  test("isSingleWriterFileOpen sees a held file whatever posture holds it, which the borrow cannot", async () => {
-    // The question Test Connection asks when the borrow answers null: is the file open under the
-    // OTHER posture, where a second read-write handle must not be opened beside it.
-    const file = join(dir, "posture-held.duckdb");
-    const conn = makeConnection("duckdb", { id: "duck-held-admin", database: file });
-    const other = makeConnection("duckdb", { id: "duck-held-other", database: file });
-    expect(isSingleWriterFileOpen(other)).toBe(false);
-
-    await getOrCreateProvider(conn, {}, { allowExternalFileAccess: true });
-
-    expect(findOpenSingleWriterProvider(other, false)).toBeNull();
-    expect(isSingleWriterFileOpen(other)).toBe(true);
-    await removeProvider(conn.id);
-    // Closed, so nothing holds it any more.
-    expect(isSingleWriterFileOpen(other)).toBe(false);
-  });
-
-  test("isSingleWriterFileOpen is false for a connection with no file, an anonymous in-memory one included", async () => {
-    const memory = makeConnection("duckdb", { id: "duck-held-memory", database: ":memory:" });
-    await getOrCreateProvider(memory, {}, { allowExternalFileAccess: true });
-
-    expect(isSingleWriterFileOpen(memory)).toBe(false);
-    expect(isSingleWriterFileOpen(makeConnection("postgres", { database: undefined }))).toBe(false);
-    await removeProvider(memory.id);
   });
 
   test("a profile that sends statements opens its own read-only handle beside the writer, never the writable one", async () => {
@@ -6500,9 +6261,9 @@ describe("every refusal raised while a provider is built answers outcome not-sen
       says: 'No provider for the connection type "not-an-engine"',
     },
     "a type LIBREDB_ENABLED_PROVIDERS leaves out": {
-      connection: () => makeConnection("duckdb"),
+      connection: () => makeConnection("libredb"),
       declarations: true,
-      says: "The duckdb provider is not available",
+      says: "The libredb provider is not available",
     },
     "a readOnly the engine cannot honour": {
       connection: () => makeConnection("postgres", { readOnly: true }),
@@ -6542,7 +6303,7 @@ describe("every refusal raised while a provider is built answers outcome not-sen
   };
   const enabledBefore = process.env.LIBREDB_ENABLED_PROVIDERS;
   beforeEach(() => {
-    process.env.LIBREDB_ENABLED_PROVIDERS = SHIPPED_DATABASE_TYPES.filter((type) => type !== "duckdb").join(",");
+    process.env.LIBREDB_ENABLED_PROVIDERS = SHIPPED_DATABASE_TYPES.filter((type) => type !== "libredb").join(",");
   });
   afterEach(() => {
     if (enabledBefore === undefined) delete process.env.LIBREDB_ENABLED_PROVIDERS;
@@ -6775,8 +6536,7 @@ describe("the metadata session", () => {
     const log = spyOn(console, "log").mockImplementation(() => {});
     try {
       const cases: [string, DatabaseConnection, EditorExecutionContext][] = [
-        ["a DuckDB file", makeConnection("duckdb", { id: "one-duckdb", database: join(dir, "one.duckdb") }), {}],
-        ["DuckDB in memory", makeConnection("duckdb", { id: "one-duckdb-memory", database: ":memory:" }), {}],
+        ["a LibreDB file", makeConnection("libredb", { id: "one-libredb", database: join(dir, "one.libredb") }), {}],
       ];
       for (const [label, conn, execution] of cases) {
         log.mockClear();

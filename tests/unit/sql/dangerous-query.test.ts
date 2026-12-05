@@ -18,6 +18,7 @@ import type { DatabaseType } from "@/lib/types";
 import { hasUnreadableRun, isDangerousQuery } from "../../helpers/browser-gate-by-type";
 import { bundledClientCatalog } from "../../helpers/bundled-client-catalog";
 import { PLANTED_GATE_IDS, plantedGateCatalog, SQL_REVIEWED_EXEMPT_FORM } from "../../helpers/planted-gate-catalog";
+import { committedPackageEngine } from "../../helpers/committed-package-catalog";
 import { plantedSqlEngine } from "../../helpers/planted-sql-engine";
 import { withProceduralScript } from "../../helpers/planted-sql-grammar";
 
@@ -203,6 +204,8 @@ describe("isDangerousQuery's cost grows with its text and no faster", () => {
   const procedural = plantedSqlEngine({
     edit: (planted) => withProceduralScript(planted.sqlText.grammar as Record<string, unknown>),
   }).engine;
+  /** DuckDB's entry as its provider package's catalog composes it (packages/provider-duckdb). */
+  const duckdb = committedPackageEngine("provider-duckdb", "duckdb").engine;
   const NESTED: readonly [string, DatabaseType | ClientEngine, number, (copies: number) => string][] = [
     [
       "CTE bodies nested in CTE bodies",
@@ -212,10 +215,10 @@ describe("isDangerousQuery's cost grows with its text and no faster", () => {
     ],
     ["CTE bodies nested and never closed", "postgres", 180, (k) => `SELECT 1 FROM t ${"AS (WITH a ".repeat(k)}`],
     ["expression elements nested in CTE bodies", "postgres", 180, (k) => `SELECT 1 FROM t ${"AS (WITH (".repeat(k)}`],
-    ["column lists nested in CTE bodies", "duckdb", 180, (k) => `SELECT 1 FROM t ${"AS (WITH a (".repeat(k)}`],
+    ["column lists nested in CTE bodies", duckdb, 180, (k) => `SELECT 1 FROM t ${"AS (WITH a (".repeat(k)}`],
     [
       "WITH statements nested in CTE bodies",
-      "duckdb",
+      duckdb,
       180,
       (k) => `${"WITH a AS (".repeat(k)}SELECT 1${") SELECT 1".repeat(k)}`,
     ],

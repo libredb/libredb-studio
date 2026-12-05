@@ -512,33 +512,33 @@ describe.each(ERAS)("a token's tools/list (%s)", (era) => {
 // tools/list answers is composed from the catalog installed when it is answered, never from the one at module load.
 test("tools/list after the catalog's install lists the statement tools the installed catalog serves, whenever the MCP modules loaded", async () => {
   const bundled = mcpStatementSurface();
-  // A statement tool whose served set holds one engine, and a second engine of run_read_query's, both read at run time.
+  // A statement tool whose served set holds one engine, and run_read_query's engine, both read at run time. A second
+  // engine of run_read_query's to drop from its description left with DuckDB's move into its provider package
+  // (backlog PP398).
   const lone = servingStatementArms(bundled.arms).find(
     (arm) => arm.types.length === 1 && arm.tool !== "run_read_query",
   );
   const sql = bundled.arms.sql;
-  if (lone === undefined || sql === null || sql.types.length < 2) throw new Error("no arm serves one engine alone");
+  if (lone === undefined || sql === null || sql.types.length < 1) throw new Error("no arm serves one engine alone");
   const [loneEngine] = lone.types;
-  const [kept, dropped] = sql.types;
-  const seeds = servedEngineSeeds(dir).filter((seed) => [loneEngine, kept, dropped].some((id) => id === seed.type));
-  expect(seeds.map((seed) => seed.type).sort()).toEqual([loneEngine, kept, dropped].map(String).sort());
+  const [kept] = sql.types;
+  const seeds = servedEngineSeeds(dir).filter((seed) => [loneEngine, kept].some((id) => id === seed.type));
+  expect(seeds.map((seed) => seed.type).sort()).toEqual([loneEngine, kept].map(String).sort());
   writeSeedFile(dir, seeds);
-  const droppedName = servedEngineRecord(dropped).displayName;
   const keptName = servedEngineRecord(kept).displayName;
 
   const listedTools = async () =>
     (await listed(alice, "legacy")) as ReadonlyArray<ListedTool & { readonly description?: string }>;
   const before = await listedTools();
   expect(before.map((tool) => tool.name)).toContain(lone.tool);
-  expect(before.find((tool) => tool.name === "run_read_query")?.description).toContain(droppedName);
+  expect(before.find((tool) => tool.name === "run_read_query")?.description).toContain(keptName);
 
-  const catalog = craftedCatalog({ [loneEngine]: { statementRead: false }, [dropped]: { statementRead: false } });
+  const catalog = craftedCatalog({ [loneEngine]: { statementRead: false } });
   await withCatalog(catalog, async () => {
     // A token's tools/list.
     const after = await listedTools();
     expect(after.map((tool) => tool.name)).not.toContain(lone.tool);
     const description = after.find((tool) => tool.name === "run_read_query")?.description;
-    expect(description).not.toContain(droppedName);
     // Vacuity: the engine the catalog leaves as it is is still named.
     expect(description).toContain(keptName);
     // The full handler, which every other request reaches: the dropped tool is registered nowhere, so the SDK answers

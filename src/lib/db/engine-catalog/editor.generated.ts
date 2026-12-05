@@ -5,7 +5,6 @@ import type { ExecutionUiEntry } from "./projection";
 
 /** Each engine's execution UI, `editor.commitKeyword` and `editor.consentDeadline`, read by `EXECUTION_UI` (M-75). */
 export const BUNDLED_EXECUTION_UI: Readonly<Record<BundledEngineId, ExecutionUiEntry>> = Object.freeze({
-  duckdb: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
   libredb: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
   postgres: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
 });

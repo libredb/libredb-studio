@@ -125,7 +125,7 @@ const execution = { allowExternalFileAccess: true } as EditorExecutionContext;
 const route = "test-route";
 const tunnelled = { ...connection, host: "127.0.0.1", port: 40001 };
 /** A connection of an engine whose record grants a single-writer file (`grants.singleWriterFile`). */
-const singleWriter = { ...connection, type: "duckdb", database: "/data/held.duckdb" } as DatabaseConnection;
+const singleWriter = { ...connection, type: "libredb", database: "/data/held.libredb" } as DatabaseConnection;
 const callsOf = (fn: unknown) => (fn as ReturnType<typeof mock>).mock.calls;
 
 beforeEach(() => {
@@ -490,9 +490,9 @@ describe("testConnection", () => {
 
       expect(calls).toHaveLength(2);
       for (const { ctx } of calls) {
-        // DuckDB and PostgreSQL share the host's default budget.
+        // LibreDB and PostgreSQL share the host's default budget.
         expect(ctx.deadline).toBe(now + connectBudgetFor("postgres"));
-        expect(connectBudgetFor("duckdb")).toBe(connectBudgetFor("postgres"));
+        expect(connectBudgetFor("libredb")).toBe(connectBudgetFor("postgres"));
         expect(ctx.signal).toBeInstanceOf(AbortSignal);
         expect(ctx.signal.aborted).toBe(false);
       }
@@ -563,7 +563,7 @@ describe("testConnection", () => {
     built = recording();
     steps = [];
     borrowed = recording({ testConnectionWarnings: async () => [{ message: "never" }] });
-    // DuckDB's record grants a single-writer file, so only such an engine's test looks for a handle to borrow.
+    // LibreDB's record grants a single-writer file, so only such an engine's test looks for a handle to borrow.
     const answer = await testConnection(singleWriter, execution, route);
     expect(callsOf(findOpenSingleWriterProvider)).toEqual([
       [{ ...singleWriter, host: "127.0.0.1", port: 40001 }, true],

@@ -15,7 +15,6 @@ import { signJWT } from "@/lib/auth";
 import { logger } from "@/lib/logger";
 import {
   countMethod,
-  createDuckdbFile,
   gateMethod,
   pinMcpTestEnvironment,
   resetMcpTestState,
@@ -50,7 +49,6 @@ afterAll(forgetHostCore);
 pinMcpTestEnvironment();
 
 const route = await import("@/app/api/mcp/route");
-const { DuckDBProvider } = await import("@/lib/db/providers/sql/duckdb");
 const { getServerAuditBuffer } = await import("@/lib/audit");
 const serve = routeServe(route);
 const dir = mkdtempSync(join(tmpdir(), "libredb-mcp-route-"));
@@ -58,20 +56,10 @@ const dir = mkdtempSync(join(tmpdir(), "libredb-mcp-route-"));
 let restoreChannel: () => void = () => {};
 let token = "";
 
-beforeAll(async () => {
-  await createDuckdbFile(join(dir, "slow.duckdb"), [
-    "CREATE TABLE answers (answer INTEGER)",
-    "INSERT INTO answers VALUES (42)",
-  ]);
-});
-
 beforeEach(async () => {
   restoreChannel = useMcpChannel();
   token = await mintTestToken();
-  writeSeedFile(dir, [
-    { id: "shop", type: LEGACY_STAND_IN.type, host: "db.example.test", database: "shop" },
-    { id: "slow", type: "duckdb", database: join(dir, "slow.duckdb") },
-  ]);
+  writeSeedFile(dir, [{ id: "shop", type: LEGACY_STAND_IN.type, host: "db.example.test", database: "shop" }]);
   FakeLegacyProvider.answer = () => ({ rows: [{ id: 1 }, { id: 2 }], fields: ["id"], rowCount: 2, executionTime: 1 });
 });
 
@@ -91,7 +79,8 @@ test("the provider the factory built is the fake", async () => {
 
 describe("a cancel sent in its own POST", () => {
   test("does not stop the call it names, because the SDK serves every POST on a server of its own", async () => {
-    const gate = gateMethod(DuckDBProvider.prototype, "queryReadOnly");
+    FakeLegacyProvider.answer = () => ({ rows: [{ answer: 42 }], fields: ["answer"], rowCount: 1, executionTime: 1 });
+    const gate = gateMethod(FakeLegacyProvider.prototype, "queryReadOnly");
     try {
       const call = serve(
         legacyPost(
@@ -101,7 +90,7 @@ describe("a cancel sent in its own POST", () => {
             method: "tools/call",
             params: {
               name: "run_read_query",
-              arguments: { connection_id: "seed:slow", sql: "SELECT answer FROM answers" },
+              arguments: { connection_id: "seed:shop", sql: "SELECT answer FROM answers" },
             },
           },
           { token },
@@ -151,7 +140,7 @@ describe("the route in front of the SDK", () => {
     const session = await connectClient(serve, { token });
     try {
       expect((await session.client.listTools()).tools.map((tool) => tool.name)).toEqual(
-        listedMcpToolNames(new Set([LEGACY_STAND_IN.type, "duckdb"])),
+        listedMcpToolNames(new Set([LEGACY_STAND_IN.type])),
       );
     } finally {
       await session.close();
@@ -331,7 +320,7 @@ describe("pre-processing at the route", () => {
       expect(posts[0].headers.get("mcp-protocol-version")).toBeNull();
       for (const later of posts.slice(1)) expect(later.headers.get("mcp-protocol-version")).toBe("2025-11-25");
       expect((await session.client.listTools()).tools).toHaveLength(
-        listedMcpToolNames(new Set([LEGACY_STAND_IN.type, "duckdb"])).length,
+        listedMcpToolNames(new Set([LEGACY_STAND_IN.type])).length,
       );
     } finally {
       await session.close();
@@ -436,7 +425,7 @@ describe("pre-processing at the route", () => {
       expect(registrations.calls).toBe(0);
       // The control: a modern tools/list builds one server, which registers the token's tools.
       await readJsonRpc(await serve(modernPost("tools/list", {}, { token })));
-      expect(registrations.calls).toBe(listedMcpToolNames(new Set([LEGACY_STAND_IN.type, "duckdb"])).length);
+      expect(registrations.calls).toBe(listedMcpToolNames(new Set([LEGACY_STAND_IN.type])).length);
     } finally {
       registrations.restore();
     }

@@ -65,7 +65,7 @@ function kindEnumOf(definition: AgentToolDefinition): unknown {
 }
 
 const OFFERED: readonly (readonly [DatabaseType, AgentRunRecord["statementLanguage"], readonly string[]])[] = [
-  ["duckdb", undefined, ["table-stats", "index-stats", "storage", "health"]],
+  ["libredb", undefined, ["table-stats", "storage", "health"]],
   ["postgres", undefined, [...CURATED_OPERATION_KINDS]],
 ];
 
@@ -103,6 +103,22 @@ describe("the inspect_operations definition a run is offered", () => {
     expect(descriptions.filter((description) => /every engine/i.test(description))).toEqual([]);
   });
 
+  test("selectAgentTools hands one run the same frozen array on every call", async () => {
+    const first = selectAgentTools(operationsRun("libredb"));
+    const second = selectAgentTools({ ...operationsRun("libredb") });
+
+    expect(second).toBe(first);
+    expect(Object.isFrozen(first)).toBe(true);
+    expect(Object.isFrozen(inspectOperationsOf(operationsRun("libredb")))).toBe(true);
+    expect(selectAgentTools(operationsRun("postgres"))).not.toBe(first);
+    // Two engines with one list are handed one set: the tools depend on the readings alone, never on the type id.
+    // PostgreSQL's record, crafted to offer LibreDB's readings.
+    const readings = legacyEngineGrants("libredb").agentReadings;
+    await withCatalog(craftedCatalog({ postgres: { agentReadings: readings } }), () => {
+      expect(selectAgentTools(operationsRun("postgres"))).toBe(selectAgentTools(operationsRun("libredb")));
+    });
+  });
+
   test("a run in another workflow is handed its variant's tools, with no inspect_operations to narrow", () => {
     const tools = selectAgentTools({ mode: "agent", workflowType: "investigation", engine: LEGACY_STAND_IN.type });
 
@@ -110,9 +126,9 @@ describe("the inspect_operations definition a run is offered", () => {
   });
 
   test("an engine that offers no reading has no inspect_operations to build", async () => {
-    // DuckDB's record, crafted to offer agent mode no reading.
-    await withCatalog(craftedCatalog({ duckdb: { agentReadings: [] } }), () => {
-      expect(() => selectAgentTools(operationsRun("duckdb"))).toThrow(
+    // LibreDB's record, crafted to offer agent mode no reading.
+    await withCatalog(craftedCatalog({ libredb: { agentReadings: [] } }), () => {
+      expect(() => selectAgentTools(operationsRun("libredb"))).toThrow(
         "agent tool layer: no operations reading to offer",
       );
     });
@@ -169,9 +185,9 @@ function readingHarness(engine: DatabaseType | undefined, type: DatabaseType) {
 
 const REFUSED: readonly (readonly [DatabaseType, string, string])[] = [
   [
-    "duckdb",
+    "libredb",
     "sessions",
-    '"sessions" is not a reading the DuckDB connection offers agent mode; it offers table-stats, index-stats, storage and health.',
+    '"sessions" is not a reading the LibreDB connection offers agent mode; it offers table-stats, storage and health.',
   ],
 ];
 

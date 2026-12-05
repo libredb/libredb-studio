@@ -192,13 +192,13 @@ describe("the answer", () => {
 
   test("names a file-based database by its file name alone, a Windows path included", async () => {
     writeSeedFile(dir, [
-      { id: "warehouse", type: "duckdb", database: "C:\\data\\warehouse.duckdb" },
+      { id: "warehouse", type: "libredb", database: "C:\\data\\warehouse.libredb" },
       { id: "notes", type: "libredb", database: "/var/lib/studio/notes.libredb" },
     ]);
     const databases = (await list()).structuredContent?.connections.map(
       (connection: { database: string }) => connection.database,
     );
-    expect(databases).toEqual(["warehouse.duckdb", "notes.libredb"]);
+    expect(databases).toEqual(["warehouse.libredb", "notes.libredb"]);
   });
 
   test("names the tool that runs a statement on each connection, and null where inspect_schema is the read", async () => {
@@ -321,18 +321,10 @@ describe("a connection no tool can read", () => {
     ]);
   });
 
-  test("a DuckDB seed offered to every role keeps its read tool, since DuckDB confines a handle opened with file access denied", async () => {
-    writeSeedFile(dir, [
-      { id: "warehouse", type: "duckdb", database: "/srv/libredb/data/warehouse.duckdb", roles: ["*"] },
-    ]);
+  test("a seed of an engine whose record refuses no denied file access, offered to every role, keeps its read tool", async () => {
+    writeSeedFile(dir, [{ id: "warehouse", type: planted.sql.id, host: "db.example.test", roles: ["*"] }]);
     expect((await listAs(BOB)).structuredContent?.connections).toEqual([
-      {
-        id: "seed:warehouse",
-        name: "warehouse",
-        engine: "duckdb",
-        database: "warehouse.duckdb",
-        read_tool: "run_read_query",
-      },
+      { id: "seed:warehouse", name: "warehouse", engine: planted.sql.id, read_tool: "run_read_query" },
     ]);
   });
 

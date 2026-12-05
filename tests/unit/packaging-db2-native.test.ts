@@ -55,12 +55,13 @@ describe("db2-node dependency", () => {
 
 describe("the images", () => {
   test.each([
-    ["Dockerfile", "glibc", "gnu"],
-    ["Dockerfile.alpine", "musl", "musl"],
-    ["Dockerfile.alpine-slim", "musl", "musl"],
+    // The addon count holds DuckDB's too: the slim image keeps none of DuckDB's native files.
+    ["Dockerfile", "glibc", "gnu", 2],
+    ["Dockerfile.alpine", "musl", "musl", 2],
+    ["Dockerfile.alpine-slim", "musl", "musl", 1],
   ])(
     "%s keeps the build arch's %s addon in the bundled providers directory and load-probes it in the runner",
-    (file, libc, triple) => {
+    (file, libc, triple, addons) => {
       const dockerfile = readRepoFile(file);
       expect(dockerfile).toContain(
         `bun scripts/bundled-providers.ts --out /usr/src/bundled-providers --native-target "linux-\${ARCH}-${libc}"`,
@@ -68,7 +69,7 @@ describe("the images", () => {
       expect(dockerfile).toContain(
         `test -f "/usr/src/bundled-providers/${DRIVER_DIR}/db2-node.linux-\${ARCH}-${triple}.node"`,
       );
-      expect(dockerfile).toContain(`test "$(find /usr/src/bundled-providers -name '*.node' | wc -l)" -eq 1`);
+      expect(dockerfile).toContain(`test "$(find /usr/src/bundled-providers -name '*.node' | wc -l)" -eq ${addons}`);
       const runner = dockerfile.slice(dockerfile.lastIndexOf("AS runner"));
       expect(runner).toContain(`RUN node -e "require('/app/providers/${DRIVER_DIR}/index.cjs')"`);
       expect(dockerfile).not.toContain("node_modules/db2-node");
@@ -163,7 +164,7 @@ describe("the engine smoke", () => {
 describe("the VS Code extension", () => {
   test("its bundled step keeps no native addon, and Db2 stays held back", () => {
     expect(readRepoFile("vscode-extension/scripts/bundled-providers.mjs")).toContain('"--no-native-files"');
-    expect(readRepoFile("vscode-extension/src/backend/channel.ts")).toMatch(/\bdb2: "[^"]*native addon/);
+    expect(readRepoFile("vscode-extension/src/backend/channel.ts")).toMatch(/\bdb2:\s*"[^"]*native addon/);
   });
 });
 

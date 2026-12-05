@@ -780,3 +780,26 @@ test("oracle lives in the package layout with its overlay in the package", () =>
   ).toBe(false);
   expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "db", "providers", "sql", "oracle"))).toBe(false);
 });
+
+test("duckdb lives in the package layout with its overlay in the package", () => {
+  const manifest = JSON.parse(
+    readFileSync(path.join(REPOSITORY_ROOT, "packages", "provider-duckdb", "libredb-provider.json"), "utf8"),
+  ) as {
+    readonly engines: readonly {
+      readonly id: string;
+      readonly agent: { readonly statementLanguage: string | null };
+      readonly statementLanguageData?: { name: string } | null;
+    }[];
+  };
+
+  expect(
+    manifest.engines.map((engine) => [engine.id, engine.agent.statementLanguage, engine.statementLanguageData ?? null]),
+  ).toEqual([["duckdb", "sql", null]]);
+  expect(SHIPPED_DATABASE_TYPES).not.toContain("duckdb");
+  expect(providerTriadViolations(REPOSITORY_ROOT, ["duckdb"])).toEqual([]);
+  expect(providerTriad(REPOSITORY_ROOT, "duckdb")).toMatchObject({ type: "duckdb", layout: "package", agent: null });
+  expect(
+    existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "agent", "languages", "sql", "engines", "duckdb.ts")),
+  ).toBe(false);
+  expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "db", "providers", "sql", "duckdb"))).toBe(false);
+});

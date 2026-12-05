@@ -110,8 +110,10 @@ function refusal(made: string, type: Parameters<typeof providerTriad>[1]): strin
 }
 
 const SNOWFLAKE_LEGACY_CODE = "src/lib/db/providers/sql/snowflake/index.ts";
-const DUCKDB_LEGACY_CODE = "src/lib/db/providers/sql/duckdb/index.ts";
+/** A planted directory layout of PostgreSQL's provider, which the repository keeps as a flat file. */
+const POSTGRES_DIRECTORY_CODE = "src/lib/db/providers/sql/postgres/index.ts";
 const POSTGRES_LEGACY_CODE = "src/lib/db/providers/sql/postgres.ts";
+const LIBREDB_LEGACY_CODE = "src/lib/db/providers/embedded/libredb.ts";
 
 describe("the legacy layout", () => {
   test("a flat provider file", () => {
@@ -120,11 +122,8 @@ describe("the legacy layout", () => {
     );
   });
 
-  test("a provider directory with index.ts", () => {
-    expect(providerTriad(REPOSITORY_ROOT, "duckdb").code).toBe(
-      path.join(REPOSITORY_ROOT, ...PROVIDERS, "sql", "duckdb"),
-    );
-  });
+  // No legacy provider in the repository keeps a directory with index.ts since DuckDB's move into its provider
+  // package; the planted cases below hold that layout (backlog PP398).
 
   test("the integration test and the agent leg", () => {
     const engines = path.join(REPOSITORY_ROOT, "src", "lib", "agent", "languages", "sql", "engines");
@@ -141,35 +140,35 @@ describe("the legacy layout", () => {
 
   test("a legacy provider with no doc resolves, its document leg paused until M18b", () => {
     const made = root({
-      ...legacyTriad("duckdb", DUCKDB_LEGACY_CODE),
-      ...declaration("duckdb", null),
-      ...agentLeg("duckdb", "sql"),
+      ...legacyTriad("postgres", POSTGRES_DIRECTORY_CODE),
+      ...declaration("postgres", null),
+      ...agentLeg("postgres", "sql"),
     });
 
-    expect(providerTriad(made, "duckdb")).toEqual({
-      type: "duckdb",
+    expect(providerTriad(made, "postgres")).toEqual({
+      type: "postgres",
       layout: "legacy",
-      code: path.join(made, ...PROVIDERS, "sql", "duckdb"),
-      integrationTest: path.join(made, "tests", "integration", "db", "duckdb-provider.test.ts"),
-      agent: { overlay: path.join(made, "src", "lib", "agent", "languages", "sql", "engines", "duckdb.ts") },
+      code: path.join(made, ...PROVIDERS, "sql", "postgres"),
+      integrationTest: path.join(made, "tests", "integration", "db", "postgres-provider.test.ts"),
+      agent: { overlay: path.join(made, "src", "lib", "agent", "languages", "sql", "engines", "postgres.ts") },
     });
   });
 
   test.each([
     {
       label: "the same family",
-      files: legacyTriad("duckdb", "src/lib/db/providers/sql/duckdb.ts"),
-      extra: DUCKDB_LEGACY_CODE,
-      named: ["src/lib/db/providers/sql/duckdb.ts", "src/lib/db/providers/sql/duckdb"],
+      files: legacyTriad("postgres", "src/lib/db/providers/sql/postgres.ts"),
+      extra: POSTGRES_DIRECTORY_CODE,
+      named: ["src/lib/db/providers/sql/postgres.ts", "src/lib/db/providers/sql/postgres"],
     },
     {
       label: "two families",
-      files: legacyTriad("duckdb", DUCKDB_LEGACY_CODE),
-      extra: "src/lib/db/providers/document/duckdb/index.ts",
-      named: ["src/lib/db/providers/sql/duckdb", "src/lib/db/providers/document/duckdb"],
+      files: legacyTriad("postgres", POSTGRES_DIRECTORY_CODE),
+      extra: "src/lib/db/providers/document/postgres/index.ts",
+      named: ["src/lib/db/providers/sql/postgres", "src/lib/db/providers/document/postgres"],
     },
   ])("refuses code in two places: $label", ({ files, extra, named }) => {
-    const message = refusal(root({ ...files, [extra]: CODE }), "duckdb");
+    const message = refusal(root({ ...files, [extra]: CODE }), "postgres");
 
     expect(message).toContain("more than one place");
     for (const location of named) expect(message).toContain(location);
@@ -363,13 +362,13 @@ describe("a package serves each type-id its manifest declares", () => {
   test("a stray doc file in a package claims no type-id", () => {
     const made = root({
       ...providerPackage("elasticsearch"),
-      "packages/provider-elasticsearch/docs/duckdb.md": DOC,
-      ...legacyTriad("duckdb", "src/lib/db/providers/sql/duckdb/index.ts"),
-      ...declaration("duckdb", null),
-      ...agentLeg("duckdb", "sql"),
+      "packages/provider-elasticsearch/docs/postgres.md": DOC,
+      ...legacyTriad("postgres", POSTGRES_LEGACY_CODE),
+      ...declaration("postgres", null),
+      ...agentLeg("postgres", "sql"),
     });
 
-    expect(providerTriad(made, "duckdb").layout).toBe("legacy");
+    expect(providerTriad(made, "postgres").layout).toBe("legacy");
   });
 
   test("refuses a package named for no type-id that holds a type-id's integration test", () => {
@@ -390,12 +389,12 @@ describe("a package serves each type-id its manifest declares", () => {
       "packages/provider-sdk/package.json": manifest("provider-sdk"),
       "packages/provider-sdk/src/index.ts": CODE,
       "packages/provider-sdk/docs/README.md": DOC,
-      ...legacyTriad("duckdb", DUCKDB_LEGACY_CODE),
-      ...declaration("duckdb", null),
-      ...agentLeg("duckdb", "sql"),
+      ...legacyTriad("postgres", POSTGRES_DIRECTORY_CODE),
+      ...declaration("postgres", null),
+      ...agentLeg("postgres", "sql"),
     });
 
-    expect(providerTriad(made, "duckdb").layout).toBe("legacy");
+    expect(providerTriad(made, "postgres").layout).toBe("legacy");
   });
 });
 
@@ -489,31 +488,31 @@ describe("the agent leg of a statement language declared as data", () => {
 describe("providerTriadViolations", () => {
   test("lists each type-id's problems", () => {
     const made = root({
-      ...without(legacyTriad("duckdb", DUCKDB_LEGACY_CODE), DUCKDB_LEGACY_CODE),
-      ...declaration("duckdb", null),
-      ...agentLeg("duckdb", "sql"),
+      ...without(legacyTriad("libredb", LIBREDB_LEGACY_CODE), LIBREDB_LEGACY_CODE),
+      ...declaration("libredb", null),
+      ...agentLeg("libredb", "libredbkv"),
       ...without(legacyTriad("postgres", POSTGRES_LEGACY_CODE), "tests/integration/db/postgres-provider.test.ts"),
       ...declaration("postgres", null),
       ...agentLeg("postgres", "sql"),
     });
-    const violations = providerTriadViolations(made, ["duckdb", "postgres"]);
+    const violations = providerTriadViolations(made, ["libredb", "postgres"]);
 
     expect(violations).toEqual([
-      expect.stringContaining("duckdb has no code"),
+      expect.stringContaining("libredb has no code"),
       expect.stringContaining("tests/integration/db/postgres-provider.test.ts"),
     ]);
   });
 
   test("is empty when every type-id resolves", () => {
     const made = root({
-      ...legacyTriad("duckdb", DUCKDB_LEGACY_CODE),
-      ...declaration("duckdb", null),
-      ...agentLeg("duckdb", "sql"),
+      ...legacyTriad("libredb", LIBREDB_LEGACY_CODE),
+      ...declaration("libredb", null),
+      ...agentLeg("libredb", "libredbkv"),
       ...legacyTriad("postgres", POSTGRES_LEGACY_CODE),
       ...declaration("postgres", null),
       ...agentLeg("postgres", "sql"),
     });
 
-    expect(providerTriadViolations(made, ["duckdb", "postgres"])).toEqual([]);
+    expect(providerTriadViolations(made, ["libredb", "postgres"])).toEqual([]);
   });
 });

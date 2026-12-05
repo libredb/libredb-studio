@@ -78,16 +78,16 @@ describe("the SQL engine rows follow the engine's entry, never the port", () => 
   test("quoteTypedName, quoteObjectPath and containerSpellingOf follow the same row", () => {
     for (const port of OTHER_PORTS) {
       const declaration = caps({ defaultPort: port });
-      expect(quoteTypedName("Order Items", generatorEngine("duckdb"), declaration)).toBe('"Order Items"');
       expect(quoteTypedName("Order Items", generatorEngine("postgres"), declaration)).toBe('"Order Items"');
-      expect(quoteObjectPath(["app db", "Order Items"], generatorEngine("duckdb"), declaration)).toBe(
+      expect(quoteTypedName("Order Items", generatorEngine("postgres"), declaration)).toBe('"Order Items"');
+      expect(quoteObjectPath(["app db", "Order Items"], generatorEngine("postgres"), declaration)).toBe(
         '"app db"."Order Items"',
       );
       expect(quoteObjectPath(["app db", "Order Items"], undefined, declaration)).toBe('"app db"."Order Items"');
       // An engine-spelled container needs a declared quoting, which answers before any row, so the spelling's
       // addresses are the ones `quoteObjectPath` writes for the same engine and declaration.
       const spelled = caps({ defaultPort: port, containerNameSpelling: "engine", identifierQuoting: "backtick" });
-      for (const type of ["duckdb", "postgres"] as const) {
+      for (const type of ["libredb", "postgres"] as const) {
         expect(containerSpellingOf(generatorEngine(type), spelled)?.quotePath(["app db", "Order Items"])).toBe(
           quoteObjectPath(["app db", "Order Items"], generatorEngine(type), spelled),
         );

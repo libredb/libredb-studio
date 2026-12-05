@@ -140,13 +140,13 @@ describe("Studio's SQL grammar, composed from the declarations", () => {
       ...stated,
     });
     // The facts in the declaration's member order: a declaration stating them in another order composes in that order.
-    const reordered = Object.fromEntries(Object.entries(BUNDLED_SQL_TEXT.duckdb.grammar).reverse()) as GrammarFacts;
-    const duckdb = composeSqlGrammar(
-      "duckdb",
-      { ...BUNDLED_SQL_TEXT.duckdb, grammar: reordered },
+    const reordered = Object.fromEntries(Object.entries(BUNDLED_SQL_TEXT.libredb.grammar).reverse()) as GrammarFacts;
+    const libredb = composeSqlGrammar(
+      "libredb",
+      { ...BUNDLED_SQL_TEXT.libredb, grammar: reordered },
       SQL_GRAMMAR_FUNCTIONS,
     );
-    expect(Object.keys(duckdb.grammar)).toEqual([...Object.keys(SQL_GRAMMAR.duckdb.grammar)].reverse());
+    expect(Object.keys(libredb.grammar)).toEqual([...Object.keys(SQL_GRAMMAR.libredb.grammar)].reverse());
   });
 
   test("a fact at the reading its absence has is left out whatever order its members are stated in", () => {
@@ -201,14 +201,14 @@ describe("Studio's SQL grammar, composed from the declarations", () => {
   });
 
   test("a function name Studio holds none for is refused by name at its slot, a name it holds only at another slot included", () => {
-    const duckdb = BUNDLED_SQL_TEXT.duckdb;
+    const libredb = BUNDLED_SQL_TEXT.libredb;
     expect(() =>
       composeSqlGrammar(
-        "duckdb",
-        { ...duckdb, completion: { ...duckdb.completion, formatSegment: "formatSegment" } },
+        "libredb",
+        { ...libredb, completion: { ...libredb.completion, formatSegment: "formatSegment" } },
         SQL_GRAMMAR_FUNCTIONS,
       ),
-    ).toThrow('duckdb names the function "formatSegment", which Studio holds no function for.');
+    ).toThrow('libredb names the function "formatSegment", which Studio holds no function for.');
     const postgres = BUNDLED_SQL_TEXT.postgres;
     expect(() =>
       composeSqlGrammar(

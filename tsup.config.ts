@@ -117,11 +117,6 @@ export default defineConfig({
     // Database drivers — consumers install what they need
     "pg",
     "better-sqlite3",
-    // The DuckDB driver ends in a native `require('.../duckdb.node')`; both the
-    // API package and its binding loader stay external so nothing resolves an
-    // addon into the published ESM/CJS bundles.
-    "@duckdb/node-api",
-    "@duckdb/node-bindings",
     // gRPC, which core's binding of the SDK's gRPC entry (src/lib/db/grpc/) loads.
     "@grpc/grpc-js",
     "@libredb/libredb",

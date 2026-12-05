@@ -78,21 +78,9 @@ describe("the legacy rows' agent credential against each provider's form and fie
     expect(agentCredential[type]?.form ?? null).toBe(expected);
   });
 
-  test("every named exception is a provider with no declared form, and none is a row the derivation already gives", async () => {
-    const named = LEGACY_TYPES.filter((type) => Object.hasOwn(NO_AGENT_CREDENTIAL, type));
-    expect(named.length).toBeGreaterThan(0);
-    for (const type of named) {
-      const provider = await createDatabaseProvider(CENSUS_CONNECTION[type]);
-      expect(provider.getCapabilities().agentCredential, type).toBeUndefined();
-      const fields = CONNECTION_FIELDS[type];
-      const reason = NO_AGENT_CREDENTIAL[type] ?? "";
-      if (reason.startsWith("no password field")) expect(fields.includes("password"), type).toBe(false);
-      if (reason.startsWith("a password field and no user field")) {
-        expect(fields.includes("password") && !fields.includes("user"), type).toBe(true);
-      }
-      if (reason.startsWith("a user and a password")) expect(expectedRow(undefined, fields), type).toBe("pair");
-    }
-  });
+  // Every named exception was a provider with no declared form, held by a case here until DuckDB, the last legacy
+  // engine whose census named one, moved into its provider package: no legacy engine is an exception now, so the
+  // per-type case above, which reads `NO_AGENT_CREDENTIAL`, is the whole of the check.
 
   // The grant reader narrows a superseding field at load against the text fields a connection form draws, never against
   // an engine's own row, so a row naming another engine's field is held here.

@@ -178,14 +178,14 @@ describe("a provider package engine's seed-only fields on another engine's seed"
     const policy = `policy-${randomUUID()}`;
     expect(fileIssues({ ...seedBase(LEGACY_STAND_IN.type), [shared]: policy })).toEqual([]);
     // A seed of an engine that reads no such field is refused for it, by both rows.
-    const duckdb = {
-      id: "test-duck",
-      name: "Test DuckDB",
-      type: "duckdb",
-      database: "/srv/orders.duckdb",
+    const libredb = {
+      id: "test-libredb",
+      name: "Test LibreDB",
+      type: "libredb",
+      database: "/srv/orders.libredb",
       roles: ["admin"],
     };
-    expect(fileIssues({ ...duckdb, [shared]: policy }).map(([path]) => path)).toEqual([
+    expect(fileIssues({ ...libredb, [shared]: policy }).map(([path]) => path)).toEqual([
       `connections.0.${shared}`,
       `connections.0.${shared}`,
     ]);

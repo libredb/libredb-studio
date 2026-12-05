@@ -4061,10 +4061,8 @@ describe("inspectSchemaTool — the server composes the catalog statement", () =
     naming the folded spelling does not.
   */
   test.each([
-    ["duckdb", "MAIN"],
-    ["duckdb", "Sales"],
-    ["duckdb", "MAIN"],
-    ["duckdb", "Sales"],
+    ["postgres", "MAIN"],
+    ["postgres", "Sales"],
   ] as const)("on %s the schema selector %s is declared exactly as supplied", async (type, schema) => {
     const admitted = harness({
       connection: { ...connection, type },
@@ -4225,19 +4223,8 @@ describe("readCatalog — the extension-ownership fallback retry", () => {
     expect(h.queryReadOnly).toHaveBeenCalledTimes(1);
   });
 
-  test.each(["duckdb"] as const)(
-    "on %s the same error is not retried, because only PostgreSQL composes the ownership tests",
-    async (type) => {
-      const h = harness({ connection: { ...connection, type } }, async () => {
-        throw new QueryError('relation "pg_depend" does not exist', type);
-      });
-
-      const outcome = await readCatalogForGrounding(h.context, {});
-
-      expect(outcome.kind).toBe("refused");
-      expect(h.queryReadOnly).toHaveBeenCalledTimes(1);
-    },
-  );
+  // The same error on an engine that composes no ownership test is not retried: no legacy SQL engine but PostgreSQL is
+  // left to hold it since Db2's and DuckDB's moves into their provider packages (backlog PP398).
 
   test("the retry is taken once: a second error naming the catalogs is the answer", async () => {
     const h = harness({}, async () => {
@@ -5774,27 +5761,27 @@ describe("profileTableTool — the model names a table, the server decides the r
   });
 
   test("an engine with no verified profile composition is refused, not composed on a guess", () => {
-    const outcome = plan(harness({ connection: { ...connection, type: "duckdb" } }), { table: "orders" });
+    const outcome = plan(harness({ connection: { ...connection, type: "libredb" } }), { table: "orders" });
 
     if (outcome.kind !== "unavailable") throw new Error("expected unavailable");
     expect(outcome.reasonCode).toBe("INVALID_TOOL_INPUT");
   });
 
   /*
-    DuckDB composes catalog reads and estimating plans but no profile (B111). The refusal
-    comes after the target is resolved, so a table the run never inventoried is still told
-    so, and an inventoried one is refused for the dialect.
+    LibreDB composes no profile, as Db2 and DuckDB did before their moves into their provider packages (B111). The
+    refusal comes after the target is resolved, so a table the run never inventoried is still told so, and an
+    inventoried one is refused for the dialect.
   */
-  test("on DuckDB an inventoried table is refused for the dialect, after it is resolved", () => {
-    const outcome = plan(harness({ connection: { ...connection, type: "duckdb" } }), { table: "orders" });
+  test("on LibreDB an inventoried table is refused for the dialect, after it is resolved", () => {
+    const outcome = plan(harness({ connection: { ...connection, type: "libredb" } }), { table: "orders" });
 
     if (outcome.kind !== "unavailable") throw new Error("expected unavailable");
     expect(outcome.reasonCode).toBe("INVALID_TOOL_INPUT");
     expect(outcome.detail).toBe("UNSUPPORTED_DIALECT");
   });
 
-  test("on DuckDB a table the run never inventoried is refused as not inventoried", () => {
-    const outcome = plan(harness({ connection: { ...connection, type: "duckdb" } }), { table: "secrets" });
+  test("on LibreDB a table the run never inventoried is refused as not inventoried", () => {
+    const outcome = plan(harness({ connection: { ...connection, type: "libredb" } }), { table: "secrets" });
 
     if (outcome.kind !== "unavailable") throw new Error("expected unavailable");
     expect(outcome.reasonCode).toBe("TABLE_NOT_INVENTORIED");
@@ -5949,9 +5936,9 @@ function curatedHarness(
     mode: "agent",
     workflowType: "operations",
     actor: { sessionId: "session-1", role: "user" },
-    // A connection type that offers every operational reading. Snowflake, whose provider had no read-only statement
-    // path at all, held this place until it moved into its provider package (backlog PP392).
-    connection: { ...connection, type: "duckdb" },
+    // A connection type that offers every operational reading: PostgreSQL, since DuckDB, which held this place after
+    // Snowflake, moved into its provider package (backlog PP392).
+    connection: { ...connection, type: "postgres" },
     capabilities,
     labels: TABLE_LABELS,
     registry: createCanonicalOperationRegistry(),

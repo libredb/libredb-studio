@@ -395,8 +395,8 @@ describe("POST /api/agent/runs/[runId]/handover", () => {
     const warehouse = (roles: string[]): SeedConnection => ({
       id: "warehouse",
       name: "Warehouse",
-      type: "duckdb",
-      database: "/srv/data/warehouse.duckdb",
+      type: "libredb",
+      database: "/srv/data/warehouse.libredb",
       roles,
     });
     async function handoverPosture(role: string, roles: string[]): Promise<unknown> {

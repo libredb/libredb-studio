@@ -340,7 +340,6 @@ const MOCK_CONNECTION_FIELDS: Record<string, string[]> = {
   trino: ["host", "port", "user", "password", "database", "schema"],
   sqlite: ["database"],
   libredb: ["database"],
-  duckdb: ["database"],
   libsql: ["host", "port", "user", "password", "connectionString"],
   druid: ["host", "port", "user", "password"],
   elasticsearch: ["host", "port", "user", "password", "apiKeyId", "apiKeySecret"],
@@ -1953,9 +1952,9 @@ describe("ConnectionModal", () => {
       const planted = "plantedRegion";
       const plantedTable: FieldTable = {
         ...CONNECTION_FIELDS,
-        duckdb: [...CONNECTION_FIELDS.duckdb, planted],
+        libredb: [...CONNECTION_FIELDS.libredb, planted],
       };
-      const plantedDeclared: DeclaredTable = { ...BUNDLED_DECLARED_FIELDS, duckdb: [{ name: planted }] };
+      const plantedDeclared: DeclaredTable = { ...BUNDLED_DECLARED_FIELDS, libredb: [{ name: planted }] };
       expect(undeclaredFieldsOf(plantedTable, plantedDeclared)).not.toContain(planted);
       expect(engineFieldsOf(plantedTable)).toContain(planted);
       expect(undeclaredFieldsOf(plantedTable, BUNDLED_DECLARED_FIELDS)).toContain(planted);
@@ -2092,7 +2091,6 @@ describe("ConnectionModal", () => {
         Object.fromEntries(Object.entries(MOCK_FIELD_COPY.spark.fieldHints ?? {}).filter(([f]) => f !== "schema")),
       ],
       ["sqlite", "sqlite", {}, FILE_PATH, {}],
-      ["duckdb", "duckdb", {}, FILE_PATH, {}],
       ["libredb", "libredb", {}, FILE_PATH, {}],
     ];
 

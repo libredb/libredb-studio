@@ -17,12 +17,6 @@
 #                                      (self-contained since v13: N-API
 #                                      prebuilds live inside the package)
 #   - node_modules/@libredb/libredb -> lazy-imported, not seen by file tracing
-#   - node_modules/@duckdb          -> the DuckDB driver, all of it: the API
-#                                      package, the binding loader and the
-#                                      per-platform bindings package holding
-#                                      duckdb.node + libduckdb.so
-#   - node_modules/detect-libc      -> what the DuckDB binding loader uses to
-#                                      pick between a glibc and a musl package
 #   - THIRD_PARTY_NOTICES.txt       -> notices for the crates compiled into
 #                                      db2-node's addons, which the Db2
 #                                      provider package under providers/
@@ -38,7 +32,10 @@
 #                                      scripts/bundled-providers.ts (read at
 #                                      runtime from
 #                                      LIBREDB_BUNDLED_PROVIDERS_DIR), with
-#                                      the native addons this target loads
+#                                      the native files this target loads
+#                                      (the Db2 driver's addon, and the
+#                                      DuckDB driver's addon and the shared
+#                                      library it links)
 #   - data/                         -> default SQLite storage directory
 #
 # Usage: scripts/build-standalone-payload.sh <output-dir> [--smoke]
@@ -219,33 +216,6 @@ mkdir -p "$PAYLOAD_DIR/node_modules/@libredb"
 rm -rf "$PAYLOAD_DIR/node_modules/@libredb/libredb"
 cp -R node_modules/@libredb/libredb "$PAYLOAD_DIR/node_modules/@libredb/libredb"
 
-# The DuckDB driver: the whole @duckdb scope, never one directory of it.
-# @duckdb/node-bindings resolves the addon with a bare top-level
-# `require('@duckdb/node-bindings-<platform>-<arch>/duckdb.node')` executed at
-# module load - there is no lazy path and no graceful degradation - and that
-# addon has NEEDED libduckdb.so with RUNPATH $ORIGIN, so the ~70 MB library has
-# to travel in the same directory. Copying the scope wholesale is also the
-# arch-safe form: the install picks whichever optional bindings package matches
-# this platform. detect-libc is the loader's own dependency (see the Dockerfile
-# runner stage, which this mirrors).
-if [ ! -d node_modules/@duckdb/node-api ]; then
-  echo "node_modules/@duckdb/node-api not found - run 'bun install --frozen-lockfile' first" >&2
-  exit 1
-fi
-# Stat-ing the directory proves nothing here: the failure mode is a scope with
-# no bindings package for this platform, which only shows up on require.
-if ! node -e "require('@duckdb/node-api')" 2>/dev/null; then
-  TARGET="$(node -p 'process.platform')-$(node -p 'process.arch')"
-  echo "@duckdb/node-api does not load for ${TARGET} under $(node --version)." >&2
-  echo "The binding lives in a separate optional package (@duckdb/node-bindings-${TARGET}), so this" >&2
-  echo "normally means an incomplete node_modules - reinstall with 'bun install --frozen-lockfile'." >&2
-  exit 1
-fi
-rm -rf "${PAYLOAD_DIR:?}/node_modules/@duckdb"
-cp -R node_modules/@duckdb "$PAYLOAD_DIR/node_modules/@duckdb"
-rm -rf "${PAYLOAD_DIR:?}/node_modules/detect-libc"
-cp -R node_modules/detect-libc "$PAYLOAD_DIR/node_modules/detect-libc"
-
 # The npm tarball of db2-node, whose files the Db2 provider package carries under
 # providers/, ships no LICENSE and no notices for the Rust crates linked into
 # its addons, so the generated notices travel at the payload root, next to
@@ -288,8 +258,12 @@ BUN_BUNDLED_PROVIDERS_DIR="$BUNDLED_PROVIDERS_DIR"
 if [ "$OS" = "win32" ]; then
   BUN_BUNDLED_PROVIDERS_DIR="$(cygpath -w "$BUNDLED_PROVIDERS_DIR")"
 fi
-# A package's native addons are kept for this target alone (the Db2 driver's):
-# both libcs on Linux, because npx serves Alpine from the same tarball.
+# A package's native files are kept for this target alone (the Db2 driver's
+# addon, and the DuckDB driver's addon and the shared library it links from
+# beside it): both libcs on Linux, because npx serves Alpine from the same
+# tarball. A declared target the install does not hold is absent from the
+# package's build, so the checks below fail on an incomplete install, naming the
+# file.
 case "$OS" in
   linux) NATIVE_TARGETS=(--native-target "linux-${ARCH}-glibc" --native-target "linux-${ARCH}-musl") ;;
   *) NATIVE_TARGETS=(--native-target "${OS}-${ARCH}") ;;
@@ -297,10 +271,16 @@ esac
 echo "==> Packing and locking the bundled providers directory"
 bun scripts/bundled-providers.ts --out "$BUN_BUNDLED_PROVIDERS_DIR" "${NATIVE_TARGETS[@]}"
 DB2_DRIVER_DIR="$BUNDLED_PROVIDERS_DIR/@libredb/provider-db2/0.1.0/dist/db2-node"
+DUCKDB_DRIVER_DIR="$BUNDLED_PROVIDERS_DIR/@libredb/provider-duckdb/0.1.0/dist/duckdb"
 case "$OS" in
   linux) DB2_ADDONS=("db2-node.linux-${ARCH}-gnu.node" "db2-node.linux-${ARCH}-musl.node") ;;
   darwin) DB2_ADDONS=("db2-node.darwin-${ARCH}.node") ;;
   win32) DB2_ADDONS=("db2-node.win32-${ARCH}-msvc.node") ;;
+esac
+case "$OS" in
+  linux) DUCKDB_TARGETS=("linux-${ARCH}-glibc" "linux-${ARCH}-musl"); DUCKDB_LIBRARY=libduckdb.so ;;
+  darwin) DUCKDB_TARGETS=("darwin-${ARCH}"); DUCKDB_LIBRARY=libduckdb.dylib ;;
+  win32) DUCKDB_TARGETS=("win32-${ARCH}"); DUCKDB_LIBRARY=duckdb.dll ;;
 esac
 for addon in "${DB2_ADDONS[@]}"; do
   if [ ! -f "$DB2_DRIVER_DIR/$addon" ]; then
@@ -308,8 +288,18 @@ for addon in "${DB2_ADDONS[@]}"; do
     exit 1
   fi
 done
-if [ "$(find "$BUNDLED_PROVIDERS_DIR" -name '*.node' | wc -l | tr -d ' ')" -ne "${#DB2_ADDONS[@]}" ]; then
-  echo "The bundled providers directory holds another set of native addons than ${DB2_ADDONS[*]}." >&2
+for target in "${DUCKDB_TARGETS[@]}"; do
+  for file in duckdb.node "$DUCKDB_LIBRARY"; do
+    if [ ! -f "$DUCKDB_DRIVER_DIR/$target/$file" ]; then
+      echo "The DuckDB provider package holds no $target/$file for ${OS}-${ARCH} in $DUCKDB_DRIVER_DIR." >&2
+      echo "Its build copies the files of the bindings packages the install holds, so this normally means" >&2
+      echo "an incomplete node_modules - reinstall with 'bun install --frozen-lockfile'." >&2
+      exit 1
+    fi
+  done
+done
+if [ "$(find "$BUNDLED_PROVIDERS_DIR" -name '*.node' | wc -l | tr -d ' ')" -ne "$(( ${#DB2_ADDONS[@]} + ${#DUCKDB_TARGETS[@]} ))" ]; then
+  echo "The bundled providers directory holds another set of native addons than the Db2 addons ${DB2_ADDONS[*]} and the DuckDB targets ${DUCKDB_TARGETS[*]}." >&2
   exit 1
 fi
 
@@ -362,12 +352,12 @@ if [ "$RUN_SMOKE" = "true" ]; then
   echo "==> Smoke: better-sqlite3 native binding loads"
   (cd "$SMOKE_DIR" && NODE_PROBE_DB="$NODE_STORAGE_DIR/probe.db" node -e "const db = require('better-sqlite3')(process.env.NODE_PROBE_DB); db.exec('CREATE TABLE t (id INTEGER)'); db.close();")
 
-  # Same probe for the second native module, run against the EXTRACTED tarball
-  # rather than the staging dir: a copy that dropped libduckdb.so, or an archive
-  # step that dropped the platform bindings package, fails here and nowhere else
-  # until a user opens a DuckDB connection.
-  echo "==> Smoke: @duckdb/node-api native binding loads"
-  (cd "$SMOKE_DIR" && node -e "const { DuckDBInstance } = require('@duckdb/node-api'); DuckDBInstance.create(':memory:').then((i) => i.connect()).then((c) => c.runAndReadAll('SELECT 42 AS a')).then((r) => { if (r.getRowObjectsJson()[0].a !== 42) { throw new Error('unexpected DuckDB result'); } });")
+  # Same probe for the second native module, inside the DuckDB provider
+  # package, run against the EXTRACTED tarball rather than the staging dir: an
+  # archive step that dropped libduckdb.so or the addon beside it fails here and
+  # nowhere else until a user opens a DuckDB connection.
+  echo "==> Smoke: the DuckDB provider package's native binding loads"
+  (cd "$SMOKE_DIR/providers/@libredb/provider-duckdb/0.1.0/dist/duckdb" && node -e "const { DuckDBInstance } = require('./api.cjs'); DuckDBInstance.create(':memory:').then((i) => i.connect()).then((c) => c.runAndReadAll('SELECT 42 AS a')).then((r) => { if (r.getRowObjectsJson()[0].a !== 42) { throw new Error('unexpected DuckDB result'); } });")
 
   # The third native module, inside the Db2 provider package. A require of its
   # driver is a complete probe: the loader throws when the addon for this

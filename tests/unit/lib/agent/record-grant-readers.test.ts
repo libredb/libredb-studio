@@ -61,24 +61,24 @@ describe("the agent readers of a grant", () => {
   test("each agent reader answers the engine record's installed grant, not Studio's table", async () => {
     // Studio's grants, read with nothing installed: what each crafted grant below differs from.
     expect(agentEnginePack("postgres").id).toBe("sql");
-    expect(RUN_HEADER_VOCABULARY.hasReading("duckdb")).toBe(true);
-    expect(agentReadingsOf("duckdb").length).toBeGreaterThan(0);
-    expect(thrownBy(() => assertStatementsReviewed("duckdb"))).toBeNull();
+    expect(RUN_HEADER_VOCABULARY.hasReading("libredb")).toBe(true);
+    expect(agentReadingsOf("libredb").length).toBeGreaterThan(0);
+    expect(thrownBy(() => assertStatementsReviewed("libredb"))).toBeNull();
     // No legacy engine is unreviewed since Snowflake's move, so no crafted grant opens one (backlog PP392).
 
     const catalog = craftedCatalog({
       postgres: { statementLanguage: null },
-      duckdb: { agentExecution: false, agentReadings: Object.freeze([]) },
+      libredb: { agentExecution: false, agentReadings: Object.freeze([]) },
     });
     await withCatalog(catalog, () => {
       expect(thrownBy(() => agentEnginePack("postgres"))).toEqual(
         new Error("no engine pack for postgres: Studio grants it no statement language"),
       );
-      expect(RUN_HEADER_VOCABULARY.hasReading("duckdb")).toBe(false);
-      expect(agentReadingsOf("duckdb")).toEqual([]);
+      expect(RUN_HEADER_VOCABULARY.hasReading("libredb")).toBe(false);
+      expect(agentReadingsOf("libredb")).toEqual([]);
       expectNotReviewed(
-        thrownBy(() => assertStatementsReviewed("duckdb")),
-        "duckdb",
+        thrownBy(() => assertStatementsReviewed("libredb")),
+        "libredb",
       );
       // No legacy engine with agent readings is left outside the crafted catalog since Oracle's and Db2's moves into
       // their provider packages, so no untouched engine holds the vacuity line here (backlog PP397).

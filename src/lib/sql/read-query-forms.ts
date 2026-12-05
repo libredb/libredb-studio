@@ -15,8 +15,9 @@ import type { EngineRecord } from "@/lib/db/server-catalog";
  * (`EngineRecord.readQueryForms`): a legacy engine's are its row of `READ_QUERY_FORMS` below, and a provider package
  * engine's are composed from its declaration (`composeReadQueryForms`, docs/providers/CONTRACT.md, clause S-27).
  *
- * Measured on 2026-10-27 by running each form: SQLite 3.53.4 refuses `TABLE`; DuckDB 1.5.5 runs all four; SQL Server
- * 2022 refuses a bare `VALUES` and `TABLE` and has no `EXPLAIN`; MySQL runs `VALUES ROW(...)` and `TABLE`, and MariaDB
+ * Measured on 2026-10-27 by running each form: SQLite 3.53.4 refuses `TABLE`; DuckDB 1.5.5 runs all four (its package
+ * states them as its `sqlText.readQueryForms` since its move); SQL Server 2022 refuses a bare `VALUES` and `TABLE` and
+ * has no `EXPLAIN`; MySQL runs `VALUES ROW(...)` and `TABLE`, and MariaDB
  * 11.8 a bare `VALUES` list but no `TABLE`. Measured on 2026-11-01: ClickHouse 26.7.1.1315 refuses a bare `VALUES` and
  * `TABLE` and runs `EXPLAIN`; libSQL (sqld 0.24.33, through a read-only token) runs a bare `VALUES`, `EXPLAIN` and
  * `EXPLAIN QUERY PLAN`, and answers `TABLE` and `EXPLAIN ANALYZE` with a syntax error, as SQLite does; InfluxDB 3 Core
@@ -83,11 +84,6 @@ const OFFSET_LIMIT = "OFFSET m LIMIT n";
  */
 export const READ_QUERY_FORMS: Readonly<Record<BundledEngineId, ReadQueryForms | null>> = frozenRows({
   postgres: {
-    statements: "a SELECT (a WITH is fine), VALUES, TABLE, or EXPLAIN without ANALYZE",
-    paging: LIMIT_OFFSET,
-    pagesWithOffset: true,
-  },
-  duckdb: {
     statements: "a SELECT (a WITH is fine), VALUES, TABLE, or EXPLAIN without ANALYZE",
     paging: LIMIT_OFFSET,
     pagesWithOffset: true,

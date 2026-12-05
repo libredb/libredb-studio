@@ -70,36 +70,50 @@ describe("providerCacheKey frames the read-only mode (#1089)", () => {
   });
 });
 
-describe("providerCacheKey frames the DuckDB file-access posture, and only DuckDB's (non-admin DuckDB file access)", () => {
-  const duck: DatabaseConnection = {
-    id: "warehouse",
-    name: "Warehouse",
-    type: "duckdb",
-    database: "/srv/data/warehouse.duckdb",
+/**
+ * The file-access posture is framed for an engine whose record grants its read (non-admin DuckDB file access). No legacy
+ * record grants it since DuckDB moved into its provider package, so LibreDB's installed record is crafted to (`READS`),
+ * and every other record reads none.
+ */
+describe("providerCacheKey frames the file-access posture of an engine that reads one, and only its", () => {
+  const store: DatabaseConnection = {
+    id: "store",
+    name: "Store",
+    type: "libredb",
+    database: "/srv/data/store.libredb",
     createdAt: new Date(0),
   };
+  const READS = craftedCatalog({ libredb: { readsFileAccessPosture: true } });
 
-  test("a non-admin (deny) DuckDB handle keys apart from an admin (allow) one, so they never share a handle", async () => {
-    const deny = await providerCacheKey(duck, false);
-    const allow = await providerCacheKey(duck, true);
+  test("a non-admin (deny) handle keys apart from an admin (allow) one, so they never share a handle", async () => {
+    await withCatalog(READS, async () => {
+      const deny = await providerCacheKey(store, false);
+      const allow = await providerCacheKey(store, true);
 
-    expect(deny).not.toBe(allow);
+      expect(deny).not.toBe(allow);
+    });
   });
 
   test("only the deny posture adds bytes: allow and an absent posture are the key as it was before this field", async () => {
-    const bare = await providerCacheKey(duck);
-    expect(await providerCacheKey(duck, true)).toBe(bare);
-    expect((await providerCacheKey(duck, false)).endsWith("23:duckdb-deny-file-access")).toBe(true);
+    await withCatalog(READS, async () => {
+      const bare = await providerCacheKey(store);
+      expect(await providerCacheKey(store, true)).toBe(bare);
+      expect((await providerCacheKey(store, false)).endsWith("24:libredb-deny-file-access")).toBe(true);
+    });
   });
 
   test("the posture segment follows the mode, length-framed like every other part", async () => {
-    expect((await providerCacheKey(duck, false)).endsWith("10:read-write23:duckdb-deny-file-access")).toBe(true);
+    await withCatalog(READS, async () => {
+      expect((await providerCacheKey(store, false)).endsWith("10:read-write24:libredb-deny-file-access")).toBe(true);
+    });
   });
 
-  test("a non-DuckDB connection's key is byte-identical whatever the posture, because only DuckDB reads it", async () => {
+  test("a connection of an engine that reads no posture keys byte-identically whatever the posture", async () => {
     const baseline = await providerCacheKey(base);
     expect(await providerCacheKey(base, true)).toBe(baseline);
     expect(await providerCacheKey(base, false)).toBe(baseline);
+    // LibreDB's own record reads none either.
+    expect(await providerCacheKey(store, false)).toBe(await providerCacheKey(store));
   });
 });
 
@@ -362,13 +376,6 @@ describe("providerCacheKey frames the owner of a per-user provider", () => {
     database: "/srv/data/store.libredb",
     createdAt: new Date(0),
   };
-  const duck: DatabaseConnection = {
-    id: "warehouse",
-    name: "Warehouse",
-    type: "duckdb",
-    database: "/srv/data/warehouse.duckdb",
-    createdAt: new Date(0),
-  };
   /** A connection of the legacy stand-in, whose record a case crafts to read the file-access posture. */
   const posture: DatabaseConnection = {
     id: "local",
@@ -379,7 +386,7 @@ describe("providerCacheKey frames the owner of a per-user provider", () => {
     createdAt: new Date(0),
   };
 
-  test("an owner appends a framed segment, no owner is byte-identical, and duckdb and libredb ignore the owner", async () => {
+  test("an owner appends a framed segment, no owner is byte-identical, and libredb ignores the owner", async () => {
     // The key this connection answered before owners existed, pinned byte for byte.
     const today =
       "7:cluster64:e2db789313b86b9d6312f61cf097d28ccb162834df6429c22d049c2d64f138c564:a955208a182148bc3f483b9983aab19b4d188b568948e46de77efd445e57d7c210:read-write";
@@ -396,7 +403,7 @@ describe("providerCacheKey frames the owner of a per-user provider", () => {
       expect(await providerCacheKey(posture, false, "alice-subject")).toBe(`${denied}19:owner:alice-subject`);
     });
 
-    for (const connection of [duck, libredb]) {
+    for (const connection of [libredb]) {
       for (const posture of [true, false]) {
         expect(await providerCacheKey(connection, posture, "alice-subject")).toBe(
           await providerCacheKey(connection, posture),

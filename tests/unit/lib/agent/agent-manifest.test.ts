@@ -323,7 +323,7 @@ describe("workflowAvailability", () => {
     }
   });
 
-  test.each(["postgres", "duckdb"] as const)("%s opens every workflow in both modes", (type) => {
+  test.each(["postgres"] as const)("%s opens every workflow in both modes", (type) => {
     for (const workflow of [...statementWorkflows, "operations"] as const) {
       expect(workflowAvailability("agent", workflow, legacyAgentEngine(type)).open).toBe(true);
       expect(workflowAvailability("planning", workflow, legacyAgentEngine(type)).open).toBe(true);
@@ -553,18 +553,18 @@ describe("workflowAvailability", () => {
   });
 
   /*
-    An engine whose dialect composes a catalog read and no estimating plan: driven through tables that hold DuckDB in
+    An engine whose dialect composes a catalog read and no estimating plan: driven through tables that hold PostgreSQL in
     `sql-catalog` and out of `sql-composers`, so the case holds whichever shipped engines are in it.
   */
   const catalogOnly = {
     packs: BUNDLED_CLIENT_PACKS,
-    requirementEngines: { ...AGENT_REQUIREMENT_ENGINES, "sql-catalog": ["duckdb"], "sql-composers": [] },
+    requirementEngines: { ...AGENT_REQUIREMENT_ENGINES, "sql-catalog": ["postgres"], "sql-composers": [] },
   } as const;
 
   test.each(["investigation", "database-assessment", "data-analysis"] as const)(
     "%s opens on an engine that composes a catalog read and no estimating plan",
     (workflow) => {
-      expect(workflowAvailability("agent", workflow, legacyAgentEngine("duckdb"), catalogOnly)).toEqual({
+      expect(workflowAvailability("agent", workflow, legacyAgentEngine("postgres"), catalogOnly)).toEqual({
         open: true,
         statementLanguage: "sql",
         variant: requiredVariant("sql", workflow, BUNDLED_CLIENT_PACKS),
@@ -573,7 +573,7 @@ describe("workflowAvailability", () => {
   );
 
   test("query-optimization stays refused there, with the sentence that says it needs an estimating plan", () => {
-    expect(workflowAvailability("agent", "query-optimization", legacyAgentEngine("duckdb"), catalogOnly)).toEqual({
+    expect(workflowAvailability("agent", "query-optimization", legacyAgentEngine("postgres"), catalogOnly)).toEqual({
       open: false,
       cause: "requirement-unmet",
       sentence:
@@ -586,7 +586,7 @@ describe("workflowAvailability", () => {
 
   test("a statement workflow on an engine that composes no catalog read names what it lacks", () => {
     const neither = { ...catalogOnly, requirementEngines: { ...catalogOnly.requirementEngines, "sql-catalog": [] } };
-    expect(workflowAvailability("agent", "investigation", legacyAgentEngine("duckdb"), neither)).toEqual({
+    expect(workflowAvailability("agent", "investigation", legacyAgentEngine("postgres"), neither)).toEqual({
       open: false,
       cause: "requirement-unmet",
       sentence:

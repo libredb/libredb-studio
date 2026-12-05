@@ -31,7 +31,6 @@ import {
   NULL_NON_FINITE,
   placeholderAtP,
   placeholderDollar,
-  placeholderQuestion,
   STANDARD_DDL_TYPES,
   STANDARD_TYPE_VOCABULARY,
   unquoteDoubleAndBackslash,
@@ -79,7 +78,7 @@ const IDENTIFIERS: ReadonlyArray<readonly [DatabaseType, (name: string) => strin
 // provider SDK's own tests (packages/provider-sdk/tests/sql) hold its answers.
 const PLACEHOLDERS: ReadonlyArray<readonly [DatabaseType, (position: number) => string]> = [
   ["postgres", placeholderDollar],
-  ["duckdb", placeholderQuestion],
+  // The `?` form left with DuckDB, the last legacy engine binding it, for its provider package (backlog PP398).
 ];
 
 describe("SQL writing shared building blocks", () => {

@@ -66,6 +66,14 @@ function connection(type: string, extra: Partial<DatabaseConnection> = {}): Data
   return { id: `library-${type}`, name: type, type, createdAt: new Date(0), ...extra } as DatabaseConnection;
 }
 
+/**
+ * A connection of a bundled engine the factory builds with no server: LibreDB's, on a file under the scratch directory,
+ * which an open creates.
+ */
+function bundledConnection(): DatabaseConnection {
+  return connection("libredb", { database: path.join(scratch, "library.libredb") });
+}
+
 /** Runs `run` with LIBREDB_ENABLED_PROVIDERS set to `value`, and restores the variable as it was once `run` settles. */
 async function withEnabledProviders<T>(value: string, run: () => Promise<T>): Promise<T> {
   const before = process.env.LIBREDB_ENABLED_PROVIDERS;
@@ -112,11 +120,9 @@ describe("the published library's admission", () => {
     const library = libraryAdmission(list.read);
 
     // A bundled engine opens through the factory and admits nothing: no list is read, no package is imported.
-    const duckdb = await library.createDatabaseProvider(connection("duckdb", { database: ":memory:" }));
-    expect(duckdb.getCapabilities()).toBeDefined();
-    expect(await library.withOneShotTunnel(connection("duckdb", { database: ":memory:" }), async () => "ran")).toBe(
-      "ran",
-    );
+    const bundledProvider = await library.createDatabaseProvider(bundledConnection());
+    expect(bundledProvider.getCapabilities()).toBeDefined();
+    expect(await library.withOneShotTunnel(bundledConnection(), async () => "ran")).toBe("ran");
     expect([list.reads(), composed.loads()]).toEqual([0, 0]);
     expect(serverCatalogInstalled()).toBe(false);
     expect(serverEngine("acmeopened").kind).toBe("refused");
@@ -161,10 +167,10 @@ describe("the published library's admission", () => {
     // set read from LIBREDB_ENABLED_PROVIDERS as in a process that never admitted.
     expect(await rejection(() => library.admitBundledProviders())).toBe(error);
     expect(await rejection(() => library.getOrCreateProvider(connection("acmeabsent")))).toBe(error);
-    const duckdb = await withEnabledProviders("duckdb", () =>
-      library.createDatabaseProvider(connection("duckdb", { database: ":memory:" })),
+    const bundledProvider = await withEnabledProviders("libredb", () =>
+      library.createDatabaseProvider(bundledConnection()),
     );
-    expect(duckdb.getCapabilities()).toBeDefined();
+    expect(bundledProvider.getCapabilities()).toBeDefined();
   });
 
   test("a bundled engine's open beside an admission in flight reads the enabled set the admission leaves, never a pending boot", async () => {
@@ -173,14 +179,14 @@ describe("the published library's admission", () => {
     const library = libraryAdmission(composedList([composedSessionPackage(scratch, pkg).row]).read);
     // The enabled set names the package's engine, which only the admission's catalog knows: the bundled open waits for
     // the admission it races, and the package's open answers its session-backed provider.
-    const [raced, duckdb] = await withEnabledProviders("duckdb,acmeraced", () =>
+    const [raced, bundledOpen] = await withEnabledProviders("libredb,acmeraced", () =>
       Promise.allSettled([
         library.createDatabaseProvider(connection("acmeraced")),
-        library.createDatabaseProvider(connection("duckdb", { database: ":memory:" })),
+        library.createDatabaseProvider(bundledConnection()),
       ]),
     );
     expect(raced.status === "fulfilled" && raced.value.type).toBe("acmeraced" as never);
-    expect(duckdb.status === "rejected" ? duckdb.reason : undefined).toBeUndefined();
+    expect(bundledOpen.status === "rejected" ? bundledOpen.reason : undefined).toBeUndefined();
     expect(serverCatalogInstalled()).toBe(true);
     expect(serverEngine("acmeraced").kind).toBe("served");
   });
@@ -192,20 +198,18 @@ describe("the published library's admission", () => {
     const library = libraryAdmission(composedList([composed.row]).read);
 
     // The enabled set naming only bundled engines admits nothing on a bundled open.
-    await withEnabledProviders("duckdb", () =>
-      library.createDatabaseProvider(connection("duckdb", { database: ":memory:" })),
-    );
+    await withEnabledProviders("libredb", () => library.createDatabaseProvider(bundledConnection()));
     expect(composed.loads()).toBe(0);
     expect(serverCatalogInstalled()).toBe(false);
 
     // Naming the package's engine, the bundled open admits first, so the set is read against the catalog that knows it.
-    const duckdb = await withEnabledProviders("duckdb,acmelisted", () =>
-      library.createDatabaseProvider(connection("duckdb", { database: ":memory:" })),
+    const bundledProvider = await withEnabledProviders("libredb,acmelisted", () =>
+      library.createDatabaseProvider(bundledConnection()),
     );
-    expect(duckdb.getCapabilities()).toBeDefined();
+    expect(bundledProvider.getCapabilities()).toBeDefined();
     expect(composed.loads()).toBe(1);
     expect(serverCatalogInstalled()).toBe(true);
-    const listed = await withEnabledProviders("duckdb,acmelisted", () =>
+    const listed = await withEnabledProviders("libredb,acmelisted", () =>
       library.createDatabaseProvider(connection("acmelisted")),
     );
     expect(listed.type).toBe("acmelisted" as never);
@@ -214,11 +218,11 @@ describe("the published library's admission", () => {
   test("a legacy engine's createDatabaseProvider and getOrCreateProvider answer the factory's own providers, and a package engine's getOrCreateProvider answers a cached session-backed provider", async () => {
     // The catalog the case before installed serves the package's engine beside every legacy engine.
     const library = libraryAdmission(composedList([]).read);
-    const duckdb = await library.createDatabaseProvider(connection("duckdb", { database: ":memory:" }));
-    expect(duckdb).toBeInstanceOf(BaseDatabaseProvider);
-    const cachedDuckdb = await library.getOrCreateProvider(connection("duckdb", { database: ":memory:" }));
-    expect(cachedDuckdb).toBeInstanceOf(BaseDatabaseProvider);
-    await removeProvider("library-duckdb");
+    const bundledProvider = await library.createDatabaseProvider(bundledConnection());
+    expect(bundledProvider).toBeInstanceOf(BaseDatabaseProvider);
+    const cachedBundled = await library.getOrCreateProvider(bundledConnection());
+    expect(cachedBundled).toBeInstanceOf(BaseDatabaseProvider);
+    await removeProvider("library-libredb");
 
     const calls: string[] = [];
     setHooks("acmelisted", {
@@ -632,7 +636,7 @@ describe("the library's object requests", () => {
 
     // A bundled engine writes its requests in the browser: refused in the route's sentence, admitting nothing.
     const bundled = await rejection(() =>
-      library.writeObjectRequest(connection("duckdb", { database: ":memory:" }), {
+      library.writeObjectRequest(bundledConnection(), {
         form: "table",
         path: ["main", "t"],
         columns: [],
@@ -771,9 +775,7 @@ describe("the library's object requests", () => {
     expect(calls).toBe(0);
 
     // A bundled engine writes its row actions in the browser: refused in the route's sentence.
-    const bundled = await rejection(() =>
-      library.writeObjectRequest(connection("duckdb", { database: ":memory:" }), asked),
-    );
+    const bundled = await rejection(() => library.writeObjectRequest(bundledConnection(), asked));
     expect((bundled as Error).message).toBe(NOT_WRITTEN_ON_SERVER_SENTENCE);
     expect(calls).toBe(0);
   });

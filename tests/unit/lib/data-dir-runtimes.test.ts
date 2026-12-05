@@ -76,7 +76,7 @@ function runCases(
     }
   };
   const admit = (database: string) => () =>
-    admitted({ id: "walk", name: "walk", type: "duckdb", database, createdAt: new Date(0) } as never);
+    admitted({ id: "walk", name: "walk", type: "libredb", database, createdAt: new Date(0) } as never);
   try {
     // Joined by hand, not with path.join, which would fold `missing/..` away before the link is made.
     const back = (name: string) => ["missing", "..", name].join(path.sep);

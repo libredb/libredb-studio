@@ -94,6 +94,12 @@ let dir = "";
  * largest group, past Windows' 32,767-character command line, and the spawn failed there with
  * ENAMETOOLONG before the child ran. The script imports by absolute path, so where the file
  * sits does not change what it resolves.
+ *
+ * The child writes its rendering to a file of its own, never to its stdout pipe. Through the pipe, console.log of this
+ * much output was cut at 64 KiB when the process exited, and an awaited `Bun.write(Bun.stdout, ...)` of a group's
+ * 221,468 bytes arrived as a 219,196-byte prefix followed by the whole text again (measured 2026-12-05 on Bun 1.4.4 with
+ * this file's import graph; the same text written by a process that imports nothing arrived once), so the parent's
+ * JSON.parse failed. A file holds what the child wrote, once.
  */
 async function render(group: readonly string[], index: number): Promise<Run> {
   const script = join(dir, `group-${index}.ts`);

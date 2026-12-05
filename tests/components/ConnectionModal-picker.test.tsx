@@ -144,7 +144,12 @@ describe("the connection dialog's engine picker", () => {
   });
 
   test("a package engine is listed in its place", () => {
-    const planted = plantedClientCatalog(["acmeexample", "acmestore"], [], {
+    // A second planted engine named to sort first: PostgreSQL is the one bundled external engine since DuckDB's move
+    // into its provider package, so ExampleDB's neighbours are a planted engine before it and PostgreSQL after it.
+    const planted = plantedClientCatalog(["acmeexample", "acmealpha", "acmestore"], [], {
+      acmealpha: (engine) => {
+        (engine as Record<string, unknown>).displayName = "Alpha";
+      },
       acmestore: (engine) => {
         (engine as Record<string, unknown>).displayName = "Aardvark";
         (engine as Record<string, unknown>).location = "embedded";
@@ -154,7 +159,7 @@ describe("the connection dialog's engine picker", () => {
 
     const external = groupButtons("External");
     const example = external.indexOf("ExampleDB");
-    // ExampleDB sits between two bundled engines, so its place is one the display-name order decides.
+    // ExampleDB sits between two engines, so its place is one the display-name order decides.
     expect(example).toBeGreaterThan(0);
     expect(example).toBeLessThan(external.length - 1);
     const expected = inPickerOrder(planted.client.engines)
@@ -162,14 +167,14 @@ describe("the connection dialog's engine picker", () => {
       .map((engine) => engine.client.displayName);
     const at = expected.indexOf("ExampleDB");
     expect(external.slice(example - 1, example + 2)).toEqual(expected.slice(at - 1, at + 2));
-    // Its neighbours are the bundled names the picker's collator puts on either side of it.
+    // Its neighbours are the names the picker's collator puts on either side of it.
     const collator = new Intl.Collator("en", { sensitivity: "base" });
     expect(collator.compare(external[example - 1], "ExampleDB")).toBeLessThan(0);
     expect(collator.compare("ExampleDB", external[example + 1])).toBeLessThan(0);
     expect(groupButtons("Embedded")).toEqual(["Aardvark", "LibreDB"]);
 
     const neutral = lucideClass(PACKAGE_ENGINE_ICON);
-    for (const name of ["ExampleDB", "Aardvark"]) {
+    for (const name of ["ExampleDB", "Alpha", "Aardvark"]) {
       const svg = within(picker()).getByRole("button", { name }).querySelector("svg");
       expect({ name, neutral: svg?.getAttribute("class")?.split(" ").includes(neutral) }).toEqual({
         name,

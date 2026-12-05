@@ -608,17 +608,14 @@ describe("readSchemaStatistics — what it will not do", () => {
     expect(h.statements()).toHaveLength(0);
   });
 
-  // DuckDB is composed for but has no reader; Db2 is not composed for at all. Both arrive
-  // at the same answer before a statement is sent.
-  test.each(["duckdb", "libredb"] as const)(
-    "%s has no statistics this run reads, and no statement is sent",
-    async (type) => {
-      const h = harness(type, async () => result([]));
+  // LibreDB is not composed for at all, and arrives at the same answer before a statement is sent. Db2 and DuckDB are
+  // served by their provider packages now.
+  test.each(["libredb"] as const)("%s has no statistics this run reads, and no statement is sent", async (type) => {
+    const h = harness(type, async () => result([]));
 
-      expect(await readOf(h)).toEqual({ kind: "unavailable", reasonCode: "DIALECT_HAS_NO_STATISTICS" });
-      expect(h.statements()).toHaveLength(0);
-    },
-  );
+    expect(await readOf(h)).toEqual({ kind: "unavailable", reasonCode: "DIALECT_HAS_NO_STATISTICS" });
+    expect(h.statements()).toHaveLength(0);
+  });
 
   test("it is the SERVER's grounding read, so it works in planning mode — where the MODEL still has no tools", async () => {
     // The mode gate in `tools.ts` refuses a model-driven call outside agent mode.

@@ -130,7 +130,7 @@ describe("the composed statement", () => {
   });
 
   test("an unverified dialect and an empty column list are refused rather than composed", () => {
-    expect(() => composeTableProfile("duckdb", { segments: ["t"], depth: "basic" }, COLUMNS)).toThrow(
+    expect(() => composeTableProfile("libredb", { segments: ["t"], depth: "basic" }, COLUMNS)).toThrow(
       /no verified profile/,
     );
     expect(() => composeTableProfile("postgres", { segments: ["t"], depth: "basic" }, [])).toThrow(/no columns/);
