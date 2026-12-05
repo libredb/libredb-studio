@@ -576,3 +576,26 @@ test("mongodb lives in the package layout with its language as data", () => {
   expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "languages", "mongo"))).toBe(false);
   expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "db", "providers", "document", "mongodb"))).toBe(false);
 });
+
+test("druid lives in its package, its statement language sql with no agent leg in core", () => {
+  const manifest = JSON.parse(
+    readFileSync(path.join(REPOSITORY_ROOT, "packages", "provider-druid", "libredb-provider.json"), "utf8"),
+  ) as {
+    readonly engines: readonly {
+      readonly id: string;
+      readonly agent: { readonly statementLanguage: string | null };
+      readonly statementLanguageData: { name: string } | null;
+    }[];
+  };
+
+  expect(
+    manifest.engines.map((engine) => [engine.id, engine.agent.statementLanguage, engine.statementLanguageData]),
+  ).toEqual([["druid", "sql", null]]);
+  expect(SHIPPED_DATABASE_TYPES).not.toContain("druid");
+  expect(providerTriadViolations(REPOSITORY_ROOT, ["druid"])).toEqual([]);
+  expect(providerTriad(REPOSITORY_ROOT, "druid")).toMatchObject({ type: "druid", layout: "package", agent: null });
+  expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "agent", "languages", "sql", "engines", "druid.ts"))).toBe(
+    false,
+  );
+  expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "db", "providers", "sql", "druid"))).toBe(false);
+});

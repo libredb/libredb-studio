@@ -221,7 +221,9 @@ describe("the caller's failure factory", () => {
     expect(outcomes.refusal).toBeInstanceOf(CallerRefusal);
     expect((outcomes.refusal as Error).message).toBe("Invalid maxSockets: expected a positive integer");
     expect(outcomes.requestRefusal).toBeInstanceOf(CallerRefusal);
-    expect((outcomes.requestRefusal as Error).message).toBe("Invalid method: this transport sends GET and POST only");
+    expect((outcomes.requestRefusal as Error).message).toBe(
+      "Invalid method: this transport sends GET, POST and DELETE only",
+    );
     const kinds = Object.fromEntries(
       Object.entries(outcomes)
         .filter(([, error]) => error instanceof CallerFailure)

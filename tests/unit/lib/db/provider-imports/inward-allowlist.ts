@@ -56,7 +56,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
       "sql/cassandra/engine-facets.ts",
       "sql/databend/engine-facets.ts",
       "sql/db2/engine-facets.ts",
-      "sql/druid/engine-facets.ts",
       "sql/duckdb/engine-facets.ts",
       "sql/mysql-engine-facets.ts",
       "sql/oracle-engine-facets.ts",
@@ -89,7 +88,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
       "sql/cassandra/index.ts",
       "sql/databend/index.ts",
       "sql/db2/index.ts",
-      "sql/druid/index.ts",
       "sql/duckdb/index.ts",
       "sql/mysql.ts",
       "sql/oracle/index.ts",
@@ -106,12 +104,7 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
   },
   {
     file: "src/lib/db/query-generators/index.ts",
-    modules: [
-      "embedded/libredb-generators.ts",
-      "sql/druid/generators.ts",
-      "sql/mysql-generators.ts",
-      "sql/oracle-generators.ts",
-    ],
+    modules: ["embedded/libredb-generators.ts", "sql/mysql-generators.ts", "sql/oracle-generators.ts"],
   },
   {
     file: "src/lib/db/sql-grammar/index.ts",

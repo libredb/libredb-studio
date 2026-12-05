@@ -3,7 +3,6 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { DatabaseConfigError } from "@/lib/db/errors";
 import { BLOCKED_HOST } from "@/lib/db/http/egress-policy";
-import { DruidProvider } from "@/lib/db/providers/sql/druid";
 import { ElasticsearchProvider, OpenSearchProvider } from "@/lib/db/providers/sql/search";
 import { TrinoProvider } from "@/lib/db/providers/sql/trino";
 import { DatabendProvider } from "@/lib/db/providers/sql/databend";
@@ -25,7 +24,6 @@ afterEach(() => {
  * fetch's lookup.
  */
 const handedDecision = [
-  ["Druid", "druid", DruidProvider],
   ["Elasticsearch", "elasticsearch", ElasticsearchProvider],
   ["OpenSearch", "opensearch", OpenSearchProvider],
   ["Trino", "trino", TrinoProvider],

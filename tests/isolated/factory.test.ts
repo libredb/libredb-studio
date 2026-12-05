@@ -87,7 +87,6 @@ import { TUNNEL_ROUTE, type DatabaseType, type SSHTunnelConfig, type WithTunnelR
 import { providerFields } from "@/lib/db/provider-connection";
 import { REFUSED_CONNECTION_FIELDS } from "@/lib/db/connection-fields";
 import { CassandraTransportError } from "@/lib/db/providers/sql/cassandra/transport";
-import { DruidTransportError } from "@/lib/db/providers/sql/druid/transport";
 import { TrinoTransportError } from "@/lib/db/providers/sql/trino/transport";
 import { censusOf } from "../helpers/engine-census";
 import { legacyProviderBuild, legacyProviderRows } from "../helpers/legacy-provider-builds";
@@ -690,57 +689,6 @@ describe("createDatabaseProvider", () => {
     expect(sent.at(-1)).toBe("SELECT 1");
   });
 
-  test("the execution context rides along to druid: queryReadOnly answers only under the agent profile", async () => {
-    const conn = makeConnection("druid", { port: 8888 });
-    const profiled = await createDatabaseProvider(conn, {}, { readOnly: true, sendsStatements: true });
-    const editor = await createDatabaseProvider(conn);
-    if (profiled.queryReadOnly === undefined || editor.queryReadOnly === undefined) throw new Error("no queryReadOnly");
-    // A transport answering the engine probe with the native engine's refusal, the planner's question with a plan of
-    // inline rows, and the statement with one row, so only the context tells the two apart.
-    const sent: string[] = [];
-    const transport = {
-      agentQuery: async (statement: string) => {
-        sent.push(statement);
-        if (statement.startsWith("INSERT")) {
-          throw new DruidTransportError(
-            "INSERT operations are not supported by requested SQL engine [native], consider using MSQ.",
-            "INVALID_INPUT",
-          );
-        }
-        const planned = {
-          PLAN: JSON.stringify([{ query: { queryType: "scan", dataSource: { type: "inline", rows: [[1]] } } }]),
-          RESOURCES: "[]",
-        };
-        return {
-          rows: [statement.startsWith("EXPLAIN PLAN FOR\n") ? planned : { x: 1 }],
-          fieldNames: ["x"],
-          sqlTypes: {},
-          nativeTypes: {},
-          executionTimeMs: 1,
-          unavailableSegments: null,
-        };
-      },
-    };
-    for (const provider of [profiled, editor]) {
-      Object.assign(provider, { ensureConnected: () => undefined, transport });
-    }
-    await expect(editor.queryReadOnly("SELECT 1", AGENT_BUDGET)).rejects.toThrow(
-      "Read-only execution requires a provider opened under the agent read-only profile",
-    );
-    expect(sent).toEqual([]);
-    await expect(profiled.queryReadOnly("SELECT 1", AGENT_BUDGET)).resolves.toMatchObject({ rows: [{ x: 1 }] });
-    expect(sent.at(-1)).toBe("SELECT 1");
-  });
-
-  test('creates provider for type "druid"', async () => {
-    // No `database` field: Druid reports exactly one catalog, always named
-    // `druid`, so the provider ignores the connection's database entirely.
-    const conn = makeConnection("druid", { port: 8888 });
-    const provider = await createDatabaseProvider(conn);
-    expect(provider).toBeDefined();
-    expect(provider.type).toBe("druid");
-  });
-
   test('creates provider for type "trino"', async () => {
     // `database` carries the CATALOG, the way a PostgreSQL connection carries a
     // database: a coordinator fronts many of them and a connection pins one.
@@ -819,7 +767,6 @@ describe("createDatabaseProvider", () => {
       elasticsearch: { port: 9200 },
       opensearch: { port: 9200 },
       clickhouse: { port: 8123, database: "demo" },
-      druid: { port: 8888 },
       trino: { port: 8080, database: "tpch" },
       cassandra: { port: 9042, database: "probe", localDataCenter: "datacenter1" } as Partial<DatabaseConnection>,
       libredb: { database: CENSUS_LIBREDB_FILE },
@@ -876,7 +823,6 @@ describe("createDatabaseProvider", () => {
       elasticsearch: { port: 9200 },
       opensearch: { port: 9200 },
       clickhouse: { port: 8123, database: "demo" },
-      druid: { port: 8888 },
       trino: { port: 8080, database: "tpch" },
       cassandra: { port: 9042, database: "probe", localDataCenter: "datacenter1" } as Partial<DatabaseConnection>,
       libredb: { database: CENSUS_LIBREDB_FILE },

@@ -7,7 +7,7 @@
  * The ungranted requests are planted, since no shipped declaration makes one: a decides-alone row is the stand-in
  * vocabulary row under Trino, and the two grammar claims are planted as a declaration states them, in the generated
  * SQL text the grammar is composed from: an exempt form is Trino's real entry with `DELETE FROM` added to its
- * `confirmExemptForms`, and a text-not-SQL claim is Druid's real entry with `readsSqlText: false`. Databend's entry
+ * `confirmExemptForms`, and a text-not-SQL claim is DuckDB's real entry with `readsSqlText: false`. Databend's entry
  * requests `DELETE FROM` too. The register is planted through its reader (tests/helpers/planted-legacy-register.ts):
  * SQL Server's row reviews no grammar, and Databend's row grants `DELETE FROM`. A row that lists the form though the
  * engine's grammar does not request it is a planted package engine's, composed beside the bundled ones with its own
@@ -27,7 +27,7 @@ mock.module("@/lib/db/engine-catalog/sql-text.generated", () => ({
       ...BUNDLED_SQL_TEXT.trino,
       grammar: { ...BUNDLED_SQL_TEXT.trino.grammar, confirmExemptForms: [["DELETE", "FROM"]] },
     },
-    druid: { ...BUNDLED_SQL_TEXT.druid, readsSqlText: false },
+    duckdb: { ...BUNDLED_SQL_TEXT.duckdb, readsSqlText: false },
     databend: {
       ...BUNDLED_SQL_TEXT.databend,
       grammar: { ...BUNDLED_SQL_TEXT.databend.grammar, confirmExemptForms: [["DELETE", "FROM"]] },
@@ -162,14 +162,14 @@ describe("an exempt form its register row does not grant", () => {
 
 describe("a text-not-sql claim its register row does not grant", () => {
   test("asks about a write in a later statement", () => {
-    expect(isDangerousQuery("SELECT 1; DROP TABLE t", "druid")).toBe(true);
-    expect(isDangerousQuery("SELECT 1; SELECT 2", "druid")).toBe(false);
+    expect(isDangerousQuery("SELECT 1; DROP TABLE t", "duckdb")).toBe(true);
+    expect(isDangerousQuery("SELECT 1; SELECT 2", "duckdb")).toBe(false);
   });
 
   test("asks about a run it cannot read, and says so", () => {
     const hidden = "SELECT '\\'; DELETE FROM t";
-    expect(hasUnreadableRun(hidden, "druid")).toBe(true);
-    expect(isDangerousQuery(hidden, "druid")).toBe(true);
+    expect(hasUnreadableRun(hidden, "duckdb")).toBe(true);
+    expect(isDangerousQuery(hidden, "duckdb")).toBe(true);
   });
 });
 
@@ -231,8 +231,8 @@ describe("the readers of the verdict", () => {
     remove();
     remove = undefined;
 
-    expect(confirmationVerdict("SELECT 1; DROP TABLE t", readingOfType("druid"), "census")).toEqual(confirm);
-    expect(confirmationVerdict("SELECT '\\'; DELETE FROM t", readingOfType("druid"), "census")).toEqual({
+    expect(confirmationVerdict("SELECT 1; DROP TABLE t", readingOfType("duckdb"), "census")).toEqual(confirm);
+    expect(confirmationVerdict("SELECT '\\'; DELETE FROM t", readingOfType("duckdb"), "census")).toEqual({
       ...confirm,
       unreadable: true,
     });

@@ -22,7 +22,6 @@ describe("quoteLiteral", () => {
     expect(quoteLiteral("O'Brien", "postgres")).toBe("'O''Brien'");
     expect(quoteLiteral("O'Brien", "mysql")).toBe("'O''Brien'");
     expect(quoteLiteral("O'Brien", "oracle")).toBe("'O''Brien'");
-    expect(quoteLiteral("O'Brien", "druid")).toBe("'O''Brien'");
     // Measured on Trino 476: `SELECT 'O''Brien' AS a` answers the row `O'Brien`.
     expect(quoteLiteral("O'Brien", "trino")).toBe("'O''Brien'");
     // Measured on DuckDB v1.5.5: `SELECT 'it''s'` answers `it's`.
@@ -67,7 +66,6 @@ describe("quoteLiteral", () => {
   test("leaves a backslash alone where it is data", () => {
     expect(quoteLiteral("a\\b", "postgres")).toBe("'a\\b'");
     expect(quoteLiteral("a\\b", "oracle")).toBe("'a\\b'");
-    expect(quoteLiteral("a\\b", "druid")).toBe("'a\\b'");
     // Measured on Trino 476: `SELECT 'a\b' AS a` answers the two characters `a\b`, so
     // the backslash is data and doubling it would put a second one in the value.
     expect(quoteLiteral("a\\b", "trino")).toBe("'a\\b'");
@@ -109,9 +107,6 @@ describe("positionalPlaceholder", () => {
     expect(positionalPlaceholder("mysql", 2)).toBe("?");
     expect(positionalPlaceholder("oracle", 1)).toBe(":1");
     expect(positionalPlaceholder("oracle", 2)).toBe(":2");
-    // Druid's provider binds a `parameters` array against `?` placeholders, which
-    // its own doc comment records as live-verified.
-    expect(positionalPlaceholder("druid", 1)).toBe("?");
     // DuckDB binds both `?` and `$1` (measured); `?` is the form this repo pins,
     // because `$` also opens a dollar-quoted literal in this dialect.
     expect(positionalPlaceholder("duckdb", 1)).toBe("?");

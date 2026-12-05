@@ -12,8 +12,8 @@
  * - `redirectSentence`: the refusal of a 3xx answer, naming only the target's origin.
  * - The failure wording (`describeFetchFailure`, `networkFailureKind`, `isTlsFailureCode`): why a request never got an
  *   answer, read from the runtime's own error.
- * - `createTextTransport`: the request itself, GET and POST to a URL on the connection's origin on an Agent of its
- *   own, every socket dialled through the lookup the caller's `lookup` source answers (a package passes its call's
+ * - `createTextTransport`: the request itself, GET, POST and DELETE to a URL on the connection's origin on an Agent of
+ *   its own, every socket dialled through the lookup the caller's `lookup` source answers (a package passes its call's
  *   socket egress service), every refusal and failure built by the caller's `failures`, and an https origin's
  *   verification and identity stated in `tls`, never defaulted. A request carries a JSON body, form fields or a text
  *   body under the `text/*` content type it states, and the answer carries the response headers the caller named when

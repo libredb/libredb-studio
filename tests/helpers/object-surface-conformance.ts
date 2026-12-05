@@ -127,7 +127,7 @@ export interface ObjectSurfaceExpectation {
    * exception and the reason this exists: it publishes five schemas and the server orders
    * them by name, so `containers[0]` is `INFORMATION_SCHEMA` and the contract ran against
    * four system tables while the datasources sat in `druid`. The flat reading is scoped to
-   * `TABLE_SCHEMA = 'druid'` (`druid/introspect.ts`), so the two readings shared no name
+   * `TABLE_SCHEMA = 'druid'` (`packages/provider-druid/src/introspect.ts`), so the two readings shared no name
    * and the join was reported vacuous on a provider whose join is correct.
    *
    * It is not a way out of a red. Every PREFIX of the container named must be one
@@ -168,11 +168,10 @@ export interface ObjectSurfaceExpectation {
    * the ninth at zero certifies that ninth unread.
    *
    * A non-zero is deliberately NOT demanded instead, because legitimate zeros are already
-   * committed here, and the two suites that carry one are the list rather than a digit that
+   * committed here, and the suite that carries one is the list rather than a digit that
    * goes stale: Trino counts `materialized_view` at 0, because the compose cluster configures
    * no Iceberg catalog and only a Hive-metastore-backed one creates a materialized view on 476
-   * (`tests/integration/db/trino-provider.test.ts`), and Druid counts `lookup` and
-   * `system_table` at 0 (`tests/integration/db/druid-provider.test.ts`). So the bar is the
+   * (`tests/integration/db/trino-provider.test.ts`). So the bar is the
    * repository's own grammar for an absence, the one `KindCount` already uses in its
    * `{ unavailable }` arm: an absence that says WHICH absence it is, in the engine's or the
    * fixture's own words.

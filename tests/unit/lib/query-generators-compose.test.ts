@@ -13,7 +13,6 @@ import { describe, expect, test } from "bun:test";
 import { BUNDLED_SQL_GENERATORS } from "@/lib/db/engine-catalog/sql-generators.generated";
 import { slotFunctionTable } from "@/lib/db/function-table";
 import type { SqlGeneratorsEntry } from "@/lib/db/engine-catalog/projection";
-import { DRUID_GENERATOR_QUOTE } from "@/lib/db/providers/sql/druid/generators";
 import { MYSQL_GENERATOR_QUOTE } from "@/lib/db/providers/sql/mysql-generators";
 import { ORACLE_GENERATOR_QUOTE, ORACLE_GENERATOR_SELECT_LIST } from "@/lib/db/providers/sql/oracle-generators";
 import {
@@ -67,7 +66,7 @@ const ROW_FUNCTIONS: Readonly<Record<keyof SqlGeneratorFunctions, (id: DatabaseT
 describe("Studio's SQL engine generator forms, composed from the declarations", () => {
   test("each SQL engine's generator row is its declaration's forms composed with Studio's SQL generator function table", () => {
     expect(IDS.filter((id) => rowOf(id) !== undefined)).toEqual(STATED);
-    expect(STATED).toEqual(["druid", "mysql", "oracle"]);
+    expect(STATED).toEqual(["mysql", "oracle"]);
     for (const id of STATED) {
       const row = rowOf(id);
       expect({ id, row }).toEqual({ id, row: composeSqlEngineGenerators(id, stated(id), SQL_GENERATOR_FUNCTIONS) });
@@ -178,10 +177,9 @@ describe("Studio's SQL engine generator forms, composed from the declarations", 
         });
       }
     }
-    // 4 bindings, every one an engine's own function.
+    // 3 bindings, every one an engine's own function.
     const bindings = Object.values(SQL_GENERATOR_FUNCTIONS).flatMap((table) => Object.keys(table));
-    expect(bindings.length).toBe(4);
-    expect(SQL_GENERATOR_FUNCTIONS.quotes.druid?.generatorQuote).toBe(DRUID_GENERATOR_QUOTE);
+    expect(bindings.length).toBe(3);
     expect(SQL_GENERATOR_FUNCTIONS.quotes.mysql?.generatorQuote).toBe(MYSQL_GENERATOR_QUOTE);
     expect(SQL_GENERATOR_FUNCTIONS.quotes.oracle?.generatorQuote).toBe(ORACLE_GENERATOR_QUOTE);
     expect(SQL_GENERATOR_FUNCTIONS.selectLists.oracle?.generatorSelectList).toBe(ORACLE_GENERATOR_SELECT_LIST);

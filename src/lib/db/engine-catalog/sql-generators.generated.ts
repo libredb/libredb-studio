@@ -8,13 +8,6 @@ export const BUNDLED_SQL_GENERATORS: Readonly<Record<BundledEngineId, SqlGenerat
   cassandra: null,
   databend: null,
   db2: null,
-  druid: Object.freeze({
-    quote: "generatorQuote",
-    table: null,
-    select: null,
-    selectList: null,
-    countExpression: "COUNT(*)",
-  }),
   duckdb: null,
   elasticsearch: null,
   libredb: null,

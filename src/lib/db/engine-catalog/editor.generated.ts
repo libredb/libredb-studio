@@ -8,7 +8,6 @@ export const BUNDLED_EXECUTION_UI: Readonly<Record<BundledEngineId, ExecutionUiE
   cassandra: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
   databend: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
   db2: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
-  druid: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
   duckdb: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
   elasticsearch: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
   libredb: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),

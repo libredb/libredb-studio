@@ -1,6 +1,6 @@
 /**
- * The HTTP engines Druid, Trino, Elasticsearch and OpenSearch, which send through `httpTransportFetch`, check their
- * server's certificate against the server Studio means: the URL's host directly, the SSH tunnel's far end through
+ * The HTTP engines Trino, Elasticsearch and OpenSearch, which send through `httpTransportFetch`, check their server's
+ * certificate against the server Studio means: the URL's host directly, the SSH tunnel's far end through
  * a tunnel, never the tunnel's local forward that the URL names then.
  *
  * Each of these engines verifies against the runtime's store in every mode but disable, and reads no CA from the panel,
@@ -26,7 +26,7 @@ import {
 const CHILD_TIMEOUT_MS = 30_000;
 const TEST_TIMEOUT_MS = 90_000;
 
-const ENGINES: readonly DatabaseType[] = ["druid", "trino", "elasticsearch", "opensearch"];
+const ENGINES: readonly DatabaseType[] = ["trino", "elasticsearch", "opensearch"];
 
 /**
  * What each engine's connect failure says when the certificate does not name the far end: the host it was checked

@@ -89,11 +89,9 @@ const exposable = legacyRegisterTable("exposable");
  * The committed expectation, transcribed from the design's kind-declaration table: each legacy engine's
  * `sourceDeclarations` in its census module (tests/helpers/engine-census/), each `<kind id>/<sourceLanguage>`.
  *
- * The empty arrays are DECLARATIONS and not omissions. Druid publishes no `CREATE` text for
- * a datasource or a system table at all, and its lookups live behind a Coordinator REST API this
- * provider's transport does not reach; the embedded store has no view, routine, trigger or index
- * anywhere in its export surface. Both were measured rather than assumed, and both provider docs
- * say so.
+ * The empty arrays are DECLARATIONS and not omissions. The embedded store has no view, routine,
+ * trigger or index anywhere in its export surface, measured rather than assumed, and its provider
+ * doc says so.
  *
  * `plsql`, `tsql` and `cql` are absent on purpose: they are not language ids the installed editor
  * registers, so Oracle, SQL Server and Cassandra render under `sql`. That fact is guarded, from
@@ -817,14 +815,12 @@ interface ZeroActionRow {
 
 /**
  * The rows the standalone browser round recorded as carrying no trigger on an engine core still serves, with the
- * engine and the screenshot each was recorded on: postgres `sequence` (round 1), cassandra `trigger` (18) and druid
- * `lookup` (19). Not a derived list: it is transcribed from what a person saw, and the point of the test is that the
- * build agrees with it.
+ * engine and the screenshot each was recorded on: postgres `sequence` (round 1) and cassandra `trigger` (18). Not a
+ * derived list: it is transcribed from what a person saw, and the point of the test is that the build agrees with it.
  */
 const ZERO_ACTION_ROWS: readonly ZeroActionRow[] = Object.freeze([
   { type: "postgres", kind: "sequence", control: "function" },
   { type: "cassandra", kind: "trigger", control: "function" },
-  { type: "druid", kind: "lookup", control: "datasource" },
 ]);
 
 /** Everything the standalone shell passes, so a missing action is the DECLARATION, not the shell. */
@@ -892,11 +888,11 @@ describe("the rows a person saw carrying no menu trigger", () => {
     expect(drivenNegatives).toEqual(ZERO_ACTION_ROWS.map((entry) => `${entry.type}/${entry.kind}`));
   });
 
-  test("the two engines that declare no source anywhere offer View Source on no kind at all", async () => {
-    // Druid and libredb are the fleet's whole-engine negative: with every folder expanded the
-    // browser found the string "View Source" nowhere in the document. Here that is every declared
-    // kind's menu, so a future kind gaining `hasSource` on either engine fails by name.
-    for (const type of ["druid", "libredb"] as const) {
+  test("the embedded store, which declares no source anywhere, offers View Source on no kind at all", async () => {
+    // libredb is the fleet's whole-engine negative: with every folder expanded the browser found
+    // the string "View Source" nowhere in the document. Here that is every declared kind's menu,
+    // so a future kind gaining `hasSource` fails by name.
+    for (const type of ["libredb"] as const) {
       const capabilities = (await createDatabaseProvider(CENSUS_CONNECTION[type])).getCapabilities();
       const kinds = declaredKinds(capabilities);
       if (kinds.length === 0) {

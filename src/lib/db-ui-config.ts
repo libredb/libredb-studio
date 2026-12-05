@@ -4,7 +4,6 @@ import {
   MySQLIcon,
   OracleIcon,
   LibreDBIcon,
-  DruidIcon,
   ElasticsearchIcon,
   OpenSearchIcon,
   TrinoIcon,
@@ -74,10 +73,6 @@ export const DB_UI_CONFIG: Readonly<Record<BundledEngineId, DatabaseUIConfig>> =
   duckdb: branded(CONNECTION_FORM.duckdb, DuckDBIcon, "text-hue-yellow-alt"),
   oracle: branded(CONNECTION_FORM.oracle, OracleIcon, "text-hue-red"),
   db2: branded(CONNECTION_FORM.db2, Db2Icon, "text-hue-purple"),
-  // Issue #265 specified sky, which mssql already owns; the distinct-colour
-  // assertion in tests/unit/lib/db-ui-config.test.ts rules a duplicate out.
-  // `hue-teal` was free and is closer to Druid's own petrol-teal mark anyway.
-  druid: branded(CONNECTION_FORM.druid, DruidIcon, "text-hue-teal"),
   // The Elastic mark's own hues are teal (#00bfb3) and yellow (#fed10a); teal-400
   // and yellow-400 are already owned by druid and clickhouse, and the distinct-colour
   // assertion in tests/unit/lib/db-ui-config.test.ts rules a duplicate out. teal-300

@@ -54,7 +54,7 @@ import { CassandraTransportError } from "./transport";
 /**
  * What a figure this engine does not publish reads as.
  *
- * A string rather than a zero, for the reason `druid/introspect.ts` gives about its
+ * A string rather than a zero, for the reason `packages/provider-druid/src/introspect.ts` gives about its
  * cache ratio: "0 bytes" and "0%" are measurements, and the panels score them as
  * such. "N/A" is the same token Druid uses.
  */

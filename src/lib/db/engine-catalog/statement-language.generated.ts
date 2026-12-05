@@ -8,7 +8,6 @@ export const BUNDLED_STATEMENT_LANGUAGE_DATA = Object.freeze<Record<BundledEngin
   cassandra: null,
   databend: null,
   db2: null,
-  druid: null,
   duckdb: null,
   elasticsearch: null,
   libredb: null,

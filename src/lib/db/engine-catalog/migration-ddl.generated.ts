@@ -70,15 +70,6 @@ export const BUNDLED_MIGRATION_DDL: Readonly<Record<BundledEngineId, MigrationDd
       "Db2 changes a column with ALTER COLUMN ... SET DATA TYPE and may leave the table REORG-pending; write the change by hand.",
     ] as const),
   }),
-  druid: Object.freeze({
-    tableDdl: "refused",
-    refusal:
-      "-- Apache Druid: Cannot generate table DDL. Druid SQL has no ALTER TABLE; rewrite the datasource with REPLACE INTO through an MSQ task.",
-    transactionWrapper: null,
-    reasons: Object.freeze([
-      "Druid SQL has no ALTER TABLE; rewrite the datasource with REPLACE INTO through an MSQ task.",
-    ] as const),
-  }),
   duckdb: Object.freeze({
     tableDdl: "written",
     transactionWrapper: Object.freeze({ begin: "BEGIN;", commit: "COMMIT;" }),

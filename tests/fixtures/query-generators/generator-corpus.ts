@@ -115,7 +115,6 @@ const TYPE_OF_PORT: ReadonlyMap<number | null, DatabaseType | undefined> = new M
   [5432, "postgres"],
   [3306, "mysql"],
   [1521, "oracle"],
-  [8888, "druid"],
 ]);
 
 /** A declaration and the type it is read under. */

@@ -24,6 +24,9 @@
     "packages/provider-couchbase": {
       "entry": ["tests/fixtures/couchbase/8.0.2/agent-boundary/*.mjs"]
     },
+    "packages/provider-druid": {
+      "entry": ["tests/fixtures/druid/37.0.0/agent-boundary/probe.mjs"]
+    },
     "packages/provider-etcd": {
       "entry": ["tests/live/etcd-agent-boundary.ts"]
     },

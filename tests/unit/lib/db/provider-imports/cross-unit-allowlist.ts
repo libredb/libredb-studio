@@ -31,7 +31,6 @@ export const CROSS_UNIT_IMPORTS: readonly CrossUnitAllowlistEntry[] = [
       "sql/cassandra",
       "sql/databend",
       "sql/db2",
-      "sql/druid",
       "sql/duckdb",
       "sql/mysql",
       "sql/oracle",

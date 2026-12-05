@@ -77,9 +77,9 @@ import { censusOf } from "../helpers/engine-census";
  * Each row is SORTED before comparison rather than compared in declaration order, which is the
  * shape both other censuses use and is a deliberate weakening: `declaredKinds` answers in the
  * provider's own declaration order, so an order-sensitive comparison would pin the order the kinds
- * appear in a provider's array, which no reader sees and no part of this feature depends on. Druid
- * declares `datasource`, `lookup`, `system_table` and the table writes the row in a different
- * order, and neither spelling is wrong.
+ * appear in a provider's array, which no reader sees and no part of this feature depends on. A
+ * provider may declare its kinds in one order and its census row name them in another, and neither
+ * spelling is wrong.
  *
  * The mysql row is the MySQL branch ONLY. MariaDB's `sequence` is asserted separately, because an
  * unconnected provider cannot show it at all.

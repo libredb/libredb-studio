@@ -30,7 +30,7 @@ export interface FirestoreLane {
 }
 
 export interface RecordedRequest {
-  readonly method: "GET" | "POST";
+  readonly method: "GET" | "POST" | "DELETE";
   /** The path and query, without the origin. */
   readonly path: string;
   /** Absent on the token lane, whose form is never recorded. */

@@ -186,7 +186,7 @@ const CONNECT_PROBE_SQL = "SELECT 1";
  * serves HTTPS on that same port rather than on a second well-known one - so there
  * is one number here rather than a plain/TLS pair. The literal is repeated rather
  * than imported because the transport's copy is wire configuration and this one is
- * a UI default; `druid/index.ts` and `clickhouse/index.ts` do the same.
+ * a UI default; `packages/provider-druid/src/connection.ts` and `clickhouse/index.ts` do the same.
  */
 const SEARCH_DEFAULT_PORT = 9200;
 
@@ -731,7 +731,7 @@ function searchObjectDetail(path: readonly string[], columns: ColumnSchema[]): O
  *   and it would restate what the route's own pagination already tells the UI
  *   (`hasMore`, `limit`, `offset`). A caveat attached to every ordinary query is
  *   the fastest way to train a user to ignore the ones that matter, which is the
- *   argument `druid/index.ts` makes about its own warnings. The count is therefore
+ *   argument `packages/provider-druid/src/provider.ts` makes about its own warnings. The count is therefore
  *   dropped here, knowingly; the backlog is where it belongs if a surface for
  *   it ever exists.
  *
@@ -1465,7 +1465,7 @@ abstract class SearchProvider extends SQLBaseProvider {
    *
    * A value that is not a seam error never came from the cluster (an internal
    * defect, an assertion) and goes to the shared message-based mapping, exactly as
-   * `druid/index.ts` and `clickhouse/index.ts` do.
+   * the legacy Druid and ClickHouse providers did.
    */
   private mapSearchError(error: unknown, sql?: string): Error {
     if (!(error instanceof SearchTransportError)) return this.mapError(error, sql);

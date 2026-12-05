@@ -1,7 +1,9 @@
 /**
- * The text body and the named response headers of `createTextTransport`, called as a provider package calls it,
- * against raw listeners on 127.0.0.1 that record each request as the client wrote it and answer with the exact bytes a
- * case gives.
+ * The text body, the DELETE and the named response headers of `createTextTransport`, called as a provider package
+ * calls it, against raw listeners on 127.0.0.1 that record each request as the client wrote it and answer with the
+ * exact bytes a case gives.
+ *
+ * A DELETE is sent under its own method with no body, signed under its own method, and answers as a GET does.
  *
  * A request may carry `textBody`, a text under the content type the caller states: it is sent under that type with its
  * byte length, and a JSON request is sent as before. A content type that is not `text/<subtype>` in visible ASCII and
@@ -235,6 +237,42 @@ describe("a text body", () => {
     transport.close();
     expect(messages).toEqual([TWO_BODIES, TWO_BODIES, BODY_AND_FORM]);
     expect(listener.accepted()).toBe(0);
+  });
+});
+
+describe("a DELETE", () => {
+  test("a DELETE is sent with its method and no body, and answers the status and text", async () => {
+    const listener = await rawListener(() => answer(202, ["Content-Type: text/plain"], "cancelled"));
+    const origin = originOf(listener);
+    const signed: SigningInput[] = [];
+    const transport = createTextTransport(
+      options(origin, {
+        signer: {
+          headerNames: ["x-signature"],
+          sign: (input) => {
+            signed.push(input);
+            return { "x-signature": "signed" };
+          },
+        },
+      }),
+    );
+    const answered = await transport.request({
+      method: "DELETE",
+      url: endpointUrl(origin, "/items/q-1", failures.refusal),
+      signal: AbortSignal.timeout(5000),
+      maxResponseBytes: 1024,
+    });
+    transport.close();
+
+    expect(answered).toEqual({ status: 202, contentType: "text/plain", retryAfter: null, text: "cancelled" });
+    const [request] = listener.requests;
+    expect(request?.lines[0]).toBe("DELETE /items/q-1 HTTP/1.1");
+    expect(lineValue(request, "content-type")).toBeUndefined();
+    expect(request?.body.length).toBe(0);
+    // A signed DELETE signs its own method, and an empty body.
+    expect(signed.map(({ method, path, body }) => ({ method, path, body }))).toEqual([
+      { method: "DELETE", path: "/items/q-1", body: "" },
+    ]);
   });
 });
 

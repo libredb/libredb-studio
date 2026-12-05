@@ -438,11 +438,11 @@ describe("buildQueryEvent", () => {
     const statement = `GET orders WHERE note = 'acme://bob:${password}@cache'`;
     const errorMessage = `connection to postgres://alice:${password}@db/orders failed`;
     const event = { statement, status: "error", errorCode: "42501", errorMessage } as const;
-    const druid = { ...ORDERS, id: "seed:docs", engine: "druid" } as const;
+    const libredb = { ...ORDERS, id: "seed:docs", engine: "libredb" } as const;
     const kv = { ...ORDERS, id: "seed:kv", engine: "acmeevents" } as const;
     installEngines({ row: { redaction: { kind: "none" } } });
 
-    const legacy = build(input({ ...event, connection: druid }), REDACTED);
+    const legacy = build(input({ ...event, connection: libredb }), REDACTED);
     const redacted = build(input({ ...event, connection: kv }), REDACTED);
     expect(legacy).toMatchObject({ statement: "?", statement_fingerprint: sha256("?") });
     expect(redacted).toMatchObject({ statement: "?", statement_fingerprint: sha256("?"), error_message: null });

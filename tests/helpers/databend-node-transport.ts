@@ -41,7 +41,7 @@ import { ALLOWS_PRIVATE_HOSTS } from "./egress-decisions";
 const CAPTURES = join(import.meta.dir, "..", "fixtures", "databend", "local-2026-10-08-v1.2.951-nightly");
 
 export interface RecordedRequest {
-  readonly method: "GET" | "POST";
+  readonly method: "GET" | "POST" | "DELETE";
   readonly url: string;
   /** The URL's path, the part a script names. */
   readonly path: string;

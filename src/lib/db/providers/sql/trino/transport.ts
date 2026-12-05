@@ -6,7 +6,7 @@
  * different header prefix, or a future JDBC/Arrow route - is an additive change
  * rather than a rewrite of the provider, the introspection and the explain
  * strategy. This is the sibling of the Druid seam in
- * `providers/sql/druid/transport.ts` and of the two-product search seam in
+ * `packages/provider-druid/src/transport.ts` and of the two-product search seam in
  * `providers/sql/search/transport.ts`.
  *
  * WHY A DIALECT DESCRIPTOR AND NOT A CONSTANT. Every one of Trino's ~18 request
