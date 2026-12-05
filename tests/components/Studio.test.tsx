@@ -958,7 +958,7 @@ describe("Studio", () => {
   });
 
   test("confirming the delete dialog removes connection and updates list", () => {
-    const remaining = [{ id: "c2", type: "oracle", name: "Oracle" }];
+    const remaining = [{ id: "c2", type: "db2", name: "Oracle" }];
     mockStorageGetConnections.mockReturnValue(remaining);
     connMgrOverride = { activeConnection: pgConn, connections: [pgConn, remaining[0]] };
     render(<Studio />);
@@ -996,7 +996,7 @@ describe("Studio", () => {
   // through the fallback, which does not count as using it; the person's setter would read a connection whose requests
   // resume billed compute with no click.
   test("deleting the open connection makes the first one left active as a fallback, never as a pick", () => {
-    const remaining = [{ id: "c2", type: "oracle", name: "Cloud" }];
+    const remaining = [{ id: "c2", type: "db2", name: "Cloud" }];
     mockStorageGetConnections.mockReturnValue(remaining);
     connMgrOverride = { activeConnection: pgConn, connections: [pgConn, remaining[0]] };
     render(<Studio />);
@@ -1011,7 +1011,7 @@ describe("Studio", () => {
   // FND-1: a connection whose type names no provider is never made active by the page, so the fallback skips it.
   test("deleting the active connection falls back past a connection whose type names no provider", () => {
     const unknown = { id: "u1", type: "acmefoo", name: "Acme" };
-    const next = { id: "c2", type: "oracle", name: "Oracle" };
+    const next = { id: "c2", type: "db2", name: "Oracle" };
     mockStorageGetConnections.mockReturnValue([unknown, next]);
     connMgrOverride = { activeConnection: pgConn, connections: [pgConn, unknown, next] };
     render(<Studio />);
@@ -1028,7 +1028,7 @@ describe("Studio", () => {
   test("deleting the active connection falls back to a connection of a served package engine listed first", () => {
     const gone = { id: "g1", type: "acmegone", name: "Acme Gone" };
     const served = { id: "s1", type: "acmebrowse", name: "Acme Browse" };
-    const next = { id: "c2", type: "oracle", name: "Oracle" };
+    const next = { id: "c2", type: "db2", name: "Oracle" };
     mockStorageGetConnections.mockReturnValue([gone, served, next]);
     connMgrOverride = { activeConnection: pgConn, connections: [pgConn, gone, served, next] };
     render(<Studio />, { catalog: plantedClientCatalog(["acmebrowse"], ["acmegone"]).client });
@@ -2565,17 +2565,6 @@ describe("Studio", () => {
     expect(mockHandleDiscardChanges).toHaveBeenCalled();
   });
 
-  test("the Create Table form is handed the active connection's name quoting, by its type", () => {
-    // The declaration names PostgreSQL's port, so only the connection's type can quote the lower-case schema Oracle
-    // would fold to upper case, which PostgreSQL leaves bare.
-    connMgrOverride = { activeConnection: { ...pgConn, type: "oracle" as const } };
-    capabilitiesOverride = { defaultPort: 5432 };
-    render(<Studio />);
-    const names = capturedCreateTableProps.names as CreateTableNames;
-    expect(names.typed("a b")).toBe('"a b"');
-    expect(names.container(["app"])).toBe('"app"');
-  });
-
   test("with no active connection the form is handed no names", () => {
     connMgrOverride = { activeConnection: null };
     render(<Studio />);
@@ -3430,11 +3419,11 @@ describe("Studio", () => {
   });
 
   test("QueryEditor, the Test Data dialog and the import dialog are handed the active connection's type, which picks an SQL engine's quoting", () => {
-    connMgrOverride = { activeConnection: { ...pgConn, type: "oracle" } };
+    connMgrOverride = { activeConnection: { ...pgConn, type: "db2" } };
     render(<Studio />);
-    expect(capturedQueryEditorProps.databaseType).toBe("oracle");
-    expect(capturedTestDataProps.databaseType).toBe("oracle");
-    expect(capturedDataImportProps.databaseType).toBe("oracle");
+    expect(capturedQueryEditorProps.databaseType).toBe("db2");
+    expect(capturedTestDataProps.databaseType).toBe("db2");
+    expect(capturedDataImportProps.databaseType).toBe("db2");
   });
 
   test("QueryEditor onExplain executes explain query", () => {

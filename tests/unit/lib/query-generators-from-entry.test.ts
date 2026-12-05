@@ -324,36 +324,24 @@ describe("the generators read the engine's catalog entry", () => {
       }
       expect([engine.id, forms?.countExpression]).toEqual([engine.id, row.countExpression]);
     }
-    // Vacuity: some bundled engines state forms of their own, and some state none.
-    expect(stated).toBeGreaterThan(0);
+    // Vacuity: some bundled engines state none; no legacy engine states forms of its own since MySQL's and Oracle's
+    // moves into their provider packages (backlog PP395).
     expect(stated).toBeLessThan(catalog.engines.length);
 
-    // A crafted copy renaming one engine's quoting to a name Studio holds no function for is refused.
-    const source = catalog.engines.find(({ client }) => client.sqlGenerators !== null) as ClientEngine;
+    // A crafted copy stating a quoting by a name Studio holds no function for is refused.
+    const source = catalog.engines.find(({ id }) => id === "db2") as ClientEngine;
     const crafted = structuredClone(source) as { -readonly [K in keyof ClientEngine]: ClientEngine[K] } & {
-      client: { sqlGenerators: { quote: string } };
+      client: { sqlGenerators: unknown };
     };
-    crafted.client.sqlGenerators.quote = "generatorQuoteRenamed";
+    crafted.client.sqlGenerators = {
+      quote: "generatorQuoteRenamed",
+      table: null,
+      select: null,
+      selectList: null,
+      countExpression: "COUNT(*)",
+    };
     expect(sqlGeneratorRefusal(crafted)).toBe(SQL_GENERATORS_REFUSED_SENTENCE);
     expect(raisedBy(() => sqlFormsOf(crafted))).toBeInstanceOf(GeneratorRefusedError);
-  });
-
-  test("an entry's SQL forms are composed once and frozen", () => {
-    const catalog = bundledGeneratorCatalog();
-    const engine = catalog.engines.find(({ client }) => client.sqlGenerators !== null) as ClientEngine;
-    const first = sqlFormsOf(engine);
-    expect(first).toBeDefined();
-    expect(sqlFormsOf(engine)).toBe(first);
-    expect(Object.isFrozen(first)).toBe(true);
-    // A copy of the entry is another entry: its row is composed anew, equal member by member.
-    const copy = structuredClone(engine);
-    const again = sqlFormsOf(copy);
-    expect(again).not.toBe(first);
-    expect(again?.quote).toBe(first?.quote as NonNullable<typeof first>["quote"]);
-    expect(again?.countExpression).toBe(first?.countExpression);
-    // An entry stating no forms composes nothing.
-    const none = catalog.engines.find(({ client }) => client.sqlGenerators === null) as ClientEngine;
-    expect(sqlFormsOf(none)).toBeUndefined();
   });
 });
 
@@ -503,6 +491,38 @@ describe("a package SQL engine's stated statement facts", () => {
     );
   });
 
+  test("an engine whose SQL statement facts state a FETCH FIRST row bound writes Generate Query's bound after the WHERE", () => {
+    const columns: ColumnSchema[] = [ID, { name: "Line Total", type: "decimal", nullable: true, isPrimary: false }];
+    const first = plantedSqlEngine({
+      edit: withSqlStatements({ ...NONE, terminator: "none", selectRowBound: "fetch-first" }),
+    });
+    expect(first.capabilities.selectRowBound).toBe("fetch-first");
+    expect(generateSelectQuery(["c0", "orders"], columns, first.engine, first.capabilities)).toBe(
+      'SELECT\n  "Id",\n  "Line Total"\nFROM c0.orders\nWHERE 1=1\nFETCH FIRST 100 ROWS ONLY',
+    );
+    expect(generateSelectQuery(["c0", "orders"], columns, first.engine, first.capabilities)).toBe(
+      generateSelectQuery(
+        ["c0", "orders"],
+        columns,
+        undefined,
+        legacy({ statementTerminator: "none", selectRowBound: "fetch-first" }),
+      ),
+    );
+    // The bound keeps the engine's terminator after it, and follows the FROM where the grammar takes no WHERE.
+    const terminated = plantedSqlEngine({ edit: withSqlStatements({ ...NONE, selectRowBound: "fetch-first" }) });
+    expect(generateSelectQuery(["orders"], [], terminated.engine, terminated.capabilities)).toBe(
+      "SELECT\n  *\nFROM orders\nWHERE 1=1\nFETCH FIRST 100 ROWS ONLY;",
+    );
+    expect(
+      generateSelectQuery(
+        ["orders"],
+        [],
+        undefined,
+        legacy({ selectRowBound: "fetch-first", supportsConstantPredicate: false }),
+      ),
+    ).toBe("SELECT\n  *\nFROM orders\nFETCH FIRST 100 ROWS ONLY;");
+  });
+
   test("every served package SQL engine that states its statement facts has its preview written in them", () => {
     // The packages this build serves, read from their published manifests: each that states SQL statement facts is
     // written as a declaration stating the same facts is, through the record and the capabilities the route composes.
@@ -518,7 +538,7 @@ describe("a package SQL engine's stated statement facts", () => {
         ...(facts.identifierQuoting === null ? {} : { identifierQuoting: facts.identifierQuoting }),
         ...(facts.terminator === "none" ? { statementTerminator: "none" as const } : {}),
         ...(facts.previewTimeWindow === null ? {} : { previewTimeWindow: facts.previewTimeWindow }),
-        ...(facts.selectRowBound === "top" ? { selectRowBound: "top" as const } : {}),
+        ...(facts.selectRowBound === "limit" ? {} : { selectRowBound: facts.selectRowBound }),
         ...(facts.constantPredicate ? {} : { supportsConstantPredicate: false }),
         ...(facts.multiRowInsert ? {} : { supportsMultiRowInsert: false }),
       });
@@ -547,6 +567,24 @@ describe("a package SQL engine's stated statement facts", () => {
       expect([record.id, capabilities.selectRowBound]).toEqual([record.id, "top"]);
       const written = generateSelectQuery(["c0", "orders"], columns, record, capabilities);
       expect([record.id, written.startsWith("SELECT TOP 100\n"), written.includes("LIMIT")]).toEqual([
+        record.id,
+        true,
+        false,
+      ]);
+    }
+  });
+
+  test("a served package SQL engine stating a FETCH FIRST row bound writes Generate Query's bound from its statement facts", () => {
+    const fetching = [...publishedServerCatalog().engines.values()].filter(
+      (record) => record.source.package !== null && record.sqlStatements?.selectRowBound === "fetch-first",
+    );
+    expect(fetching.length).toBeGreaterThan(0);
+    const columns: ColumnSchema[] = [ID];
+    for (const record of fetching) {
+      const capabilities = composedCapabilities(record);
+      expect([record.id, capabilities.selectRowBound]).toEqual([record.id, "fetch-first"]);
+      const written = generateSelectQuery(["c0", "orders"], columns, record, capabilities);
+      expect([record.id, /\nFETCH FIRST 100 ROWS ONLY;?$/.test(written), written.includes("LIMIT")]).toEqual([
         record.id,
         true,
         false,

@@ -3,7 +3,6 @@ import { BUNDLED_CONNECTION_STRINGS } from "@/lib/db/engine-catalog/connection-s
 import type { ConnectionStringEntry } from "@/lib/db/engine-catalog/projection";
 import { boundFunction, type FunctionTable, heldRowFunction } from "@/lib/db/function-table";
 import { DB2_PASTE_READER, DB2_URL_TLS } from "@/lib/db/providers/sql/db2/connection-string";
-import { ORACLE_PASTE_READER } from "@/lib/db/providers/sql/oracle-connection-string";
 import { POSTGRES_PASTE_READER, POSTGRES_URL_TLS } from "@/lib/db/providers/sql/postgres-connection-string";
 import { typeIdRow } from "@/lib/db/type-id";
 import type { DatabaseType } from "@/lib/types";
@@ -49,7 +48,6 @@ export const CONNECTION_STRING_FUNCTIONS: ConnectionStringFunctions = Object.fre
   }),
   pasteReaders: Object.freeze({
     db2: Object.freeze({ pasteReader: DB2_PASTE_READER }),
-    oracle: Object.freeze({ pasteReader: ORACLE_PASTE_READER }),
     postgres: Object.freeze({ pasteReader: POSTGRES_PASTE_READER }),
   }),
   seedChecks: Object.freeze({}),
@@ -143,7 +141,7 @@ export const CONNECTION_STRING: Readonly<Record<BundledEngineId, ConnectionStrin
  * (`servedPasteRows`) keeps this order for the bundled rows and places a declared URL form after every bundled row that
  * is no catch-all, and a catch-all form after every other row.
  */
-export const CONNECTION_STRING_PASTE_ORDER: readonly BundledEngineId[] = Object.freeze(["postgres", "oracle", "db2"]);
+export const CONNECTION_STRING_PASTE_ORDER: readonly BundledEngineId[] = Object.freeze(["postgres", "db2"]);
 
 /** Two rows that may both claim one text, `first` walked first and so taking it from `second`, with a text both claim. */
 export interface PasteOverlap {

@@ -182,7 +182,7 @@ describe("analyzeQuery", () => {
         10,
       ],
     ])("detects %s across dialects (#1930)", (_label, sql, expectedLimit, expectedOffset) => {
-      for (const dialect of [undefined, "postgres", "duckdb", "oracle", "db2"] as const) {
+      for (const dialect of [undefined, "postgres", "duckdb", "db2"] as const) {
         const info = analyzeQuery(sql, dialect);
         expect(info.hasLimit).toBe(true);
         expect(info.existingLimit).toBe(expectedLimit);
@@ -225,7 +225,7 @@ describe("analyzeQuery", () => {
         "SELECT * FROM users /* OFFSET 10 ROWS FETCH NEXT 20 ROWS ONLY */",
       ],
     ])("does not count %s as the outer statement's bound (#1930)", (_label, sql) => {
-      for (const dialect of [undefined, "postgres", "duckdb", "oracle", "db2"] as const) {
+      for (const dialect of [undefined, "postgres", "duckdb", "db2"] as const) {
         const info = analyzeQuery(sql, dialect);
         expect(info.hasLimit).toBe(false);
         expect(info.existingLimit).toBeUndefined();
@@ -1429,12 +1429,12 @@ describe("a named dialect changes the reading; naming none does not", () => {
 
   // The other side: under a code grammar the run is part of the statement, so the
   // cut is no longer refused and an ordinary temp-table read is bounded.
-  test.each<[string, string, "db2" | "oracle" | "postgres", string]>([
+  test.each<[string, string, "db2" | "postgres", string]>([
     ["a table name opening with a hash", "SELECT * FROM #tmp", "db2", "SELECT * FROM #tmp LIMIT 500"],
     [
-      "an Oracle identifier carrying a hash",
+      "an identifier carrying a hash",
       "SELECT * FROM EMP WHERE ID# = 1",
-      "oracle",
+      "db2",
       "SELECT * FROM EMP WHERE ID# = 1 LIMIT 500",
     ],
     ["a PostgreSQL XOR operator", "SELECT flags # 5 AS x FROM t", "postgres", "SELECT flags # 5 AS x FROM t LIMIT 500"],
@@ -1474,14 +1474,15 @@ describe("a named dialect changes the reading; naming none does not", () => {
     expect(result.wasLimited).toBe(true);
   });
 
-  // Oracle's alternate quoting (`q'{it's}'`) is the second grammar this channel
-  // carries, and the only dialect that has the form is the only one that reads it.
-  // Both inputs below are Oracle text, so the dialect-less answers are what
-  // reading Oracle as something else costs: the first loses its bound, and the
-  // second - whose literal also carries a `--` - has the clause placed before what
-  // that reading calls a trailing comment, i.e. inside the literal. That answer is
-  // correct FOR the grammar being read (there `q` is a name and `'[it'` a string)
-  // and wrong for the statement, which is the whole point of naming the dialect.
+  // Alternate quoting (`q'{it's}'`, Oracle's) is the second grammar this channel
+  // carries, and only a grammar that states the form reads it: a planted one, since no
+  // engine Studio bundles states it once Oracle moved into its provider package.
+  // Both inputs below are such text, so the dialect-less answers are what reading it
+  // as something else costs: the first loses its bound, and the second - whose
+  // literal also carries a `--` - has the clause placed before what that reading
+  // calls a trailing comment, i.e. inside the literal. That answer is correct FOR the
+  // grammar being read (there `q` is a name and `'[it'` a string) and wrong for the
+  // statement, which is the whole point of naming the grammar.
   test.each<[string, string, string, string]>([
     [
       "a CTE body holding an apostrophe",
@@ -1495,13 +1496,19 @@ describe("a named dialect changes the reading; naming none does not", () => {
       "SELECT q'[it's a LIMIT 500 -- note )]' AS s FROM dual",
       "SELECT q'[it's a -- note )]' AS s FROM dual LIMIT 500",
     ],
-  ])("%s is read as a literal under Oracle's grammar only", (_label, sql, withoutDialect, underOracle) => {
-    expect(applyQueryLimit(sql, 500).sql).toBe(withoutDialect);
+  ])(
+    "%s is read as a literal under a grammar stating alternate quoting only",
+    (_label, sql, withoutDialect, quoted) => {
+      expect(applyQueryLimit(sql, 500).sql).toBe(withoutDialect);
 
-    const result = applyQueryLimit(sql, 500, 0, {}, "oracle");
-    expect(result.sql).toBe(underOracle);
-    expect(result.wasLimited).toBe(true);
-  });
+      const alternate = plantedSqlGrammar((facts) => {
+        facts.alternateQuoting = true;
+      });
+      const result = applyLimitUnderGrammar(sql, 500, 0, alternate);
+      expect(result.sql).toBe(quoted);
+      expect(result.wasLimited).toBe(true);
+    },
+  );
 
   test("isSelectQuery takes the dialect too, so the multi-statement route agrees with the provider", () => {
     const nested =

@@ -30,7 +30,6 @@ import {
   NOTHING_STANDS_ALONE,
   NULL_NON_FINITE,
   placeholderAtP,
-  placeholderColon,
   placeholderDollar,
   placeholderQuestion,
   STANDARD_DDL_TYPES,
@@ -76,10 +75,11 @@ const IDENTIFIERS: ReadonlyArray<readonly [DatabaseType, (name: string) => strin
 // identifierBacktickDoubled has no bundled engine since MySQL's move to its provider package, which states it as data;
 // the provider SDK's own tests (packages/provider-sdk/tests/sql) hold its answers.
 
+// placeholderColon has no bundled engine since Oracle's move to its provider package, which states it as data; the
+// provider SDK's own tests (packages/provider-sdk/tests/sql) hold its answers.
 const PLACEHOLDERS: ReadonlyArray<readonly [DatabaseType, (position: number) => string]> = [
   ["postgres", placeholderDollar],
   ["db2", placeholderQuestion],
-  ["oracle", placeholderColon],
 ];
 
 describe("SQL writing shared building blocks", () => {
@@ -202,7 +202,7 @@ const BINARY_FORMS: ReadonlyArray<
   [bundled("postgres"), binaryPgBytea, "'\\x0102deadbeef'::bytea", "'\\x'::bytea"],
   [stating("binaryZeroX"), binaryZeroX, "0x0102deadbeef", "0x"],
   [bundled("db2"), binaryBinaryHex, "BX'0102deadbeef'", "BX''"],
-  [bundled("oracle"), binaryHexToRaw, "HEXTORAW('0102deadbeef')", "HEXTORAW('')"],
+  [stating("binaryHexToRaw"), binaryHexToRaw, "HEXTORAW('0102deadbeef')", "HEXTORAW('')"],
   [stating("binaryUnhex"), binaryUnhex, "unhex('0102deadbeef')", "unhex('')"],
   [stating("binaryStandardHex"), binaryStandardHex, "X'0102deadbeef'", "X''"],
 ];

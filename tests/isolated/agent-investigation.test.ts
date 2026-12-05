@@ -2365,7 +2365,7 @@ describe("planning mode runs no statement of the user's", () => {
       await runInvestigation(run.runId, {
         service: b.service,
         model: await modelOver(script.fetch),
-        resources: { ...b.resources, connection: { ...CONNECTION, type: "oracle" } },
+        resources: { ...b.resources, connection: { ...CONNECTION, type: "db2" } },
       });
 
       const rules = rulesOfTurn(script.turns[0] as Turn);
@@ -2373,7 +2373,7 @@ describe("planning mode runs no statement of the user's", () => {
       // The same permission the grounded path carries, spelled with this connection's
       // own tag so the hand-off is offered here too.
       expect(rules).toContain("A reading is not always prose");
-      expect(rules).toContain("fenced block tagged `oracle`");
+      expect(rules).toContain("fenced block tagged `db2`");
       expect(rules).toContain("READ WHAT THE ENGINE REPORTS ABOUT ITSELF");
       // And the line the permission may not cross: the engine's reporting objects are
       // not this database's schema, so naming one invents nothing — naming a table of
@@ -2490,11 +2490,11 @@ describe("planning mode runs no statement of the user's", () => {
         return { rules: rulesOfTurn(turn), transcript: turn.transcript };
       };
 
-      test("a grounded operations plan on Oracle may name only readings Oracle offers", async () => {
+      test("a grounded operations plan on Db2 may name only readings Db2 offers", async () => {
         // Grounded through the provider's own description of its objects (`OBJECT_CAPABILITIES`), so the
         // inventory holds one table whatever the engine's catalog SQL would be.
         const { rules } = await operationsPlanRulesOn(
-          "oracle",
+          "db2",
           {
             describesSchema: async () => [
               {
@@ -2510,8 +2510,8 @@ describe("planning mode runs no statement of the user's", () => {
         // Grounded, so this is the arm that produced the live defect: it names the real
         // tables AND the wrong engine's views.
         expect(rules).toContain("A schema inventory for this database is in this conversation");
-        expect(rules).toContain("This database is oracle and nothing else");
-        expect(rules).toContain("every reading you name must be one a oracle engine actually offers");
+        expect(rules).toContain("This database is db2 and nothing else");
+        expect(rules).toContain("every reading you name must be one a db2 engine actually offers");
         // The constraint has to bite on the readings rather than on the engine's name,
         // because naming the engine alone is what was already happening.
         expect(rules).toContain("belongs to a different engine");
@@ -2522,7 +2522,7 @@ describe("planning mode runs no statement of the user's", () => {
 
       /*
         The same rule on the other grounded engine, so the type is spliced from the
-        connection rather than written into the sentence. A rule that said "oracle" for
+        connection rather than written into the sentence. A rule that said "db2" for
         every engine would pass the test above and be worse than saying nothing.
       */
       test("the same plan on PostgreSQL names PostgreSQL, and no other engine", async () => {
@@ -2530,7 +2530,7 @@ describe("planning mode runs no statement of the user's", () => {
 
         expect(rules).toContain("This database is postgres and nothing else");
         expect(rules).toContain("every reading you name must be one a postgres engine actually offers");
-        expect(rules).not.toContain("oracle");
+        expect(rules).not.toContain("db2");
       });
 
       /*
@@ -2758,7 +2758,7 @@ describe("planning mode runs no statement of the user's", () => {
       file the model's Oracle SQL as PostgreSQL and report the run as answered (#396 review).
     */
     test("a block tagged for another engine is not recorded as this run's statement", async () => {
-      const events = await planWith(fenced("SELECT * FROM film", "oracle"));
+      const events = await planWith(fenced("SELECT * FROM film", "db2"));
 
       expect(draftedIn(events)).toBeUndefined();
     });
@@ -2766,7 +2766,7 @@ describe("planning mode runs no statement of the user's", () => {
     /*
       #1085. A tag that is not a type-id can still name one: an alias or a language tag one type-id
       runs. On this suite's PostgreSQL connection a block under a tag naming another engine is
-      written for that engine exactly as the `oracle` one above is. Read as naming no engine, such a
+      written for that engine exactly as the `db2` one above is. Read as naming no engine, such a
       block was recorded as this run's statement: stamped `postgres`, judged by the SQL guard, its
       identifier check reporting no unknown table in a text that names none, and the run scored
       answered without ever being asked for the SQL. The tag is read at run time from the bundled

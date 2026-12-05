@@ -1,0 +1,26 @@
+{
+  "statements": [
+    "ALTER",
+    "ANALYZE",
+    "ASSOCIATE",
+    "AUDIT",
+    "BEGIN",
+    "CALL",
+    "COMMENT",
+    "CREATE",
+    "DECLARE",
+    "DISASSOCIATE",
+    "DROP",
+    "FLASHBACK",
+    "GRANT",
+    "NOAUDIT",
+    "PURGE",
+    "RENAME",
+    "REVOKE",
+    "TRUNCATE"
+  ],
+  "exceptions": [
+    "ALTER SESSION",
+    "ALTER SYSTEM"
+  ]
+}

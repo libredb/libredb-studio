@@ -72,7 +72,7 @@ function importsOf(file: string, text = readFileSync(file, "utf8")): ImportRef[]
   return refs;
 }
 
-/** `src/lib/db/providers/sql/oracle-sql-writing.ts` as the alias `@/lib/db/providers/sql/oracle-sql-writing`. */
+/** `src/lib/db/providers/sql/<id>-sql-writing.ts` as the alias `@/lib/db/providers/sql/<id>-sql-writing`. */
 const aliasOf = (repoPath: string): string => `@/${repoPath.replace(/^src\//, "").replace(/\.ts$/, "")}`;
 
 /**
@@ -308,40 +308,41 @@ describe("SQL writing seam", () => {
   });
 
   test("a planted cross-engine import is caught", () => {
-    const oracle = ENGINE_MODULES.find(({ id }) => id === "oracle");
-    if (oracle === undefined) throw new Error("oracle module not found");
-    const planted = `import { SNOWFLAKE_DECLARE_FROM_SAMPLE } from "@/lib/db/providers/sql/snowflake/sql-writing";\n${readFileSync(oracle.absPath, "utf8")}`;
-    expect(forbiddenImports(oracle.absPath, planted)).toEqual(["@/lib/db/providers/sql/snowflake/sql-writing"]);
-    expect(forbiddenImports(oracle.absPath, `import { SQL_WRITING } from "@/lib/db/sql-writing";\n`)).toEqual([
+    // A planted engine module with no typed writer sibling, whose text each case below plants: Oracle's module was the
+    // one this case read until Oracle moved into its provider package.
+    const repoPath = "src/lib/db/providers/sql/acmewriting-sql-writing.ts";
+    const planted: EngineModule = {
+      id: "acmewriting",
+      exportNames: [],
+      specifier: aliasOf(repoPath),
+      absPath: join(ROOT, repoPath),
+      repoPath,
+    };
+    const own = ownTypedLiterals(planted);
+    const text = `import { SNOWFLAKE_DECLARE_FROM_SAMPLE } from "@/lib/db/providers/sql/snowflake/sql-writing";\nimport type { SqlWritingSpec } from "@/lib/db/sql-writing/types";\nimport { placeholderColon } from "@/lib/db/sql-writing/shared";\n`;
+    expect(forbiddenImports(planted.absPath, text)).toEqual(["@/lib/db/providers/sql/snowflake/sql-writing"]);
+    expect(forbiddenImports(planted.absPath, `import { SQL_WRITING } from "@/lib/db/sql-writing";\n`)).toEqual([
       "@/lib/db/sql-writing",
     ]);
-    expect(forbiddenImports(oracle.absPath, `export * from "@/lib/sql/values";\n`)).toEqual(["@/lib/sql/values"]);
-    expect(forbiddenImports(oracle.absPath, `const v = await import("@/lib/sql/identifier");\n`)).toEqual([
+    expect(forbiddenImports(planted.absPath, `export * from "@/lib/sql/values";\n`)).toEqual(["@/lib/sql/values"]);
+    expect(forbiddenImports(planted.absPath, `const v = await import("@/lib/sql/identifier");\n`)).toEqual([
       "@/lib/sql/identifier",
     ]);
-    expect(forbiddenImports(oracle.absPath, `import { type X, Y } from "@/lib/types";\n`)).toEqual(["@/lib/types"]);
-    expect(forbiddenImports(oracle.absPath, `import type { DatabaseType } from "@/lib/types";\n`)).toEqual([]);
+    expect(forbiddenImports(planted.absPath, `import { type X, Y } from "@/lib/types";\n`)).toEqual(["@/lib/types"]);
+    expect(forbiddenImports(planted.absPath, `import type { DatabaseType } from "@/lib/types";\n`)).toEqual([]);
     // Only the engine's own sibling is allowed: another engine's typed writer is not.
     expect(
-      forbiddenImports(
-        oracle.absPath,
-        `import { postgresLiteral } from "./postgres-typed-literals";\n`,
-        ownTypedLiterals(oracle),
-      ),
+      forbiddenImports(planted.absPath, `import { postgresLiteral } from "./postgres-typed-literals";\n`, own),
     ).toEqual(["./postgres-typed-literals"]);
     expect(
       forbiddenImports(
-        oracle.absPath,
+        planted.absPath,
         `import { postgresLiteral } from "@/lib/db/providers/sql/postgres-typed-literals";\n`,
-        ownTypedLiterals(oracle),
+        own,
       ),
     ).toEqual(["@/lib/db/providers/sql/postgres-typed-literals"]);
     expect(
-      forbiddenImports(
-        oracle.absPath,
-        `import { buildResultExport } from "@/lib/export/result-export";\n`,
-        ownTypedLiterals(oracle),
-      ),
+      forbiddenImports(planted.absPath, `import { buildResultExport } from "@/lib/export/result-export";\n`, own),
     ).toEqual(["@/lib/export/result-export"]);
     // No legacy engine keeps its SQL writing module in a directory beside its own typed writer since Apache Cassandra's
     // move into its provider package, so the allowed sibling import has no legacy subject (backlog PP393).
@@ -350,10 +351,10 @@ describe("SQL writing seam", () => {
   test("an importer is found by either spelling of the sibling", () => {
     const sibling = TYPED_LITERAL_MODULES.find(({ ownerId }) => ownerId === "postgres");
     if (sibling === undefined) throw new Error("postgres typed writer sibling not found");
-    const oracle = join(SRC, "lib", "db", "providers", "sql", "oracle-sql-writing.ts");
-    expect(resolvedPath(oracle, "./postgres-typed-literals")).toBe(sibling.absPath);
-    expect(resolvedPath(oracle, "@/lib/db/providers/sql/postgres-typed-literals")).toBe(sibling.absPath);
-    expect(resolvedPath(oracle, "typescript")).toBeUndefined();
+    const importer = join(SRC, "lib", "db", "providers", "sql", "acmewriting-sql-writing.ts");
+    expect(resolvedPath(importer, "./postgres-typed-literals")).toBe(sibling.absPath);
+    expect(resolvedPath(importer, "@/lib/db/providers/sql/postgres-typed-literals")).toBe(sibling.absPath);
+    expect(resolvedPath(importer, "typescript")).toBeUndefined();
   });
 
   // Spec 5.4: the inline editor reads its key column kinds and bound edits from the registry,

@@ -7,7 +7,7 @@
  * The ungranted requests are planted, since no shipped declaration makes one: the two grammar claims are planted as a
  * declaration states them, in the generated SQL text the grammar is composed from: an exempt form is Db2's real entry
  * with `DELETE FROM` added to its `confirmExemptForms`, and a text-not-SQL claim is DuckDB's real entry with
- * `readsSqlText: false`. Oracle's register row is planted to review no grammar, through the register's reader
+ * `readsSqlText: false`. PostgreSQL's register row is planted to review no grammar, through the register's reader
  * (tests/helpers/planted-legacy-register.ts). Both modules are mocked before anything that reaches the grammar registry
  * or the grant reader is imported, because `SQL_GRAMMAR` and the legacy grants are composed from them when they load,
  * so this file imports only `bun:test` statically. Only what answers before a provider is replaced: the session, the
@@ -37,7 +37,7 @@ const { plantedRegisterReader } = await import("../../helpers/planted-legacy-reg
 const realRegister = { ...(await import("@libredb/grant-register")) };
 mock.module("@libredb/grant-register", () => ({
   ...realRegister,
-  readGrantRegister: plantedRegisterReader(realRegister, { oracle: { grammarSha256: null } }),
+  readGrantRegister: plantedRegisterReader(realRegister, { postgres: { grammarSha256: null } }),
 }));
 const { servedEngineRecord } = await import("@/lib/db/server-catalog");
 
@@ -154,9 +154,9 @@ describe.each(ROUTES)("POST %s", (path, post, extra) => {
   });
 
   test("a grammar no register row reviews is answered 428 when asked, a read included, before any provider", async () => {
-    await expectAsked(await run("oracle", "SELECT 1", "ask"));
+    await expectAsked(await run("postgres", "SELECT 1", "ask"));
     process.env.LIBREDB_RUN_CONFIRMATION = "required";
-    await expectAsked(await run("oracle", "SELECT 1"));
+    await expectAsked(await run("postgres", "SELECT 1"));
   });
 
   test("required mode answers 428 for each planted claim without the field", async () => {

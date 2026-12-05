@@ -82,11 +82,16 @@ const operationsArc = [reads("sessions"), reportOn("One session has been blocked
  * The arc on `engine`, its reading one the engine's provider serves: the package engine offers the storage reading
  * alone (`agentReadings`), so its arc reads storage.
  */
-const arcOn = (engine: EvalEngine) =>
-  engine === "package" ? [reads("storage"), reportOn("The database file is ninety-one percent full.")] : operationsArc;
+const arcOn = (engine: EvalEngine) => {
+  if (engine === "package") return [reads("storage"), reportOn("The database file is ninety-one percent full.")];
+  // Db2 offers the table statistics and health readings alone (its declaration's `agentReadings`), so its arc reads the
+  // table statistics.
+  if (engine === "db2") return [reads("table-stats"), reportOn("One table holds most of the database's rows.")];
+  return operationsArc;
+};
 
 describe("the operations arc, on every engine including one agent mode otherwise refuses", () => {
-  for (const engine of ["postgres", "package", "oracle"] as const) {
+  for (const engine of ["postgres", "package", "db2"] as const) {
     test(`${engine}: takes a reading, settles it as an artifact, and answers`, async () => {
       const run = await open(engine);
 
@@ -100,7 +105,7 @@ describe("the operations arc, on every engine including one agent mode otherwise
       // Oracle preset gets is `context-unavailable`, never a `context-captured` with a
       // zero count: this run read nothing, and a count would state that this database
       // has no tables.
-      const grounded = engine === "oracle" ? ["context-unavailable"] : ["context-captured"];
+      const grounded = engine === "db2" ? ["context-unavailable"] : ["context-captured"];
       expect(drive.kinds).toEqual([
         "run-started",
         "driver-resolved",
@@ -253,14 +258,14 @@ describe("an operations run is grounded in the objects its readings will name (#
   }
 
   for (const mode of ["agent", "planning"] as const) {
-    test(`oracle: a ${mode} run this server cannot ground is told so, and is not told it has an inventory`, async () => {
+    test(`db2: a ${mode} run this server cannot ground is told so, and is not told it has an inventory`, async () => {
       // PostgreSQL and the package engine supply a `catalogCapture`; since #414 every other dialect
       // asks its PROVIDER for the same inventory instead of refusing on the dialect.
       // This preset's provider carries only the curated readings — exactly as it did
       // before, and exactly as an engine whose provider cannot describe itself would
       // — so the capture is refused and the run continues ungrounded, which is why
       // this workflow still reaches MySQL, MongoDB and Redis at all.
-      const run = mode === "agent" ? await open("oracle") : await openPlan("oracle");
+      const run = mode === "agent" ? await open("db2") : await openPlan("db2");
 
       const drive = await run.drive([answersProse("Nothing to add.")]);
 
@@ -296,7 +301,7 @@ describe("what a reading is, once it has settled", () => {
     // the artifact route and the rail's budget fold — all read `tool-completed` and
     // nothing else, so a curated reach that skipped the step would be uncitable,
     // unshowable and uncounted.
-    const run = await open("oracle");
+    const run = await open("postgres");
 
     const drive = await run.drive(operationsArc);
 
@@ -317,7 +322,7 @@ describe("what a reading is, once it has settled", () => {
   test("the session's own text reaches the model FENCED, because a database wrote it", async () => {
     // `ActiveSessionDetails.query` and `.user` are a statement somebody wrote and an
     // identity. Both are database content and neither may reach a prompt unfenced.
-    const run = await open("oracle");
+    const run = await open("postgres");
 
     const drive = await run.drive(operationsArc);
 
@@ -329,7 +334,7 @@ describe("what a reading is, once it has settled", () => {
   });
 
   test("the model is told, before its first turn, that it has no SQL", async () => {
-    const run = await open("oracle");
+    const run = await open("postgres");
 
     const drive = await run.drive([answersProse("Nothing to add.")]);
 
@@ -346,9 +351,9 @@ describe("an engine that cannot serve a reading", () => {
     // The pinned promise: some engines have no concept of some of these readings, and
     // the run is told so and carries on rather than dying. The engine's own words
     // reach the model, and they reach it fenced.
-    const run = await open("oracle", {
+    const run = await open("postgres", {
       getSlowQueries: async () => {
-        throw new QueryError("performance_schema is not enabled", "oracle");
+        throw new QueryError("performance_schema is not enabled", "postgres");
       },
     });
 
@@ -369,10 +374,9 @@ describe("an engine that cannot serve a reading", () => {
     expect(drive.kinds).toEqual([
       "run-started",
       "driver-resolved",
-      // The Oracle preset's provider cannot describe itself, so this run is ungrounded,
-      // and since B54 that is an entry rather than a hole. It sits before the first tool
-      // call because the capture is attempted before the first turn.
-      "context-unavailable",
+      // PostgreSQL's catalog capture grounds the run before its first turn; the readings
+      // these cases refuse are the engine's, not the grounding's.
+      "context-captured",
       "tool-invoked",
       "tool-refused",
       "guidance-issued",
@@ -393,7 +397,7 @@ describe("an engine that cannot serve a reading", () => {
     // and an unrouted throw there ends the whole run `failed`/`internal` with no
     // report, on exactly the engines this workflow exists to reach.
     class MongoServerError extends Error {}
-    const run = await open("oracle", {
+    const run = await open("postgres", {
       getTableStats: async () => {
         throw new MongoServerError("not authorized on company to execute command listCollections");
       },
@@ -419,7 +423,7 @@ describe("an engine that cannot serve a reading", () => {
     // a statement of the run's budget, and its answer was not delivered. A run-loop
     // outcome would have left the step unsettled and the resumed run would be told
     // its outcome cannot be known — about a call the audit stream records.
-    const run = await open("oracle", { getStorageStats: undefined });
+    const run = await open("postgres", { getStorageStats: undefined });
 
     await expect(run.drive([reads("storage")])).rejects.toThrow(/died before turn/);
 
@@ -431,7 +435,7 @@ describe("an engine that cannot serve a reading", () => {
   });
 
   test("an unavailable reading leaves the run able to try a different kind", async () => {
-    const run = await open("oracle", { getStorageStats: undefined });
+    const run = await open("postgres", { getStorageStats: undefined });
 
     const drive = await run.drive([
       reads("storage"),
@@ -443,7 +447,8 @@ describe("an engine that cannot serve a reading", () => {
     ]);
 
     expect(drive.verdict.outcome).toBe("answered");
-    expect(drive.statements).toEqual([]);
+    // The server's own statements are the grounding reads of PostgreSQL's catalog capture and nothing else.
+    expect(drive.modelStatements).toEqual([]);
   });
 });
 

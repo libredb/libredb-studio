@@ -84,8 +84,8 @@ describe("generateMigrationSQL: CREATE TABLE", () => {
     expect(sql).toContain("COMMIT;");
   });
 
-  test("oracle uses double-quoted identifiers", () => {
-    const sql = generateMigrationSQL(makeAddedTableDiff(), "oracle");
+  test("db2 uses double-quoted identifiers and no transaction wrapper", () => {
+    const sql = generateMigrationSQL(makeAddedTableDiff(), "db2");
     expect(sql).toContain('CREATE TABLE "users"');
     expect(sql).not.toContain("BEGIN;");
     expect(sql).not.toContain("COMMIT;");
@@ -185,10 +185,7 @@ describe("generateMigrationSQL: ALTER TABLE", () => {
     expect(sql).toContain('ALTER TABLE "users" ALTER COLUMN "name" SET DEFAULT \'unknown\'');
   });
 
-  test("oracle: MODIFY() syntax", () => {
-    const sql = generateMigrationSQL(makeModifiedTableDiff(), "oracle");
-    expect(sql).toContain(`ALTER TABLE "users" MODIFY ("name" varchar(255) DEFAULT 'unknown' NOT NULL);`);
-  });
+  // Oracle's MODIFY() form left with Oracle's move into its provider package, whose migration DDL declines it.
 });
 
 // ============================================================================
@@ -229,7 +226,7 @@ describe("generateMigrationSQL: foreign keys in ALTER", () => {
 
   // Db2 has neither `DROP CONSTRAINT IF EXISTS` nor `DROP INDEX IF EXISTS`: measured on Db2 LUW
   // 12.1.0.0, both are SQL0104N at `EXISTS`, while the bare `ALTER TABLE "C" DROP CONSTRAINT
-  // "fk_c"` and `DROP INDEX "ix_c"` run (#786). So it takes Oracle's spelling of both.
+  // "fk_c"` and `DROP INDEX "ix_c"` run (#786). So it takes the bare spelling of both, Oracle's too.
   test("Db2 drops a removed FK and a removed index without IF EXISTS", () => {
     const sql = generateMigrationSQL(makeModifiedTableDiff(), "db2");
     expect(sql).toContain('ALTER TABLE "users" DROP CONSTRAINT "fk_users_old_ref";');
@@ -470,39 +467,6 @@ describe("generateMigrationSQL: PostgreSQL ALTER edge cases", () => {
     expect(sql).toContain("TYPE integer");
     expect(sql).not.toContain("NOT NULL");
     expect(sql).not.toContain("DEFAULT");
-  });
-});
-
-// ============================================================================
-// Oracle ALTER edge cases
-// ============================================================================
-
-describe("generateMigrationSQL: Oracle ALTER edge cases", () => {
-  test("Oracle MODIFY with default value", () => {
-    const diff: SchemaDiff = {
-      tables: [
-        {
-          action: "modified",
-          tableName: "users",
-          columns: [
-            {
-              action: "modified",
-              columnName: "status",
-              sourceType: "VARCHAR2(10)",
-              targetType: "VARCHAR2(50)",
-              targetDefault: "'active'",
-              changes: ["Type changed", "Default changed"],
-            },
-          ],
-          indexes: [],
-          foreignKeys: [],
-        },
-      ],
-      summary: { added: 0, removed: 0, modified: 1 },
-      hasChanges: true,
-    };
-    const sql = generateMigrationSQL(diff, "oracle");
-    expect(sql).toContain(`MODIFY ("status" VARCHAR2(50) DEFAULT 'active');`);
   });
 });
 
@@ -897,7 +861,7 @@ describe("the engines whose table DDL is declined take no wrapper either", () =>
     const unwrapped = ids.filter((id) => MIGRATION_DDL[id].transactionWrapper === null);
     // The control that both lists were read: each list is a population this file reads.
     expect(declined.length).toBeGreaterThan(0);
-    expect(unwrapped).toContain("oracle");
+    expect(unwrapped).toContain("db2");
     expect(declined.filter((id) => !unwrapped.includes(id))).toEqual([]);
   });
 });
@@ -1029,14 +993,6 @@ describe("generateMigrationSQL: a default is emitted as SQL, not as its value", 
     expect(sql).toContain(`SET DEFAULT '';`);
   });
 
-  test("Oracle MODIFY prefers the SQL text", () => {
-    const sql = generateMigrationSQL(
-      makeModifiedColumnDiff({ targetType: "VARCHAR2(20)", targetDefault: "abc", targetDefaultSql: "'abc'" }),
-      "oracle",
-    );
-    expect(sql).toContain(`MODIFY ("note" VARCHAR2(20) DEFAULT 'abc');`);
-  });
-
   test("PostgreSQL SET DEFAULT prefers the SQL text", () => {
     const sql = generateMigrationSQL(
       makeModifiedColumnDiff({ targetType: "varchar(20)", targetDefault: "abc", targetDefaultSql: "'abc'" }),
@@ -1051,123 +1007,9 @@ describe("generateMigrationSQL: a default is emitted as SQL, not as its value", 
   });
 });
 
-describe("an Oracle column's declared type reaches the DDL (#1139)", () => {
-  /**
-   * Columns of the table `docker/oracle-init/01-object-fixture.sql` creates, as the provider
-   * now reads them back: `type` is the declaration built from `ALL_TAB_COLUMNS` and
-   * `baseType` is `DATA_TYPE` beside it.
-   *
-   * `diffSchemas` fills `ColumnDiff.targetType` from `ColumnSchema.type`, and the generator
-   * interpolates it verbatim, so this asserts the provider reading, the diff and the statement
-   * together.
-   */
-  const target: StoredObject[] = [
-    {
-      name: "COLUMN_TYPES",
-      columns: [
-        { name: "C_VARCHAR2", type: "VARCHAR2(20 BYTE)", baseType: "VARCHAR2", nullable: true, isPrimary: false },
-        { name: "C_VARCHAR2_CHAR", type: "VARCHAR2(20 CHAR)", baseType: "VARCHAR2", nullable: true, isPrimary: false },
-        { name: "C_NVARCHAR2", type: "NVARCHAR2(10)", baseType: "NVARCHAR2", nullable: true, isPrimary: false },
-        { name: "C_CHAR", type: "CHAR(2 BYTE)", baseType: "CHAR", nullable: true, isPrimary: false },
-        { name: "C_RAW", type: "RAW(16)", baseType: "RAW", nullable: true, isPrimary: false },
-        { name: "C_NUMBER_PS", type: "NUMBER(12,2)", baseType: "NUMBER", nullable: true, isPrimary: false },
-        { name: "C_NUMBER_STAR", type: "NUMBER(*,2)", baseType: "NUMBER", nullable: true, isPrimary: false },
-        { name: "C_FLOAT", type: "FLOAT(10)", baseType: "FLOAT", nullable: true, isPrimary: false },
-        { name: "C_TIMESTAMP", type: "TIMESTAMP(3)", nullable: true, isPrimary: false },
-        { name: "C_DATE", type: "DATE", nullable: true, isPrimary: false },
-        { name: "C_UROWID", type: "UROWID(100)", baseType: "UROWID", nullable: true, isPrimary: false },
-        // 26ai only, so it is not in the fixture: tests/live/oracle-column-type.ts creates it.
-        { name: "V_3_FLOAT32", type: "VECTOR(3,FLOAT32,DENSE)", baseType: "VECTOR", nullable: true, isPrimary: false },
-      ],
-      indexes: [],
-    },
-  ];
-
-  test("CREATE TABLE carries every length, precision and scale", () => {
-    const sql = generateMigrationSQL(diffSchemas([], target), "oracle");
-
-    expect(sql).toContain(`"C_VARCHAR2" VARCHAR2(20 BYTE)`);
-    expect(sql).toContain(`"C_VARCHAR2_CHAR" VARCHAR2(20 CHAR)`);
-    expect(sql).toContain(`"C_NVARCHAR2" NVARCHAR2(10)`);
-    expect(sql).toContain(`"C_CHAR" CHAR(2 BYTE)`);
-    expect(sql).toContain(`"C_RAW" RAW(16)`);
-    expect(sql).toContain(`"C_NUMBER_PS" NUMBER(12,2)`);
-    expect(sql).toContain(`"C_NUMBER_STAR" NUMBER(*,2)`);
-    expect(sql).toContain(`"C_FLOAT" FLOAT(10)`);
-    expect(sql).toContain(`"C_TIMESTAMP" TIMESTAMP(3)`);
-    expect(sql).toContain(`"C_DATE" DATE`);
-    // #1209: a bare UROWID is accepted, and creates a UROWID(4000).
-    expect(sql).toContain(`"C_UROWID" UROWID(100)`);
-    // A bare VECTOR is accepted too, and creates a VECTOR(*,*,DENSE).
-    expect(sql).toContain(`"V_3_FLOAT32" VECTOR(3,FLOAT32,DENSE)`);
-    // The defect this replaces: a bare DATA_TYPE. `CREATE TABLE t (x VARCHAR2)` is ORA-00906.
-    expect(sql).not.toMatch(/"C_VARCHAR2" VARCHAR2[^(]/);
-  });
-
-  test("ALTER TABLE ... ADD carries them too, because one column reading feeds both", () => {
-    const source: StoredObject[] = [{ name: "COLUMN_TYPES", columns: [], indexes: [] }];
-    const sql = generateMigrationSQL(diffSchemas(source, target), "oracle");
-
-    expect(sql).toContain(`ADD ("C_VARCHAR2" VARCHAR2(20 BYTE));`);
-    expect(sql).toContain(`ADD ("C_RAW" RAW(16));`);
-    expect(sql).toContain(`ADD ("C_NUMBER_PS" NUMBER(12,2));`);
-  });
-});
-
-describe("an Oracle MODIFY states the nullability only when it changes (#1240)", () => {
-  /**
-   * Oracle refuses a nullability the column already has. Measured on 21c XE and 26ai Free:
-   * `MODIFY ("S" VARCHAR2(50) NULL)` on a nullable `S` is ORA-01451, and `S` keeps its old type.
-   * `MODIFY ("U" UROWID)`, with no nullability clause, is accepted and changes the type.
-   */
-  const table = (columns: StoredObject["columns"]): StoredObject[] => [{ name: "T", columns, indexes: [] }];
-  const column = (type: string, nullable: boolean) => ({ name: "S", type, nullable, isPrimary: false });
-
-  test("a type change on a nullable column writes no nullability clause", () => {
-    const sql = generateMigrationSQL(
-      diffSchemas(table([column("VARCHAR2(20 BYTE)", true)]), table([column("VARCHAR2(50 BYTE)", true)])),
-      "oracle",
-    );
-    expect(sql).toContain(`ALTER TABLE "T" MODIFY ("S" VARCHAR2(50 BYTE));`);
-    // The defect: ORA-01451, and the column keeps VARCHAR2(20).
-    expect(sql).not.toContain(" NULL);");
-  });
-
-  test("a type change on a NOT NULL column writes no nullability clause", () => {
-    const sql = generateMigrationSQL(
-      diffSchemas(table([column("VARCHAR2(20 BYTE)", false)]), table([column("VARCHAR2(50 BYTE)", false)])),
-      "oracle",
-    );
-    expect(sql).toContain(`ALTER TABLE "T" MODIFY ("S" VARCHAR2(50 BYTE));`);
-  });
-
-  test("a change to NOT NULL still writes NOT NULL", () => {
-    const sql = generateMigrationSQL(
-      diffSchemas(table([column("VARCHAR2(20 BYTE)", true)]), table([column("VARCHAR2(20 BYTE)", false)])),
-      "oracle",
-    );
-    expect(sql).toContain(`ALTER TABLE "T" MODIFY ("S" VARCHAR2(20 BYTE) NOT NULL);`);
-  });
-
-  test("a change to nullable still writes NULL, with the type change beside it", () => {
-    const sql = generateMigrationSQL(
-      diffSchemas(table([column("VARCHAR2(20 BYTE)", false)]), table([column("VARCHAR2(50 BYTE)", true)])),
-      "oracle",
-    );
-    expect(sql).toContain(`ALTER TABLE "T" MODIFY ("S" VARCHAR2(50 BYTE) NULL);`);
-  });
-
-  test("a default change on a nullable column writes no nullability clause either", () => {
-    const sql = generateMigrationSQL(
-      diffSchemas(
-        table([column("VARCHAR2(20 BYTE)", true)]),
-        table([{ ...column("VARCHAR2(20 BYTE)", true), defaultValue: "abc", defaultExpression: "'abc'" }]),
-      ),
-      "oracle",
-    );
-    expect(sql).toContain(`ALTER TABLE "T" MODIFY ("S" VARCHAR2(20 BYTE) DEFAULT 'abc');`);
-  });
-});
+// An Oracle column's declared type reaching the DDL (#1139) and an Oracle MODIFY stating the nullability only when it
+// changes (#1240) left with Oracle's move into its provider package, whose migration DDL declines the added and modified
+// column forms (the parity ledger's migrationDdl gap).
 
 // ============================================================================
 // Qualified names and objects that are not tables (SF-047, backlog D150)

@@ -256,7 +256,7 @@ describe("SeedConnectionSchema", () => {
   });
 
   it("accepts every valid database type", () => {
-    const allTypes = ["postgres", "oracle", "db2", "libredb"];
+    const allTypes = ["postgres", "db2", "libredb"];
     for (const type of allTypes) {
       const result = SeedConnectionSchema.safeParse({ ...validConn, type });
       expect(result.success).toBe(true);
@@ -1350,7 +1350,7 @@ describe("SeedConnectionSchema: a connectionString the provider does not read (S
 
   it("covers both populations, so neither loop below can pass empty", () => {
     expect(accepting).toContain("postgres");
-    expect(accepting).toContain("oracle");
+    expect(accepting).toContain("db2");
     expect(refusing.length).toBeGreaterThan(0);
     expect(accepting.length + refusing.length).toBe(SHIPPED_DATABASE_TYPES.length);
   });
@@ -1568,11 +1568,11 @@ describe("SeedConnectionSchema: an agent credential", () => {
 
   it("refuses an agent credential beside connectionString, naming the fields the engine takes from its own row", () => {
     expect(
-      issues("oracle", { connectionString: "${ORACLE_URL}", agentUser: "agent", agentPassword: "${AGENT_PASSWORD}" }),
+      issues("db2", { connectionString: "${DB2_URL}", agentUser: "agent", agentPassword: "${AGENT_PASSWORD}" }),
     ).toEqual([
       [
         "connectionString",
-        'Seed connection "store" sets an agent credential beside connectionString, which the provider ignores for the agent: move the value into the separate fields a oracle seed takes (host, port, user, password, database, serviceName), or remove the agent credential.',
+        'Seed connection "store" sets an agent credential beside connectionString, which the provider ignores for the agent: move the value into the separate fields a db2 seed takes (host, port, user, password, database, allowInsecureAuth), or remove the agent credential.',
       ],
     ]);
   });

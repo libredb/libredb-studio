@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "85f2d4d6ae34de879405130c27f3f359a7dce256dab56d5a2e20b3280876fd3c";
+export const MANIFEST_SCHEMA_SHA256 = "a6251ca3e5126694dec39fe680070f20ad5710cd7c6408c62e307d6d7bbf8c6e";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -2428,8 +2428,8 @@ export interface SqlStatements {
 /** How the statements Studio writes for the engine quote a name, ahead of the quote function its SQL generator forms name, or null for Studio's default, which leaves bare a name that round-trips bare in lower case and double-quotes any other. double and backtick quote only a name that would not round-trip bare, with that character doubled inside; double-always and backtick-always quote every name. */
 export type StatementIdentifierQuoting = "double" | "backtick" | "double-always" | "backtick-always" | null;
 
-/** Where Generate Query's SELECT bounds its rows. limit: after the WHERE, as LIMIT 100. top: at the head, as SELECT TOP 100, with no LIMIT, for a grammar that takes no LIMIT clause. limit is the none value. */
-export type SelectRowBound = "limit" | "top";
+/** Where Generate Query's SELECT bounds its rows. limit: after the WHERE, as LIMIT 100. top: at the head, as SELECT TOP 100, with no LIMIT, for a grammar that takes no LIMIT clause. fetch-first: after the WHERE, as the standard's FETCH FIRST 100 ROWS ONLY, with no LIMIT, for a grammar that takes neither a LIMIT clause nor TOP. limit is the none value. */
+export type SelectRowBound = "limit" | "top" | "fetch-first";
 
 /** Whether a statement Studio writes for the engine ends with ;. semicolon: it does. none: the engine's grammar takes no terminator, so no statement Studio writes ends with one, and a one-statement selection the editor sends is read through the statement splitter, which drops its trailing ;. */
 export type StatementTerminator = "semicolon" | "none";

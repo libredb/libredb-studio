@@ -41,7 +41,7 @@ describe("the agent mode gates", () => {
     // The record holds the row the planted grant differs from.
     expect(legacyRegisterTable("statementLanguage").postgres).toBe("sql");
     // Vacuity: oracle, whose grant is its record's row, still speaks sql at every gate.
-    expect(workflowAvailability("agent", "data-analysis", legacyAgentEngine("oracle"))).toMatchObject({ open: true });
+    expect(workflowAvailability("agent", "data-analysis", legacyAgentEngine("db2"))).toMatchObject({ open: true });
 
     // The posture is the unsupported one, availability refuses the language postgres still requests as not reviewed,
     // and plan mode persists no language.

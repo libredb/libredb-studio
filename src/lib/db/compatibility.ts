@@ -88,8 +88,8 @@ export function isExternalDatabaseType(type: DatabaseType): boolean {
  * and Bun 1.4.4; RabbitMQ's AMQPS leg was dialled through its `dialAmqp`, not built by the factory, on Node.js 26.13.1
  * in the runner image and Bun 1.4.4;
  * Snowflake, BigQuery and Firestore, whose hosts are fixed on port 443, only on Node.js 26.13.1 in the runner image.
- * Not measured:
- * Oracle in Thick mode, whose TLS is the Oracle Client's own (the backlog). A new provider sets its declaration's
+ * Oracle's provider package connects in node-oracledb's Thin mode only, so the Oracle Client's own TLS is never
+ * reached. A new provider sets its declaration's
  * `connection.readsTrustMaterial` to true only when its TLS library is not Node's, such as a native addon with a TLS
  * stack of its own, and then hands `requireTrustMaterial(context.trust)` from `./utils/require-trust-material` to its
  * TLS wherever a connection verifies against the system trust store.

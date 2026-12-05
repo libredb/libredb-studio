@@ -60,6 +60,9 @@
     "packages/provider-netconf": {
       "entry": ["tests/fixtures/docker/verify.mjs"]
     },
+    "packages/provider-oracle": {
+      "entry": ["tests/live/*.ts", "tests/fixtures/oracle/23.26.3-free/agent-boundary/*.mjs"]
+    },
     "packages/provider-oxia": {
       "entry": ["tests/live/oxia-agent-boundary.ts"]
     },

@@ -1017,7 +1017,7 @@ describe("useInlineEditing", () => {
   test("binds the edited value in the placeholder form the dialect's driver expects", async () => {
     const cases: Array<{ type: DatabaseConnection["type"]; sql: string }> = [
       { type: "postgres", sql: `UPDATE users SET "name" = $1 WHERE "id" = $2` },
-      { type: "oracle", sql: `UPDATE users SET "name" = :1 WHERE "id" = :2` },
+      { type: "db2", sql: `UPDATE users SET "name" = ? WHERE "id" = ?` },
     ];
 
     for (const { type, sql } of cases) {
@@ -1042,34 +1042,26 @@ describe("useInlineEditing", () => {
     }
   });
 
-  // ── Oracle DATE and TIMESTAMP text ──────────────────────────────────────
+  // ── A DATE or TIMESTAMP column's text ───────────────────────────────────
   //
-  // The provider reads DATE and TIMESTAMP as their wall clock (#1131), and TIMESTAMP WITH
-  // [LOCAL] TIME ZONE arrives over HTTP as its Date#toISOString text (#1224). Bound as a bare
-  // VARCHAR2 parameter, Oracle reads each through the session's NLS format and refuses all
-  // three (ORA-01861, ORA-01843), so an edit still in the column's form binds `:n` through
-  // TO_DATE, TO_TIMESTAMP, or FROM_TZ(TO_TIMESTAMP(:n, ...), 'UTC').
+  // An edit of a temporal cell binds its text as a plain parameter. Oracle's bound form (TO_DATE, TO_TIMESTAMP and
+  // FROM_TZ around `:n`, #1131 and #1224) left with Oracle's move into its provider package, whose SQL writing states no
+  // bound edit; no engine Studio bundles states one.
 
-  /** Edits one row of an Oracle result and returns the one UPDATE and its parameters. */
-  async function applyOracleEdits(
+  /** Edits one row of a result whose columns are declared `columnTypes`, and returns the one UPDATE and its parameters. */
+  async function applyTemporalEdits(
     columnTypes: Record<string, string> | undefined,
     edits: Array<{ columnId: string; newValue: string }>,
-    type: DatabaseConnection["type"] = "oracle",
+    type: DatabaseConnection["type"],
   ) {
-    const row = {
-      ID: 1,
-      D: "2026-09-01 00:00:00",
-      TS: "2026-09-01 10:30:00.345",
-      TTZ: "2026-08-24T07:11:12.345Z",
-      TLTZ: "2026-08-24T07:11:12.345Z",
-    };
+    const row = { ID: 1, D: "2026-09-01 00:00:00" };
     const { result } = renderHook(() =>
       useInlineEditing({
         activeConnection: makeConnection({ type }),
         currentTab: makeTab({
           query: "SELECT * FROM events",
           result: makeResult({
-            fields: ["ID", "D", "TS", "TTZ", "TLTZ"],
+            fields: ["ID", "D"],
             rows: [row],
             rowCount: 1,
             ...(columnTypes !== undefined && { columnTypes }),
@@ -1093,127 +1085,11 @@ describe("useInlineEditing", () => {
     return { sql: String(sql), params: (options as { params: unknown[] }).params };
   }
 
-  const ORACLE_TYPES = {
-    ID: "NUMBER",
-    D: "DATE",
-    TS: "TIMESTAMP",
-    TTZ: "TIMESTAMP WITH TIME ZONE",
-    TLTZ: "TIMESTAMP WITH LOCAL TIME ZONE",
-  };
+  const TEMPORAL_TYPES = { ID: "NUMBER", D: "DATE" };
 
-  test("an edit of an Oracle DATE or TIMESTAMP cell binds through TO_DATE, TO_TIMESTAMP, or FROM_TZ", async () => {
-    const { sql, params } = await applyOracleEdits(ORACLE_TYPES, [
-      { columnId: "D", newValue: "2026-09-02 00:00:00" },
-      { columnId: "TS", newValue: "2026-09-02 10:30:00.345" },
-      { columnId: "TTZ", newValue: "2026-08-24T17:11:12.345Z" },
-      { columnId: "TLTZ", newValue: "1999-01-01T18:04:05.006Z" },
-    ]);
-
-    expect(sql).toBe(
-      "UPDATE events SET \"D\" = TO_DATE(:1, 'YYYY-MM-DD HH24:MI:SS'), " +
-        "\"TS\" = TO_TIMESTAMP(:2, 'YYYY-MM-DD HH24:MI:SS.FF'), " +
-        "\"TTZ\" = FROM_TZ(TO_TIMESTAMP(:3, 'YYYY-MM-DD HH24:MI:SS.FF3'), 'UTC'), " +
-        "\"TLTZ\" = FROM_TZ(TO_TIMESTAMP(:4, 'YYYY-MM-DD HH24:MI:SS.FF3'), 'UTC') " +
-        'WHERE "ID" = :5',
-    );
-    expect(params).toEqual([
-      "2026-09-02 00:00:00",
-      "2026-09-02 10:30:00.345",
-      "2026-08-24 17:11:12.345",
-      "1999-01-01 18:04:05.006",
-      1,
-    ]);
-  });
-
-  test.each([
-    [
-      "a BC DATE takes SYYYY",
-      ORACLE_TYPES,
-      "D",
-      "-0044-03-15 00:00:00",
-      'UPDATE events SET "D" = TO_DATE(:1, \'SYYYY-MM-DD HH24:MI:SS\') WHERE "ID" = :2',
-      "-0044-03-15 00:00:00",
-    ],
-    [
-      "a TIMESTAMP with no fraction omits .FF",
-      ORACLE_TYPES,
-      "TS",
-      "2026-09-02 10:30:00",
-      'UPDATE events SET "TS" = TO_TIMESTAMP(:1, \'YYYY-MM-DD HH24:MI:SS\') WHERE "ID" = :2',
-      "2026-09-02 10:30:00",
-    ],
-    [
-      "a BC TIMESTAMP with nanosecond fraction takes SYYYY and .FF",
-      ORACLE_TYPES,
-      "TS",
-      "-0044-03-15 10:30:00.123456789",
-      'UPDATE events SET "TS" = TO_TIMESTAMP(:1, \'SYYYY-MM-DD HH24:MI:SS.FF\') WHERE "ID" = :2',
-      "-0044-03-15 10:30:00.123456789",
-    ],
-    [
-      "a parameterized TIMESTAMP(6) declaration",
-      { ...ORACLE_TYPES, TS: "TIMESTAMP(6)" },
-      "TS",
-      "2026-09-02 10:30:00.5",
-      'UPDATE events SET "TS" = TO_TIMESTAMP(:1, \'YYYY-MM-DD HH24:MI:SS.FF\') WHERE "ID" = :2',
-      "2026-09-02 10:30:00.5",
-    ],
-    [
-      "a parameterized TIMESTAMP(3) WITH TIME ZONE declaration",
-      { ...ORACLE_TYPES, TTZ: "TIMESTAMP(3) WITH TIME ZONE" },
-      "TTZ",
-      "2026-08-24T17:11:12.345Z",
-      "UPDATE events SET \"TTZ\" = FROM_TZ(TO_TIMESTAMP(:1, 'YYYY-MM-DD HH24:MI:SS.FF3'), 'UTC') WHERE \"ID\" = :2",
-      "2026-08-24 17:11:12.345",
-    ],
-    [
-      "a lowercase padded declaration",
-      { ...ORACLE_TYPES, D: " date " },
-      "D",
-      "2026-09-02 00:00:00",
-      'UPDATE events SET "D" = TO_DATE(:1, \'YYYY-MM-DD HH24:MI:SS\') WHERE "ID" = :2',
-      "2026-09-02 00:00:00",
-    ],
-  ])(
-    "an Oracle temporal edit matches the column and value shape: %s",
-    async (_name, columnTypes, columnId, newValue, expectedSql, bound) => {
-      const { sql, params } = await applyOracleEdits(columnTypes, [{ columnId, newValue }]);
-
-      expect(sql).toBe(expectedSql);
-      expect(params).toEqual([bound, 1]);
-    },
-  );
-
-  test.each([
-    ["a DATE with a fractional second", ORACLE_TYPES, "D", "2026-09-02 00:00:00.123"],
-    ["a bare date without time", ORACLE_TYPES, "D", "2026-09-02"],
-    ["a session NLS date spelling", ORACLE_TYPES, "D", "02-SEP-26"],
-    ["a zoned column with a numeric offset", ORACLE_TYPES, "TTZ", "2026-08-24 07:11:12.345 +00:00"],
-    ["a zoned column with an impossible calendar date", ORACLE_TYPES, "TTZ", "2026-02-30T00:00:00.000Z"],
-    ["a zoned column with an out-of-range month", ORACLE_TYPES, "TTZ", "2026-13-01T00:00:00.000Z"],
-    ["a zoned column with a signed six-digit year", ORACLE_TYPES, "TTZ", "-000044-03-15T10:30:00.000Z"],
-    ["a VARCHAR2 column holding date text", { ...ORACLE_TYPES, D: "VARCHAR2" }, "D", "2026-09-02 00:00:00"],
-    ["a column the result declared nothing for", { ID: "NUMBER" }, "D", "2026-09-02 00:00:00"],
-  ])(
-    "an Oracle edit outside those forms binds as a plain parameter: %s",
-    async (_name, columnTypes, columnId, newValue) => {
-      const { sql, params } = await applyOracleEdits(columnTypes, [{ columnId, newValue }]);
-
-      expect(sql).toBe(`UPDATE events SET "${columnId}" = :1 WHERE "ID" = :2`);
-      expect(params).toEqual([newValue, 1]);
-    },
-  );
-
-  test("an Oracle edit binds as a plain parameter where the result carries no column types", async () => {
-    const { sql, params } = await applyOracleEdits(undefined, [{ columnId: "D", newValue: "2026-09-02 00:00:00" }]);
-
-    expect(sql).toBe('UPDATE events SET "D" = :1 WHERE "ID" = :2');
-    expect(params).toEqual(["2026-09-02 00:00:00", 1]);
-  });
-
-  test("an Oracle DATE column on another dialect binds the text untouched", async () => {
-    const { sql, params } = await applyOracleEdits(
-      ORACLE_TYPES,
+  test("a DATE column binds the text untouched", async () => {
+    const { sql, params } = await applyTemporalEdits(
+      TEMPORAL_TYPES,
       [{ columnId: "D", newValue: "2026-09-02 00:00:00" }],
       "postgres",
     );
@@ -1222,10 +1098,10 @@ describe("useInlineEditing", () => {
     expect(params).toEqual(["2026-09-02 00:00:00", 1]);
   });
 
-  test("an Oracle DATE set to NULL stays the keyword and takes no parameter", async () => {
-    const { sql, params } = await applyOracleEdits(ORACLE_TYPES, [{ columnId: "D", newValue: "NULL" }]);
+  test("a DATE set to NULL stays the keyword and takes no parameter", async () => {
+    const { sql, params } = await applyTemporalEdits(TEMPORAL_TYPES, [{ columnId: "D", newValue: "NULL" }], "postgres");
 
-    expect(sql).toBe('UPDATE events SET "D" = NULL WHERE "ID" = :1');
+    expect(sql).toBe('UPDATE events SET "D" = NULL WHERE "ID" = $1');
     expect(params).toEqual([1]);
   });
 
@@ -1689,46 +1565,6 @@ describe("useInlineEditing", () => {
     expect(result.current.editingEnabled).toBe(false);
     expect(mockToastSuccess).toHaveBeenCalledWith("Changes Applied", {
       description: "1 UPDATE statement accepted. Run the query again to see the saved rows.",
-    });
-  });
-
-  test("reads the query under the connection's own dialect", async () => {
-    // PostgreSQL nests block comments and Oracle ends one at its first closer, so the same
-    // text is a single-table read on one and a join on the other. Oracle is the half that
-    // proves the connection's type reached the reader: the dialect-less default nests too, so
-    // a PostgreSQL fixture alone would still pass with the type dropped.
-    const query = "SELECT * FROM users /* a /* b */ JOIN orders */\nWHERE id = 1";
-
-    const postgres = renderHook(() =>
-      useInlineEditing({
-        activeConnection: makeConnection({ type: "postgres" }),
-        currentTab: makeTab({ query, resultQuery: query }),
-        executeQuery: mockExecuteQuery as (sql: string) => void,
-      }),
-    );
-    act(() => {
-      postgres.result.current.handleCellChange(makeChange());
-    });
-    await act(async () => {
-      await postgres.result.current.handleApplyChanges();
-    });
-    expect(updateCalls()[0][0]).toBe('UPDATE users SET "name" = $1 WHERE "id" = $2');
-
-    const oracle = renderHook(() =>
-      useInlineEditing({
-        activeConnection: makeConnection({ type: "oracle" }),
-        currentTab: makeTab({ id: "tab-2", query, resultQuery: query }),
-        executeQuery: mockExecuteQuery as (sql: string) => void,
-      }),
-    );
-    act(() => {
-      oracle.result.current.handleCellChange(makeChange());
-    });
-    await act(async () => {
-      await oracle.result.current.handleApplyChanges();
-    });
-    expect(mockToastError).toHaveBeenCalledWith("Cannot Apply Changes", {
-      description: expect.stringContaining("reads to this editor as a second table"),
     });
   });
 
@@ -2246,7 +2082,7 @@ describe("useInlineEditing", () => {
     // an unquoted name (Oracle, Db2) keeps its case, and the answer is read by that name.
     const cases: Array<[DatabaseConnection["type"], string]> = [
       ["postgres", '"key_rows"'],
-      ["oracle", '"key_rows"'],
+      ["db2", '"key_rows"'],
     ];
     for (const [type, quoted] of cases) {
       const seen: string[] = [];
@@ -3121,89 +2957,10 @@ describe("useInlineEditing", () => {
 
   // ── An exact decimal reaches the grid as a value the driver ROUNDED ──────
   //
-  // MEASURED 2026-09-19 through this hook, on Oracle AI Database 26ai Free 23.26.3.0.0 and
-  // SQL Server 2022 CU27 (16.0.4295.3):
-  //
-  //   oracle  zz969_frac(id NUMBER(20,4) PRIMARY KEY, note VARCHAR2(30)) holding
-  //           1234567890123456.7891 and 1234567890123456.8. oracledb hands BOTH rows over
-  //           as 1234567890123456.8, and `columnTypes` carries `NUMBER` for the key. With
-  //           only the first row's note edited, the check asked `SELECT "ID", COUNT(*) ...
-  //           WHERE "ID" IN (:1) GROUP BY "ID"`, Oracle answered ONE group holding ONE row,
-  //           and `UPDATE ZZ969_FRAC SET "NOTE" = :1 WHERE "ID" = :2` wrote to
-  //           `the-neighbour` - the row nobody edited - reported as "1 UPDATE statement
-  //           accepted. The results are up to date."
-  //   oracle  the same table declared NUMBER, holding .10000000000000000001 and .1: both
-  //           rows arrive as the ONE-digit 0.1 and the UPDATE lands on the .1 row. One
-  //           printed digit, the same wrong row - so the LENGTH of the decimal proves
-  //           nothing here, and the declaration is what decides.
-  //   mssql   zz969_num(id decimal(20,4) PRIMARY KEY, cash money) over the same pair: both
-  //           rows arrive as 1234567890123456.8 and money's 922337203685477.5807 arrives as
-  //           922337203685477.6. Sending that key back UPDATEd BOTH rows at once, because
-  //           T-SQL widens the column to compare it with the float parameter.
-  //
-  // The rounding is the DRIVER's arithmetic and not one column's width: tedious computes
-  // every decimal as `value / 10^scale` and every money as an int64 over 10000, and oracledb
-  // reads NUMBER into a double.
-  test.each([
-    ["oracle", "NUMBER", 1234567890123456.8],
-    ["oracle", "NUMBER", 0.1],
-    ["oracle", "NUMBER", 1234.56],
-  ] as const)("a %s %s key the driver rounded is refused before the engine is asked", async (type, declared, key) => {
-    const seen = countAsks();
-    await applyKeyedBy(key, type, declared);
-
-    expect(seen).toHaveLength(0);
-    expect(updateCalls()).toHaveLength(0);
-    expect(mockToastError).toHaveBeenCalledWith("Cannot Apply Changes", {
-      description: expect.stringContaining("it is a fractional number the driver rounded to fit"),
-    });
-    // The fact that is true of THIS value, and is not the 64-bit-float one: the column says
-    // what it is, and what it is holds digits the number in front of the user cannot carry.
-    expect(mockToastError).toHaveBeenCalledWith("Cannot Apply Changes", {
-      description: expect.stringContaining("holds more digits than a 64-bit float carries"),
-    });
-  });
-
-  test("a decimal that declares no width is still refused, which is the Oracle case", async () => {
-    // A declaration with no parameters answers nothing, so it stays on the closed side. This
-    // is what keeps Oracle NUMBER refused now that a parameterised declaration can pass.
-    const seen = countAsks();
-    await applyKeyedBy(1234567890123456.8, "oracle", "NUMBER");
-
-    expect(seen).toHaveLength(0);
-    expect(updateCalls()).toHaveLength(0);
-    expect(mockToastError).toHaveBeenCalledWith("Cannot Apply Changes", {
-      description: expect.stringContaining("it is a fractional number the driver rounded to fit"),
-    });
-  });
-
-  test("an Oracle BINARY_DOUBLE key still carries its own fraction back", async () => {
-    // The other half of the same Oracle session. `zz969_bd(id BINARY_DOUBLE PRIMARY KEY)`
-    // holding 3.0000000000000004E-001 and 1.5E+000: oracledb hands the first over as
-    // 0.30000000000000004, the check answered one group of one row, and the UPDATE changed
-    // that row and no other. BINARY_DOUBLE is the one Oracle type that IS the width of a
-    // JavaScript number, so the refusal above would be false about it.
-    const seen = countAsks();
-    await applyKeyedBy(0.30000000000000004, "oracle", "BINARY_DOUBLE");
-
-    expect(seen).toHaveLength(1);
-    expect(updateCalls()).toHaveLength(1);
-    expect(mockToastError).not.toHaveBeenCalled();
-  });
-
-  test("an Oracle NUMBER key that is a whole number is written, which is what an Oracle key is", async () => {
-    // Oracle's ordinary primary key is a NUMBER, and a whole one is not a rounding of
-    // anything a double cannot hold. Measured on `zz969_int(id NUMBER(10) PRIMARY KEY)`
-    // holding 42 and 43: the check answered one group of one row and the UPDATE changed the
-    // 42 row alone. A rule that refused every NUMBER would take away every Oracle edit.
-    const seen = countAsks();
-    await applyKeyedBy(42, "oracle", "NUMBER");
-
-    expect(seen).toHaveLength(1);
-    expect(updateCalls()).toHaveLength(1);
-    expect(mockToastError).not.toHaveBeenCalled();
-  });
-
+  // MEASURED 2026-09-19 through this hook on Oracle AI Database 26ai Free 23.26.3.0.0 and SQL Server 2022 CU27: oracledb
+  // and tedious hand a NUMBER(20,4) or decimal(20,4) key over as a double that rounded it, and sending it back wrote to
+  // the neighbouring row. Both engines left for their provider packages; the rule that refuses such a key is held over a
+  // planted package engine in "a package SQL engine's exact decimal key that declares its width" above.
   test.each([
     ["postgres", "numeric"],
     ["duckdb", "DECIMAL(20,4)"],

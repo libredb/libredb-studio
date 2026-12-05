@@ -2823,7 +2823,7 @@ describe("POST /api/db/query: the server's confirmation of a run", () => {
   });
 
   describe("server confirmation, a statement the client let through", () => {
-    const oracle = { ...validConnection, type: "oracle", port: 1521 };
+    const oracle = { ...validConnection, type: "db2", port: 1521 };
     const merge = "MERGE INTO t USING s ON (t.id = s.id) WHEN MATCHED THEN UPDATE SET a = 1";
 
     test("required answers 428 for an Oracle MERGE sent without the field, and runs nothing", async () => {

@@ -30,7 +30,6 @@ const jsonCaps = capsOf({
   containerLevels: [{ id: "schema", label: "Database", labelPlural: "Databases" }],
 });
 const postgresCaps = capsOf({ defaultPort: 5432 });
-const oracleCaps = capsOf({ defaultPort: 1521 });
 
 // The insecure-context harness, as in tests/components/copy-button.test.tsx: an absent
 // `navigator.clipboard` is what plain HTTP off loopback actually hands the page, and an
@@ -187,28 +186,6 @@ describe("TestDataGenerator", () => {
       />,
     );
     expect(container.textContent ?? "").toContain('"order date"');
-  });
-
-  test("quotes by the connection's type, never the port its declaration names", () => {
-    const awkward: DetailedObject = {
-      ...schema,
-      columns: [{ name: "order date", type: "VARCHAR(50)", nullable: false, isPrimary: false }],
-    };
-    const { container } = render(
-      <TestDataGenerator
-        isOpen
-        onClose={mock(() => {})}
-        tablePath={["shop", "Order Items"]}
-        tableSchema={awkward}
-        databaseType="oracle"
-        capabilities={capsOf({ defaultPort: 5432 })}
-        onExecuteQuery={mock(() => {})}
-      />,
-    );
-    // Oracle folds a bare name to upper case, so its quoting keeps the lower-case schema quoted, which PostgreSQL's
-    // port would leave bare.
-    const text = container.textContent ?? "";
-    expect(text).toContain('INSERT INTO "shop"."Order Items" ("order date")');
   });
 
   test("capabilities without a databaseType draw the refusal by name, whatever port or quoting they declare", () => {
@@ -1321,67 +1298,15 @@ describe("TestDataGenerator foreign keys and unique columns (#1400)", () => {
   });
 });
 
-describe("TestDataGenerator Oracle literals (#1400)", () => {
+// Oracle's literals (#1400): a NUMBER column written unquoted and a DATE or TIMESTAMP through TO_DATE or TO_TIMESTAMP
+// left with Oracle's move into its provider package, whose SQL writing states no temporal literal; no engine Studio
+// bundles states one, so every dialect writes a date as quoted text.
+describe("TestDataGenerator temporal literals", () => {
   afterEach(() => {
     cleanup();
   });
 
-  /**
-   * `APP.EMP` as the Oracle provider reports it: `type` is the declaration and `baseType` is
-   * `DATA_TYPE` where the two differ, so `NUMBER(10,2)` and `NUMBER(5)` both reach the generator
-   * as `NUMBER` and the scale is not in view. `DATE` and `TIMESTAMP(6)` carry no `baseType`.
-   */
-  const emp: DetailedObject = {
-    name: "EMP",
-    kind: "table",
-    path: ["APP", "EMP"],
-    indexes: [],
-    columns: [
-      { name: "NAME", type: "VARCHAR2(100 BYTE)", baseType: "VARCHAR2", nullable: false, isPrimary: false },
-      { name: "SALARY", type: "NUMBER(10,2)", baseType: "NUMBER", nullable: true, isPrimary: false },
-      { name: "QTY", type: "NUMBER(5)", baseType: "NUMBER", nullable: true, isPrimary: false },
-      { name: "RATIO", type: "NUMBER", nullable: true, isPrimary: false },
-      { name: "HIRED", type: "DATE", nullable: true, isPrimary: false },
-      { name: "UPDATED", type: "TIMESTAMP(6)", nullable: true, isPrimary: false },
-    ],
-  };
-
-  test("a NUMBER column is generated as a number and written unquoted", () => {
-    const { container } = render(
-      <TestDataGenerator
-        isOpen
-        onClose={mock(() => {})}
-        tablePath={emp.path}
-        tableSchema={emp}
-        databaseType="oracle"
-        capabilities={oracleCaps}
-        onExecuteQuery={mock(() => {})}
-      />,
-    );
-    const text = container.textContent || "";
-    expect(text).toContain("QTY: integer");
-    expect(text).toContain("RATIO: integer");
-    expect(text).toContain("SALARY: price");
-    cleanup();
-    const statement = executed(emp, oracleCaps, "oracle");
-    // NAME quoted, then SALARY, QTY and RATIO as bare numbers: before #1400 SALARY was
-    // `'88.24'` and QTY and RATIO were `'Sample text'`, which is ORA-01722 on a NUMBER.
-    const rows = statement.split("\n").filter((line) => line.startsWith("  ("));
-    expect(rows).toHaveLength(10);
-    for (const row of rows) expect(row).toMatch(/^ {2}\('[^']+', \d+\.\d{2}, \d+, \d+, TO_DATE\(/);
-  });
-
-  test("a DATE value is written through TO_DATE and a TIMESTAMP through TO_TIMESTAMP", () => {
-    const statement = executed(emp, oracleCaps, "oracle");
-    expect(statement.match(/TO_DATE\('\d{4}-\d{2}-\d{2}', 'YYYY-MM-DD'\)/g)).toHaveLength(10);
-    expect(
-      statement.match(/TO_TIMESTAMP\('\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}', 'YYYY-MM-DD HH24:MI:SS'\)/g),
-    ).toHaveLength(10);
-    // No date reaches the statement as the quoted text Oracle refuses (ORA-01861).
-    expect(statement).not.toMatch(/, '\d{4}-\d{2}-\d{2}/);
-  });
-
-  test("every other dialect keeps writing a date and a timestamp as quoted text", () => {
+  test("every dialect writes a date and a timestamp as quoted text", () => {
     const events: DetailedObject = {
       name: "events",
       kind: "table",

@@ -40,7 +40,8 @@
           "port",
           "user",
           "password",
-          "database"
+          "database",
+          "connectionString"
         ],
         "declaredFields": [],
         "defaults": {

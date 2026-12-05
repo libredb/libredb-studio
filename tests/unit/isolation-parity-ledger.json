@@ -56,7 +56,10 @@
     "billedComputeHold": "The hold that reads nothing of a connection past its declaration until the person uses it and sends it no background health check, so Studio resumes no billed compute by itself, and the monitoring auto-refresh's billing note; legacy: the provider's getCapabilities resumesBilledCompute, answered by POST /api/db/provider-meta and read by src/hooks/use-connection-manager.ts, src/hooks/use-connection-pulse.ts, src/components/Studio.tsx, src/components/monitoring/MonitoringDashboard.tsx and the fleet health route.",
     "fixStatement": "The statement Test Connection shows to copy beside a refusal that one statement fixes, such as an administrator's statement registering a key; legacy: the fixStatement of the provider's AuthenticationError, answered by the AuthenticationError arm of src/lib/api/error-body.ts and drawn by src/components/ConnectionModal.tsx.",
     "exportCreateTableKey": "The key clause and its note a SQL INSERT export's CREATE TABLE writes where the engine's CREATE TABLE needs a key a result cannot supply; legacy: the engine's createTableKey clause, a row of SQL_WRITING_FUNCTIONS.createTableKeyClauses in src/lib/db/sql-writing/index.ts.",
-    "mariadbObjectKinds": "The object tree folders Studio draws for a MySQL connection whose server is MariaDB; legacy: objectKindsFor in src/lib/db/providers/sql/mysql.ts, answered by the provider's getCapabilities objectKinds for the flavour it measured at connect."
+    "mariadbObjectKinds": "The object tree folders Studio draws for a MySQL connection whose server is MariaDB; legacy: objectKindsFor in src/lib/db/providers/sql/mysql.ts, answered by the provider's getCapabilities objectKinds for the flavour it measured at connect.",
+    "thickMode": "Which Oracle servers, verifiers, wallets and network options a connection can reach through node-oracledb's Thick mode, loaded from an Oracle Instant Client the operator installs; legacy: the provider's constructor reading ORACLE_CLIENT_LIB_DIR.",
+    "inlineEditTypedBind": "The bound statement an inline cell edit sends for a column whose engine reads a bare bound text only through its session's format; legacy: the engine's bound edit writer, a row of the bound edits in src/lib/db/sql-writing/index.ts.",
+    "testDataTemporalLiterals": "The literal Generate Test Data writes for a date or timestamp column; legacy: the engine's temporal literal writer, a row of the temporal literals in src/lib/db/sql-writing/index.ts, read by TestDataGenerator."
   },
   "gaps": [
     {
@@ -1327,6 +1330,90 @@
       "foundIn": null,
       "legacy": "The Cypher completion provider in src/lib/db/providers/graph/neo4j/editor-completions.ts@99045ca7a offered, after the first word of a SHOW form, the rest of each allowed form the words typed begin, and read the innermost open bracket, so it offered the keywords at a colon inside a map's braces and the labels at a bar inside a parenthesis that a closed list or pattern bracket comes before.",
       "now": "Cypher's completions are stated as data and offered by Studio: after a SHOW form's first word the keywords are offered, not the rest of the form (37 cursors of the ported corpus), a colon inside a map's braces offers the labels (7 cursors) and such a bar offers the keywords (8 cursors), since the tokenizer's main states follow the last bracket opened within its twelve states and stack of two: the editor.",
+      "closingItem": "m18a-parity-sweep (#3146)",
+      "state": "open",
+      "closedBy": null,
+      "heldBy": null
+    },
+    {
+      "id": "oracle/thickMode",
+      "engine": "oracle",
+      "surface": "thickMode",
+      "kind": "switch",
+      "openedBy": "#3174",
+      "foundIn": null,
+      "legacy": "OracleProvider's constructor in src/lib/db/providers/sql/oracle/index.ts@06446c4c0 called oracledb.initOracleClient with ORACLE_CLIENT_LIB_DIR when the variable named an Oracle Instant Client directory, so a connection reached an Oracle server older than 12.1, an account whose password verifier is 10G-only, native network encryption and an sso-only wallet, and every Thin-mode refusal named Thick mode as its remedy (ORACLE_THICK_MODE_REMEDY in src/lib/db/providers/sql/oracle-driver-errors.ts@06446c4c0).",
+      "now": "Studio connects to Oracle in node-oracledb's Thin mode only: ORACLE_CLIENT_LIB_DIR is read by nothing, the package's build leaves the Thick-mode load out, and each of those connections is refused with its Thin-mode cause: Test Connection and Connect. A provider package ships no native addon, since admission refuses a .node file.",
+      "closingItem": "m18a-parity-sweep (#3146)",
+      "state": "open",
+      "closedBy": null,
+      "heldBy": null
+    },
+    {
+      "id": "oracle/inlineEditTypedBind",
+      "engine": "oracle",
+      "surface": "inlineEditTypedBind",
+      "kind": "switch",
+      "openedBy": "#3174",
+      "foundIn": null,
+      "legacy": "ORACLE_BOUND_EDIT in src/lib/db/providers/sql/oracle-sql-writing.ts@06446c4c0 wrapped an inline edit of a DATE, TIMESTAMP or TIMESTAMP WITH [LOCAL] TIME ZONE cell around its bind, TO_DATE(:1, 'YYYY-MM-DD HH24:MI:SS'), TO_TIMESTAMP(:1, ...) or FROM_TZ(TO_TIMESTAMP(:1, ...), 'UTC'), so the session's NLS formats read nothing.",
+      "now": "The edit binds the text bare, which Oracle reads through the session's NLS_DATE_FORMAT or NLS_TIMESTAMP_FORMAT and refuses with ORA-01861 or ORA-01843 (measured 2026-10-18 on Oracle 23.26.3, the legacy writer's docblock): inline row editing. A package cannot name a bound edit function of its own (inlineEdit.boundEdit null).",
+      "closingItem": "m18a-parity-sweep (#3146)",
+      "state": "open",
+      "closedBy": null,
+      "heldBy": null
+    },
+    {
+      "id": "oracle/exportTypedLiterals",
+      "engine": "oracle",
+      "surface": "exportTypedLiterals",
+      "kind": "switch",
+      "openedBy": "#3174",
+      "foundIn": null,
+      "legacy": "ORACLE_COLUMN_WRITERS in src/lib/db/providers/sql/oracle-sql-writing.ts@06446c4c0, the export's column writers, wrote a DATE cell through TO_DATE, a TIMESTAMP cell through TO_TIMESTAMP and a TIMESTAMP WITH TIME ZONE cell through FROM_TZ(TO_TIMESTAMP(...), 'UTC'), each with the mask its text's form takes, BC dates included.",
+      "now": "The INSERT export writes each such cell as quoted text, which Oracle reads through the session's NLS formats and refuses with ORA-01861 (measured for all four date types on Oracle 23.26.3, #1400): the SQL INSERT export. A package cannot name a column writer of its own (export.columnWriters null).",
+      "closingItem": "m18a-parity-sweep (#3146)",
+      "state": "open",
+      "closedBy": null,
+      "heldBy": null
+    },
+    {
+      "id": "oracle/testDataTemporalLiterals",
+      "engine": "oracle",
+      "surface": "testDataTemporalLiterals",
+      "kind": "switch",
+      "openedBy": "#3174",
+      "foundIn": null,
+      "legacy": "ORACLE_TEMPORAL_LITERAL in src/lib/db/providers/sql/oracle-sql-writing.ts@06446c4c0 wrote Generate Test Data's date as TO_DATE('2026-09-01', 'YYYY-MM-DD') and its timestamp as TO_TIMESTAMP('2026-09-01 10:30:00', 'YYYY-MM-DD HH24:MI:SS').",
+      "now": "Generate Test Data writes each as quoted ISO text, which Oracle reads through the session's NLS_DATE_FORMAT and refuses with ORA-01861: the Generate Test Data dialog. A package cannot name a temporal literal writer of its own (temporalLiteral null).",
+      "closingItem": "m18a-parity-sweep (#3146)",
+      "state": "open",
+      "closedBy": null,
+      "heldBy": null
+    },
+    {
+      "id": "oracle/migrationDdl",
+      "engine": "oracle",
+      "surface": "migrationDdl",
+      "kind": "switch",
+      "openedBy": "#3174",
+      "foundIn": null,
+      "legacy": "ORACLE_ADD_COLUMN, ORACLE_MODIFY_COLUMN and ORACLE_COLUMN_DEF in src/lib/db/providers/sql/oracle-migration-ddl.ts@06446c4c0 wrote ALTER TABLE <table> ADD (<definition>);, ALTER TABLE <table> MODIFY (<column> <type> [DEFAULT ...] [NOT NULL]); with the nullability only when it changes (#1240), and a column definition with DEFAULT before NOT NULL and a VARCHAR2(255) fallback type.",
+      "now": "Adding and changing a column are each declined in one comment line, -- Oracle: Cannot add this column here. ... and -- Oracle: Cannot generate this column change. ..., with the reason the manifest states, and a new table's column definition is the shared one, NOT NULL before DEFAULT with a TEXT fallback, which Oracle's column grammar refuses: the schema diff's migration view. Dropping an index, a foreign key or a table is unchanged, through the shared vocabulary's bare forms.",
+      "closingItem": "m18a-parity-sweep (#3146)",
+      "state": "open",
+      "closedBy": null,
+      "heldBy": null
+    },
+    {
+      "id": "oracle/mcpReadQuery",
+      "engine": "oracle",
+      "surface": "mcpReadQuery",
+      "kind": "switch",
+      "openedBy": "#3174",
+      "foundIn": null,
+      "legacy": "run_read_query served Oracle: mcpStatementEngines(\"sql\") listed oracle, from its row of the read query forms (a SELECT, ORDER BY ... OFFSET m ROWS FETCH NEXT n ROWS ONLY pages, FETCH FIRST n ROWS ONLY as the added row limit) in src/lib/sql/read-query-forms.ts@06446c4c0 and the legacy provider's execution profiles.",
+      "now": "run_read_query does not serve Oracle, and its tool description no longer names it: MCP clients. Studio writes only LIMIT n OFFSET m pages for a package engine, and Oracle has no LIMIT (ORA-03047); agent mode's read-only statements are unchanged.",
       "closingItem": "m18a-parity-sweep (#3146)",
       "state": "open",
       "closedBy": null,
@@ -7660,6 +7747,123 @@
       "legacy": "Governance mode admitted no Neo4j row by default: neo4j was not among the engines of ALLOWED_ENGINES_DEFAULT (src/lib/governance/config.ts@99045ca7a), and an install naming it in GOVERNANCE_ALLOWED_ENGINES opened the legacy provider.",
       "now": "Governance mode admits no provider package engine, so an install naming neo4j in GOVERNANCE_ALLOWED_ENGINES skips a governed Neo4j row as PROVIDER_UNKNOWN: governance installs.",
       "why": "Governance admits only bundled engines until it opens to package engines (PP123), the owner's exception of 2026-11-30 that the earlier package engines' governance rows state, so Neo4j leaves governance mode as every engine served from its package did; no item of this milestone closes it, so it is recorded here and opens no gap."
+    },
+    {
+      "id": "oracle/generatorQuoting",
+      "engine": "oracle",
+      "surface": "generatorQuoting",
+      "openedBy": "#3174",
+      "legacy": "ORACLE_GENERATOR_QUOTE and ORACLE_GENERATOR_SELECT_LIST in src/lib/db/providers/sql/oracle-generators.ts@06446c4c0 left a plain upper-case name bare (SHOP.ORDERS, ID, A$B) and double-quoted the rest, and wrote Generate Query's FETCH FIRST 100 ROWS ONLY after the WHERE.",
+      "now": "Studio's shared generator forms double-quote every name as it is stored (\"SHOP\".\"ORDERS\", \"ID\"), which Oracle reads as the same object, and Generate Query still writes FETCH FIRST 100 ROWS ONLY from the package's statement facts (sqlStatements.selectRowBound fetch-first): the tree click, Generate Query and Generate Count.",
+      "why": "A package cannot name a generator function of its own; it states its statement facts as data (identifierQuoting double-always)."
+    },
+    {
+      "id": "oracle/thinModeRemedy",
+      "engine": "oracle",
+      "surface": "thinModeRemedy",
+      "openedBy": "#3174",
+      "legacy": "Each Thin-mode refusal ended with Thick mode is the remedy: set ORACLE_CLIENT_LIB_DIR to an installed Oracle Instant Client directory ... (ORACLE_THICK_MODE_REMEDY in src/lib/db/providers/sql/oracle-driver-errors.ts@06446c4c0), and the sso-only wallet refusal offered Thick mode beside the PEM conversion.",
+      "now": "Each Thin-mode refusal keeps its cause and ends with This Studio connects to Oracle in node-oracledb's Thin mode only.; the sso-only wallet refusal keeps its PEM conversion advice, the one remedy left: Test Connection and Connect.",
+      "why": "Thick mode is not shipped (the gap oracle/thickMode), so a sentence naming it as a remedy would send the operator to a setting nothing reads."
+    },
+    {
+      "id": "oracle/logLines",
+      "engine": "oracle",
+      "surface": "logLines",
+      "openedBy": "#3174",
+      "legacy": "The provider wrote five lines to Studio's log (src/lib/db/providers/sql/oracle/index.ts@06446c4c0): a failed cancel, the three warnings of an expired transaction (the timeout, a failed auto-rollback, a failed release) and a failed close of an ended transaction's connection.",
+      "now": "None of these lines is written; a failure the caller waits on still reaches it as the call's error, and a rollback that fails while a session ends raises its mapped error: operators reading Studio's log.",
+      "why": "A package writes no line to Studio's log."
+    },
+    {
+      "id": "oracle/transactionTimeout",
+      "engine": "oracle",
+      "surface": "transactionTimeout",
+      "openedBy": "#3174",
+      "legacy": "Under governance the owned provider rolled an open transaction back five minutes after BEGIN (TX_TIMEOUT_MS in src/lib/db/providers/sql/oracle/index.ts@06446c4c0).",
+      "now": "The package session arms no timer at BEGIN: an open transaction is rolled back when the session closes, as the factory ends a cached session, and the transaction route's own lease still ends it for anyone else: POST /api/db/transaction.",
+      "why": "A package session keeps no owner and no timer of its own; ending the session's scope is Studio's."
+    },
+    {
+      "id": "oracle/governance",
+      "engine": "oracle",
+      "surface": "governance",
+      "openedBy": "#3174",
+      "legacy": "Governance mode admitted an Oracle connection row by default: oracle was one of the engines of ALLOWED_ENGINES_DEFAULT (src/lib/governance/config.ts@06446c4c0), and a governed Oracle row opened the legacy provider.",
+      "now": "Governance mode admits no provider package engine: a governed Oracle row is skipped as PROVIDER_UNKNOWN, ALLOWED_ENGINES_DEFAULT names postgres and mysql, and a deployment whose GOVERNANCE_ALLOWED_ENGINES names oracle does not start: governance installs.",
+      "why": "Governance admits only bundled engines until it opens to package engines (PP123), the rule the earlier package engines' governance rows state."
+    },
+    {
+      "id": "oracle/vscodeChannel",
+      "engine": "oracle",
+      "surface": "vscodeChannel",
+      "openedBy": "#3174",
+      "legacy": "The VS Code extension held Oracle back (HELD_BACK in vscode-extension/src/backend/channel.ts@06446c4c0: oracledb was a child external and the VSIX is packed without dependencies), so it offered no Oracle connection and refused an Oracle one by name.",
+      "now": "The VSIX ships the provider package under dist/providers, which bundles node-oracledb's Thin mode, so the extension offers Oracle like every bundled package engine: the extension's Add Connection flow and Connections tree.",
+      "why": "The package carries its own driver, so nothing the VSIX leaves out holds Oracle back."
+    },
+    {
+      "id": "oracle/providerMetaCapabilities",
+      "engine": "oracle",
+      "surface": "providerMetaCapabilities",
+      "openedBy": "#3174",
+      "legacy": "OracleProvider.getCapabilities in src/lib/db/providers/sql/oracle/index.ts@06446c4c0: defaultPort 1521, supportsConnectionString true and supportsExternalQueryLimiting true, with no supportsQueryCancel member, answered by POST /api/db/provider-meta and the library's getCapabilities().",
+      "now": "defaultPort null, supportsConnectionString false and supportsExternalQueryLimiting false from recordCapabilities in src/lib/db/client-capabilities.ts, supportsQueryCancel true from the package's calls, and selectRowBound fetch-first and identifierQuoting double-always from its statement facts; POST /api/db/provider-meta also answers engine, objectModel and runControls.",
+      "why": "The connection dialog fills the port from the catalog, not from provider-meta, and no Studio code reads supportsConnectionString or supportsExternalQueryLimiting, the rule the SQL Server and ClickHouse rows state."
+    },
+    {
+      "id": "oracle/explainAnalyzeConfirmation",
+      "engine": "oracle",
+      "surface": "explainAnalyzeConfirmation",
+      "openedBy": "#3174",
+      "legacy": "The confirmation gate read Oracle's grammar's explain claim as declared (explainReading in src/lib/provider-host/legacy-adapter/records.ts@06446c4c0).",
+      "now": "The gate reads a provider package's statements under both explain readings and asks where either asks (explainReading either): the confirmation dialog and 428 CONFIRMATION_REQUIRED.",
+      "why": "The rule the SQL Server, libSQL, SQLite and ClickHouse rows state."
+    },
+    {
+      "id": "oracle/enginesCatalog",
+      "engine": "oracle",
+      "surface": "enginesCatalog",
+      "openedBy": "#3174",
+      "legacy": "Oracle's row of GET /api/engines from src/lib/db/engine-declarations/oracle.json@06446c4c0, its object model, labels, SQL writing forms, presentation and migration DDL read from the legacy provider and Studio's tables, its paste form naming the legacy pasteReader.",
+      "now": "The row carries the same values from the package's manifest but the gaps and answer changes of this engine's other rows, with the declared URL paste form (oracle://, port 1521, no TLS parameter; the three probed pastes fill the same fields) and the presentation (hue-red and Oracle's icon) as manifest data.",
+      "why": "The package states them as manifest data."
+    },
+    {
+      "id": "oracle/engineListOrder",
+      "engine": "oracle",
+      "surface": "engineListOrder",
+      "openedBy": "#3174",
+      "legacy": "Oracle was listed in the bundled catalog's order, after MySQL and before PostgreSQL, from src/lib/db/engine-declarations/oracle.json@06446c4c0 among the bundled declarations: GET /api/engines and the posture's executing engines (agentExecutionEngineNames in src/lib/agent/posture.ts@06446c4c0).",
+      "now": "Oracle is listed among the provider package engines in admission order, after every bundled engine: after OPC UA and before Oxia in GET /api/engines and in the posture's executing engines (measured): the connection dialog's engine list and agent mode's posture.",
+      "why": "The served catalog lists the bundled engines first and the provider package engines after them, in admission order (distribution/bundled-providers.json)."
+    },
+    {
+      "id": "oracle/mcpProvenance",
+      "engine": "oracle",
+      "surface": "mcpProvenance",
+      "openedBy": "#3174",
+      "legacy": "MCP's untrusted-data notice named the Oracle provider, bundled with Studio, through engineAuthor in src/lib/db/operations/provider-text.ts@06446c4c0 for the legacy provider.",
+      "now": "The notice names the Oracle provider, from the provider package @libredb/provider-oracle and its version: inspect_schema on Oracle.",
+      "why": "The answer comes from the package."
+    },
+    {
+      "id": "oracle/hostTypedOptions",
+      "engine": "oracle",
+      "surface": "hostTypedOptions",
+      "openedBy": "#3174",
+      "legacy": "A TLS panel that named no mode, as a seed connection's ssl may, was read as verify-full, so the server's certificate was checked against the host (src/lib/db/providers/sql/oracle/index.ts@06446c4c0).",
+      "now": "Studio's host refuses a TLS panel whose mode the manifest does not declare before the package is called, so a panel with no mode is refused, not sent, in Studio's own sentence.",
+      "why": "The open context hands a package a copy of the TLS panel only in a mode its declaration lists (tlsOf in src/lib/provider-host/open-context.ts), so the package states no default of its own."
+    },
+    {
+      "id": "oracle/checkoutOutcome",
+      "engine": "oracle",
+      "surface": "checkoutOutcome",
+      "openedBy": "#3174",
+      "legacy": "A pool checkout that failed answered its error with outcome not-sent, through checkoutPhase in src/lib/db/errors.ts@06446c4c0, and a checkout that timed out answered No connection of the pool came free or opened within ..., so the statement was not sent ... as a ConnectionError with that outcome.",
+      "now": "The same errors and sentence, with outcome unknown on the error body: the editor, the agent's reads and MCP.",
+      "why": "The SDK lets a package mark an error not-sent only for a refusal before send and a lost transaction, so the package's checkout answers the kind alone."
     },
     {
       "id": "mysql/governance",

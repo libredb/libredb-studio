@@ -24,25 +24,6 @@ export const PostgreSQLIcon: React.FC<IconProps> = ({ className, ...props }) => 
   </svg>
 );
 
-/** Oracle arch/pillar logo (simplified) */
-export const OracleIcon: React.FC<IconProps> = ({ className, ...props }) => (
-  <svg
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="1.5"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    className={className}
-    {...props}
-  >
-    <ellipse cx="12" cy="12" rx="9" ry="5" />
-    <path d="M12 7v10" />
-    <path d="M7.5 9v6" />
-    <path d="M16.5 9v6" />
-  </svg>
-);
-
 /** LibreDB database cylinder with L marker */
 export const LibreDBIcon: React.FC<IconProps> = ({ className, ...props }) => (
   <svg

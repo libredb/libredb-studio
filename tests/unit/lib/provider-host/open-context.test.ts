@@ -3,8 +3,8 @@
  * docs/providers/CONTRACT.md, clause C-109): only the fields the declaration admits, core's own decisions, the
  * deadline the caller derived from the engine's connect budget, and the package's declared environment.
  *
- * Engines are composed in memory from the SDK's minimal manifest (tests/helpers/package-catalog.ts); every secret is
- * generated at run time. The trust material setting is kept per process, so the case that reads it runs the engine
+ * Engines are composed in memory from the SDK's minimal manifest (tests/helpers/package-catalog.ts), except in the
+ * connection string census, which composes each shipped package's own manifest; every secret is generated at run time. The trust material setting is kept per process, so the case that reads it runs the engine
  * that does not read it first.
  *
  * An engine with no register row reads the local file claim at its restrictive value (clause M-53), so the `database`
@@ -15,12 +15,13 @@
  */
 import { afterAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import type { LookupAddress } from "node:dns";
 import type { LookupFunction } from "node:net";
 import { parseGrantRegister } from "@libredb/grant-register";
 import { DEFAULT_CONNECT_BUDGET_MS, type SocketEgress, UndeclaredEnvironmentError } from "@libredb/provider-sdk/calls";
+import type { ProviderManifest } from "@libredb/provider-sdk/manifest";
 import { READ_ROOTS_REQUIRED_SENTENCE } from "@/lib/db/compatibility";
 import { egressDecision } from "@/lib/db/egress-decision";
 import { DatabaseConfigError, StudioProfileRefusal } from "@/lib/db/errors";
@@ -50,9 +51,11 @@ import {
   withStateDirectory,
 } from "../../../helpers/package-catalog";
 import { takeReservedScratch } from "../../../helpers/reserved-file-paths";
+import { shippedEngines } from "../../../helpers/shipped-engines";
 import { withStudioVersion } from "../../../helpers/studio-version";
 
 const scratch = takeReservedScratch("libredb-open-context-");
+const REPOSITORY_ROOT = path.resolve(import.meta.dir, "..", "..", "..", "..");
 
 /** The engine of `id` composed from the minimal manifest changed by `edit`, as the server catalog holds it. */
 function engineOf(id: string, edit: (engine: EditableEngine) => void = () => undefined): EngineRecord {
@@ -920,5 +923,39 @@ describe("the read roots a package's open is handed", () => {
     }
     // The editor's session never reads them, so it is not refused on their account.
     expect(Object.hasOwn(contextOf(plain, { agentReadRoots: null }, {}), "agentReadRoots")).toBe(false);
+  });
+});
+
+describe("the connection string a shipped package's open is handed", () => {
+  test("every shipped package engine that accepts a connection string and opens no local file is handed the connection's string", () => {
+    // A package is handed only the fields its declaration names, so a declaration that accepts a connection string and
+    // leaves it out of its fields would have its provider dial what the other fields name instead, without a word. An
+    // engine that opens a local file reads its string as `admittedFile` (the describe above), not as a field.
+    const accepting = shippedEngines().filter(
+      ({ layout, declaration, grants }) =>
+        layout === "package" && declaration.connection.connectionString.accepted && !grants.opensLocalFile,
+    );
+    const unhanded = accepting.flatMap(({ id, packageDirectory }) => {
+      const manifest = JSON.parse(
+        readFileSync(path.join(REPOSITORY_ROOT, packageDirectory as string, "libredb-provider.json"), "utf8"),
+      ) as ProviderManifest;
+      const admitted = admittedFor(`acme-shipped-${id}`, manifest);
+      const engine = composeServerCatalog([admitted], [], STUDIO_GRANT_REGISTER.withPackageRows([])).engines.get(
+        id,
+      ) as EngineRecord;
+      const connectionString = randomUUID();
+      const ctx = packageOpenContext({
+        connection: connectionOf(engine, { host: "db.local", database: "app", connectionString }),
+        engine,
+        execution: {},
+        deadline: Date.now() + 1000,
+        signal,
+      });
+      return ctx.connection.connectionString === connectionString ? [] : [id];
+    });
+
+    expect(unhanded).toEqual([]);
+    // Vacuity: more than one shipped package engine accepts a connection string.
+    expect(accepting.length).toBeGreaterThan(1);
   });
 });

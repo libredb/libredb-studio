@@ -13,12 +13,6 @@ export const BUNDLED_CONNECTION_STRINGS: Readonly<Record<BundledEngineId, Connec
   }),
   duckdb: Object.freeze({ scheme: null, urlTls: null, paste: null, seedCheck: null }),
   libredb: Object.freeze({ scheme: null, urlTls: null, paste: null, seedCheck: null }),
-  oracle: Object.freeze({
-    scheme: "oracle",
-    urlTls: null,
-    paste: Object.freeze({ reader: "pasteReader", catchAll: false, formats: Object.freeze(["oracle://"] as const) }),
-    seedCheck: null,
-  }),
   postgres: Object.freeze({
     scheme: "postgres",
     urlTls: "urlTls",

@@ -12,7 +12,6 @@ export const BUNDLED_CONNECTION_FIELDS = Object.freeze({
   db2: Object.freeze(["host", "port", "user", "password", "database", "allowInsecureAuth"] as const),
   duckdb: Object.freeze(["database"] as const),
   libredb: Object.freeze(["database"] as const),
-  oracle: Object.freeze(["host", "port", "user", "password", "database", "serviceName"] as const),
   postgres: Object.freeze(["host", "port", "user", "password", "database"] as const),
 }) satisfies Readonly<Record<BundledEngineId, readonly DialogFieldName[]>>;
 
@@ -21,7 +20,6 @@ export const BUNDLED_DECLARED_FIELDS: Readonly<Record<BundledEngineId, DeclaredF
   db2: Object.freeze([] as const),
   duckdb: Object.freeze([] as const),
   libredb: Object.freeze([] as const),
-  oracle: Object.freeze([] as const),
   postgres: Object.freeze([] as const),
 });
 
@@ -30,7 +28,6 @@ export const BUNDLED_SEED_ONLY: Readonly<Record<BundledEngineId, SeedOnlyFields 
   db2: null,
   duckdb: null,
   libredb: null,
-  oracle: null,
   postgres: null,
 });
 
@@ -39,7 +36,6 @@ export const BUNDLED_REFUSED_FIELDS: Readonly<Record<BundledEngineId, RefusedFie
   db2: Object.freeze({}),
   duckdb: Object.freeze({}),
   libredb: Object.freeze({}),
-  oracle: Object.freeze({}),
   postgres: Object.freeze({}),
 });
 

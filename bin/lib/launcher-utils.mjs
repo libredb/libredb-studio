@@ -55,7 +55,6 @@ export function mcpUrlFor(hostname, port) {
  *   SAMPLE_PATH_VARIABLE_FORM rather than listed here
  * - VAULT_K8S_TOKEN_PATH: src/lib/seed/vault-client.ts
  * - WORKFLOW_LOCAL_DATA_DIR, AGENT_MODEL_TUNING_PATH: src/lib/agent/config.ts
- * - ORACLE_CLIENT_LIB_DIR: src/lib/db/providers/sql/oracle/index.ts (Thick mode libDir)
  * - NODE_EXTRA_CA_CERTS: read by Node itself when server.js starts, and by src/lib/db/trust-material.ts, which the boot
  *   check src/lib/config/ca-bundle-preflight.ts runs and which keeps its CA certificates for Db2 (docs/OIDC.md)
  * - GOOGLE_APPLICATION_CREDENTIALS: src/lib/db/auth/google/credentials.ts, read only on a provider's
@@ -79,7 +78,6 @@ export const PATH_VARIABLES = Object.freeze([
   "VAULT_K8S_TOKEN_PATH",
   "WORKFLOW_LOCAL_DATA_DIR",
   "AGENT_MODEL_TUNING_PATH",
-  "ORACLE_CLIENT_LIB_DIR",
   "NODE_EXTRA_CA_CERTS",
   "GOOGLE_APPLICATION_CREDENTIALS",
   "GOVERNANCE_PRIVATE_KEYS_FILE",

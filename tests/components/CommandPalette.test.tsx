@@ -72,7 +72,7 @@ import { renderWithEngineCatalog as render } from "../helpers/engine-catalog";
 import { CommandPalette } from "@/components/CommandPalette";
 import { storage } from "@/lib/storage";
 import { getDBConfig } from "@/lib/db-ui-config";
-import { mockPostgresConnection, mockMySQLConnection, mockOracleConnection } from "../fixtures/connections";
+import { mockPostgresConnection, mockMySQLConnection } from "../fixtures/connections";
 import { mockSchema } from "../fixtures/schemas";
 import type { DetailedObject } from "@/lib/db/detailed-object";
 import type { ProviderCapabilities } from "@/lib/db/types";
@@ -577,7 +577,7 @@ describe("CommandPalette", () => {
       connections: [
         mockPostgresConnection,
         { ...mockPostgresConnection, id: "test-duckdb-1", name: "Test DuckDB", type: "duckdb" },
-        mockOracleConnection,
+        { ...mockPostgresConnection, id: "test-db2-1", name: "Test Db2", type: "db2", port: 50000 },
       ],
     });
     const { getByTestId } = render(<CommandPalette {...props} />);

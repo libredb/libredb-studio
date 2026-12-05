@@ -518,7 +518,7 @@ export const NO_TRANSACTION_OPENED =
   "This server accepted BEGIN but did not open a transaction, so nothing run in it could be rolled back. Transactions and SANDBOX are not available on this connection.";
 
 /**
- * What every legacy transaction provider (postgres, oracle) raises for a statement, COMMIT or ROLLBACK sent
+ * What every legacy transaction provider (postgres) raises for a statement, COMMIT or ROLLBACK sent
  * while it holds no transaction, and what `POST /api/db/transaction` raises under governance for a caller who owns no
  * transaction there (docs/GOVERNANCE.md#query-events). Raised as a `QueryError`, so the route answers 400 QUERY_ERROR
  * with this sentence, and the editor's `transactionGone()` reads exactly this sentence as "the transaction is gone" and

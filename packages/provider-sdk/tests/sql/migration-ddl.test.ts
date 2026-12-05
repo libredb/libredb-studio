@@ -76,13 +76,13 @@ describe("the vocabulary of Studio's shared migration DDL functions", () => {
       createTableRefusal: [],
       columnDef: ["columnDefStandard"],
       createIndex: ["createIndexStandard"],
-      dropIndex: ["dropIndexStandard"],
+      dropIndex: ["dropIndexStandard", "dropIndexBare"],
       addForeignKey: ["addForeignKeyStandard"],
-      dropForeignKey: ["dropForeignKeyStandard"],
+      dropForeignKey: ["dropForeignKeyStandard", "dropForeignKeyBare"],
       addColumn: ["addColumnStandard"],
       dropColumn: ["dropColumnStandard"],
       modifyColumn: ["modifyColumnStandard"],
-      dropTable: ["dropTableStandard"],
+      dropTable: ["dropTableStandard", "dropTableBare"],
     });
     // No inherited member of a list or of the record is a name.
     expect(lists.some((names) => names.includes("toString"))).toBe(false);

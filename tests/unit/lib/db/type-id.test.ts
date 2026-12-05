@@ -186,7 +186,7 @@ describe("typeIdRow", () => {
 
   test("reads a type id's row of a partial table, and undefined where it has none", () => {
     expect(typeIdRow(PARTIAL, "postgres")).toBe("row of postgres");
-    expect(typeIdRow(PARTIAL, "oracle")).toBeUndefined();
+    expect(typeIdRow(PARTIAL, "db2")).toBeUndefined();
   });
 
   test("reads only a table's own rows, so a row a partial table inherits answers undefined", () => {
@@ -196,10 +196,10 @@ describe("typeIdRow", () => {
     );
     const partial: Partial<Record<DatabaseType, string>> = Object.create(inherited);
     partial.postgres = "row of postgres";
-    expect(inherited.oracle).toBe("inherited row of oracle");
+    expect(inherited.db2).toBe("inherited row of db2");
     for (const id of SHIPPED_DATABASE_TYPES) expect(typeIdRow(inherited, id)).toBeUndefined();
     expect(typeIdRow(partial, "postgres")).toBe("row of postgres");
-    expect(typeIdRow(partial, "oracle")).toBeUndefined();
+    expect(typeIdRow(partial, "db2")).toBeUndefined();
   });
 
   test.each(OUTSIDE_THE_UNION)("refuses %s by name before it reads the table", (_label, value) => {

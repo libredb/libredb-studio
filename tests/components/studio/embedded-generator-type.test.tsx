@@ -92,15 +92,7 @@ async function clickOrderItems(type: DatabaseType, defaultPort: number | null): 
  * so it tells the two rows apart here.
  */
 describe("the embedded workspace writes the SQL forms of the connection's type", () => {
-  test.each([5432, null])("an Oracle connection whose host declares %p runs Oracle's quoting", async (port) => {
-    expect(await clickOrderItems("oracle", port)).toEqual(['SELECT * FROM "app"."Order Items";']);
-  });
-
   test.each([3306, 1433])("a PostgreSQL connection whose host declares %p runs PostgreSQL's", async (port) => {
     expect(await clickOrderItems("postgres", port)).toEqual(['SELECT * FROM app."Order Items";']);
-  });
-
-  test("a declaration on the engine's own port runs as before", async () => {
-    expect(await clickOrderItems("oracle", 1521)).toEqual(['SELECT * FROM "app"."Order Items";']);
   });
 });

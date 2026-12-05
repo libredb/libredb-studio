@@ -9,21 +9,11 @@
 # 0 and 2.
 #
 # WHAT THIS VARIANT GIVES UP, stated here rather than discovered at runtime:
-# Oracle **Thick** mode, and only that. Thick needs Oracle Instant Client, which
-# has no musl build, so the path an operator can open on the Debian image is
-# unreachable here whatever this file ships. That left node-oracledb's five
-# platform addons (~3 MB) as binaries no process in this image could ever load -
-# the opposite of what a security-motivated variant is for - so the explicit
-# COPY of the package is gone.
-#
-# Thin mode is NOT given up, and that is measured rather than hoped for: the
-# driver is pure JavaScript in Thin mode, and Next's output file tracing pulls
-# that JavaScript (index.js, lib/, package.json - 1.3 MB, zero .node files) into
-# `.next/standalone`, which the runner unpacks. Verified in this image:
-# `oracledb.thin === true`, and an attempted `initOracleClient()` fails with the
-# driver's own NJS-045, whose text already tells the operator to use Thin mode.
-# So Oracle 12.1+ works on the -alpine tag; an 11.2 server needs the Debian tag.
-# See docs/providers/oracle.md 4.4.
+# nothing an engine reaches. The one thing it used to give up was Oracle Thick
+# mode, which needs Oracle Instant Client and that has no musl build. Studio now
+# connects to Oracle in Thin mode only, on every channel: the bundled
+# @libredb/provider-oracle package carries its driver's JavaScript and no native
+# addon, so this tag and the Debian one serve the same Oracle surface.
 #
 # Two files rather than one `ARG VARIANT`: Dependabot's docker ecosystem cannot
 # follow an ARG-interpolated FROM tag, so an interpolated base would silently
@@ -71,6 +61,7 @@ COPY packages/provider-mysql/package.json ./packages/provider-mysql/
 COPY packages/provider-neo4j/package.json ./packages/provider-neo4j/
 COPY packages/provider-netconf/package.json ./packages/provider-netconf/
 COPY packages/provider-opcua/package.json ./packages/provider-opcua/
+COPY packages/provider-oracle/package.json ./packages/provider-oracle/
 COPY packages/provider-oxia/package.json ./packages/provider-oxia/
 COPY packages/provider-prometheus/package.json ./packages/provider-prometheus/
 COPY packages/provider-qdrant/package.json ./packages/provider-qdrant/

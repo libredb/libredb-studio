@@ -374,7 +374,7 @@ const MOCK_CONNECTION_FIELDS: Record<string, string[]> = {
   // the only thing that can name a point on an engine that answers no discovery request.
   modbus: ["host", "port", "registerMap"],
   // The four engines with a field of their own that the dialog drew by type id until it read these lists.
-  oracle: ["host", "port", "user", "password", "database", "serviceName"],
+  oracle: ["host", "port", "user", "password", "database", "connectionString", "serviceName"],
   mssql: ["host", "port", "user", "password", "database", "instanceName"],
   cassandra: ["host", "port", "user", "password", "database", "localDataCenter"],
   mongodb: ["host", "port", "user", "password", "database", "connectionString", "authSource"],
@@ -2155,23 +2155,10 @@ describe("ConnectionModal", () => {
       },
     );
 
-    test.each([["oracle", "serviceName", "Service Name", "ORCL or XEPDB1"]] as const)(
-      "%s's Advanced field draws its declared label and hint",
-      (type, field, ownWord, placeholder) => {
-        mockFormOverrides = { type, showAdvanced: true };
-        mockDeclaredCopy = EVERY_FIELD_COPY;
-        const { container, queryByText, getByTestId } = render(
-          React.createElement(ConnectionModal, createDefaultProps()),
-        );
-
-        expect(queryByText(declaredLabel(field))).not.toBeNull();
-        expect(queryByText(ownWord)).toBeNull();
-        expect(getByTestId(`${field}-hint`).textContent).toBe(declaredHint(field));
-        expect(container.querySelector(`input[placeholder="${placeholder}"]`)?.getAttribute("aria-describedby")).toBe(
-          `${field}-hint`,
-        );
-      },
-    );
+    // An Advanced field's declared label and hint: no engine Studio bundles places a field behind Advanced since Oracle
+    // moved into its provider package, and a package engine's Advanced field is drawn with its declared label
+    // in "the form draws a package engine's declared fields, labels, hints, placeholders and choices"
+    // (tests/components/ConnectionModal-package-form.test.tsx).
 
     test("the control: with nothing declared, an Advanced field keeps its own word and points at no hint", () => {
       mockFormOverrides = { type: "oracle", showAdvanced: true };

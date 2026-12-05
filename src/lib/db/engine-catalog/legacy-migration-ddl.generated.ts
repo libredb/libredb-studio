@@ -6,14 +6,6 @@ import {
   DUCKDB_CREATE_TABLE_FOREIGN_KEY,
   DUCKDB_DROP_FOREIGN_KEY,
 } from "@/lib/db/providers/sql/duckdb/migration-ddl";
-import {
-  ORACLE_ADD_COLUMN,
-  ORACLE_COLUMN_DEF,
-  ORACLE_DROP_FOREIGN_KEY,
-  ORACLE_DROP_INDEX,
-  ORACLE_DROP_TABLE,
-  ORACLE_MODIFY_COLUMN,
-} from "@/lib/db/providers/sql/oracle-migration-ddl";
 
 /** Each legacy engine's own migration DDL functions by slot, read by `MIGRATION_DDL_FUNCTIONS`. */
 export const LEGACY_MIGRATION_DDL_FUNCTIONS = Object.freeze({
@@ -22,13 +14,10 @@ export const LEGACY_MIGRATION_DDL_FUNCTIONS = Object.freeze({
     duckdb: DUCKDB_CREATE_TABLE_FOREIGN_KEY,
   }),
   createTableRefusal: Object.freeze({}),
-  columnDef: Object.freeze({
-    oracle: ORACLE_COLUMN_DEF,
-  }),
+  columnDef: Object.freeze({}),
   createIndex: Object.freeze({}),
   dropIndex: Object.freeze({
     db2: DB2_DROP_INDEX,
-    oracle: ORACLE_DROP_INDEX,
   }),
   addForeignKey: Object.freeze({
     duckdb: DUCKDB_ADD_FOREIGN_KEY,
@@ -36,17 +25,11 @@ export const LEGACY_MIGRATION_DDL_FUNCTIONS = Object.freeze({
   dropForeignKey: Object.freeze({
     db2: DB2_DROP_FOREIGN_KEY,
     duckdb: DUCKDB_DROP_FOREIGN_KEY,
-    oracle: ORACLE_DROP_FOREIGN_KEY,
   }),
-  addColumn: Object.freeze({
-    oracle: ORACLE_ADD_COLUMN,
-  }),
+  addColumn: Object.freeze({}),
   dropColumn: Object.freeze({}),
   modifyColumn: Object.freeze({
     db2: DB2_MODIFY_COLUMN,
-    oracle: ORACLE_MODIFY_COLUMN,
   }),
-  dropTable: Object.freeze({
-    oracle: ORACLE_DROP_TABLE,
-  }),
+  dropTable: Object.freeze({}),
 });

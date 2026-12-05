@@ -2362,7 +2362,7 @@ describe("schema refusals", () => {
       // A bound at the head is a fact stated alone; a bound after the WHERE is the none value.
       expect(refusalsFor(stating({ ...none(), selectRowBound: "top" }))).toEqual([]);
       expect(refusalsFor(stating({ ...every(), selectRowBound: "limit" }))).toEqual([]);
-      expect(refusalsFor(stating({ ...every(), selectRowBound: "fetch-first" }))).toEqual([
+      expect(refusalsFor(stating({ ...every(), selectRowBound: "rownum" }))).toEqual([
         refusal("value-not-allowed", `${STATEMENTS}/selectRowBound`),
       ]);
       const unstated = every();
@@ -2383,6 +2383,18 @@ describe("schema refusals", () => {
         delete unstated[member];
         expect(refusalsFor(stating(unstated))).toEqual([refusal("missing-key", STATEMENTS, member)]);
       }
+    });
+
+    test("sqlStatements states a FETCH FIRST row bound", () => {
+      // A bound after the WHERE in the standard's own words is a fact stated alone, beside every other fact or none.
+      expect(refusalsFor(stating({ ...none(), selectRowBound: "fetch-first" }))).toEqual([]);
+      expect(refusalsFor(stating({ ...every(), selectRowBound: "fetch-first" }))).toEqual([]);
+      expect(validator.validateEngine(stating({ ...none(), selectRowBound: "fetch-first" }).engines[0]).admitted).toBe(
+        true,
+      );
+      expect(refusalsFor(stating({ ...none(), selectRowBound: "FETCH FIRST" }))).toEqual([
+        refusal("value-not-allowed", `${STATEMENTS}/selectRowBound`),
+      ]);
     });
 
     test("an engine's SQL statement facts outside their forms are refused by the schema's rules, at their pointer", () => {
@@ -3263,6 +3275,30 @@ describe("schema refusals", () => {
       ].map((slot) => refusal("value-not-allowed", `${MIGRATION_DDL}/${slot}`)),
     );
     expect(refusalsFor(manifest())).toEqual([]);
+  });
+
+  test("the shared migration DDL vocabulary names the bare drops at their slots", () => {
+    const bare = manifest((m) =>
+      Object.assign(migrationDdlOf(m), {
+        dropIndex: "dropIndexBare",
+        dropForeignKey: "dropForeignKeyBare",
+        dropTable: "dropTableBare",
+      }),
+    );
+    expect(refusalsFor(bare)).toEqual([]);
+    // Each bare form is a name at its own slot only.
+    const elsewhere = manifest((m) =>
+      Object.assign(migrationDdlOf(m), {
+        dropIndex: "dropTableBare",
+        dropForeignKey: "dropIndexBare",
+        dropTable: "dropForeignKeyBare",
+      }),
+    );
+    expect(refusalsFor(elsewhere)).toEqual(
+      ["dropForeignKey", "dropIndex", "dropTable"].map((slot) =>
+        refusal("value-not-allowed", `${MIGRATION_DDL}/${slot}`),
+      ),
+    );
   });
 
   test("a declared engine may name its own migration function, which only a package's manifest is refused", () => {

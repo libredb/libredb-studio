@@ -533,9 +533,9 @@ export function TestDataGenerator({
           /^-?\d+(\.\d+)?$/.test(val)
         )
           return val;
-        // A date or a timestamp in the engine's own literal (#1400): Oracle refuses the
-        // quoted ISO text, so its row writes its own, and every other engine writes the
-        // text as its literal.
+        // A date or a timestamp in the engine's own literal where its row states one
+        // (#1400: Oracle refuses the quoted ISO text, and its provider package states no
+        // literal yet); every other engine writes the text as its literal.
         if (col.faker.generator === "date") return writing.temporalLiteral?.(val, "date") ?? writing.escapeLiteral(val);
         if (col.faker.generator === "datetime")
           return writing.temporalLiteral?.(val, "timestamp") ?? writing.escapeLiteral(val);

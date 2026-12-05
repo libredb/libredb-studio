@@ -3157,7 +3157,7 @@ describe("useQueryExecution", () => {
   // not a SELECT, or not one statement.
   describe("an Explain the strategy declines with a reason of its own", () => {
     // A legacy engine's connection whose metadata names the strategy, so the hook reads the strategy's declines.
-    const declining: DatabaseConnection = { ...mockConnection, id: "qe-declining", type: "oracle", port: 1521 };
+    const declining: DatabaseConnection = { ...mockConnection, id: "qe-declining", type: "db2", port: 1521 };
     const decliningMetadata: ProviderMetadata = {
       ...mockMetadata,
       capabilities: { ...mockMetadata.capabilities, explainFormat: "databend-text" },
@@ -3656,12 +3656,12 @@ describe("useQueryExecution", () => {
     const fetchMock = mockGlobalFetch({
       "/api/db/query": { ok: true, json: mockQueryResult },
     });
-    const oracleConnection = { ...mockConnection, type: "oracle" as const };
-    const oracleMetadata: ProviderMetadata = {
+    const db2Connection = { ...mockConnection, type: "db2" as const };
+    const db2Metadata: ProviderMetadata = {
       ...mockMetadata,
       capabilities: { ...mockMetadata.capabilities, explainFormat: undefined },
     };
-    const params = createDefaultParams({ activeConnection: oracleConnection, metadata: oracleMetadata });
+    const params = createDefaultParams({ activeConnection: db2Connection, metadata: db2Metadata });
 
     const { result } = renderHook(() => useQueryExecution(params));
 
@@ -6222,7 +6222,7 @@ describe("the server's confirmation", () => {
     const fetchMock = askingServer(token);
     const onFailure = mock(() => {});
     const { result } = renderHook(() =>
-      useQueryExecution(createDefaultParams({ activeConnection: { ...mockConnection, type: "oracle" as const } })),
+      useQueryExecution(createDefaultParams({ activeConnection: { ...mockConnection, type: "db2" as const } })),
     );
     let ran = true;
     await act(async () => {
@@ -6240,7 +6240,7 @@ describe("the server's confirmation", () => {
     const token = TOKEN();
     const fetchMock = askingServer(token);
     const { result } = renderHook(() =>
-      useQueryExecution(createDefaultParams({ activeConnection: { ...mockConnection, type: "oracle" as const } })),
+      useQueryExecution(createDefaultParams({ activeConnection: { ...mockConnection, type: "db2" as const } })),
     );
     await act(async () => {
       await result.current.executeQuery(MERGE_STATEMENT);
@@ -6257,7 +6257,7 @@ describe("the server's confirmation", () => {
     const token = TOKEN();
     const fetchMock = askingServer(token);
     const { result } = renderHook(() =>
-      useQueryExecution(createDefaultParams({ activeConnection: { ...mockConnection, type: "oracle" as const } })),
+      useQueryExecution(createDefaultParams({ activeConnection: { ...mockConnection, type: "db2" as const } })),
     );
     await act(async () => {
       await result.current.executeQuery(MERGE_STATEMENT);

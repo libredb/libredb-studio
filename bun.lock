@@ -62,7 +62,6 @@
         "next": "^16.3.6",
         "next-themes": "^0.4.6",
         "openid-client": "^6.8.8",
-        "oracledb": "26.0.0",
         "pg": "^8.23.0",
         "qrcode.react": "^4.2.0",
         "react": "^19.2.8",
@@ -351,6 +350,17 @@
         "node-opcua-nodesets": "2.187.4",
         "node-opcua-server": "2.187.26",
         "node-opcua-transport": "2.187.19",
+        "typescript": "^6.0.3",
+      },
+    },
+    "packages/provider-oracle": {
+      "name": "@libredb/provider-oracle",
+      "version": "0.1.0",
+      "dependencies": {
+        "oracledb": "26.0.0",
+      },
+      "devDependencies": {
+        "esbuild": "0.28.2",
         "typescript": "^6.0.3",
       },
     },
@@ -913,6 +923,8 @@
     "@libredb/provider-netconf": ["@libredb/provider-netconf@workspace:packages/provider-netconf"],
 
     "@libredb/provider-opcua": ["@libredb/provider-opcua@workspace:packages/provider-opcua"],
+
+    "@libredb/provider-oracle": ["@libredb/provider-oracle@workspace:packages/provider-oracle"],
 
     "@libredb/provider-oxia": ["@libredb/provider-oxia@workspace:packages/provider-oxia"],
 

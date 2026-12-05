@@ -64,7 +64,7 @@ function expectNotReviewed(error: unknown, type: string): void {
  */
 function untouchedReadingEngine(): DatabaseType {
   const found = [...LEGACY_ENGINE_IDS].find(
-    (id) => !["postgres", "duckdb", "oracle"].includes(id) && legacyEngineGrants(id).agentReadings.length > 0,
+    (id) => !["postgres", "duckdb", "db2"].includes(id) && legacyEngineGrants(id).agentReadings.length > 0,
   );
   if (found === undefined) throw new Error("no legacy engine outside the crafted catalog holds agent readings");
   return found as DatabaseType;
@@ -74,22 +74,22 @@ describe("the agent readers of a grant", () => {
   test("each agent reader answers the engine record's installed grant, not Studio's table", async () => {
     // Studio's grants, read with nothing installed: what each crafted grant below differs from.
     expect(agentEnginePack("postgres").id).toBe("sql");
-    expect(RUN_HEADER_VOCABULARY.hasReading("oracle")).toBe(true);
-    expect(agentReadingsOf("oracle").length).toBeGreaterThan(0);
+    expect(RUN_HEADER_VOCABULARY.hasReading("db2")).toBe(true);
+    expect(agentReadingsOf("db2").length).toBeGreaterThan(0);
     expect(thrownBy(() => assertStatementsReviewed("duckdb"))).toBeNull();
     // No legacy engine is unreviewed since Snowflake's move, so no crafted grant opens one (backlog PP392).
 
     const catalog = craftedCatalog({
       postgres: { statementLanguage: null },
       duckdb: { agentExecution: false },
-      oracle: { agentReadings: Object.freeze([]) },
+      db2: { agentReadings: Object.freeze([]) },
     });
     await withCatalog(catalog, () => {
       expect(thrownBy(() => agentEnginePack("postgres"))).toEqual(
         new Error("no engine pack for postgres: Studio grants it no statement language"),
       );
-      expect(RUN_HEADER_VOCABULARY.hasReading("oracle")).toBe(false);
-      expect(agentReadingsOf("oracle")).toEqual([]);
+      expect(RUN_HEADER_VOCABULARY.hasReading("db2")).toBe(false);
+      expect(agentReadingsOf("db2")).toEqual([]);
       expectNotReviewed(
         thrownBy(() => assertStatementsReviewed("duckdb")),
         "duckdb",

@@ -465,22 +465,24 @@ function generatingCopy(): {
 }
 
 /**
- * Writes the copy's oracle declaration with serviceName dropped from its connection fields and authSource added,
- * and its connection dialog as `dialog` answers from the committed one; answers the fields written.
+ * Writes the copy's db2 declaration with its connection fields and dialog as `edit` answers from the committed ones;
+ * answers the fields written. The placement cases write on Db2's declaration, which places no field of its own: Oracle's,
+ * which placed its service name behind Advanced, left with its move into its provider package.
  */
-function editOracleDeclaration(
+function editDb2Declaration(
   root: string,
-  dialog: (committed: BundledDeclaration["connection"]["dialog"]) => unknown,
+  edit: (committed: BundledDeclaration["connection"]) => {
+    readonly fields: readonly string[];
+    readonly dialog: unknown;
+  },
 ): FieldName[] {
-  const file = path.join(root, ENGINE_DECLARATIONS_DIRECTORY, "oracle.json");
-  const committed = JSON.parse(readFileSync(file, "utf8"));
-  const fields: FieldName[] = [
-    ...committed.connection.fields.filter((field: FieldName) => field !== "serviceName"),
-    "authSource",
-  ];
-  const connection = { ...committed.connection, fields, dialog: dialog(committed.connection.dialog) };
+  const file = path.join(root, ENGINE_DECLARATIONS_DIRECTORY, "db2.json");
+  const committed = JSON.parse(readFileSync(file, "utf8")) as BundledDeclaration;
+  const { fields, dialog } = edit(committed.connection);
+  // Written as JSON and read back by the generator's admission, which is what checks the names.
+  const connection = { ...committed.connection, fields, dialog };
   writeFileSync(file, `${JSON.stringify({ ...committed, connection }, null, 2)}\n`);
-  return fields;
+  return fields as FieldName[];
 }
 
 describe("the engine catalog, projected from the admitted declarations", () => {
@@ -500,7 +502,7 @@ describe("the engine catalog, projected from the admitted declarations", () => {
   });
 
   test("two declarations of one engine id are refused by name", () => {
-    const twice = [admitted("postgres"), admitted("oracle"), admitted("postgres")];
+    const twice = [admitted("postgres"), admitted("db2"), admitted("postgres")];
 
     expect(() => projectCatalog(twice)).toThrow('The engine id "postgres" is declared twice.');
     expect(() => projectConnectionTables(twice)).toThrow('The engine id "postgres" is declared twice.');
@@ -652,9 +654,9 @@ describe("the engine catalog, projected from the admitted declarations", () => {
   });
 
   test("the connection forms hold one entry per declaration, keyed in ascending id order whatever order they come in", () => {
-    const forms = projectConnectionForms([admitted("oracle"), admitted("libredb"), admitted("postgres")]);
+    const forms = projectConnectionForms([admitted("db2"), admitted("libredb"), admitted("postgres")]);
 
-    expect(Object.keys(forms)).toEqual(["libredb", "oracle", "postgres"]);
+    expect(Object.keys(forms)).toEqual(["db2", "libredb", "postgres"]);
     // Each entry holds the nine form members in one order, each as the declaration states it.
     const entryOf = ({ displayName, connection }: BundledDeclaration): ConnectionFormEntry => ({
       displayName,
@@ -690,8 +692,8 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     const frozen = (value: unknown): boolean =>
       typeof value !== "object" || value === null || (Object.isFrozen(value) && Object.values(value).every(frozen));
     expect(frozen(forms)).toBe(true);
-    expect(forms.oracle?.dialog).not.toBe(admitted("oracle").connection.dialog);
-    expect(forms.oracle?.fieldRules).not.toBe(admitted("oracle").connection.fieldRules);
+    expect(forms.db2?.dialog).not.toBe(admitted("db2").connection.dialog);
+    expect(forms.db2?.fieldRules).not.toBe(admitted("db2").connection.fieldRules);
   });
 
   test("the connection forms read only the members a declaration authors", () => {
@@ -728,9 +730,9 @@ describe("the engine catalog, projected from the admitted declarations", () => {
   });
 
   test("the connection strings hold one entry per declaration, keyed in ascending id order whatever order they come in", () => {
-    const strings = projectConnectionStrings([admitted("oracle"), admitted("db2"), admitted("duckdb")]);
+    const strings = projectConnectionStrings([admitted("libredb"), admitted("db2"), admitted("duckdb")]);
 
-    expect(Object.keys(strings)).toEqual(["db2", "duckdb", "oracle"]);
+    expect(Object.keys(strings)).toEqual(["db2", "duckdb", "libredb"]);
     // Each entry holds the four connection string members a declaration authors, in one order, as it states them.
     const entryOf = ({ connection: { connectionString } }: BundledDeclaration): ConnectionStringEntry => ({
       scheme: connectionString.scheme,
@@ -884,38 +886,39 @@ describe("the engine catalog, projected from the admitted declarations", () => {
       const declaration = admitted(id);
       return { ...declaration, editor: { ...declaration.editor, fenceAliases } };
     };
-    const oracle = admitted("oracle");
+    // Db2 stating the alias Oracle stated before its move into its provider package.
+    const standIn = withAliases("db2", ["plsql"]);
 
     // Two declarations state one alias: both engines are named, in id order, whatever order they come in.
     for (const set of [
-      [oracle, withAliases("postgres", [...admitted("postgres").editor.fenceAliases, "plsql"])],
-      [withAliases("postgres", ["plsql"]), oracle],
+      [standIn, withAliases("postgres", [...admitted("postgres").editor.fenceAliases, "plsql"])],
+      [withAliases("postgres", ["plsql"]), standIn],
     ]) {
-      expect(() => projectEditorFacts(set)).toThrow('The fence alias "plsql" is declared by both oracle and postgres.');
+      expect(() => projectEditorFacts(set)).toThrow('The fence alias "plsql" is declared by both db2 and postgres.');
     }
     // One declaration states one alias twice: the engine and the alias are named, and the repetition is said as such.
-    expect(() => projectEditorFacts([oracle, withAliases("postgres", ["postgresql", "pgsql", "postgresql"])])).toThrow(
+    expect(() => projectEditorFacts([standIn, withAliases("postgres", ["postgresql", "pgsql", "postgresql"])])).toThrow(
       'The fence alias "postgresql" of postgres is stated twice by its declaration.',
     );
     // An alias that is another admitted declaration's engine id.
-    expect(() => projectEditorFacts([oracle, withAliases("postgres", ["oracle"])])).toThrow(
-      'The fence alias "oracle" of postgres is the engine id of another admitted declaration.',
+    expect(() => projectEditorFacts([standIn, withAliases("postgres", ["db2"])])).toThrow(
+      'The fence alias "db2" of postgres is the engine id of another admitted declaration.',
     );
-    expect(() => projectEditorFacts([withAliases("oracle", ["postgres"]), admitted("postgres")])).toThrow(
-      'The fence alias "postgres" of oracle is the engine id of another admitted declaration.',
+    expect(() => projectEditorFacts([withAliases("db2", ["postgres"]), admitted("postgres")])).toThrow(
+      'The fence alias "postgres" of db2 is the engine id of another admitted declaration.',
     );
     // An alias equal to the declaration's own id, and a generic fence tag, are the validator's, per declaration.
     expect(() => projectEditorFacts([withAliases("postgres", ["postgres"])])).not.toThrow();
     expect(() => projectEditorFacts([withAliases("postgres", ["sql"])])).not.toThrow();
     // An alias of an id outside the set names no admitted engine, and none of the committed declarations is refused.
-    expect(() => projectEditorFacts([withAliases("postgres", ["oracle"])])).not.toThrow();
+    expect(() => projectEditorFacts([withAliases("postgres", ["db2"])])).not.toThrow();
     expect(() => projectEditorFacts(ADMITTED)).not.toThrow();
   });
 
   test("the query dialects, the tab type editors and the editor languages hold one entry per stated key, keyed in ascending order whatever order the declarations come in", () => {
     const set = [admitted("postgres"), plantedDialectless(), plantedJsonDocument(), plantedMaskedDialect()];
     set.splice(2, 0, plantedConsoleDialect());
-    set.push(plantedDialect(), admitted("oracle"));
+    set.push(plantedDialect(), admitted("db2"));
     const facts = projectQueryEditorFacts(set);
 
     expect(Object.keys(facts)).toEqual(["queryDialects", "dialectEditors", "editorLanguages"]);
@@ -1124,10 +1127,10 @@ describe("the engine catalog, projected from the admitted declarations", () => {
   });
 
   test("projectSqlText answers each declaration's SQL text but its redaction, frozen, in ascending id order", () => {
-    const set = ["postgres", "oracle", "db2"].map(admitted);
+    const set = ["postgres", "duckdb", "db2"].map(admitted);
     const texts = projectSqlText(set);
 
-    expect(Object.keys(texts)).toEqual(["db2", "oracle", "postgres"]);
+    expect(Object.keys(texts)).toEqual(["db2", "duckdb", "postgres"]);
     for (const declaration of set) {
       const { readsSqlText, grammar, updateTarget, completion } = declaration.sqlText;
       expect(texts[declaration.id]).toEqual({ readsSqlText, grammar, updateTarget, completion });
@@ -1187,10 +1190,10 @@ describe("the engine catalog, projected from the admitted declarations", () => {
   });
 
   test("projectSqlWriting answers each declaration's SQL writing, frozen, in ascending id order", () => {
-    const set = ["postgres", "oracle", "db2"].map(admitted);
+    const set = ["postgres", "duckdb", "db2"].map(admitted);
     const writings = projectSqlWriting(set);
 
-    expect(Object.keys(writings)).toEqual(["db2", "oracle", "postgres"]);
+    expect(Object.keys(writings)).toEqual(["db2", "duckdb", "postgres"]);
     for (const declaration of set) {
       expect(writings[declaration.id]).toEqual(declaration.sqlWriting);
       // Each member in the declaration's order, at every level.
@@ -1276,16 +1279,27 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     const differs = (read: (d: BundledDeclaration) => unknown) =>
       replaced.filter((d, index) => JSON.stringify(read(d)) !== JSON.stringify(read(ADMITTED[index]))).length;
     expect(differs((d) => d.sqlWriting)).toBeGreaterThan(0);
-    expect(differs((d) => d.sqlGenerators)).toBeGreaterThan(0);
     expect(differs((d) => d.editor)).toBeGreaterThan(0);
     expect(differs((d) => d.policy)).toBeGreaterThan(0);
   });
 
   test("projectSqlGenerators answers each declaration's SQL generator forms, null where it states none, frozen, in ascending id order", () => {
-    const set = ["postgres", "oracle", "duckdb", "libredb"].map(admitted);
+    // Db2's declaration with forms of its own stated, a quote and a select list among them, as Oracle's stated before its
+    // move into its provider package.
+    const db2 = {
+      ...admitted("db2"),
+      sqlGenerators: {
+        quote: "generatorQuote",
+        table: null,
+        select: null,
+        selectList: "generatorSelectList",
+        countExpression: "COUNT(*)",
+      },
+    };
+    const set = [admitted("postgres"), db2, admitted("duckdb"), admitted("libredb")];
     const forms = projectSqlGenerators(set);
 
-    expect(Object.keys(forms)).toEqual(["duckdb", "libredb", "oracle", "postgres"]);
+    expect(Object.keys(forms)).toEqual(["db2", "duckdb", "libredb", "postgres"]);
     for (const declaration of set) {
       expect(forms[declaration.id]).toEqual(declaration.sqlGenerators);
       // Each member in the declaration's order.
@@ -1294,7 +1308,7 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     // null kept as the entry of an engine that writes the shared forms, and each form as its name or null.
     expect(Object.hasOwn(forms, "postgres")).toBe(true);
     expect(forms.postgres).toBeNull();
-    expect(forms.oracle).toEqual({
+    expect(forms.db2).toEqual({
       quote: "generatorQuote",
       table: null,
       select: null,
@@ -1310,17 +1324,17 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     const frozen = (value: unknown): boolean =>
       typeof value !== "object" || value === null || (Object.isFrozen(value) && Object.values(value).every(frozen));
     expect(frozen(forms)).toBe(true);
-    const oracle = structuredClone(admitted("oracle"));
-    const copied = projectSqlGenerators([oracle]);
-    (oracle.sqlGenerators as { countExpression: string }).countExpression = "COUNT_BIG(*)";
-    expect(copied.oracle?.countExpression).toBe("COUNT(*)");
+    const copy = structuredClone(db2);
+    const copied = projectSqlGenerators([copy]);
+    (copy.sqlGenerators as { countExpression: string }).countExpression = "COUNT_BIG(*)";
+    expect(copied.db2?.countExpression).toBe("COUNT(*)");
   });
 
   test("the SQL generator forms read only the members a declaration authors", () => {
-    // Every member but the authored SQL generator forms replaced with oracle's: the forms the generator writes first,
+    // Every member but the authored SQL generator forms replaced with db2's: the forms the generator writes first,
     // before the declaration generator rewrites those members, are therefore already the final ones.
-    const oracle = admitted("oracle");
-    const replaced = ADMITTED.map((d): BundledDeclaration => ({ ...oracle, id: d.id, sqlGenerators: d.sqlGenerators }));
+    const db2 = admitted("db2");
+    const replaced = ADMITTED.map((d): BundledDeclaration => ({ ...db2, id: d.id, sqlGenerators: d.sqlGenerators }));
 
     expect(projectSqlGenerators(replaced)).toEqual(projectSqlGenerators(ADMITTED));
     // Vacuity: the replacement changed members the SQL generator forms would read if they read them.
@@ -1642,23 +1656,23 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     const scratch = scratchDirectory();
     try {
       const { directory } = scratch;
-      const oracle = admitted("oracle");
-      const fields: string[] = [...oracle.connection.fields.filter((field) => field !== "serviceName"), "authSource"];
+      const standIn = admitted("db2");
+      const fields: string[] = [...standIn.connection.fields.filter((field) => field !== "serviceName"), "authSource"];
       writeFileSync(
-        path.join(directory, "oracle.json"),
-        JSON.stringify({ ...oracle, connection: { ...oracle.connection, fields } }),
+        path.join(directory, "db2.json"),
+        JSON.stringify({ ...standIn, connection: { ...standIn.connection, fields } }),
       );
 
       // The declaration's dialog, authored for the previous fields, still places serviceName and leaves authSource
       // unplaced, so the validator refuses the file while --write still projects its authored members.
       expect(() => admittedDeclarations(directory)).toThrow(
-        /^oracle\.json is refused by the provider manifest schema: .*has no placement in the engine's connection dialog\.$/,
+        /^db2\.json is refused by the provider manifest schema: .*has no placement in the engine's connection dialog\.$/,
       );
       const authored = authoredDeclarations(directory);
       expect(authored.map((d) => d.id)).toEqual(ADMITTED.map((d) => d.id));
-      expect(projectConnectionTables(authored).fields.oracle).toEqual(fields);
+      expect(projectConnectionTables(authored).fields.db2).toEqual(fields);
       // The authored members of an unedited file are the admitted declaration's, so both modes project one set alike.
-      writeFileSync(path.join(directory, "oracle.json"), JSON.stringify(oracle));
+      writeFileSync(path.join(directory, "db2.json"), JSON.stringify(standIn));
       expect(projectConnectionTables(authoredDeclarations(directory))).toEqual(projectConnectionTables(ADMITTED));
       expect(projectCatalog(authoredDeclarations(directory))).toEqual(projectCatalog(ADMITTED));
       expect(projectConnectionForms(authoredDeclarations(directory))).toEqual(projectConnectionForms(ADMITTED));
@@ -1943,10 +1957,9 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     expect([...committed.matchAll(/^export const (\w+)/gm)].map((match) => match[1])).toEqual([
       "BUNDLED_SQL_GENERATORS",
     ]);
-    // An engine that writes the shared forms as null, and each form as its name.
+    // An engine that writes the shared forms as null; no legacy declaration states forms of its own since MySQL's and
+    // Oracle's moves into their provider packages (backlog PP395).
     expect(committed).toContain("  postgres: null,");
-    expect(committed).toContain('countExpression: "COUNT(*)"');
-    expect(committed).toContain('quote: "generatorQuote"');
     // Type imports only, so a reader of the module loads no other module through it.
     const imports = [...committed.matchAll(/^import .*$/gm)].map((match) => match[0]);
     expect(imports.length).toBeGreaterThan(0);
@@ -2561,11 +2574,11 @@ describe("the engine catalog, projected from the admitted declarations", () => {
       expect(readFileSync(migrationDdl, "utf8")).toBe(migrationDdlText);
       expect(run("--check", "--out", dir).exitCode).toBe(0);
 
-      // Oracle's select list edited by hand in the generated SQL generator module is named, and only that module.
+      // An engine's entry edited by hand in the generated SQL generator module is named, and only that module.
       const sqlGenerators = path.join(dir, "sql-generators.generated.ts");
       const sqlGeneratorsText = readFileSync(sqlGenerators, "utf8");
-      expect(sqlGeneratorsText).toContain('selectList: "generatorSelectList"');
-      writeFileSync(sqlGenerators, sqlGeneratorsText.replace('selectList: "generatorSelectList"', "selectList: null"));
+      expect(sqlGeneratorsText).toContain("  postgres: null,");
+      writeFileSync(sqlGenerators, sqlGeneratorsText.replace("  postgres: null,", "  postgres: undefined,"));
       const staleSqlGenerators = run("--check", "--out", dir);
       expect(staleSqlGenerators.exitCode).toBe(1);
       expect(staleSqlGenerators.stderr.toString()).toBe(
@@ -2622,11 +2635,26 @@ describe("the engine catalog, projected from the admitted declarations", () => {
   test("bun run engines:generate regenerates an authored connection.fields and connection.dialog change in one run: a placeable field added and a placed one removed", () => {
     const copy = generatingCopy();
     try {
-      // The declaration's own dialog places authSource and no longer places or hints serviceName.
-      const fields = editOracleDeclaration(copy.root, (dialog) => ({
-        ...dialog,
-        hints: dialog.hints.filter(({ field }) => field !== "serviceName"),
-        placement: [{ field: "authSource", where: "open" }],
+      // A first run places serviceName behind Advanced with a hint, as Oracle's declaration did.
+      editDb2Declaration(copy.root, (connection) => ({
+        fields: [...connection.fields, "serviceName"],
+        dialog: {
+          ...connection.dialog,
+          hints: [...connection.dialog.hints, { field: "serviceName", text: "The service the listener names." }],
+          placement: [{ field: "serviceName", where: "advanced" }],
+        },
+      }));
+      const placed = copy.generate();
+      expect(placed.stderr).not.toContain("refused");
+      expect(placed.exitCode).toBe(0);
+      // The declaration's own dialog then places authSource and no longer places or hints serviceName.
+      const fields = editDb2Declaration(copy.root, (connection) => ({
+        fields: [...connection.fields.filter((field) => field !== "serviceName"), "authSource"],
+        dialog: {
+          ...connection.dialog,
+          hints: connection.dialog.hints.filter(({ field }) => field !== "serviceName"),
+          placement: [{ field: "authSource", where: "open" }],
+        },
       }));
 
       const run = copy.generate();
@@ -2635,10 +2663,10 @@ describe("the engine catalog, projected from the admitted declarations", () => {
 
       const directory = path.join(copy.root, ENGINE_DECLARATIONS_DIRECTORY);
       const regenerated = admittedDeclarations(directory);
-      const oracle = regenerated.find((d) => d.id === "oracle");
-      expect(oracle?.connection.fields).toEqual(fields);
-      expect(oracle?.connection.dialog.placement).toEqual([{ field: "authSource", where: "open" }]);
-      expect(oracle?.connection.dialog.hints.map(({ field }) => field)).not.toContain("serviceName");
+      const db2 = regenerated.find((d) => d.id === "db2");
+      expect(db2?.connection.fields).toEqual(fields);
+      expect(db2?.connection.dialog.placement).toEqual([{ field: "authSource", where: "open" }]);
+      expect(db2?.connection.dialog.hints.map(({ field }) => field)).not.toContain("serviceName");
       expect(readFileSync(path.join(copy.root, ENGINE_CONNECTION_MODULE), "utf8")).toBe(
         renderConnectionTables(projectConnectionTables(regenerated)),
       );
@@ -2655,15 +2683,15 @@ describe("the engine catalog, projected from the admitted declarations", () => {
         readFileSync(path.join(ROOT, ENGINE_CATALOG_MODULE), "utf8"),
       );
       // Every other declaration is the committed one, byte for byte.
-      for (const declaration of ADMITTED.filter((d) => d.id !== "oracle")) {
+      for (const declaration of ADMITTED.filter((d) => d.id !== "db2")) {
         const file = `${declaration.id}.json`;
         expect(readFileSync(path.join(directory, file), "utf8")).toBe(readFileSync(path.join(DIRECTORY, file), "utf8"));
       }
     } finally {
       copy.remove();
     }
-    // Copying the sources and the four generator runs take a few seconds; well inside ten times that.
-  }, 60000);
+    // Copying the sources and the generator runs of two regenerations take a few seconds; well inside ten times that.
+  }, 120_000);
 
   test("bun run engines:generate exits 1 with the validator's refusal when Studio's tables do not follow an authored change", () => {
     const copy = generatingCopy();
@@ -2703,16 +2731,15 @@ describe("the engine catalog, projected from the admitted declarations", () => {
   test("bun run engines:generate exits 1 with the validator's refusal when an authored change leaves a placeable field unplaced", () => {
     const copy = generatingCopy();
     try {
-      // The authored fields add authSource and the authored dialog drops serviceName without placing it.
-      editOracleDeclaration(copy.root, (dialog) => ({
-        ...dialog,
-        hints: dialog.hints.filter(({ field }) => field !== "serviceName"),
-        placement: [],
+      // The authored fields add authSource and the authored dialog does not place it.
+      const fields = editDb2Declaration(copy.root, (connection) => ({
+        fields: [...connection.fields, "authSource"],
+        dialog: { ...connection.dialog, placement: [] },
       }));
       const refused = copy.generate();
       expect(refused.exitCode).toBe(1);
       expect(refused.stderr).toContain(
-        "oracle.json is refused by the provider manifest schema: The placeable field at /connection/fields/5 has no placement in the engine's connection dialog.",
+        `db2.json is refused by the provider manifest schema: The placeable field at /connection/fields/${fields.indexOf("authSource")} has no placement in the engine's connection dialog.`,
       );
     } finally {
       copy.remove();
@@ -2854,11 +2881,11 @@ describe("the engine catalog, projected from the admitted declarations", () => {
         sentence: "Edited in the declaration: a read past its timeout is killed.",
       };
       // The commit keyword of the first admitted engine other than the two edited below, set to a generated keyword.
-      const keyed = ADMITTED.find((d) => !["postgres", "oracle"].includes(d.id))?.id;
-      if (keyed === undefined) throw new Error("no admitted engine other than postgres and oracle");
+      const keyed = ADMITTED.find((d) => !["postgres", "db2"].includes(d.id))?.id;
+      if (keyed === undefined) throw new Error("no admitted engine other than postgres and db2");
       const commitKeyword = keywordMarker();
       edit(keyed, (editor) => ({ ...editor, commitKeyword }));
-      edit("oracle", (editor) => ({ ...editor, consentDeadline }));
+      edit("db2", (editor) => ({ ...editor, consentDeadline }));
       edit("postgres", (editor) => ({ ...editor, fenceAliases: [...editor.fenceAliases, "pgsql2"] }));
 
       const run = copy.generate();
@@ -2868,7 +2895,7 @@ describe("the engine catalog, projected from the admitted declarations", () => {
       const regenerated = admittedDeclarations(directory);
       const of = (id: string) => regenerated.find((d) => d.id === id);
       expect(of(keyed)?.editor.commitKeyword).toBe(commitKeyword);
-      expect(of("oracle")?.editor.consentDeadline).toEqual(consentDeadline);
+      expect(of("db2")?.editor.consentDeadline).toEqual(consentDeadline);
       expect(of("postgres")?.editor.fenceAliases).toEqual([...admitted("postgres").editor.fenceAliases, "pgsql2"]);
       const editorModule = readFileSync(path.join(copy.root, ENGINE_EDITOR_MODULE), "utf8");
       expect(editorModule).toBe(renderEditorFacts(projectEditorFacts(regenerated)));
@@ -2887,7 +2914,7 @@ describe("the engine catalog, projected from the admitted declarations", () => {
         );
       }
       // Every other declaration is the committed one, byte for byte.
-      for (const declaration of ADMITTED.filter((d) => ![keyed, "postgres", "oracle"].includes(d.id))) {
+      for (const declaration of ADMITTED.filter((d) => ![keyed, "postgres", "db2"].includes(d.id))) {
         const name = `${declaration.id}.json`;
         expect(readFileSync(path.join(directory, name), "utf8")).toBe(readFileSync(path.join(DIRECTORY, name), "utf8"));
       }
@@ -2904,12 +2931,19 @@ describe("the engine catalog, projected from the admitted declarations", () => {
       const committed = JSON.parse(readFileSync(file, "utf8")) as BundledDeclaration;
       const editor = { ...committed.editor, fenceAliases: [...committed.editor.fenceAliases, "plsql"] };
       writeFileSync(file, `${JSON.stringify({ ...committed, editor }, null, 2)}\n`);
+      // Db2 states the alias Oracle stated before its move into its provider package.
+      const db2File = path.join(copy.root, ENGINE_DECLARATIONS_DIRECTORY, "db2.json");
+      const db2 = JSON.parse(readFileSync(db2File, "utf8")) as BundledDeclaration;
+      writeFileSync(
+        db2File,
+        `${JSON.stringify({ ...db2, editor: { ...db2.editor, fenceAliases: ["plsql"] } }, null, 2)}\n`,
+      );
       const editorModule = path.join(copy.root, ENGINE_EDITOR_MODULE);
       const before = readFileSync(editorModule, "utf8");
 
       const refused = copy.generate();
       expect(refused.exitCode).toBe(1);
-      expect(refused.stderr).toContain('The fence alias "plsql" is declared by both oracle and postgres.');
+      expect(refused.stderr).toContain('The fence alias "plsql" is declared by both db2 and postgres.');
       // Refused before any module or declaration is written.
       expect(readFileSync(editorModule, "utf8")).toBe(before);
       expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({ ...committed, editor });
@@ -2994,7 +3028,7 @@ describe("the engine catalog, projected from the admitted declarations", () => {
   test("bun run engines:generate exits 1 naming the editor language when two declarations state it with different accents", () => {
     const copy = generatingCopy();
     try {
-      const file = path.join(copy.root, ENGINE_DECLARATIONS_DIRECTORY, "oracle.json");
+      const file = path.join(copy.root, ENGINE_DECLARATIONS_DIRECTORY, "db2.json");
       const committed = JSON.parse(readFileSync(file, "utf8")) as BundledDeclaration;
       const editor = {
         ...committed.editor,
@@ -3006,9 +3040,9 @@ describe("the engine catalog, projected from the admitted declarations", () => {
 
       const refused = copy.generate();
       expect(refused.exitCode).toBe(1);
-      // The first declaration stating the language is named beside oracle, whichever engine that is as engines move.
+      // Db2 is named first, the first declaration in id order stating the language, beside the next one that states it.
       expect(refused.stderr).toMatch(
-        /The editor language "sql" is stated with a different accent, console, tokenizer or completion table by [a-z0-9]+ and oracle\./,
+        /The editor language "sql" is stated with a different accent, console, tokenizer or completion table by db2 and [a-z0-9]+\./,
       );
       // Refused before any module or declaration is written.
       expect(readFileSync(queryEditorModule, "utf8")).toBe(before);
@@ -3037,7 +3071,7 @@ describe("the engine catalog, projected from the admitted declarations", () => {
         ...sqlText,
         grammar: { ...sqlText.grammar, nonNumericRowBounds: [...sqlText.grammar.nonNumericRowBounds, "NONE"] },
       }));
-      const oracle = edit("oracle", (sqlText) => ({
+      const standIn = edit("db2", (sqlText) => ({
         ...sqlText,
         updateTarget: {
           ...sqlText.updateTarget,
@@ -3053,11 +3087,11 @@ describe("the engine catalog, projected from the admitted declarations", () => {
       const of = (id: string) => regenerated.find((d) => d.id === id);
       // The declaration generator writes the authored members back unchanged.
       expect(of("postgres")).toEqual(postgres);
-      expect(of("oracle")).toEqual(oracle);
+      expect(of("db2")).toEqual(standIn);
       const sqlTextModule = readFileSync(path.join(copy.root, ENGINE_SQL_TEXT_MODULE), "utf8");
       expect(sqlTextModule).toBe(renderSqlText(projectSqlText(regenerated)));
       expect(projectSqlText(regenerated).postgres?.grammar.nonNumericRowBounds).toEqual(["ALL", "NONE"]);
-      expect(projectSqlText(regenerated).oracle?.updateTarget.extraQueryOpeners).toContain("RETURNING");
+      expect(projectSqlText(regenerated).db2?.updateTarget.extraQueryOpeners).toContain("RETURNING");
       for (const generated of [
         ENGINE_CATALOG_MODULE,
         ENGINE_CONNECTION_MODULE,
@@ -3072,7 +3106,7 @@ describe("the engine catalog, projected from the admitted declarations", () => {
         );
       }
       // Every other declaration is the committed one, byte for byte.
-      for (const declaration of ADMITTED.filter((d) => !["oracle", "postgres"].includes(d.id))) {
+      for (const declaration of ADMITTED.filter((d) => !["db2", "postgres"].includes(d.id))) {
         const name = `${declaration.id}.json`;
         expect(readFileSync(path.join(directory, name), "utf8")).toBe(readFileSync(path.join(DIRECTORY, name), "utf8"));
       }
@@ -3085,7 +3119,7 @@ describe("the engine catalog, projected from the admitted declarations", () => {
   test("bun run engines:generate exits 1 naming the function when a declaration names a SQL grammar function Studio holds none for", () => {
     const copy = generatingCopy();
     try {
-      const file = path.join(copy.root, ENGINE_DECLARATIONS_DIRECTORY, "oracle.json");
+      const file = path.join(copy.root, ENGINE_DECLARATIONS_DIRECTORY, "db2.json");
       const committed = JSON.parse(readFileSync(file, "utf8")) as BundledDeclaration;
       const sqlText = {
         ...committed.sqlText,
@@ -3095,9 +3129,7 @@ describe("the engine catalog, projected from the admitted declarations", () => {
 
       const refused = copy.generate();
       expect(refused.exitCode).toBe(1);
-      expect(refused.stderr).toContain(
-        'oracle names the function "formatSegment", which Studio holds no function for.',
-      );
+      expect(refused.stderr).toContain('db2 names the function "formatSegment", which Studio holds no function for.');
     } finally {
       copy.remove();
     }
@@ -3118,7 +3150,7 @@ describe("the engine catalog, projected from the admitted declarations", () => {
         writeFileSync(file, `${JSON.stringify(edited, null, 2)}\n`);
         return edited;
       };
-      const oracle = edit("oracle", (sqlWriting) => ({
+      const standIn = edit("db2", (sqlWriting) => ({
         ...sqlWriting,
         export: { ...sqlWriting.export, ddlTypes: { ...sqlWriting.export.ddlTypes, text: "LONGTEXT" } },
       }));
@@ -3134,11 +3166,11 @@ describe("the engine catalog, projected from the admitted declarations", () => {
       const regenerated = admittedDeclarations(directory);
       const of = (id: string) => regenerated.find((d) => d.id === id);
       // The declaration generator writes the authored members back unchanged.
-      expect(of("oracle")).toEqual(oracle);
+      expect(of("db2")).toEqual(standIn);
       expect(of("postgres")).toEqual(postgres);
       const sqlWritingModule = readFileSync(path.join(copy.root, ENGINE_SQL_WRITING_MODULE), "utf8");
       expect(sqlWritingModule).toBe(renderSqlWriting(projectSqlWriting(regenerated)));
-      expect(projectSqlWriting(regenerated).oracle?.export.ddlTypes.text).toBe("LONGTEXT");
+      expect(projectSqlWriting(regenerated).db2?.export.ddlTypes.text).toBe("LONGTEXT");
       expect(projectSqlWriting(regenerated).postgres?.export.standsAlone).toContain("smallmoney");
       for (const generated of [
         ENGINE_CATALOG_MODULE,
@@ -3155,7 +3187,7 @@ describe("the engine catalog, projected from the admitted declarations", () => {
         );
       }
       // Every other declaration is the committed one, byte for byte.
-      for (const declaration of ADMITTED.filter((d) => !["oracle", "postgres"].includes(d.id))) {
+      for (const declaration of ADMITTED.filter((d) => !["db2", "postgres"].includes(d.id))) {
         const name = `${declaration.id}.json`;
         expect(readFileSync(path.join(directory, name), "utf8")).toBe(readFileSync(path.join(DIRECTORY, name), "utf8"));
       }
@@ -3185,13 +3217,15 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     // Copying the sources and the generator runs take a few seconds; well inside ten times that.
   }, 60000);
 
-  test("bun run engines:generate regenerates an authored migration DDL and SQL generator change in one run", () => {
+  test("bun run engines:generate regenerates an authored migration DDL change in one run", () => {
     const copy = generatingCopy();
     try {
       const directory = path.join(copy.root, ENGINE_DECLARATIONS_DIRECTORY);
       const file = path.join(directory, "duckdb.json");
       const committed = JSON.parse(readFileSync(file, "utf8")) as BundledDeclaration;
       if (committed.migrationDdl.tableDdl !== "written") throw new Error("duckdb's migration DDL writes no table DDL");
+      // No committed declaration states SQL generator forms since MySQL's and Oracle's moves into their provider
+      // packages, and a form names a function Studio binds, so the SQL generator half has no subject (backlog PP395).
       const duckdb = {
         ...committed,
         migrationDdl: {
@@ -3200,14 +3234,6 @@ describe("the engine catalog, projected from the admitted declarations", () => {
         },
       };
       writeFileSync(file, `${JSON.stringify(duckdb, null, 2)}\n`);
-      const oracleFile = path.join(directory, "oracle.json");
-      const oracleCommitted = JSON.parse(readFileSync(oracleFile, "utf8")) as BundledDeclaration;
-      if (oracleCommitted.sqlGenerators === null) throw new Error("oracle states no SQL generator forms");
-      const oracle = {
-        ...oracleCommitted,
-        sqlGenerators: { ...oracleCommitted.sqlGenerators, countExpression: "COUNT_BIG(*)" },
-      };
-      writeFileSync(oracleFile, `${JSON.stringify(oracle, null, 2)}\n`);
 
       const run = copy.generate();
       expect(run.stderr).not.toContain("refused");
@@ -3216,10 +3242,8 @@ describe("the engine catalog, projected from the admitted declarations", () => {
       const regenerated = admittedDeclarations(directory);
       // The declaration generator writes the authored members back unchanged.
       expect(regenerated.find((d) => d.id === "duckdb")).toEqual(duckdb);
-      expect(regenerated.find((d) => d.id === "oracle")).toEqual(oracle);
       const sqlGeneratorsModule = readFileSync(path.join(copy.root, ENGINE_SQL_GENERATORS_MODULE), "utf8");
       expect(sqlGeneratorsModule).toBe(renderSqlGenerators(projectSqlGenerators(regenerated)));
-      expect(projectSqlGenerators(regenerated).oracle?.countExpression).toBe("COUNT_BIG(*)");
       const migrationDdlModule = readFileSync(path.join(copy.root, ENGINE_MIGRATION_DDL_MODULE), "utf8");
       expect(migrationDdlModule).toBe(renderMigrationDdl(projectMigrationDdl(regenerated)));
       const ddl = projectMigrationDdl(regenerated).duckdb;
@@ -3242,7 +3266,7 @@ describe("the engine catalog, projected from the admitted declarations", () => {
         );
       }
       // Every other declaration is the committed one, byte for byte.
-      for (const declaration of ADMITTED.filter((d) => !["duckdb", "oracle"].includes(d.id))) {
+      for (const declaration of ADMITTED.filter((d) => d.id !== "duckdb")) {
         const name = `${declaration.id}.json`;
         expect(readFileSync(path.join(directory, name), "utf8")).toBe(readFileSync(path.join(DIRECTORY, name), "utf8"));
       }
@@ -3256,7 +3280,7 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     const copy = generatingCopy();
     try {
       const directory = path.join(copy.root, ENGINE_DECLARATIONS_DIRECTORY);
-      const file = path.join(directory, "oracle.json");
+      const file = path.join(directory, "db2.json");
       const committed = JSON.parse(readFileSync(file, "utf8")) as BundledDeclaration;
       expect(committed.policy.writeReach).toBe("open");
       // A guarded write reach with gated write paths, each gated by a planted gate and the transaction path absent, the
@@ -3266,7 +3290,7 @@ describe("the engine catalog, projected from the admitted declarations", () => {
         reach: "gated",
         gate: { module: "src/lib/db/read-only-gate.ts", symbol: "refuseWrites" },
       } as const;
-      const oracle: BundledDeclaration = {
+      const standIn: BundledDeclaration = {
         ...committed,
         policy: { ...committed.policy, writeReach: "guarded" },
         mcp: { ...committed.mcp, exposable: false, statementRead: false },
@@ -3280,7 +3304,7 @@ describe("the engine catalog, projected from the admitted declarations", () => {
           },
         },
       };
-      writeFileSync(file, `${JSON.stringify(oracle, null, 2)}\n`);
+      writeFileSync(file, `${JSON.stringify(standIn, null, 2)}\n`);
 
       const run = copy.generate();
       expect(run.stderr).not.toContain("refused");
@@ -3288,11 +3312,11 @@ describe("the engine catalog, projected from the admitted declarations", () => {
 
       const regenerated = admittedDeclarations(directory);
       // The declaration generator writes the authored members back unchanged.
-      expect(regenerated.find((d) => d.id === "oracle")).toEqual(oracle);
-      expect(readFileSync(file, "utf8")).toBe(`${JSON.stringify(oracle, null, 2)}\n`);
+      expect(regenerated.find((d) => d.id === "db2")).toEqual(standIn);
+      expect(readFileSync(file, "utf8")).toBe(`${JSON.stringify(standIn, null, 2)}\n`);
       const claimsModule = readFileSync(path.join(copy.root, ENGINE_CLAIMS_MODULE), "utf8");
       expect(claimsModule).toBe(renderClaimRequests(projectClaimRequests(regenerated)));
-      expect(projectClaimRequests(regenerated).oracle).toMatchObject({ policy: oracle.policy, mcp: oracle.mcp });
+      expect(projectClaimRequests(regenerated).db2).toMatchObject({ policy: standIn.policy, mcp: standIn.mcp });
       for (const generated of [
         ENGINE_CATALOG_MODULE,
         ENGINE_CONNECTION_MODULE,
@@ -3311,7 +3335,7 @@ describe("the engine catalog, projected from the admitted declarations", () => {
         );
       }
       // Every other declaration is the committed one, byte for byte.
-      for (const declaration of ADMITTED.filter((d) => d.id !== "oracle")) {
+      for (const declaration of ADMITTED.filter((d) => d.id !== "db2")) {
         const name = `${declaration.id}.json`;
         expect(readFileSync(path.join(directory, name), "utf8")).toBe(readFileSync(path.join(DIRECTORY, name), "utf8"));
       }
@@ -3325,17 +3349,17 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     const copy = generatingCopy();
     try {
       const directory = path.join(copy.root, ENGINE_DECLARATIONS_DIRECTORY);
-      const file = path.join(directory, "oracle.json");
+      const file = path.join(directory, "db2.json");
       const committed = JSON.parse(readFileSync(file, "utf8")) as BundledDeclaration;
       expect(committed.connection.sshTunnel).toEqual({ offered: true });
       // oracle's tunnel refused with a sentence of its own: the request its own declaration states, whatever Studio's
       // record of the claim holds.
       const refusal = "Oracle does not run through an SSH tunnel in this fixture. Turn the tunnel off.";
-      const oracle: BundledDeclaration = {
+      const standIn: BundledDeclaration = {
         ...committed,
         connection: { ...committed.connection, sshTunnel: { offered: false, refusal } },
       };
-      writeFileSync(file, `${JSON.stringify(oracle, null, 2)}\n`);
+      writeFileSync(file, `${JSON.stringify(standIn, null, 2)}\n`);
 
       const run = copy.generate();
       expect(run.stderr).not.toContain("refused");
@@ -3343,11 +3367,11 @@ describe("the engine catalog, projected from the admitted declarations", () => {
 
       const regenerated = admittedDeclarations(directory);
       // The declaration generator writes the authored members back unchanged.
-      expect(regenerated.find((d) => d.id === "oracle")).toEqual(oracle);
-      expect(readFileSync(file, "utf8")).toBe(`${JSON.stringify(oracle, null, 2)}\n`);
+      expect(regenerated.find((d) => d.id === "db2")).toEqual(standIn);
+      expect(readFileSync(file, "utf8")).toBe(`${JSON.stringify(standIn, null, 2)}\n`);
       const claimsModule = readFileSync(path.join(copy.root, ENGINE_CLAIMS_MODULE), "utf8");
       expect(claimsModule).toBe(renderClaimRequests(projectClaimRequests(regenerated)));
-      expect(projectClaimRequests(regenerated).oracle?.connection.sshTunnel).toEqual({ offered: false, refusal });
+      expect(projectClaimRequests(regenerated).db2?.connection.sshTunnel).toEqual({ offered: false, refusal });
       expect(claimsModule).toContain(refusal);
       for (const generated of [
         ENGINE_CATALOG_MODULE,
@@ -3367,7 +3391,7 @@ describe("the engine catalog, projected from the admitted declarations", () => {
         );
       }
       // Every other declaration is the committed one, byte for byte.
-      for (const declaration of ADMITTED.filter((d) => d.id !== "oracle")) {
+      for (const declaration of ADMITTED.filter((d) => d.id !== "db2")) {
         const name = `${declaration.id}.json`;
         expect(readFileSync(path.join(directory, name), "utf8")).toBe(readFileSync(path.join(DIRECTORY, name), "utf8"));
       }
@@ -3381,23 +3405,23 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     const copy = generatingCopy();
     try {
       const directory = path.join(copy.root, ENGINE_DECLARATIONS_DIRECTORY);
-      const file = path.join(directory, "oracle.json");
+      const file = path.join(directory, "db2.json");
       const committed = JSON.parse(readFileSync(file, "utf8")) as BundledDeclaration;
-      expect(committed.sqlText.redaction).toEqual({ kind: "sql", nameQuote: '"' });
-      // oracle's redaction with no name quote: the request its own declaration states, whatever its register row grants.
-      const oracle: BundledDeclaration = {
+      expect(committed.sqlText.redaction).toEqual({ kind: "sql", nameQuote: null });
+      // db2's redaction with a name quote: the request its own declaration states, whatever its register row grants.
+      const standIn: BundledDeclaration = {
         ...committed,
-        sqlText: { ...committed.sqlText, redaction: { kind: "sql", nameQuote: null } },
+        sqlText: { ...committed.sqlText, redaction: { kind: "sql", nameQuote: '"' } },
       };
-      writeFileSync(file, `${JSON.stringify(oracle, null, 2)}\n`);
+      writeFileSync(file, `${JSON.stringify(standIn, null, 2)}\n`);
 
       const run = copy.generate();
       expect(run.stderr).not.toContain("refused");
       expect(run.exitCode).toBe(0);
 
       // The declaration generator writes the authored redaction back unchanged.
-      expect(admittedDeclarations(directory).find((d) => d.id === "oracle")).toEqual(oracle);
-      expect(readFileSync(file, "utf8")).toBe(`${JSON.stringify(oracle, null, 2)}\n`);
+      expect(admittedDeclarations(directory).find((d) => d.id === "db2")).toEqual(standIn);
+      expect(readFileSync(file, "utf8")).toBe(`${JSON.stringify(standIn, null, 2)}\n`);
       // No projection reads the redaction: every generated module is the committed one.
       for (const generated of [
         ENGINE_CATALOG_MODULE,
@@ -3419,7 +3443,7 @@ describe("the engine catalog, projected from the admitted declarations", () => {
         );
       }
       // Every other declaration is the committed one, byte for byte.
-      for (const declaration of ADMITTED.filter((d) => d.id !== "oracle")) {
+      for (const declaration of ADMITTED.filter((d) => d.id !== "db2")) {
         const name = `${declaration.id}.json`;
         expect(readFileSync(path.join(directory, name), "utf8")).toBe(readFileSync(path.join(DIRECTORY, name), "utf8"));
       }

@@ -664,7 +664,7 @@ describe("QueryEditor", () => {
   // and a package engine with the formatter language its grammar states (held below on a planted engine).
   test.each([
     ["postgres", "postgresql"],
-    ["oracle", "postgresql"],
+    ["db2", "postgresql"],
     [undefined, "postgresql"],
   ] as const)("FORMAT on a %s connection formats as %s", (databaseType, language) => {
     mockSqlFormat.mockClear();
@@ -2245,7 +2245,7 @@ describe("QueryEditor", () => {
     const props = createDefaultProps({
       value: "SELECT r'C:\\' AS a",
       language: "sql",
-      databaseType: "oracle",
+      databaseType: "db2",
       capabilities: { ...defaultCapabilities, supportsSqlFormat: false },
     });
     const { queryByText, queryByTestId } = render(React.createElement(QueryEditor, props));
@@ -2306,28 +2306,6 @@ describe("QueryEditor", () => {
     });
 
     expect(sent).toEqual(["# first note", buffer, buffer]);
-  });
-
-  test("Cmd+Enter cuts statements under the grammar of the connection the editor is on now", () => {
-    // Oracle ends a block comment at its first closer, so the first statement ends at the `;` after it there, while
-    // PostgreSQL nests block comments and reads the `;` inside the outer one as comment text. The editor stays mounted
-    // across a connection switch, so the grammar is the one current when the shortcut fires.
-    mockUseMonacoReturn = { Range: MonacoRange };
-    const buffer = "SELECT 1 /* a /* b */; SELECT 2 */; SELECT 3";
-    const props = createDefaultProps({ value: buffer, language: "sql", databaseType: "oracle" });
-    const { rerender } = render(React.createElement(QueryEditor, props));
-
-    const sent = dispatchedQueries(() => {
-      act(() => {
-        capturedCommands[0].handler();
-      });
-      rerender(React.createElement(QueryEditor, { ...props, databaseType: "postgres" }));
-      act(() => {
-        capturedCommands[0].handler();
-      });
-    });
-
-    expect(sent).toEqual(["SELECT 1 /* a /* b */", "SELECT 1 /* a /* b */; SELECT 2 */"]);
   });
 
   test("Cmd+Enter runs the statement at the caret when Monaco's namespace arrives after the editor mounted", () => {
@@ -3011,7 +2989,7 @@ describe("QueryEditor", () => {
 });
 
 describe("QueryEditor completion dialect", () => {
-  test.each(["db2", "duckdb", "oracle"] as const)(
+  test.each(["db2", "duckdb"] as const)(
     "disposes and replaces completions when switching PostgreSQL to %s and back",
     (dialect) => {
       mockUseMonacoReturn = { Range: class {} };
@@ -3239,64 +3217,6 @@ describe("QueryEditor completion addresses (#1397)", () => {
     expect(items[0]).toEqual({ label: "t", labelLower: "t", columnNames: "" });
   });
 
-  test("the connection's capabilities quote a segment, and there is no quoting before they load", () => {
-    mockUseMonacoReturn = { Range: class {} };
-    mockRegisterSQLCompletionProvider.mockClear();
-    const capabilities = { queryLanguage: "sql", defaultPort: 1521 } as unknown as Parameters<
-      typeof QueryEditor
-    >[0]["capabilities"];
-    const { unmount } = render(
-      React.createElement(QueryEditor, createDefaultProps({ capabilities, databaseType: "oracle" })),
-    );
-    const calls = mockRegisterSQLCompletionProvider.mock.calls as unknown as [unknown, SchemaCompletionCache][];
-    // Oracle folds a bare name to upper case, so its quoting keeps a lower-case segment quoted.
-    expect(calls[calls.length - 1][1].quoteSegment!("orders")).toBe('"orders"');
-    unmount();
-    const bare = render(React.createElement(QueryEditor, createDefaultProps()));
-    expect(calls[calls.length - 1][1].quoteSegment).toBeUndefined();
-    bare.unmount();
-    mockUseMonacoReturn = null;
-  });
-
-  test("completion quotes a segment by the connection's type, never the port its declaration names", () => {
-    mockUseMonacoReturn = { Range: class {} };
-    mockRegisterSQLCompletionProvider.mockClear();
-    type Capabilities = Parameters<typeof QueryEditor>[0]["capabilities"];
-    const declaring = (defaultPort: number) => ({ queryLanguage: "sql", defaultPort }) as unknown as Capabilities;
-    const calls = mockRegisterSQLCompletionProvider.mock.calls as unknown as [unknown, SchemaCompletionCache][];
-    const cases: readonly (readonly [Parameters<typeof QueryEditor>[0]["databaseType"], number, string])[] = [
-      ["oracle", 5432, '"orders"'],
-      ["postgres", 1521, "orders"],
-    ];
-    for (const [databaseType, defaultPort, quoted] of cases) {
-      const view = render(
-        React.createElement(QueryEditor, createDefaultProps({ capabilities: declaring(defaultPort), databaseType })),
-      );
-      expect(calls[calls.length - 1][1].quoteSegment!("orders")).toBe(quoted);
-      view.unmount();
-    }
-    mockUseMonacoReturn = null;
-  });
-
-  test("a mounted editor requotes completion when only the connection's type changes", () => {
-    // An embedded host can share one SQL declaration between two connections: the same object arrives with a
-    // new type, and completion must follow the type.
-    mockUseMonacoReturn = { Range: class {} };
-    mockRegisterSQLCompletionProvider.mockClear();
-    const capabilities = { queryLanguage: "sql", defaultPort: 5432 } as unknown as Parameters<
-      typeof QueryEditor
-    >[0]["capabilities"];
-    const calls = mockRegisterSQLCompletionProvider.mock.calls as unknown as [unknown, SchemaCompletionCache][];
-    const view = render(
-      React.createElement(QueryEditor, createDefaultProps({ capabilities, databaseType: "postgres" })),
-    );
-    expect(calls[calls.length - 1][1].quoteSegment!("orders")).toBe("orders");
-    view.rerender(React.createElement(QueryEditor, createDefaultProps({ capabilities, databaseType: "oracle" })));
-    expect(calls[calls.length - 1][1].quoteSegment!("orders")).toBe('"orders"');
-    view.unmount();
-    mockUseMonacoReturn = null;
-  });
-
   test("an engine that spells its container names gives completion that spelling, and no other engine does", () => {
     mockUseMonacoReturn = { Range: class {} };
     mockRegisterSQLCompletionProvider.mockClear();
@@ -3312,10 +3232,7 @@ describe("QueryEditor completion addresses (#1397)", () => {
     } as unknown as Capabilities;
     const calls = mockRegisterSQLCompletionProvider.mock.calls as unknown as [unknown, SchemaCompletionCache][];
     const spelled = render(
-      React.createElement(
-        QueryEditor,
-        createDefaultProps({ capabilities: spelledCapabilities, databaseType: "oracle" }),
-      ),
+      React.createElement(QueryEditor, createDefaultProps({ capabilities: spelledCapabilities, databaseType: "db2" })),
     );
     const spelling = calls[calls.length - 1][1].containerSpelling!;
     expect(spelling.quotePath(["lake", "a.b", "t"])).toBe("`lake`.`a`.`b`.`t`");
@@ -3323,7 +3240,7 @@ describe("QueryEditor completion addresses (#1397)", () => {
     spelled.unmount();
     const oracle = { queryLanguage: "sql", defaultPort: 1521 } as unknown as Capabilities;
     const plain = render(
-      React.createElement(QueryEditor, createDefaultProps({ capabilities: oracle, databaseType: "oracle" })),
+      React.createElement(QueryEditor, createDefaultProps({ capabilities: oracle, databaseType: "db2" })),
     );
     expect(calls[calls.length - 1][1].containerSpelling).toBeUndefined();
     plain.unmount();
@@ -3513,7 +3430,7 @@ describe("QueryEditor and a databaseType outside DatabaseType (FND-1)", () => {
 
   test("a host that drops the type while the capabilities stay gets the named error at its boundary", () => {
     const capabilities = { ...defaultCapabilities, defaultPort: 1521 };
-    const { rerender, queryByTestId } = render(editorUnder({ databaseType: "oracle", capabilities }));
+    const { rerender, queryByTestId } = render(editorUnder({ databaseType: "db2", capabilities }));
     expect(caught).toHaveLength(0);
     expect(queryByTestId("mock-monaco-editor")).not.toBeNull();
     rerender(editorUnder({ capabilities }));

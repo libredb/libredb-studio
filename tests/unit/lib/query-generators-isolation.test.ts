@@ -13,10 +13,8 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import ts from "typescript";
 import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
-import { BUNDLED_SQL_GENERATORS } from "@/lib/db/engine-catalog/sql-generators.generated";
 import { DIALECT_GENERATORS, LANGUAGE_GENERATORS, sqlFormsOf } from "@/lib/db/query-generators";
 import { QUERY_DIALECTS } from "@/lib/db/query-dialects";
-import { ORACLE_GENERATOR_QUOTE, ORACLE_GENERATOR_SELECT_LIST } from "@/lib/db/providers/sql/oracle-generators";
 
 import { bundledGeneratorCatalog } from "../../helpers/generator-engine";
 import { shippedEngines } from "../../helpers/shipped-engines";
@@ -123,8 +121,8 @@ describe("the generator registry", () => {
     expect(imports.filter((specifier) => core.includes(specifier)).sort()).toEqual(core);
     const rows = imports.filter((specifier) => !core.includes(specifier));
     const templated = Object.values(QUERY_DIALECTS).filter((spec) => spec.generators !== null).length;
-    // One module per dialect row Studio writes with its own functions and per language row, and the one legacy SQL
-    // engine's generator function module, Oracle's, since MySQL's moved into its package.
+    // One module per dialect row Studio writes with its own functions and per language row; no legacy SQL engine's
+    // generator function module is left since MySQL's and Oracle's moved into their packages.
     // The dialect rows stating request templates are the legacy part of the dialects every shipped engine's declaration
     // or manifest states templates for; the count below holds the rule for each of them.
     const stating = shippedEngines().flatMap(({ layout, declaration }) =>
@@ -135,7 +133,7 @@ describe("the generator registry", () => {
       new Set(stating.filter(({ layout }) => layout === "legacy").map(({ dialect }) => dialect)).size,
     );
     expect(rows.length).toBe(
-      Object.keys(DIALECT_GENERATORS).length - templated + Object.keys(LANGUAGE_GENERATORS).length + 1,
+      Object.keys(DIALECT_GENERATORS).length - templated + Object.keys(LANGUAGE_GENERATORS).length,
     );
     // Every row is declared beside its provider or its language family, but the JSON language's naming, which is the
     // language's own and no engine's.
@@ -165,24 +163,14 @@ describe("the generator registry", () => {
   });
 
   test("holds a row for each SQL engine that writes forms of its own, read from its catalog entry", () => {
-    const count = (id: string) => BUNDLED_SQL_GENERATORS[id as keyof typeof BUNDLED_SQL_GENERATORS]?.countExpression;
     const rows = Object.fromEntries(
       bundledGeneratorCatalog().engines.flatMap((engine) => {
         const row = sqlFormsOf(engine);
         return row === undefined ? [] : [[engine.id, row]];
       }),
     );
-    expect(rows).toEqual({
-      oracle: {
-        quote: ORACLE_GENERATOR_QUOTE,
-        selectList: ORACLE_GENERATOR_SELECT_LIST,
-        countExpression: count("oracle"),
-      },
-    });
-    // Each function by identity, as toEqual compares functions by reference.
-    expect(rows.oracle?.selectList).toBe(ORACLE_GENERATOR_SELECT_LIST);
-    expect(rows.oracle?.countExpression).toBe("COUNT(*)");
-    // No row carries the port it was once keyed by.
-    for (const row of Object.values(rows)) expect(Object.hasOwn(row, "port")).toBe(false);
+    // No legacy SQL engine writes forms of its own since MySQL's and Oracle's moves into their provider packages
+    // (backlog PP395).
+    expect(rows).toEqual({});
   });
 });

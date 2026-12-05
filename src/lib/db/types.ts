@@ -151,7 +151,7 @@ export interface MaintenanceResult {
  *
  * `maintenanceOperations` says only that an operation EXISTS here, and #427 measured
  * what a surface built on that alone offers. Oracle declares `optimize`, so the
- * per-table button sent `optimize` with a TABLE name - and `oracle/index.ts` built
+ * per-table button sent `optimize` with a TABLE name - and Oracle's provider built
  * `ALTER INDEX "<target>" REBUILD` from it, so every click answered ORA-01418
  * (reproduced 2026-08-25 against Oracle AI Database 26ai Free before this change). The target
  * grammar differs between engines that declare the SAME `MaintenanceType`, so a
@@ -1735,11 +1735,12 @@ export interface ProviderCapabilities {
    * Where Generate Query's starter SELECT bounds its rows, for an SQL engine whose grammar takes no `LIMIT` clause.
    *
    * Absent means after the WHERE, as `LIMIT 100`, which every SQL engine the shared form served wrote. `"top"` writes
-   * the bound at the head, `SELECT TOP 100`, and no `LIMIT`. Composed from a package's SQL statement facts
+   * the bound at the head, `SELECT TOP 100`, and no `LIMIT`. `"fetch-first"` writes the bound after the WHERE in the
+   * standard's words, `FETCH FIRST 100 ROWS ONLY`, and no `LIMIT`. Composed from a package's SQL statement facts
    * (`sqlStatements.selectRowBound`, `sqlStatementMembers` in src/lib/db/client-capabilities.ts) and read by
    * `generateSelectQuery`, never by a type-id.
    */
-  selectRowBound?: "top";
+  selectRowBound?: "top" | "fetch-first";
   /**
    * The container levels this engine nests its objects in, outermost first (#789).
    *
@@ -3414,7 +3415,7 @@ export interface ObjectKindSpec {
    * role would never withhold a twisty a relation deserved; it would withhold those five and
    * grant one it should not. Oracle's `sequence` is that one, and it is the case that settles the
    * whole question: same kind id as PostgreSQL's, opposite answer, because that provider gates on
-   * the role in `OracleProvider.describeObject()` (`src/lib/db/providers/sql/oracle/index.ts`) and
+   * the role in `OracleSession.describeObject()` (`packages/provider-oracle/src/session.ts`) and
    * PostgreSQL gates on `RELKIND_BY_KIND` in `PostgresProvider.describeObject()`
    * (`src/lib/db/providers/sql/postgres.ts`).
    * A rule written above the providers is wrong for at least one engine whichever way it is

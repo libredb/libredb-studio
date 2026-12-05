@@ -116,7 +116,7 @@ afterEach(() => {
 describe("the MCP readers of a grant", () => {
   test("each MCP reader answers the engine record's installed grant, not Studio's table", async () => {
     // Studio's grants, read with nothing installed: what each crafted grant below differs from.
-    expect(mcpConnectionUnavailable(USER, userCopy("oracle"))).toBeNull();
+    expect(mcpConnectionUnavailable(USER, userCopy("db2"))).toBeNull();
     expect(thrownBy(() => assertAgentCredentialWhereRequired(listed("postgres")))).toBeNull();
     expect(thrownBy(() => assertReadRootsWhereRequired(listed("postgres")))).toBeNull();
     expect(metadataReadAnnotations(new Set<DatabaseType>(["postgres"]))).toBe(MCP_READ_ONLY_ANNOTATIONS);
@@ -127,11 +127,10 @@ describe("the MCP readers of a grant", () => {
     const catalog = craftedCatalog({
       postgres: { agentCredentialRequired: true, readRootsRequired: true, metadataReadChangesState: true },
       duckdb: { statementRead: false },
-      oracle: { deniedFileAccessRefusal: `A refusal ${randomUUID()}.` },
-      db2: { statementLanguage: null },
+      db2: { deniedFileAccessRefusal: `A refusal ${randomUUID()}.`, statementLanguage: null },
     });
     await withCatalog(catalog, () => {
-      expect(mcpConnectionUnavailable(USER, userCopy("oracle"))).toBe(MCP_CONNECTION_UNAVAILABLE_TEXT);
+      expect(mcpConnectionUnavailable(USER, userCopy("db2"))).toBe(MCP_CONNECTION_UNAVAILABLE_TEXT);
       expect(denyCode(() => assertAgentCredentialWhereRequired(listed("postgres")))).toBe("AGENT_CREDENTIAL_REQUIRED");
       expect(denyCode(() => assertReadRootsWhereRequired(listed("postgres")))).toBe("READ_ROOTS_REQUIRED");
       expect(metadataReadAnnotations(new Set<DatabaseType>(["postgres"]))).toEqual(STATE_CHANGING);

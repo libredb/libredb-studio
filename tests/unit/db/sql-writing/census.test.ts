@@ -100,12 +100,13 @@ describe("SQL writing census", () => {
     },
   );
 
-  test("only oracle binds an edit through its own form", () => {
+  test("no engine binds an edit through its own form", () => {
+    // Oracle's, the last, left with its move into its provider package.
     const bound = Object.entries(SQL_WRITING)
       .filter(([, spec]) => spec.inlineEdit.boundEdit !== undefined)
       .map(([id]) => id)
       .sort();
-    expect(bound).toEqual(["oracle"]);
+    expect(bound).toEqual([]);
     expect(NO_CONNECTION_SQL_WRITING.inlineEdit.boundEdit).toBeUndefined();
   });
 });
@@ -265,18 +266,4 @@ describe("SQL export census", () => {
 
   // The hooks nothing reads until the export path does: each answers what today's code in
   // `result-export.ts` writes for the same cell or column.
-  test("oracle's column writers write a declared date or timestamp through its conversion function", () => {
-    const [date, zoned, text] =
-      SQL_WRITING.oracle.export.columnWriters?.(["DATE", "TIMESTAMP(6) WITH TIME ZONE", "VARCHAR2"]) ?? [];
-    expect(date?.("2026-09-01 10:30:00")).toBe("TO_DATE('2026-09-01 10:30:00', 'YYYY-MM-DD HH24:MI:SS')");
-    expect(date?.("2026-09-01 10:30:00.5")).toBeUndefined();
-    expect(zoned?.(new Date("2026-08-24T07:11:12.345Z"))).toBe(
-      "FROM_TZ(TO_TIMESTAMP('2026-08-24 07:11:12.345', 'YYYY-MM-DD HH24:MI:SS.FF3'), 'UTC')",
-    );
-    expect(zoned?.("2026-08-24T07:11:12.345Z")).toBe(
-      "FROM_TZ(TO_TIMESTAMP('2026-08-24 07:11:12.345', 'YYYY-MM-DD HH24:MI:SS.FF3'), 'UTC')",
-    );
-    expect(text?.("2026-09-01 10:30:00")).toBeUndefined();
-    expect(text?.(5)).toBeUndefined();
-  });
 });

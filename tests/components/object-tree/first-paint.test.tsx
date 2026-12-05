@@ -74,9 +74,9 @@ function connectionOf(overrides: Partial<DatabaseConnection> = {}): DatabaseConn
   return {
     id: "conn-1",
     name: "Reporting",
-    type: "oracle",
+    type: "db2",
     host: "localhost",
-    port: 1521,
+    port: 50000,
     user: "app",
     password: "secret",
     createdAt: new Date("2026-01-01"),

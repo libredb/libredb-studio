@@ -380,9 +380,14 @@ describe("the object model of every shipped engine", () => {
     // refused without.
     const manifest = (objects: ObjectModel | undefined) => {
       const draft = minimalManifest();
-      // A bundled declaration names Studio's own migration DDL functions, which a package's manifest may not, so the
-      // manifest states none.
-      const declaration: Record<string, unknown> = { ...declarationOf(type), migrationDdl: null };
+      // A bundled declaration names Studio's own migration DDL and completion functions, which a package's manifest may
+      // not, so the manifest states none.
+      const bundled = declarationOf(type);
+      const declaration: Record<string, unknown> = {
+        ...bundled,
+        migrationDdl: null,
+        sqlText: { ...bundled.sqlText, completion: { formatSegment: null, readQuotedQualifier: null } },
+      };
       if (objects !== undefined) declaration.objects = objects;
       draft.engines = [declaration];
       (draft.compatibility[0] as { engine: string }).engine = type;
@@ -392,7 +397,9 @@ describe("the object model of every shipped engine", () => {
       return verdict.admitted ? [] : (verdict.refusals as SchemaRefusal[]).map((r) => `${r.rule} at ${r.pointer}`);
     };
     expect(manifest(model)).toEqual([]);
-    expect(manifest(undefined)).toEqual(["object-model-missing at /engines/0"]);
+    // Refused without, by name; the kinds an agent overlay's catalog capture names are refused beside it, as no legacy
+    // engine states a capture naming none since Oracle's move into its provider package.
+    expect(manifest(undefined)).toContain("object-model-missing at /engines/0");
   });
 
   test("the projection reads every member of the schema's object model and of each kind, and every member a provider answers is read or classified", () => {

@@ -5,7 +5,7 @@ import { STAND_IN_TYPE } from "../../helpers/stand-in-vocabulary";
 import { createMockRequest, parseResponseJSON } from "../../helpers/mock-next";
 import { createMockProvider } from "../../helpers/mock-provider";
 import { craftedCatalog } from "../../helpers/package-catalog";
-import { batchScriptGrammar } from "../../helpers/planted-sql-grammar";
+import { batchScriptGrammar, proceduralScriptGrammar } from "../../helpers/planted-sql-grammar";
 import { editorEntryOf } from "../../helpers/editor-session-entry";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
 import {
@@ -771,20 +771,6 @@ describe("POST /api/db/multi-query", () => {
       expect(executed).not.toContain("DROP TABLE users");
       expect(data.statements[0].sql).toBe(attack);
     });
-
-    test("an Oracle connection reads the same text flat, which is that engine's own answer", async () => {
-      // Oracle's grammar ends a block comment at its first closer, so the DROP is a statement of its own there, three
-      // fragments is the honest split and the confirmation gate is what must ask about it, not this route.
-      const req = createMockRequest("/api/db/multi-query", {
-        method: "POST",
-        body: { connection: { ...validConnection, type: "oracle", port: 1521 }, sql: attack },
-      });
-
-      const res = await POST(req as never);
-      const data = await parseResponseJSON<{ statementCount: number }>(res);
-
-      expect(data.statementCount).toBe(3);
-    });
   });
 
   // #1312: what one request carries is the dialect's unit, not the `;`-statement.
@@ -948,12 +934,20 @@ describe("POST /api/db/multi-query", () => {
 
       expect(data.rows).toEqual([{ a: 1 }]);
     });
+  });
 
-    test("an Oracle PL/SQL unit is one call that keeps its END;, and the `/` line is never sent", async () => {
+  // No engine Studio bundles states a procedural script since Oracle moved into its provider package, so this case
+  // reads Db2's record with its statement grammar planted to run procedural units between `/` lines.
+  describe("procedural units", () => {
+    const executed = () => (mockProvider.query as ReturnType<typeof mock>).mock.calls.map((call) => call[0]);
+    beforeAll(() => installServerCatalog(craftedCatalog({}, { db2: proceduralScriptGrammar() })));
+    afterAll(forgetServerCatalog);
+
+    test("a procedural unit is one call that keeps its END;, and the `/` line is never sent", async () => {
       const req = createMockRequest("/api/db/multi-query", {
         method: "POST",
         body: {
-          connection: { ...validConnection, type: "oracle", port: 1521 },
+          connection: { ...validConnection, type: "db2", port: 50000 },
           sql: "CREATE PROCEDURE p AS BEGIN UPDATE emp SET a = 1; END;\n/\nBEGIN p; END;",
         },
       });

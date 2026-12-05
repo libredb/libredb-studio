@@ -89,8 +89,6 @@ export abstract class SQLBaseProvider extends BaseDatabaseProvider {
     switch (this.type) {
       case "postgres":
         return "public";
-      case "oracle":
-        return this.config.user?.toUpperCase() || "";
     }
     return "";
   }

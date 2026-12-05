@@ -1829,19 +1829,6 @@ describe("objects/selectStatement", () => {
     assert.deepEqual(methodsOf(provider), ["getCapabilities", "getLabels"]);
   });
 
-  it("answers the statement in its connection's engine's quoting, never the port its declaration names", async () => {
-    // SQL_CAPS declares PostgreSQL's port; only the record of the connection's engine can quote Oracle's lower-case
-    // names, which fold to upper case unquoted.
-    const { handlers } = await openedOn(fakeProvider({ type: "oracle", getCapabilities: () => SQL_CAPS }), {
-      ...WIRE,
-      type: "oracle",
-    });
-    const object = { path: ["app", "Order Items"], name: "Order Items", kind: "table" };
-    assert.deepEqual(await handlers.selectStatement({ connectionId: "c1", object }, idle), {
-      statement: 'SELECT * FROM "app"."Order Items";',
-    });
-  });
-
   it("names the described columns where a previewProjection is declared on a kind with columns", async () => {
     const detail = { path: ORDERS.path, columns: COLUMNS, indexes: [], foreignKeys: [] };
     const { handlers, provider } = await on(PROJECTED, { describeObject: async () => detail });
@@ -2124,17 +2111,6 @@ describe("query/target", () => {
       target(handlers, "select 1", 0),
       (error) => error instanceof DatabaseConfigError && error.message === INVALID_RUN_CONFIRMATION_SETTING,
     );
-  });
-
-  it("reads the target under the connection's type", async () => {
-    // `q'[...]'` is one Oracle literal, quote and all, and in PostgreSQL the quote inside it ends a literal, so only
-    // there does the DELETE after it run.
-    const text = "select q'[it's ; delete from t ; ]' from dual";
-    const whole = { start: 0, end: text.length };
-    const postgres = await on();
-    const oracle = await openedOn(fakeProvider({ getCapabilities: () => SQL_CAPS }), { ...WIRE, type: "oracle" });
-    assert.notEqual((await target(postgres.handlers, text, 0, whole)).confirmation, null);
-    assert.equal((await target(oracle.handlers, text, 0, whole)).confirmation, null);
   });
 
   it("reads an EXPLAIN chain as long as the analyze route's bound without running out of stack", async function () {

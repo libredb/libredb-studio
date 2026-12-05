@@ -289,7 +289,12 @@ describe("the connection form layout", () => {
       "database",
       "localDataCenter",
     ]);
-    expect(connectionFormLayout(CONNECTION_FORM.oracle, {}).advanced).toEqual(["serviceName"]);
+    // No engine Studio bundles places a field behind Advanced since Oracle moved into its provider package, so a
+    // form entry placing one there.
+    const placedAdvanced = spec(["host", "port", "user", "password", "database", "localDataCenter"], {
+      fieldPlacement: { localDataCenter: "advanced" },
+    });
+    expect(connectionFormLayout(placedAdvanced, {}).advanced).toEqual(["localDataCenter"]);
     expect(connectionFormLayout(CONNECTION_FORM.postgres, {}).advanced).toEqual([]);
   });
 

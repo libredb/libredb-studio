@@ -249,8 +249,7 @@ describe("src/lib/db/connection-form.ts", () => {
 
   test("the v0 rows still bundled hold the values part 2's table derives", () => {
     expect(CONNECTION_FORM.postgres).toMatchObject({ label: "PostgreSQL", defaultPort: "5432" });
-    expect(CONNECTION_FORM.oracle).toMatchObject({ label: "Oracle", defaultPort: "1521" });
-    for (const type of ["postgres", "oracle"] as const) {
+    for (const type of ["postgres"] as const) {
       expect({ type, defaultHost: CONNECTION_FORM[type].defaultHost, ssl: offersSslPanel(type) }).toEqual({
         type,
         defaultHost: undefined,

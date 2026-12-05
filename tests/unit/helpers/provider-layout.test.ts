@@ -111,7 +111,7 @@ function refusal(made: string, type: Parameters<typeof providerTriad>[1]): strin
 
 const SNOWFLAKE_LEGACY_CODE = "src/lib/db/providers/sql/snowflake/index.ts";
 const DB2_LEGACY_CODE = "src/lib/db/providers/sql/db2/index.ts";
-const ORACLE_LEGACY_CODE = "src/lib/db/providers/sql/oracle/index.ts";
+const DUCKDB_LEGACY_CODE = "src/lib/db/providers/sql/duckdb/index.ts";
 
 describe("the legacy layout", () => {
   test("a flat provider file", () => {
@@ -487,31 +487,31 @@ describe("the agent leg of a statement language declared as data", () => {
 describe("providerTriadViolations", () => {
   test("lists each type-id's problems", () => {
     const made = root({
-      ...without(legacyTriad("oracle", ORACLE_LEGACY_CODE), ORACLE_LEGACY_CODE),
-      ...declaration("oracle", null),
-      ...agentLeg("oracle", "sql"),
+      ...without(legacyTriad("duckdb", DUCKDB_LEGACY_CODE), DUCKDB_LEGACY_CODE),
+      ...declaration("duckdb", null),
+      ...agentLeg("duckdb", "sql"),
       ...without(legacyTriad("db2", DB2_LEGACY_CODE), "tests/integration/db/db2-provider.test.ts"),
       ...declaration("db2", null),
       ...agentLeg("db2", "sql"),
     });
-    const violations = providerTriadViolations(made, ["oracle", "db2"]);
+    const violations = providerTriadViolations(made, ["duckdb", "db2"]);
 
     expect(violations).toEqual([
-      expect.stringContaining("oracle has no code"),
+      expect.stringContaining("duckdb has no code"),
       expect.stringContaining("tests/integration/db/db2-provider.test.ts"),
     ]);
   });
 
   test("is empty when every type-id resolves", () => {
     const made = root({
-      ...legacyTriad("oracle", ORACLE_LEGACY_CODE),
-      ...declaration("oracle", null),
-      ...agentLeg("oracle", "sql"),
+      ...legacyTriad("duckdb", DUCKDB_LEGACY_CODE),
+      ...declaration("duckdb", null),
+      ...agentLeg("duckdb", "sql"),
       ...legacyTriad("db2", DB2_LEGACY_CODE),
       ...declaration("db2", null),
       ...agentLeg("db2", "sql"),
     });
 
-    expect(providerTriadViolations(made, ["oracle", "db2"])).toEqual([]);
+    expect(providerTriadViolations(made, ["duckdb", "db2"])).toEqual([]);
   });
 });

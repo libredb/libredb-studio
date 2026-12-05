@@ -4,7 +4,7 @@ import { resolveSqlGrammar } from "@/lib/sql/grammar";
 import { recordCapabilities } from "@/lib/db/client-capabilities";
 import { declaredSessionModel, type EngineRecord, servedPackage } from "@/lib/db/server-catalog";
 import { PostgresProvider } from "@/lib/db/providers/sql/postgres";
-import { OracleProvider } from "@/lib/db/providers/sql/oracle/index";
+import { Db2Provider } from "@/lib/db/providers/sql/db2";
 import type { DatabaseConnection, DatabaseType } from "@/lib/types";
 import { publishedServerCatalog } from "../../helpers/planted-client-catalog";
 
@@ -37,9 +37,7 @@ const mysqlCaps = recordCapabilities(
   servedPackage(mysqlRecord).session,
 );
 const pgCaps = new PostgresProvider(connection("postgres")).getCapabilities();
-const oracleCaps = new OracleProvider(
-  connection("oracle", { serviceName: "ORCL" } as Partial<DatabaseConnection>),
-).getCapabilities();
+const db2Caps = new Db2Provider(connection("db2", { user: "db2inst1" })).getCapabilities();
 
 const onMysql = (sql: string) =>
   sandboxRefusal(
@@ -50,13 +48,8 @@ const onMysql = (sql: string) =>
   );
 const onPostgres = (sql: string) =>
   sandboxRefusal(sql, resolveSqlGrammar("postgres"), pgCaps.implicitCommitStatements, pgCaps.implicitCommitExceptions);
-const onOracle = (sql: string) =>
-  sandboxRefusal(
-    sql,
-    resolveSqlGrammar("oracle"),
-    oracleCaps.implicitCommitStatements,
-    oracleCaps.implicitCommitExceptions,
-  );
+const onDb2 = (sql: string) =>
+  sandboxRefusal(sql, resolveSqlGrammar("db2"), db2Caps.implicitCommitStatements, db2Caps.implicitCommitExceptions);
 
 describe("sandboxRefusal", () => {
   test("SANDBOX refuses a statement the served MySQL record declares as committing implicitly, and runs a declared exception", () => {
@@ -74,7 +67,7 @@ describe("sandboxRefusal", () => {
   test("lets DML through, which the rollback really undoes", () => {
     expect(onMysql("INSERT INTO t VALUES (1)")).toBeUndefined();
     expect(onMysql("DELETE FROM t WHERE id = 77")).toBeUndefined();
-    expect(onOracle("UPDATE t SET a = 1")).toBeUndefined();
+    expect(onDb2("UPDATE t SET a = 1")).toBeUndefined();
   });
 
   test("lets PostgreSQL DDL through, because its DDL rolls back", () => {
@@ -113,12 +106,10 @@ describe("sandboxRefusal", () => {
     expect(onMysql("ANALYZE TABLE t")).toContain("cannot run ANALYZE");
   });
 
-  test("lets Oracle's session and system control through, and refuses its DDL and PL/SQL", () => {
-    expect(onOracle("ALTER SESSION SET NLS_DATE_FORMAT = 'YYYY-MM-DD'")).toBeUndefined();
-    expect(onOracle("ALTER SYSTEM FLUSH SHARED_POOL")).toBeUndefined();
-    expect(onOracle("ALTER TABLE t ADD (c NUMBER)")).toContain("cannot run ALTER");
-    expect(onOracle("BEGIN EXECUTE IMMEDIATE 'CREATE TABLE x (id NUMBER)'; END;")).toContain("cannot run BEGIN");
-    expect(onOracle("DECLARE n NUMBER; BEGIN n := 1; END;")).toContain("cannot run DECLARE");
+  test("lets Db2's transactional DDL through, and refuses the compound block and the CALL that can commit", () => {
+    expect(onDb2("CREATE TABLE t (id INT)")).toBeUndefined();
+    expect(onDb2("BEGIN COMMIT; END")).toContain("cannot run BEGIN");
+    expect(onDb2("CALL shop.refund(1)")).toContain("cannot run CALL");
   });
 
   test("a keyword quoted inside a literal is not a statement", () => {

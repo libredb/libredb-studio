@@ -1,4 +1,4 @@
-import { describe, test, expect, beforeAll, afterAll } from "bun:test";
+import { describe, test, expect } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { ClientEngine } from "@/lib/catalog/client-catalog";
 import {
@@ -109,7 +109,7 @@ describe("buildResultExport — json", () => {
   // disagreed with itself (#1381). Measured 2026-10-03 on PostgreSQL 18.6 (`bytea`)
   // and on SQL Server (`varbinary`), whose cells both reach the browser in that form.
   test("writes a bytea or varbinary cell as the same text the CSV writes for it", () => {
-    for (const dialect of ["postgres", "mysql", "oracle"] as const) {
+    for (const dialect of ["postgres", "mysql", "db2"] as const) {
       const rows = [{ id: 1, payload: { type: "Buffer", data: [0xde, 0xad, 0xbe, 0xef, 0x00, 0xff] } }];
       const json = buildResultExport("json", source({ rows, fields: ["id", "payload"], dialect }));
       const csv = buildResultExport("csv", source({ rows, fields: ["id", "payload"], dialect }));
@@ -189,9 +189,8 @@ describe("buildResultExport — sql-insert", () => {
   });
 
   // Each spelling was replayed into its engine: SQLite stores a quoted 'Infinity' as
-  // TEXT and has no NaN, Oracle reads its own constants into BINARY_DOUBLE.
+  // TEXT and has no NaN. Oracle's own constants left with its move into its provider package.
   test.each([
-    ["oracle", "VALUES (BINARY_DOUBLE_NAN, BINARY_DOUBLE_INFINITY, -BINARY_DOUBLE_INFINITY);"],
     ["duckdb", "VALUES ('NaN', 'Infinity', '-Infinity');"],
     ["mysql", "VALUES (NULL, NULL, NULL);"],
     [undefined, "VALUES (NULL, NULL, NULL);"],
@@ -338,16 +337,6 @@ describe("buildResultExport — a DDL type the engine can actually parse", () =>
   // DECIMAL(10,0) — which silently truncates every decimal it was chosen for.
   const row = { t: "x", i: 4, n: 1.5, b: true, at: new Date("2026-08-17T00:00:00.000Z") };
   const fields = ["t", "i", "n", "b", "at"];
-
-  test("spells every inferred type the way Oracle does", () => {
-    const file = buildResultExport("sql-ddl", source({ rows: [row], fields, dialect: "oracle" }));
-
-    expect(file.content).toContain('"t" VARCHAR2(4000)');
-    expect(file.content).toContain('"i" NUMBER(19)');
-    expect(file.content).toContain('"n" BINARY_DOUBLE');
-    expect(file.content).toContain('"b" NUMBER(1)');
-    expect(file.content).toContain('"at" TIMESTAMP');
-  });
 
   test("spells text the way Db2 takes it back, and keeps the standard spellings it accepts (#786)", () => {
     // Measured on Db2 12.1.0.0: TEXT is SQL0204N "TEXT" is an undefined name, while BIGINT,
@@ -584,12 +573,6 @@ describe("buildResultExport — a binary value in a statement", () => {
     expect(file.content).toContain("VALUES (0x0102deadbeef);");
   });
 
-  test("writes Oracle's HEXTORAW, the only binary form it parses", () => {
-    const file = buildResultExport("sql-insert", source({ ...binaryRow(wire), dialect: "oracle" }));
-
-    expect(file.content).toContain("VALUES (HEXTORAW('0102deadbeef'));");
-  });
-
   // The trap this row exists for: DuckDB is Postgres-shaped everywhere else in this
   // file, and the standard `X'…'` form PARSES here - it is just not a binary literal.
   // Measured on v1.5.5, `SELECT typeof(X'0102')` answers `VARCHAR` and `SELECT X'0102'`
@@ -619,7 +602,7 @@ describe("buildResultExport — a binary value in a statement", () => {
   });
 
   // A zero-length value is where the spellings stop agreeing: `X''` and `0x` are both
-  // accepted empties (measured), `HEXTORAW('')` is Oracle's NULL, and `0x` alone is a
+  // accepted empties (measured), and `0x` alone is a
   // syntax error on MySQL — which is why MySQL is in the `X'…'` group and not the `0x…` one.
   test("writes an empty value in each dialect's own accepted empty form", () => {
     const empty = { type: "Buffer", data: [] };
@@ -629,9 +612,6 @@ describe("buildResultExport — a binary value in a statement", () => {
     );
     expect(buildResultExport("sql-insert", source({ ...binaryRow(empty), dialect: "mysql" })).content).toContain(
       "VALUES (X'');",
-    );
-    expect(buildResultExport("sql-insert", source({ ...binaryRow(empty), dialect: "oracle" })).content).toContain(
-      "VALUES (HEXTORAW(''));",
     );
     // `BX''` inserts a zero-length value into all three Db2 byte types, measured (#786).
     expect(buildResultExport("sql-insert", source({ ...binaryRow(empty), dialect: "db2" })).content).toContain(
@@ -682,7 +662,6 @@ describe("buildResultExport — a binary column in the DDL", () => {
     const spellings: [Dialect, string][] = [
       ["postgres", '"payload" BYTEA'],
       ["mysql", "`payload` BLOB"],
-      ["oracle", '"payload" BLOB'],
       [undefined, '"payload" BLOB'],
     ];
 
@@ -747,21 +726,8 @@ describe("buildResultExport — a declared type that cannot stand alone", () => 
   });
 
   test("keeps a bare bit on the dialects with no measured re-spelling", () => {
-    expect(ddl({ c: "bit" }, "oracle")).toContain('"c" bit');
+    expect(ddl({ c: "bit" }, "duckdb")).toContain('"c" bit');
     expect(ddl({ c: "datetime" }, undefined)).toContain('"c" TIMESTAMP');
-  });
-
-  test("spells Oracle's bare character and byte types as its unbounded ones", () => {
-    expect(ddl({ c: "VARCHAR2" }, "oracle")).toContain('"c" VARCHAR2(4000)');
-    expect(ddl({ c: "NVARCHAR2" }, "oracle")).toContain('"c" VARCHAR2(4000)');
-    expect(ddl({ c: "CHAR" }, "oracle")).toContain('"c" VARCHAR2(4000)');
-    expect(ddl({ c: "RAW" }, "oracle")).toContain('"c" BLOB');
-  });
-
-  test("keeps the Oracle types that already stand for their whole family", () => {
-    for (const bare of ["NUMBER", "BINARY_DOUBLE", "CLOB", "NCLOB", "BLOB", "TIMESTAMP"]) {
-      expect(ddl({ c: bare }, "oracle")).toContain(`"c" ${bare}`);
-    }
   });
 
   // Postgres is the one dialect of the four whose own bare spellings are unbounded
@@ -782,7 +748,7 @@ describe("buildResultExport — a declared type that cannot stand alone", () => 
   test("leaves a declared type that already carries its parameters untouched", () => {
     expect(ddl({ c: "DECIMAL(10, 2)" }, "mysql")).toContain("`c` DECIMAL(10, 2)");
     expect(ddl({ c: "varchar(40)" }, "mysql")).toContain("`c` varchar(40)");
-    expect(ddl({ c: "VARCHAR2(4000)" }, "oracle")).toContain('"c" VARCHAR2(4000)');
+    expect(ddl({ c: "VARCHAR2(4000)" }, "postgres")).toContain('"c" VARCHAR2(4000)');
   });
 
   test("matches the name whatever its case and spacing", () => {
@@ -817,9 +783,6 @@ describe("buildResultExport — a declared type that cannot stand alone", () => 
     );
     expect(buildResultExport("sql-ddl", source({ ...pg, dialect: "mysql" })).content).toBe(
       "CREATE TABLE users (\n  `amount` DOUBLE,\n  `at` DATETIME,\n  `title` TEXT\n);",
-    );
-    expect(buildResultExport("sql-ddl", source({ ...pg, dialect: "oracle" })).content).toBe(
-      'CREATE TABLE users (\n  "amount" BINARY_DOUBLE,\n  "at" TIMESTAMP,\n  "title" VARCHAR2(4000)\n);',
     );
   });
 
@@ -928,266 +891,8 @@ describe("buildResultExport - a CREATE TABLE key only where the engine states on
   });
 });
 
-// ---------------------------------------------------------------------------
-// Oracle date/timestamp literals (D23)
-// ---------------------------------------------------------------------------
-
-describe("buildResultExport - Oracle date and timestamp literals", () => {
-  // CI runs at UTC, where a local-field literal and an ISO one are the same string and
-  // the assertions below would pass against either (a developer machine sets no TZ
-  // either way). Held at a real offset for this block so they cannot.
-  const runnerZone = process.env.TZ;
-  beforeAll(() => {
-    process.env.TZ = "Asia/Tokyo";
-  });
-  afterAll(() => {
-    if (runnerZone === undefined) delete process.env.TZ;
-    else process.env.TZ = runnerZone;
-  });
-
-  // `oracledb` builds the `Date` for a naive DATE/TIMESTAMP by reading the stored wall
-  // clock in the Node process's zone, so the literal that replays it is the one that
-  // spells those same LOCAL fields back. Under the +09:00 held above this instant is
-  // 2026-08-24 10:11:12.345 locally and 01:11:12.345 in ISO, so the two spellings cannot
-  // be confused for each other.
-  const naive = new Date("2026-08-24T01:11:12.345Z");
-  const instant = new Date("2026-08-24T17:11:12.345Z");
-
-  const oracle = (columnTypes?: Record<string, string>, value: unknown = naive) =>
-    buildResultExport("sql-insert", source({ rows: [{ at: value }], fields: ["at"], dialect: "oracle", columnTypes }))
-      .content;
-
-  test("writes a TIMESTAMP column as TO_TIMESTAMP of its local fields, milliseconds kept", () => {
-    expect(oracle({ at: "TIMESTAMP" })).toContain(
-      `VALUES (TO_TIMESTAMP('2026-08-24 10:11:12.345', 'YYYY-MM-DD HH24:MI:SS.FF3'));`,
-    );
-  });
-
-  test("writes a DATE column as TO_DATE, which is the type that carries no fraction", () => {
-    expect(oracle({ at: "DATE" })).toContain(`VALUES (TO_DATE('2026-08-24 10:11:12', 'YYYY-MM-DD HH24:MI:SS'));`);
-  });
-
-  test("writes a zoned column as the UTC instant through FROM_TZ, not as a fabricated offset", () => {
-    const expected = `VALUES (FROM_TZ(TO_TIMESTAMP('2026-08-24 17:11:12.345', 'YYYY-MM-DD HH24:MI:SS.FF3'), 'UTC'));`;
-    expect(oracle({ at: "TIMESTAMP WITH TIME ZONE" }, instant)).toContain(expected);
-    expect(oracle({ at: "timestamp with local time zone" }, instant)).toContain(expected);
-  });
-
-  test("falls back to the timestamp form when the result declared no type for the column", () => {
-    expect(oracle(undefined)).toContain(
-      `VALUES (TO_TIMESTAMP('2026-08-24 10:11:12.345', 'YYYY-MM-DD HH24:MI:SS.FF3'));`,
-    );
-    expect(oracle({ other: "DATE" })).toContain(
-      `VALUES (TO_TIMESTAMP('2026-08-24 10:11:12.345', 'YYYY-MM-DD HH24:MI:SS.FF3'));`,
-    );
-  });
-
-  test("pads every field, so a single-digit month and a sub-100 millisecond still parse", () => {
-    expect(oracle({ at: "TIMESTAMP" }, new Date("2026-01-01T18:04:05.006Z"))).toContain(
-      `VALUES (TO_TIMESTAMP('2026-01-02 03:04:05.006', 'YYYY-MM-DD HH24:MI:SS.FF3'));`,
-    );
-  });
-
-  test("reads no declared type off the prototype for a column named after one", () => {
-    const file = buildResultExport(
-      "sql-insert",
-      source({ rows: [{ constructor: naive }], fields: ["constructor"], dialect: "oracle", columnTypes: {} }),
-    );
-
-    expect(file.content).toContain(`VALUES (TO_TIMESTAMP('2026-08-24 10:11:12.345', 'YYYY-MM-DD HH24:MI:SS.FF3'));`);
-  });
-
-  test("leaves every other dialect on the ISO literal", () => {
-    const file = buildResultExport(
-      "sql-insert",
-      source({ rows: [{ at: instant }], fields: ["at"], dialect: "postgres", columnTypes: { at: "DATE" } }),
-    );
-    expect(file.content).toContain(`VALUES ('2026-08-24T17:11:12.345Z');`);
-  });
-
-  // The provider reads a DATE and a TIMESTAMP as the engine's wall clock (#1131), and that
-  // text is what reaches the export, over HTTP and in-process alike. Quoted as it is, it is
-  // read through the session's NLS_DATE_FORMAT (`DD-MON-RR` by default) and refused, so a
-  // column DECLARED one of the two gets the conversion function that parses that text.
-  // No getter is read on this path, which is why the +09:00 held above moves nothing.
-  describe("the provider's DATE and TIMESTAMP text (#1131)", () => {
-    test("writes a DATE's text as TO_DATE of that same text", () => {
-      expect(oracle({ at: "DATE" }, "2026-09-01 00:00:00")).toContain(
-        `VALUES (TO_DATE('2026-09-01 00:00:00', 'YYYY-MM-DD HH24:MI:SS'));`,
-      );
-    });
-
-    test("writes a TIMESTAMP's text as TO_TIMESTAMP, with FF only when there is a fraction", () => {
-      expect(oracle({ at: "TIMESTAMP" }, "2026-09-01 10:30:00")).toContain(
-        `VALUES (TO_TIMESTAMP('2026-09-01 10:30:00', 'YYYY-MM-DD HH24:MI:SS'));`,
-      );
-      expect(oracle({ at: "TIMESTAMP" }, "2026-09-01 10:30:00.345")).toContain(
-        `VALUES (TO_TIMESTAMP('2026-09-01 10:30:00.345', 'YYYY-MM-DD HH24:MI:SS.FF'));`,
-      );
-    });
-
-    // `ALL_TAB_COLUMNS.DATA_TYPE` spells a timestamp column with its precision; a host
-    // declaring from the catalog would hand that spelling over.
-    test("still reads a TIMESTAMP declared with its precision as one", () => {
-      expect(oracle({ at: "timestamp(6)" }, "2026-09-01 10:30:00.5")).toContain(
-        `VALUES (TO_TIMESTAMP('2026-09-01 10:30:00.5', 'YYYY-MM-DD HH24:MI:SS.FF'));`,
-      );
-    });
-
-    test("writes a BC year through the signed year mask", () => {
-      expect(oracle({ at: "DATE" }, "-0044-03-15 00:00:00")).toContain(
-        `VALUES (TO_DATE('-0044-03-15 00:00:00', 'SYYYY-MM-DD HH24:MI:SS'));`,
-      );
-    });
-
-    // The declaration is what makes the text a date. A VARCHAR2 holding the same
-    // characters is text, and converting it would store the NLS rendering of a
-    // timestamp in its place; a zoned column never receives this text from the provider.
-    test("leaves the same text quoted in a column not declared DATE or TIMESTAMP", () => {
-      const text = "2026-09-01 10:30:00";
-      expect(oracle({ at: "VARCHAR2" }, text)).toContain(`VALUES ('2026-09-01 10:30:00');`);
-      expect(oracle({ at: "TIMESTAMP WITH TIME ZONE" }, text)).toContain(`VALUES ('2026-09-01 10:30:00');`);
-      expect(oracle(undefined, text)).toContain(`VALUES ('2026-09-01 10:30:00');`);
-    });
-
-    test("leaves text that is not the provider's form quoted", () => {
-      expect(oracle({ at: "DATE" }, "01-SEP-26")).toContain(`VALUES ('01-SEP-26');`);
-      // A DATE has no fraction, so a fraction is not a DATE's text.
-      expect(oracle({ at: "DATE" }, "2026-09-01 10:30:00.5")).toContain(`VALUES ('2026-09-01 10:30:00.5');`);
-    });
-
-    // The text goes into TO_DATE / TO_TIMESTAMP unquoted, so the match has to cover the
-    // whole cell: a valid wall clock with anything before or after it is ordinary text.
-    test("leaves a wall clock with text before or after it quoted and escaped", () => {
-      expect(oracle({ at: "DATE" }, "2026-09-01 10:30:00'); DROP TABLE x; --")).toContain(
-        `VALUES ('2026-09-01 10:30:00''); DROP TABLE x; --');`,
-      );
-      expect(oracle({ at: "TIMESTAMP" }, "x'); DROP TABLE x; -- 2026-09-01 10:30:00")).toContain(
-        `VALUES ('x''); DROP TABLE x; -- 2026-09-01 10:30:00');`,
-      );
-    });
-  });
-
-  // A zoned column still reaches the export as the driver's `Date` in-process, but over
-  // HTTP the row has been through JSON, so the same cell arrives as the text
-  // `Date#toISOString` wrote. Quoted, Oracle refuses it on replay with ORA-01843 (#1224).
-  describe("a BC year (#1498)", () => {
-    // The sign goes before the zeros and the mask takes it as SYYYY, as the provider's own text does.
-    const bcZoned = (iso: string) => new Date(iso);
-
-    test("writes a zoned BC instant with its sign and SYYYY", () => {
-      expect(oracle({ at: "TIMESTAMP WITH TIME ZONE" }, bcZoned("-000044-03-15T10:30:00.000Z"))).toContain(
-        `VALUES (FROM_TZ(TO_TIMESTAMP('-0044-03-15 10:30:00.000', 'SYYYY-MM-DD HH24:MI:SS.FF3'), 'UTC'));`,
-      );
-      expect(oracle({ at: "TIMESTAMP WITH LOCAL TIME ZONE" }, bcZoned("-000001-12-31T23:00:00.000Z"))).toContain(
-        `VALUES (FROM_TZ(TO_TIMESTAMP('-0001-12-31 23:00:00.000', 'SYYYY-MM-DD HH24:MI:SS.FF3'), 'UTC'));`,
-      );
-    });
-
-    test("writes a naive BC Date from its local fields, as TO_TIMESTAMP and as TO_DATE", () => {
-      const local = new Date(2026, 2, 15, 10, 30, 0, 5);
-      local.setFullYear(-44);
-      expect(oracle({ at: "TIMESTAMP" }, local)).toContain(
-        `VALUES (TO_TIMESTAMP('-0044-03-15 10:30:00.005', 'SYYYY-MM-DD HH24:MI:SS.FF3'));`,
-      );
-      expect(oracle({ at: "DATE" }, local)).toContain(
-        `VALUES (TO_DATE('-0044-03-15 10:30:00', 'SYYYY-MM-DD HH24:MI:SS'));`,
-      );
-      expect(oracle(undefined, local)).toContain(`'SYYYY-MM-DD HH24:MI:SS.FF3'`);
-    });
-
-    test("a four-digit year keeps YYYY and no sign, and a year before 1000 is only padded", () => {
-      expect(oracle({ at: "TIMESTAMP WITH TIME ZONE" }, bcZoned("0099-01-02T03:04:05.006Z"))).toContain(
-        `VALUES (FROM_TZ(TO_TIMESTAMP('0099-01-02 03:04:05.006', 'YYYY-MM-DD HH24:MI:SS.FF3'), 'UTC'));`,
-      );
-      expect(oracle({ at: "TIMESTAMP WITH TIME ZONE" }, bcZoned("9999-12-31T23:59:59.999Z"))).toContain(
-        `'9999-12-31 23:59:59.999', 'YYYY-MM-DD HH24:MI:SS.FF3'`,
-      );
-    });
-  });
-  describe("a zoned timestamp's ISO text, as it arrives over HTTP (#1224)", () => {
-    const fromTz = `VALUES (FROM_TZ(TO_TIMESTAMP('2026-08-24 17:11:12.345', 'YYYY-MM-DD HH24:MI:SS.FF3'), 'UTC'));`;
-
-    test("writes the text as the same FROM_TZ literal the Date of that instant gets", () => {
-      for (const declared of [
-        "TIMESTAMP WITH TIME ZONE",
-        "TIMESTAMP WITH LOCAL TIME ZONE",
-        "timestamp(6) with time zone",
-        "TIMESTAMP(9) WITH LOCAL TIME ZONE",
-      ]) {
-        const overHttp = oracle({ at: declared }, instant.toISOString());
-        expect(overHttp).toContain(fromTz);
-        expect(overHttp).toBe(oracle({ at: declared }, instant));
-      }
-    });
-
-    test("pads the fields of an early year the way the Date path does", () => {
-      expect(oracle({ at: "TIMESTAMP WITH TIME ZONE" }, "0099-01-02T03:04:05.006Z")).toContain(
-        `VALUES (FROM_TZ(TO_TIMESTAMP('0099-01-02 03:04:05.006', 'YYYY-MM-DD HH24:MI:SS.FF3'), 'UTC'));`,
-      );
-    });
-
-    // The declaration is what makes the text an instant, as it is for #1131's text.
-    test("leaves the same text quoted in a column not declared a zoned timestamp", () => {
-      const text = instant.toISOString();
-      for (const columnTypes of [{ at: "TIMESTAMP" }, { at: "TIMESTAMP(6)" }, { at: "DATE" }, { at: "VARCHAR2" }]) {
-        expect(oracle(columnTypes, text)).toContain(`VALUES ('2026-08-24T17:11:12.345Z');`);
-      }
-      expect(oracle(undefined, text)).toContain(`VALUES ('2026-08-24T17:11:12.345Z');`);
-      // Ending in `TIME ZONE`, or in the whole zoned name, is not being a zoned timestamp: the
-      // Date path's fallback reads both as zoned, but only the declared type takes this path.
-      expect(oracle({ at: "VARCHAR2 TIME ZONE" }, text)).toContain(`VALUES ('2026-08-24T17:11:12.345Z');`);
-      expect(oracle({ at: "VARCHAR2 TIMESTAMP WITH TIME ZONE" }, text)).toContain(
-        `VALUES ('2026-08-24T17:11:12.345Z');`,
-      );
-    });
-
-    // Only the exact form `Date#toISOString` writes is an instant the driver handed over.
-    test("leaves zoned text that is not exactly the ISO form quoted", () => {
-      for (const text of [
-        "2026-08-24T17:11:12.345+00:00",
-        "2026-08-24T17:11:12Z",
-        "2026-08-24T17:11:12.345678Z",
-        "2026-08-24 17:11:12.345Z",
-        "2026-08-24T17:11:12.345z",
-        "2026-08-24 10:11:12.345 -07:00",
-      ]) {
-        expect(oracle({ at: "TIMESTAMP WITH TIME ZONE" }, text)).toContain(`VALUES ('${text}');`);
-      }
-    });
-
-    // The form fits, but no `Date` writes it: there is no 30 February, and `24:00` is the
-    // next day's `00:00` to `toISOString`.
-    test("leaves text in the ISO form that is not a real instant quoted", () => {
-      for (const text of ["2026-02-30T00:00:00.000Z", "2026-09-01T24:00:00.000Z", "2026-13-01T00:00:00.000Z"]) {
-        expect(oracle({ at: "TIMESTAMP WITH TIME ZONE" }, text)).toContain(`VALUES ('${text}');`);
-      }
-    });
-
-    // `toISOString` writes a year outside 0000-9999 with a sign and six digits. Oracle has
-    // no year after 9999, and a BC instant does not replay through the Date path either,
-    // so both stay quoted rather than taking a literal the Date path does not write.
-    test("leaves a six-digit signed year quoted", () => {
-      for (const text of ["-000044-03-15T10:30:00.000Z", "+012026-09-01T07:30:00.000Z"]) {
-        expect(oracle({ at: "TIMESTAMP WITH TIME ZONE" }, text)).toContain(`VALUES ('${text}');`);
-      }
-    });
-
-    // The literal is built from the parsed instant, and the match has to cover the whole
-    // cell: a valid ISO instant with anything before or after it is ordinary text.
-    test("leaves an ISO instant with text before or after it quoted and escaped", () => {
-      expect(oracle({ at: "TIMESTAMP WITH TIME ZONE" }, "2026-08-24T17:11:12.345Z'); DROP TABLE x; --")).toContain(
-        `VALUES ('2026-08-24T17:11:12.345Z''); DROP TABLE x; --');`,
-      );
-      expect(oracle({ at: "TIMESTAMP WITH TIME ZONE" }, "x'); DROP TABLE x; -- 2026-08-24T17:11:12.345Z")).toContain(
-        `VALUES ('x''); DROP TABLE x; -- 2026-08-24T17:11:12.345Z');`,
-      );
-      expect(oracle({ at: "TIMESTAMP WITH TIME ZONE" }, "2026-08-24T17:11:12.345Z\n")).toContain(
-        `VALUES ('2026-08-24T17:11:12.345Z\n');`,
-      );
-    });
-  });
-});
+// Oracle's date and timestamp literals (D23: TO_DATE, TO_TIMESTAMP and FROM_TZ) left with Oracle's move into its
+// provider package, whose SQL writing states no column writers; no engine Studio bundles states one.
 
 describe("buildResultExport: a cell whose literal depends on its declared type (#1386)", () => {
   // Each row below is the shape the value has after the trip through JSON that every
@@ -1505,7 +1210,7 @@ describe("buildResultExport — markdown and html", () => {
   });
 
   test("ignores the dialect for the two text formats, which name no engine", () => {
-    const markdown = buildResultExport("markdown", source({ dialect: "oracle" }));
+    const markdown = buildResultExport("markdown", source({ dialect: "db2" }));
     const html = buildResultExport("html", source({ dialect: "mysql" }));
     expect(markdown.content).toBe("| id | name |\n| --- | --- |\n| 1 | Ada |");
     expect(html.content).toContain("<tr><td>1</td><td>Ada</td></tr>");

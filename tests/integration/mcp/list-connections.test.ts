@@ -208,7 +208,6 @@ describe("the answer", () => {
     // and its language declares a facet, and then the facet's own tool. No legacy engine is closed since Snowflake, the
     // last, moved into its provider package, so every seed below is open (backlog PP392).
     const seeds = [
-      { id: "ledger", type: "oracle", host: "127.0.0.1", port: 1521, database: "FREEPDB1" },
       { id: "mainframe", type: "db2", host: "127.0.0.1", port: 50000, database: "SAMPLE" },
       { id: "kv", type: "libredb", database: join(dir, "kv.libredb") },
     ];

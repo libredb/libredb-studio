@@ -13,7 +13,6 @@ import { describe, expect, test } from "bun:test";
 import { BUNDLED_SQL_GENERATORS } from "@/lib/db/engine-catalog/sql-generators.generated";
 import { slotFunctionTable } from "@/lib/db/function-table";
 import type { SqlGeneratorsEntry } from "@/lib/db/engine-catalog/projection";
-import { ORACLE_GENERATOR_QUOTE, ORACLE_GENERATOR_SELECT_LIST } from "@/lib/db/providers/sql/oracle-generators";
 import {
   composeSqlEngineGenerators,
   SQL_GENERATOR_FUNCTIONS,
@@ -46,6 +45,24 @@ function stated(id: BundledEngineId): NonNullable<SqlGeneratorsEntry> {
   return entry;
 }
 
+/**
+ * A crafted entry stating a quote and a count expression, standing in under db2 for the forms no legacy declaration
+ * states since MySQL's and Oracle's moves into their provider packages (backlog PP395).
+ */
+const CRAFTED: NonNullable<SqlGeneratorsEntry> = Object.freeze({
+  quote: "generatorQuote",
+  table: null,
+  select: null,
+  selectList: null,
+  countExpression: "COUNT(*)",
+});
+
+/** Studio's function table with the crafted entry's quote bound under db2. */
+const CRAFTED_FUNCTIONS: SqlGeneratorFunctions = {
+  ...SQL_GENERATOR_FUNCTIONS,
+  quotes: slotFunctionTable<SqlEngineGenerators["quote"]>("generatorQuote", { db2: (name: string) => `"${name}"` }),
+};
+
 /** Each slot kind of the table, with the name an entry gives at that slot, or null where it fills none. */
 const SLOT_NAMES: Readonly<Record<keyof SqlGeneratorFunctions, (entry: SqlGeneratorsEntry) => string | null>> = {
   quotes: (entry) => entry?.quote ?? null,
@@ -65,7 +82,9 @@ const ROW_FUNCTIONS: Readonly<Record<keyof SqlGeneratorFunctions, (id: DatabaseT
 describe("Studio's SQL engine generator forms, composed from the declarations", () => {
   test("each SQL engine's generator row is its declaration's forms composed with Studio's SQL generator function table", () => {
     expect(IDS.filter((id) => rowOf(id) !== undefined)).toEqual(STATED);
-    expect(STATED).toEqual(["oracle"]);
+    // No legacy declaration states SQL generator forms since MySQL's and Oracle's moves into their provider packages,
+    // so no row is composed here (backlog PP395).
+    expect(STATED).toEqual([]);
     for (const id of STATED) {
       const row = rowOf(id);
       expect({ id, row }).toEqual({ id, row: composeSqlEngineGenerators(id, stated(id), SQL_GENERATOR_FUNCTIONS) });
@@ -82,19 +101,15 @@ describe("Studio's SQL engine generator forms, composed from the declarations", 
   });
 
   test("a form the declaration states as null is left out, and the count expression is the declared one", () => {
-    expect(Object.keys(rowOf("oracle") ?? {})).toEqual(["quote", "selectList", "countExpression"]);
     for (const id of STATED) {
       expect({ id, count: rowOf(id)?.countExpression }).toEqual({
         id,
         count: stated(id).countExpression,
       });
     }
-    // A composition of an entry stating every form null leaves every form out, and takes its count as stated.
-    const bare = composeSqlEngineGenerators(
-      "oracle",
-      { ...stated("oracle"), selectList: null, countExpression: "COUNT_BIG(*)" },
-      SQL_GENERATOR_FUNCTIONS,
-    );
+    // A composition of an entry stating every form but its quote null leaves those forms out, and takes its count as
+    // stated.
+    const bare = composeSqlEngineGenerators("db2", { ...CRAFTED, countExpression: "COUNT_BIG(*)" }, CRAFTED_FUNCTIONS);
     expect(Object.keys(bare)).toEqual(["quote", "countExpression"]);
     expect(bare.countExpression).toBe("COUNT_BIG(*)");
   });
@@ -104,23 +119,23 @@ describe("Studio's SQL engine generator forms, composed from the declarations", 
     const table = (name: string) => `table form of ${name}`;
     const select = (name: string) => `select form of ${name}`;
     const functions: SqlGeneratorFunctions = {
-      ...SQL_GENERATOR_FUNCTIONS,
-      tables: slotFunctionTable("generatorTable", { oracle: table }),
-      selects: slotFunctionTable("generatorSelect", { oracle: select }),
+      ...CRAFTED_FUNCTIONS,
+      tables: slotFunctionTable("generatorTable", { db2: table }),
+      selects: slotFunctionTable("generatorSelect", { db2: select }),
     };
     const row = composeSqlEngineGenerators(
-      "oracle",
-      { ...stated("oracle"), table: "generatorTable", select: "generatorSelect" },
+      "db2",
+      { ...CRAFTED, table: "generatorTable", select: "generatorSelect" },
       functions,
     );
-    expect(Object.keys(row)).toEqual(["quote", "table", "select", "selectList", "countExpression"]);
+    expect(Object.keys(row)).toEqual(["quote", "table", "select", "countExpression"]);
     expect(row.table).toBe(table);
     expect(row.select).toBe(select);
     expect(frozenThrough(row)).toBe(true);
     // A name is bound only at its own slot.
-    expect(() =>
-      composeSqlEngineGenerators("oracle", { ...stated("oracle"), table: "generatorSelect" }, functions),
-    ).toThrow('oracle names the function "generatorSelect", which Studio holds no function for.');
+    expect(() => composeSqlEngineGenerators("db2", { ...CRAFTED, table: "generatorSelect" }, functions)).toThrow(
+      'db2 names the function "generatorSelect", which Studio holds no function for.',
+    );
   });
 
   test("the rows are frozen", () => {
@@ -131,18 +146,14 @@ describe("Studio's SQL engine generator forms, composed from the declarations", 
 
   test("a function name Studio holds none for is refused by name at its slot, a name it holds only at another slot included", () => {
     expect(() =>
-      composeSqlEngineGenerators(
-        "oracle",
-        { ...stated("oracle"), selectList: "generatorQuote" },
-        SQL_GENERATOR_FUNCTIONS,
-      ),
-    ).toThrow('oracle names the function "generatorQuote", which Studio holds no function for.');
-    expect(() =>
-      composeSqlEngineGenerators("oracle", { ...stated("oracle"), table: "generatorTable" }, SQL_GENERATOR_FUNCTIONS),
-    ).toThrow('oracle names the function "generatorTable", which Studio holds no function for.');
-    expect(() =>
-      composeSqlEngineGenerators("oracle", { ...stated("oracle"), quote: "toString" }, SQL_GENERATOR_FUNCTIONS),
-    ).toThrow('oracle names the function "toString", which Studio holds no function for.');
+      composeSqlEngineGenerators("db2", { ...CRAFTED, selectList: "generatorQuote" }, CRAFTED_FUNCTIONS),
+    ).toThrow('db2 names the function "generatorQuote", which Studio holds no function for.');
+    expect(() => composeSqlEngineGenerators("db2", { ...CRAFTED, table: "generatorTable" }, CRAFTED_FUNCTIONS)).toThrow(
+      'db2 names the function "generatorTable", which Studio holds no function for.',
+    );
+    expect(() => composeSqlEngineGenerators("db2", { ...CRAFTED, quote: "toString" }, CRAFTED_FUNCTIONS)).toThrow(
+      'db2 names the function "toString", which Studio holds no function for.',
+    );
     // An engine whose declaration states no forms holds no function at any slot.
     expect(() =>
       composeSqlEngineGenerators(
@@ -174,11 +185,10 @@ describe("Studio's SQL engine generator forms, composed from the declarations", 
         });
       }
     }
-    // 3 bindings, every one an engine's own function.
     const bindings = Object.values(SQL_GENERATOR_FUNCTIONS).flatMap((table) => Object.keys(table));
-    expect(bindings.length).toBe(2);
-    expect(SQL_GENERATOR_FUNCTIONS.quotes.oracle?.generatorQuote).toBe(ORACLE_GENERATOR_QUOTE);
-    expect(SQL_GENERATOR_FUNCTIONS.selectLists.oracle?.generatorSelectList).toBe(ORACLE_GENERATOR_SELECT_LIST);
+    // No binding: MySQL's and Oracle's generator functions left with their moves into their provider packages (backlog
+    // PP395).
+    expect(bindings.length).toBe(0);
     expect(frozenThrough(SQL_GENERATOR_FUNCTIONS)).toBe(true);
   });
 });

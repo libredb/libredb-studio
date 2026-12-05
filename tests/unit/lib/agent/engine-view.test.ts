@@ -427,7 +427,12 @@ describe("a package SQL engine's written-in words", () => {
     const ungranted = await labelsOf(writing(words, null));
     // A plan drive on one connection whose engine grounds under the operations profile, its labels the legacy
     // provider's own but the statement language: a legacy label of the words, then the package engine's answer.
-    const connection = { ...connectionOf("oracle"), id: `conn_${randomUUID()}`, database: "app" } as DatabaseConnection;
+    const connection = {
+      ...connectionOf("db2"),
+      id: `conn_${randomUUID()}`,
+      database: "app",
+      user: "reader",
+    } as DatabaseConnection;
     const legacy = await factory.readProviderDeclarations(
       connection,
       factory.executionContextFor("agent-operations", {}),

@@ -23,7 +23,6 @@ const providerModule = (name: string, exportName: string) => () => {
 };
 mock.module("@/lib/db/providers/sql/duckdb", providerModule("duckdb", "DuckDBProvider"));
 mock.module("@/lib/db/providers/sql/db2/index", providerModule("db2", "Db2Provider"));
-mock.module("@/lib/db/providers/sql/oracle/index", providerModule("oracle", "OracleProvider"));
 mock.module("@/lib/db/providers/sql/postgres", providerModule("postgres", "PostgresProvider"));
 
 const createSSHTunnel = mock(async () => {
@@ -141,7 +140,7 @@ describe("enabledProvidersListed, the variable's ids before any catalog reads th
 const conn = (type: string, extra: Partial<DatabaseConnection> = {}): DatabaseConnection =>
   ({ id: "c1", name: "probe", type, host: "db.internal", port: 5000, database: "d", ...extra }) as DatabaseConnection;
 
-const EXCLUDED = ["duckdb", "db2", "oracle"] as const;
+const EXCLUDED = ["duckdb", "db2"] as const;
 
 describe("createDatabaseProvider under a set list", () => {
   for (const type of EXCLUDED) {
@@ -215,27 +214,27 @@ const tunnelled = (type: string) =>
       password: "p",
     },
   });
-const REFUSAL = "The oracle provider is not available in this distribution of LibreDB Studio.";
+const REFUSAL = "The db2 provider is not available in this distribution of LibreDB Studio.";
 
 describe("the cached and tunnelled entry points refuse before the cache and the tunnel", () => {
   test("getOrCreateProvider", async () => {
     process.env.LIBREDB_ENABLED_PROVIDERS = VSCODE_LIST;
-    await expect(getOrCreateProvider(tunnelled("oracle"))).rejects.toThrow(REFUSAL);
+    await expect(getOrCreateProvider(tunnelled("db2"))).rejects.toThrow(REFUSAL);
     expect(createSSHTunnel).not.toHaveBeenCalled();
-    expect(evaluated).not.toContain("oracle");
+    expect(evaluated).not.toContain("db2");
   });
 
   test("acquireExecutionProfileProvider", async () => {
     process.env.LIBREDB_ENABLED_PROVIDERS = VSCODE_LIST;
-    await expect(acquireExecutionProfileProvider(tunnelled("oracle"), "agent-read-only")).rejects.toThrow(REFUSAL);
+    await expect(acquireExecutionProfileProvider(tunnelled("db2"), "agent-read-only")).rejects.toThrow(REFUSAL);
     expect(createSSHTunnel).not.toHaveBeenCalled();
-    expect(evaluated).not.toContain("oracle");
+    expect(evaluated).not.toContain("db2");
   });
 
   test("withOneShotTunnel", async () => {
     process.env.LIBREDB_ENABLED_PROVIDERS = VSCODE_LIST;
     const run = mock(async () => "ran");
-    await expect(withOneShotTunnel(tunnelled("oracle"), run)).rejects.toThrow(REFUSAL);
+    await expect(withOneShotTunnel(tunnelled("db2"), run)).rejects.toThrow(REFUSAL);
     expect(run).not.toHaveBeenCalled();
     expect(createSSHTunnel).not.toHaveBeenCalled();
   });
@@ -255,16 +254,16 @@ describe("the in-process enabled set", () => {
 
   test("a second set is refused by name and the first list stays", () => {
     setEnabledProviders(["postgres"]);
-    expect(() => setEnabledProviders(["oracle"])).toThrow(
+    expect(() => setEnabledProviders(["db2"])).toThrow(
       "The enabled providers are already set in this process: the VS Code backend's start sets them once.",
     );
     expect(enabledProviderTypes()).toEqual(["postgres"]);
   });
 
   test("a set while LIBREDB_ENABLED_PROVIDERS is set is refused naming the variable", () => {
-    process.env.LIBREDB_ENABLED_PROVIDERS = "oracle";
+    process.env.LIBREDB_ENABLED_PROVIDERS = "db2";
     expect(() => setEnabledProviders(["postgres"])).toThrow(/LIBREDB_ENABLED_PROVIDERS is set/);
-    expect(enabledProviderTypes()).toEqual(["oracle"]);
+    expect(enabledProviderTypes()).toEqual(["db2"]);
   });
 
   test("an empty list is refused", () => {
@@ -289,8 +288,8 @@ describe("the in-process enabled set", () => {
     setEnabledProviders(["postgres"]);
     forgetEnabledProviders();
     expect(readEnabledProviders()).toEqual({ kind: "every" });
-    process.env.LIBREDB_ENABLED_PROVIDERS = "oracle";
-    expect(readEnabledProviders()).toEqual({ kind: "listed", types: ["oracle"] });
+    process.env.LIBREDB_ENABLED_PROVIDERS = "db2";
+    expect(readEnabledProviders()).toEqual({ kind: "listed", types: ["db2"] });
   });
 });
 

@@ -25,14 +25,16 @@
  * - `columnDefStandard`: `<column> <type>`, then ` NOT NULL` for a column that takes no null and ` DEFAULT <value>`
  *   for one with a default.
  * - `createIndexStandard`: `CREATE [UNIQUE ]INDEX <name> ON <table> (<columns>);`;
- *   `dropIndexStandard`: `DROP INDEX IF EXISTS <qualified name>;`.
+ *   `dropIndexStandard`: `DROP INDEX IF EXISTS <qualified name>;`; `dropIndexBare`: `DROP INDEX <qualified name>;`,
+ *   for an engine whose grammar takes no IF EXISTS there.
  * - `addForeignKeyStandard`: `ALTER TABLE <table> ADD CONSTRAINT <constraint> FOREIGN KEY (<column>) REFERENCES
- *   <references>;`; `dropForeignKeyStandard`: `ALTER TABLE <table> DROP CONSTRAINT IF EXISTS <constraint>;`.
+ *   <references>;`; `dropForeignKeyStandard`: `ALTER TABLE <table> DROP CONSTRAINT IF EXISTS <constraint>;`;
+ *   `dropForeignKeyBare`: `ALTER TABLE <table> DROP CONSTRAINT <constraint>;`.
  * - `addColumnStandard`: `ALTER TABLE <table> ADD COLUMN <definition>;`;
  *   `dropColumnStandard`: `ALTER TABLE <table> DROP COLUMN <column>;`.
  * - `modifyColumnStandard`: one `ALTER TABLE <table> ALTER COLUMN <column> ...;` per facet that changed, its type
  *   (`TYPE`), its nullability (`SET` or `DROP NOT NULL`) and its default (`SET DEFAULT` or `DROP DEFAULT`).
- * - `dropTableStandard`: `DROP TABLE IF EXISTS <table>;`.
+ * - `dropTableStandard`: `DROP TABLE IF EXISTS <table>;`; `dropTableBare`: `DROP TABLE <table>;`.
  *
  * A frozen record of frozen lists, so no importer changes it for another and `includes` never answers an inherited
  * member such as `toString`.
@@ -43,13 +45,13 @@ export const SHARED_MIGRATION_DDL_FUNCTIONS = Object.freeze({
   createTableRefusal: Object.freeze([] as const),
   columnDef: Object.freeze(["columnDefStandard"] as const),
   createIndex: Object.freeze(["createIndexStandard"] as const),
-  dropIndex: Object.freeze(["dropIndexStandard"] as const),
+  dropIndex: Object.freeze(["dropIndexStandard", "dropIndexBare"] as const),
   addForeignKey: Object.freeze(["addForeignKeyStandard"] as const),
-  dropForeignKey: Object.freeze(["dropForeignKeyStandard"] as const),
+  dropForeignKey: Object.freeze(["dropForeignKeyStandard", "dropForeignKeyBare"] as const),
   addColumn: Object.freeze(["addColumnStandard"] as const),
   dropColumn: Object.freeze(["dropColumnStandard"] as const),
   modifyColumn: Object.freeze(["modifyColumnStandard"] as const),
-  dropTable: Object.freeze(["dropTableStandard"] as const),
+  dropTable: Object.freeze(["dropTableStandard", "dropTableBare"] as const),
 });
 
 /** A function slot of `migrationDdl`, by the key `SHARED_MIGRATION_DDL_FUNCTIONS` states it under. */

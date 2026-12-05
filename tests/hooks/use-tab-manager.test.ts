@@ -2412,41 +2412,6 @@ describe("the generators follow the active connection's type, never the port its
   beforeEach(() => {
     localStorage.clear();
   });
-
-  test("a tree click", () => {
-    const { result } = renderHook(() =>
-      useTabManager({ activeConnection: makeConnection({ type: "oracle" }), metadata: defaultMetadata, schema: [] }),
-    );
-    act(() =>
-      result.current.handleTableClick(
-        ["app", "Order Items"],
-        mock(() => {}),
-      ),
-    );
-    expect(result.current.tabs[1].query).toBe('SELECT * FROM "app"."Order Items";');
-  });
-
-  test("Generate Query", () => {
-    const { result } = renderHook(() =>
-      useTabManager({
-        activeConnection: makeConnection({ type: "oracle" }),
-        metadata: defaultMetadata,
-        schema: orderItems,
-      }),
-    );
-    act(() => result.current.handleGenerateSelect(["app", "Order Items"]));
-    expect(result.current.tabs[1].query).toBe(
-      'SELECT\n  "Order Date"\nFROM "app"."Order Items"\nWHERE 1=1\nFETCH FIRST 100 ROWS ONLY;',
-    );
-  });
-
-  test("Generate Count Query", () => {
-    const { result } = renderHook(() =>
-      useTabManager({ activeConnection: makeConnection({ type: "oracle" }), metadata: defaultMetadata, schema: [] }),
-    );
-    act(() => result.current.handleGenerateCount(["app", "Order Items"]));
-    expect(result.current.tabs[1].query).toBe('SELECT COUNT(*) AS row_count\nFROM "app"."Order Items";');
-  });
 });
 
 /**

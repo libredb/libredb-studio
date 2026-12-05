@@ -36,7 +36,6 @@ import {
 } from "@/lib/db/migration-ddl/shared";
 import type { ColumnDiff, ForeignKeyDdl, IndexDdl } from "@/lib/db/migration-ddl/types";
 import { DB2_DROP_INDEX, DB2_MODIFY_COLUMN } from "@/lib/db/providers/sql/db2/migration-ddl";
-import { ORACLE_DROP_TABLE } from "@/lib/db/providers/sql/oracle-migration-ddl";
 import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 import { plantedEngineId } from "../../../helpers/generator-engine";
 import { shippedEngines } from "../../../helpers/shipped-engines";
@@ -172,7 +171,7 @@ describe("Studio's migration DDL, composed from the declarations", () => {
       "reasons",
     ]);
     expect(MIGRATION_DDL.duckdb.transactionWrapper).toEqual({ begin: "BEGIN;", commit: "COMMIT;" });
-    expect(MIGRATION_DDL.oracle.transactionWrapper).toBeNull();
+    expect(MIGRATION_DDL.db2.transactionWrapper).toBeNull();
   });
 
   test("a refused declaration composes to its refusal line, no wrapper and its reasons, naming no function", () => {
@@ -222,10 +221,6 @@ describe("Studio's migration DDL, composed from the declarations", () => {
     expect(db2.dropIndex).toBe(DB2_DROP_INDEX);
     expect(db2.modifyColumn).toBe(DB2_MODIFY_COLUMN);
     expect(db2.addColumn).toBe(standardAddColumn);
-    const oracle = MIGRATION_DDL.oracle;
-    if (oracle.tableDdl !== "written") throw new Error("oracle's migration DDL writes no table DDL");
-    expect(oracle.dropTable).toBe(ORACLE_DROP_TABLE);
-    expect(oracle.dropTable).not.toBe(standardDropTable);
   });
 
   test("the rows and their records are frozen", () => {
@@ -319,7 +314,6 @@ describe("Studio's migration DDL, composed from the declarations", () => {
     expect(bindings.length).toBeGreaterThan(writing.length);
     expect([...new Set(bindings)].sort()).toEqual(writing.sort());
     expect(MIGRATION_DDL_FUNCTIONS.dropIndexes.db2?.dropIndex).toBe(DB2_DROP_INDEX);
-    expect(MIGRATION_DDL_FUNCTIONS.dropTables.oracle?.dropTable).toBe(ORACLE_DROP_TABLE);
     // An engine naming only shared functions has no row: its row binds them by their vocabulary names.
     expect(Object.hasOwn(MIGRATION_DDL_FUNCTIONS.dropTables, "postgres")).toBe(false);
     expect(writtenRow("postgres")?.dropTable).toBe(standardDropTable);
@@ -479,6 +473,27 @@ describe("a package engine's migration DDL, composed from shared names and decli
         `-- Acme: no key on ${written}, ${written}.`,
       ]);
     }
+  });
+
+  test("the bare drop forms write no IF EXISTS", () => {
+    const row = writtenComposed(plantedEngineId(), {
+      ...sharedEntry(),
+      dropIndex: "dropIndexBare",
+      dropForeignKey: "dropForeignKeyBare",
+      dropTable: "dropTableBare",
+    });
+    expect(row.dropIndex(INDEX, '"t"')).toBe('DROP INDEX "s"."i";');
+    expect(row.dropForeignKey('"fk_t_c"', '"t"')).toBe('ALTER TABLE "t" DROP CONSTRAINT "fk_t_c";');
+    expect(row.dropTable('"t"')).toBe('DROP TABLE "t";');
+    // The standard forms beside them keep the extension.
+    const standard = writtenComposed(plantedEngineId(), sharedEntry());
+    expect(standard.dropIndex(INDEX, '"t"')).toBe('DROP INDEX IF EXISTS "s"."i";');
+    expect(standard.dropForeignKey('"fk_t_c"', '"t"')).toBe('ALTER TABLE "t" DROP CONSTRAINT IF EXISTS "fk_t_c";');
+    expect(standard.dropTable('"t"')).toBe('DROP TABLE IF EXISTS "t";');
+    // A bare form binds at its own slot only.
+    expect(() =>
+      composeMigrationDdl(plantedEngineId(), { ...sharedEntry(), dropTable: "dropIndexBare" }, MIGRATION_DDL_FUNCTIONS),
+    ).toThrow('names the function "dropIndexBare", which Studio holds no function for.');
   });
 
   test("a name that is neither shared at its slot nor the engine's own is refused by name", () => {

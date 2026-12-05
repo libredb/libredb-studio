@@ -91,14 +91,6 @@ export const READ_QUERY_FORMS: Readonly<Record<BundledEngineId, ReadQueryForms |
     paging: LIMIT_OFFSET,
     pagesWithOffset: true,
   },
-  // A bare VALUES and TABLE are ORA-00900, and EXPLAIN PLAN writes into PLAN_TABLE, refused in the read-only
-  // transaction. LIMIT is ORA-03047; ROWNUM counts as a query's own limit, as the query analyzer reads it.
-  oracle: {
-    statements: "a SELECT (a WITH is fine)",
-    paging: "ORDER BY ... OFFSET m ROWS FETCH NEXT n ROWS ONLY",
-    pagesWithOffset: true,
-    rowLimit: { own: "FETCH FIRST, OFFSET ... FETCH or ROWNUM", add: "FETCH FIRST n ROWS ONLY" },
-  },
   // Only a fullselect fits the derived table the agent path sends: TABLE and EXPLAIN are SQL0104N there. FETCH FIRST,
   // OFFSET ... FETCH and LIMIT each make a query its own limit, as the query analyzer reads it.
   db2: {

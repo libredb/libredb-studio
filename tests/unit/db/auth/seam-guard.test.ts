@@ -587,9 +587,10 @@ describe("planted violations: each rule fails by name", () => {
       expect(planted({ [LANES_FILE]: "// as the Db2 lane does\nexport {};\n" }, auth3NoEngineName)).toEqual([
         `AUTH3 names: ${LANES_FILE}:1 names db2`,
       ]);
-      expect(
-        planted({ [LANES_FILE]: "export {};\n/** The oracle and POSTGRES rule. */\n" }, auth3NoEngineName),
-      ).toEqual([`AUTH3 names: ${LANES_FILE}:2 names oracle`, `AUTH3 names: ${LANES_FILE}:2 names postgres`]);
+      expect(planted({ [LANES_FILE]: "export {};\n/** The db2 and POSTGRES rule. */\n" }, auth3NoEngineName)).toEqual([
+        `AUTH3 names: ${LANES_FILE}:2 names db2`,
+        `AUTH3 names: ${LANES_FILE}:2 names postgres`,
+      ]);
       expect(
         planted(
           { [LANES_FILE]: "// the embedded libredb store and a kafkaesque name\nexport {};\n" },

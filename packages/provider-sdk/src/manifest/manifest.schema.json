@@ -6839,9 +6839,9 @@
       "enum": ["double", "backtick", "double-always", "backtick-always", null]
     },
     "selectRowBound": {
-      "description": "Where Generate Query's SELECT bounds its rows. limit: after the WHERE, as LIMIT 100. top: at the head, as SELECT TOP 100, with no LIMIT, for a grammar that takes no LIMIT clause. limit is the none value.",
+      "description": "Where Generate Query's SELECT bounds its rows. limit: after the WHERE, as LIMIT 100. top: at the head, as SELECT TOP 100, with no LIMIT, for a grammar that takes no LIMIT clause. fetch-first: after the WHERE, as the standard's FETCH FIRST 100 ROWS ONLY, with no LIMIT, for a grammar that takes neither a LIMIT clause nor TOP. limit is the none value.",
       "type": "string",
-      "enum": ["limit", "top"]
+      "enum": ["limit", "top", "fetch-first"]
     },
     "statementTerminator": {
       "description": "Whether a statement Studio writes for the engine ends with ;. semicolon: it does. none: the engine's grammar takes no terminator, so no statement Studio writes ends with one, and a one-statement selection the editor sends is read through the statement splitter, which drops its trailing ;.",

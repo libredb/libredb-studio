@@ -89,7 +89,7 @@ describe("resolveUpdateTarget", () => {
 
     test("reads the shapes the app's own table-click generates", () => {
       expect(table("SELECT * FROM users LIMIT 50;")).toBe("users");
-      expect(table("SELECT * FROM users FETCH FIRST 50 ROWS ONLY", "oracle")).toBe("users");
+      expect(table("SELECT * FROM users FETCH FIRST 50 ROWS ONLY", "db2")).toBe("users");
       expect(table("SELECT TOP 50 * FROM users;", "db2")).toBe("users");
     });
 
@@ -247,13 +247,12 @@ describe("resolveUpdateTarget", () => {
       // reads BOTH tables - `limit` stands as a bare alias there, which ended the table
       // reference early - and the grid showed a column from each. Neither the comma scan
       // nor the JOIN scan could see it, and an edit to the second table's cell was written
-      // into the first. Oracle has the same clause.
-      expect(refused("SELECT * FROM products limit CROSS APPLY orders o", "oracle")).toBe(true);
-      expect(refused("SELECT * FROM products p CROSS APPLY dbo.tvf(p.id) f", "oracle")).toBe(true);
-      expect(refused("SELECT * FROM products p OUTER APPLY (SELECT TOP 1 note FROM orders) o", "oracle")).toBe(true);
-      expect(refused("SELECT * FROM tprod FOR SYSTEM_TIME AS OF '2099-01-01' CROSS APPLY (SELECT 1) o", "oracle")).toBe(
-        true,
-      );
+      // into the first. Oracle has the same clause. Neither engine is bundled any more, and the refusal reads the word
+      // under every row, so the no-connection row answers it.
+      expect(refused("SELECT * FROM products limit CROSS APPLY orders o")).toBe(true);
+      expect(refused("SELECT * FROM products p CROSS APPLY dbo.tvf(p.id) f")).toBe(true);
+      expect(refused("SELECT * FROM products p OUTER APPLY (SELECT TOP 1 note FROM orders) o")).toBe(true);
+      expect(refused("SELECT * FROM tprod FOR SYSTEM_TIME AS OF '2099-01-01' CROSS APPLY (SELECT 1) o")).toBe(true);
     });
 
     test("refuses a dash run that is only a comment on some engines", () => {
@@ -349,7 +348,23 @@ describe("resolveUpdateTarget", () => {
       expect(refused("SELECT id FROM users UNION ALL SELECT id FROM admins")).toBe(true);
       expect(refused("SELECT id FROM users EXCEPT SELECT id FROM admins")).toBe(true);
       expect(refused("SELECT id FROM users INTERSECT SELECT id FROM admins")).toBe(true);
-      expect(refused("SELECT id FROM users MINUS SELECT id FROM admins", "oracle")).toBe(true);
+      // A set operator only an engine's row states (Oracle's MINUS, now its package's) is one where that row states it,
+      // planted here since no bundled engine states one.
+      const minus = plantedSqlEngine({
+        edit: (planted) => {
+          (planted.sqlText.updateTarget as { extraSetOperators: string[] }).extraSetOperators = ["MINUS"];
+        },
+      }).engine;
+      const combined = "This result combines more than one query, so there is no single table to write to";
+      expect(resolveWithRow("SELECT id FROM users MINUS SELECT id FROM admins", sqlTextOf(minus))).toEqual({
+        kind: "refused",
+        reason: combined,
+      });
+      // The control: a row that states no such operator refuses the same text for another reason.
+      expect(resolveUpdateTarget("SELECT id FROM users MINUS SELECT id FROM admins", "postgres")).not.toEqual({
+        kind: "refused",
+        reason: combined,
+      });
       // And only there: `minus` is an ordinary column name on every other engine.
       expect(table("SELECT minus, id FROM users", "postgres")).toBe("users");
     });
@@ -461,7 +476,7 @@ describe("resolveUpdateTarget", () => {
       // And the paginated shapes the app itself generates still read, since none of them
       // carries a comma at all.
       expect(table("SELECT * FROM users LIMIT 10 OFFSET 20")).toBe("users");
-      expect(table("SELECT * FROM users FETCH FIRST 50 ROWS ONLY", "oracle")).toBe("users");
+      expect(table("SELECT * FROM users FETCH FIRST 50 ROWS ONLY", "db2")).toBe("users");
       expect(table("SELECT * FROM users FOR UPDATE")).toBe("users");
     });
   });

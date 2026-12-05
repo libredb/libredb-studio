@@ -1271,9 +1271,9 @@ describe("OperationsTab", () => {
       {
         id: "c2",
         name: "Oracle Prod",
-        type: "oracle",
+        type: "db2",
         host: "localhost",
-        port: 1521,
+        port: 50000,
         database: "prod",
         createdAt: new Date(),
       },
@@ -1410,9 +1410,9 @@ describe("OperationsTab", () => {
       {
         id: "c2",
         name: "Oracle Prod",
-        type: "oracle",
+        type: "db2",
         host: "localhost",
-        port: 1521,
+        port: 50000,
         database: "prod",
         createdAt: new Date(),
       },
@@ -1453,9 +1453,9 @@ describe("OperationsTab", () => {
       {
         id: "c2",
         name: "Oracle Prod",
-        type: "oracle",
+        type: "db2",
         host: "localhost",
-        port: 1521,
+        port: 50000,
         database: "prod",
         createdAt: new Date(),
       },
@@ -1487,7 +1487,7 @@ describe("OperationsTab", () => {
 
     // handleConnectionChange found c2 and updated the selection
     expect(container.textContent).toContain("Oracle Prod");
-    expect(container.textContent).toContain("(Oracle)");
+    expect(container.textContent).toContain("(Db2 LUW)");
   });
 
   // =========================================================================

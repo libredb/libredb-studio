@@ -53,3 +53,21 @@ export function withHashComment(facts: Record<string, unknown>): void {
   facts.blockComment = "flat";
   facts.bracket = "quoted-identifier";
 }
+
+/**
+ * Grammar facts changed to run a procedural script: a unit opened by `DECLARE`, `BEGIN` or a stored-code `CREATE` runs
+ * to its own `END;` as one statement, a line holding only `/` ends a unit and is never sent, `q'[...]'` is an
+ * alternate-quoted literal, and `#` is part of the code (a name may carry it). No engine Studio bundles states a
+ * procedural script since Oracle moved into its provider package, so a core test of Studio's procedural script readers
+ * plants these facts, with no engine of Studio's named.
+ */
+export function withProceduralScript(facts: Record<string, unknown>): void {
+  facts.hash = "code";
+  facts.alternateQuoting = true;
+  facts.script = { blocks: "pl-sql", separatorLine: "/", unit: "statement", terminatedStatements: [] };
+}
+
+/** The planted grammar whose script runs procedural units (`withProceduralScript`), admitted and composed. */
+export function proceduralScriptGrammar(): SqlGrammar {
+  return plantedSqlGrammar(withProceduralScript);
+}

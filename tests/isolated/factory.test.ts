@@ -237,29 +237,6 @@ mock.module("pg", () => ({
   types: realPgTypes,
 }));
 
-mock.module("oracledb", () => ({
-  default: {
-    THIN: 0,
-    initOracleClient: () => {},
-    createPool: async () => ({
-      getConnection: async () => ({
-        execute: async () => ({ rows: [], metaData: [] }),
-        close: async () => {},
-        commit: async () => {},
-        rollback: async () => {},
-      }),
-      close: async () => {},
-      connectionsOpen: 0,
-      connectionsInUse: 0,
-    }),
-    OUT_FORMAT_OBJECT: 4002,
-    BIND_OUT: 3003,
-    STRING: 2001,
-    NUMBER: 2010,
-    DATE: 2014,
-  },
-}));
-
 /**
  * The tunnel this mock stands in for now HAS a far end, and a test can make it a different
  * one from the address the record names (D86).
@@ -415,27 +392,6 @@ describe("createDatabaseProvider", () => {
     expect(provider.type).toBe("duckdb");
   });
 
-  test('creates provider for type "oracle"', async () => {
-    const conn = makeConnection("oracle", { serviceName: "ORCL" } as Partial<DatabaseConnection>);
-    const provider = await createDatabaseProvider(conn);
-    expect(provider).toBeDefined();
-    expect(provider.type).toBe("oracle");
-  });
-
-  // The owner (docs/GOVERNANCE.md#per-user-providers) reaches OracleProvider, which arms its transaction timeout only
-  // when owned.
-  test("hands the execution context's owner to the oracle provider", async () => {
-    const oracle = makeConnection("oracle", { serviceName: "ORCL" } as Partial<DatabaseConnection>);
-    const owner = { owner: "subject-a", ownerPoolMax: 3 };
-    const [ownedOracle, sharedOracle] = await Promise.all([
-      createDatabaseProvider(oracle, {}, owner),
-      createDatabaseProvider(oracle),
-    ]);
-    const ownedOf = (provider: unknown) => (provider as { owned: boolean }).owned;
-    expect(ownedOf(ownedOracle)).toBe(true);
-    expect(ownedOf(sharedOracle)).toBe(false);
-  });
-
   test('creates provider for type "db2"', async () => {
     const conn = makeConnection("db2");
     const provider = await createDatabaseProvider(conn);
@@ -504,7 +460,6 @@ describe("createDatabaseProvider", () => {
   test("every provider's supportsTransactions matches whether it implements the trio", async () => {
     const overrides: Record<string, Partial<DatabaseConnection>> = {
       sqlite: { database: ":memory:" },
-      oracle: { serviceName: "ORCL" } as Partial<DatabaseConnection>,
       clickhouse: { port: 8123, database: "demo" },
       libredb: { database: CENSUS_LIBREDB_FILE },
     };
@@ -535,14 +490,14 @@ describe("createDatabaseProvider", () => {
       }
     }
 
-    // Oracle commits around DDL; PostgreSQL declares its own COMMIT synonyms; Db2 a compound
-    // block and CALL, which can run COMMIT. MySQL's provider package states its own
+    // PostgreSQL declares its own COMMIT synonyms; Db2 a compound block and CALL, which can
+    // run COMMIT. MySQL's and Oracle's provider packages state their own
     // (`editor.implicitCommit`).
-    expect(implicitCommitTypes.sort()).toEqual(["db2", "oracle", "postgres"]);
+    expect(implicitCommitTypes.sort()).toEqual(["db2", "postgres"]);
 
-    // The positive half, pinned by name: exactly three legacy providers hold a transaction
-    // session, so a fourth (or a lost one) fails here and not only in the loop above.
-    expect(declaringTypes.sort()).toEqual(["db2", "oracle", "postgres"]);
+    // The positive half, pinned by name: exactly two legacy providers hold a transaction
+    // session, so a third (or a lost one) fails here and not only in the loop above.
+    expect(declaringTypes.sort()).toEqual(["db2", "postgres"]);
   });
 
   // ─── supportsQueryCancel, by name (#1364) ───
@@ -555,7 +510,6 @@ describe("createDatabaseProvider", () => {
   test("the providers that cannot cancel a running statement are the ones whose census module says so", async () => {
     const overrides: Record<string, Partial<DatabaseConnection>> = {
       sqlite: { database: ":memory:" },
-      oracle: { serviceName: "ORCL" } as Partial<DatabaseConnection>,
       clickhouse: { port: 8123, database: "demo" },
       libredb: { database: CENSUS_LIBREDB_FILE },
     };
@@ -3543,16 +3497,16 @@ describe("acquireExecutionProfileProvider", () => {
     const libredbConn = (overrides: Partial<DatabaseConnection> = {}) =>
       makeConnection("libredb", { id: "libredb-agent", database: CENSUS_LIBREDB_FILE, ...overrides });
 
-    /** The token form on PostgreSQL and the service-account-key form on Oracle, each granted by the crafted record. */
+    /** The token form on PostgreSQL and the service-account-key form on Db2, each granted by the crafted record. */
     const AGENT_FORMS = craftedCatalog({
       postgres: { agentCredentialForm: "token" },
-      oracle: { agentCredentialForm: "service-account-key" },
+      db2: { agentCredentialForm: "service-account-key" },
     });
 
     const keyConn = (overrides: Partial<DatabaseConnection> = {}) =>
-      makeConnection("oracle", {
+      makeConnection("db2", {
         id: "key-agent",
-        user: undefined,
+        user: "reader",
         database: "project",
         password: SERVICE_ACCOUNT_KEY,
         ...overrides,
@@ -3588,7 +3542,7 @@ describe("acquireExecutionProfileProvider", () => {
           const agent = await acquireExecutionProfileProvider(conn, "agent-operations");
 
           expect(agent.config.password).toBe(agentKey);
-          expect(agent.config.user).toBeUndefined();
+          expect(agent.config.user).toBe("reader");
           expect(connect).toHaveBeenCalledTimes(1);
         } finally {
           connect.mockRestore();
@@ -6589,9 +6543,9 @@ describe("every refusal raised while a provider is built answers outcome not-sen
       says: 'No provider for the connection type "not-an-engine"',
     },
     "a type LIBREDB_ENABLED_PROVIDERS leaves out": {
-      connection: () => makeConnection("oracle"),
+      connection: () => makeConnection("duckdb"),
       declarations: true,
-      says: "The oracle provider is not available",
+      says: "The duckdb provider is not available",
     },
     "a readOnly the engine cannot honour": {
       connection: () => makeConnection("db2", { readOnly: true }),
@@ -6631,7 +6585,7 @@ describe("every refusal raised while a provider is built answers outcome not-sen
   };
   const enabledBefore = process.env.LIBREDB_ENABLED_PROVIDERS;
   beforeEach(() => {
-    process.env.LIBREDB_ENABLED_PROVIDERS = SHIPPED_DATABASE_TYPES.filter((type) => type !== "oracle").join(",");
+    process.env.LIBREDB_ENABLED_PROVIDERS = SHIPPED_DATABASE_TYPES.filter((type) => type !== "duckdb").join(",");
   });
   afterEach(() => {
     if (enabledBefore === undefined) delete process.env.LIBREDB_ENABLED_PROVIDERS;

@@ -263,8 +263,9 @@ describe("client engine facts", () => {
     const panelCount = Object.keys(clients[0].monitoring).length;
     expect(offered.some((panels) => panels.length === panelCount)).toBe(true);
     expect(offered.some((panels) => panels.length > 0 && panels.length < panelCount)).toBe(true);
+    // No legacy record states SQL generator forms of its own since MySQL's and Oracle's moves into their provider
+    // packages (backlog PP395).
     expect(clients.some(({ sqlGenerators }) => sqlGenerators === null)).toBe(true);
-    expect(clients.some(({ sqlGenerators }) => sqlGenerators !== null)).toBe(true);
     // Every bundled declaration states its SQL writing; a package's may state none (the planted nosql engine below).
     expect(clients.every(({ sqlWriting }) => sqlWriting !== null)).toBe(true);
     // The dialect's name is stated beside its row, null exactly where the row is, and its tabs open under it.

@@ -61,6 +61,19 @@ export const mockOracleConnection: DatabaseConnection = {
   environment: "staging",
 };
 
+export const mockDb2Connection: DatabaseConnection = {
+  id: "test-db2-1",
+  name: "Test Db2",
+  type: "db2",
+  host: "localhost",
+  port: 50000,
+  user: "testuser",
+  password: "testpass",
+  database: "testdb",
+  createdAt: new Date("2025-01-01T00:00:00Z"),
+  environment: "staging",
+};
+
 export const mockMSSQLConnection: DatabaseConnection = {
   id: "test-mssql-1",
   name: "Test MSSQL",

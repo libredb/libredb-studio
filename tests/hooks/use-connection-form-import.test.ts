@@ -63,6 +63,25 @@ function regionCatalog(): ClientCatalog {
   }).client;
 }
 
+/**
+ * A planted package engine that takes core's service name field, placed behind Advanced: no engine Studio bundles takes
+ * it since Oracle moved into its provider package.
+ */
+const SERVICE_ENGINE = "acmeimportservice";
+
+/** The bundled catalog beside {@link SERVICE_ENGINE}, as the browser reads it. */
+function serviceCatalog(): ClientCatalog {
+  return plantedClientCatalog([SERVICE_ENGINE], [], {
+    [SERVICE_ENGINE]: (engine) => {
+      engine.connection.fields = ["host", "port", "user", "password", "database", "serviceName"];
+      engine.connection.dialog = {
+        ...(engine.connection.dialog as Record<string, unknown>),
+        placement: [{ field: "serviceName", where: "advanced" }],
+      };
+    },
+  }).client;
+}
+
 /** A planted package engine that takes core's authentication database field, placed in the open. */
 const AUTH_DB_ENGINE = "acmeimportauthdb";
 
@@ -173,10 +192,10 @@ describe("useConnectionForm: applyImported fills a new connection", () => {
 
   test("an entry with no port takes the type's default port, not the one left in the form", () => {
     const { result } = renderForm();
-    act(() => result.current.setType("oracle"));
+    act(() => result.current.setType("db2"));
     act(() => result.current.setPort("9999"));
     act(() => result.current.applyImported(entry({ fields: { host: "db.example" } })));
-    expect([result.current.type, result.current.port]).toEqual(["oracle", "1521"]);
+    expect([result.current.type, result.current.port]).toEqual(["db2", "50000"]);
   });
 
   test("nothing typed for another server survives: password, certificates and the SSH tunnel are cleared", () => {
@@ -262,13 +281,20 @@ describe("useConnectionForm: applyImported fills a new connection", () => {
   });
 
   test.each([
-    ["oracle", { serviceName: "ORCLPDB1" }, "serviceName", "ORCLPDB1"],
     // Warehouse and Schema are no legacy engine's fields since Snowflake's move into its provider package (PP392).
   ] as const)("%s takes %p", (type, fields, read, value) => {
     const { result } = renderForm();
     act(() => result.current.setType(type as DatabaseType));
     act(() => result.current.applyImported(entry({ fields })));
     expect(result.current[read]).toBe(value);
+    expect(result.current.testResult?.tone).toBe("success");
+  });
+
+  test("an engine that takes core's service name field takes {serviceName}", () => {
+    const { result } = renderForm(null, serviceCatalog());
+    act(() => result.current.setType(SERVICE_ENGINE as DatabaseType));
+    act(() => result.current.applyImported(entry({ fields: { serviceName: "ORCLPDB1" } })));
+    expect(result.current.serviceName).toBe("ORCLPDB1");
     expect(result.current.testResult?.tone).toBe("success");
   });
 
@@ -363,8 +389,8 @@ describe("useConnectionForm: applyImported fills a new connection", () => {
   // engine whose dialog offers one (backlog PP383).
 
   test("a service or instance name opens the Advanced section, as the edit load does", () => {
-    const { result } = renderForm();
-    act(() => result.current.setType("oracle"));
+    const { result } = renderForm(null, serviceCatalog());
+    act(() => result.current.setType(SERVICE_ENGINE as DatabaseType));
     act(() => result.current.applyImported(entry({ fields: { serviceName: "ORCLPDB1" } })));
     expect(result.current.showAdvanced).toBe(true);
   });

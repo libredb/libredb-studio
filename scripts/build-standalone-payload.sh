@@ -23,10 +23,6 @@
 #                                      duckdb.node + libduckdb.so
 #   - node_modules/detect-libc      -> what the DuckDB binding loader uses to
 #                                      pick between a glibc and a musl package
-#   - node_modules/oracledb         -> the Oracle driver, whole: Thick mode
-#                                      (ORACLE_CLIENT_LIB_DIR) loads a native
-#                                      addon from build/Release, which file
-#                                      tracing never sees (#538)
 #   - node_modules/db2-node         -> the Db2 driver: traced (no copy),
 #                                      pruned to the addons this target loads
 #   - THIRD_PARTY_NOTICES.txt       -> notices for the crates compiled into
@@ -249,43 +245,7 @@ cp -R node_modules/@duckdb "$PAYLOAD_DIR/node_modules/@duckdb"
 rm -rf "${PAYLOAD_DIR:?}/node_modules/detect-libc"
 cp -R node_modules/detect-libc "$PAYLOAD_DIR/node_modules/detect-libc"
 
-# The Oracle driver (#538). Thin mode is pure JavaScript, so this package looked
-# like an ordinary traced dependency for a long time. Thick mode is not: setting
-# ORACLE_CLIENT_LIB_DIR makes node-oracledb load build/Release/oracledb-<ver>-
-# <platform>-<arch>.node, reached through a computed require(path) that output
-# file tracing cannot follow, so the standalone tree got the JavaScript and none
-# of the binaries. Copy the whole package: build/ carries one binary per
-# platform and arch (~3 MB), which is what keeps this arch-agnostic.
-if [ ! -d node_modules/oracledb ]; then
-  echo "node_modules/oracledb not found - run 'bun install --frozen-lockfile' first" >&2
-  exit 1
-fi
-rm -rf "${PAYLOAD_DIR:?}/node_modules/oracledb"
-cp -R node_modules/oracledb "$PAYLOAD_DIR/node_modules/oracledb"
-# Unlike the two probes above, this one cannot `require` its way to proof: the
-# addon only loads under initOracleClient(), which needs an Oracle Instant
-# Client that no build runner has. What IS checkable is the failure the copy
-# exists to prevent - the addon for THIS target missing from the payload.
-# The targets the installed driver ships no addon for are named here, so their
-# payloads run Thin mode only (oracledb 26.0.0 dropped darwin-x64; see
-# docs/providers/oracle.md section 4.4); tests/unit/packaging-oracledb-thick.test.ts
-# holds this list to the installed package's build/Release.
-ORACLEDB_THIN_ONLY_TARGETS="darwin-x64"
-case " ${ORACLEDB_THIN_ONLY_TARGETS} " in
-  *" ${OS}-${ARCH} "*)
-    echo "==> node_modules/oracledb ships no Thick-mode addon for ${OS}-${ARCH}: this payload runs Oracle in Thin mode only"
-    ;;
-  *)
-    if ! ls "$PAYLOAD_DIR"/node_modules/oracledb/build/Release/oracledb-*-"${OS}"-"${ARCH}".node >/dev/null 2>&1; then
-      echo "node_modules/oracledb has no Thick-mode addon for ${OS}-${ARCH} in build/Release." >&2
-      echo "The published package ships one per platform, so this normally means an incomplete" >&2
-      echo "node_modules - reinstall with 'bun install --frozen-lockfile'." >&2
-      exit 1
-    fi
-    ;;
-esac
-
-# The Db2 driver (#786). No copy here, unlike the three above: db2-node's
+# The Db2 driver (#786). No copy here, unlike the drivers above: db2-node's
 # index.js reaches its eight prebuilt addons through static require literals,
 # so file tracing already put the whole package into the payload at the
 # `cp -R .next/standalone/.` step. The work is the reverse, keeping only what
