@@ -822,28 +822,6 @@ export const SNOWFLAKE_FIELD_RULES: Readonly<Partial<Record<ConnectionField, Con
 );
 
 /**
- * The sentences the connection dialog draws under Apache Spark's fields, as its declaration states them, exported so
- * the provider doc and its test can be held to the same words.
- */
-export const SPARK_FIELD_HINTS: Readonly<Partial<Record<ConnectionField, string>>> = declaredMember(
-  "spark",
-  "fieldHints",
-);
-
-/**
- * Apache Spark's form checks, in the provider's own sentences, as its declaration states them. The provider's modules
- * are server code the dialog may not import, so each rule takes exactly what the provider's reading in
- * src/lib/db/providers/sql/spark/namespace.ts and connection-options.ts takes: Token is a copy of its pattern,
- * Namespace is only white space (which the provider reads as none) or its pattern, and Catalog is its pattern read on
- * the trimmed text, so a Catalog of only white space is none and a padded one, a tab or a line feed at its ends
- * included, is the trimmed name. tests/unit/lib/db-ui-config.test.ts holds each rule and sentence to the provider's.
- */
-export const SPARK_FIELD_RULES: Readonly<Partial<Record<ConnectionField, ConnectionFieldRule>>> = declaredMember(
-  "spark",
-  "fieldRules",
-);
-
-/**
  * The values a new form of `config` holds when its engine is chosen: the empty box for every field, except a select
  * the engine takes whose control offers no None choice, which starts at a value the engine declares, its absent value
  * (`fieldDefaults`) where it declares one, else its first choice (`fieldOptions`, which the manifest schema holds to at

@@ -989,7 +989,7 @@ describe("QuerySafetyDialog", () => {
       createStreamResponse({ chunks: [JSON.stringify(SAFE_PAYLOAD)] }),
     ) as unknown as typeof fetch;
 
-    for (const databaseType of ["postgres", "mysql", "spark"] as const) {
+    for (const databaseType of ["postgres", "mysql"] as const) {
       const split = render(
         <QuerySafetyDialog
           isOpen
@@ -2790,7 +2790,7 @@ describe("Snowflake's confirmation forms", () => {
 });
 
 // The `wordThenLiteral` code form, read before any row declares it: a code word whose next code, past whitespace and
-// comments, is a string literal. Spark's row declares `{ wordThenLiteral: "USING" }` for
+// comments, is a string literal. Apache Spark's package declares `{ wordThenLiteral: "USING" }` for
 // `TRANSFORM ... USING '<command>'`.
 describe("a confirmCodeForms word followed by a string literal", () => {
   const FORM: SqlGrammar = {
@@ -2835,7 +2835,7 @@ describe("a confirmCodeForms word followed by a string literal", () => {
 });
 
 // The `quotedCall` code form, read before any row declares it: a terminated quoted name whose text is the form's name,
-// compared without case, that a `(` follows past whitespace and comments. Spark's row declares one per reflection
+// compared without case, that a `(` follows past whitespace and comments. Spark's package declares one per reflection
 // function, since Spark resolves `` `reflect`(...) `` as `reflect(...)`.
 describe("a confirmCodeForms quoted name called as a function", () => {
   const FORM: SqlGrammar = { ...DEFAULT_SQL_GRAMMAR, confirmCodeForms: [{ quotedCall: "REFLECT" }] };
@@ -2870,7 +2870,7 @@ describe("a confirmCodeForms quoted name called as a function", () => {
 });
 
 // The `computedCall` code form, read before any row declares it: a code word, then a parenthesised run, then a `(`, past
-// whitespace and comments, which calls a function whose name the run computes. Spark's row declares
+// whitespace and comments, which calls a function whose name the run computes. Spark's package declares
 // `{ computedCall: "IDENTIFIER" }` for `IDENTIFIER(<expr>)(...)`.
 describe("a confirmCodeForms word whose parenthesised run names the function called", () => {
   const FORM: SqlGrammar = { ...DEFAULT_SQL_GRAMMAR, confirmCodeForms: [{ computedCall: "IDENTIFIER" }] };
@@ -2899,8 +2899,8 @@ describe("a confirmCodeForms word whose parenthesised run names the function cal
 });
 
 // The `dollarQuoted` code form, read before any row declares it: a dollar-quoted run, `$$` or a tagged opener, at a code
-// position as the span reader reads one at each character. Spark's row declares it, since Spark 4.2 reads such a run as
-// a metric view's YAML definition, which the gate does not read.
+// position as the span reader reads one at each character. Spark's package declares it, since Spark 4.2 reads such a
+// run as a metric view's YAML definition, which the gate does not read.
 describe("a confirmCodeForms dollar-quoted run", () => {
   const FORM: SqlGrammar = { ...DEFAULT_SQL_GRAMMAR, confirmCodeForms: [{ dollarQuoted: true }] };
 
@@ -2926,7 +2926,8 @@ describe("a confirmCodeForms dollar-quoted run", () => {
 });
 
 // The `confirmConfigKeys` fact, read before any row declares it: a SET or RESET of a listed session key asks, and so
-// does a RESET with no key, which restores every key. Spark's row lists variable substitution and the catalog keys.
+// does a RESET with no key, which restores every key. Apache Spark's package lists variable substitution and the
+// catalog keys.
 describe("a confirmConfigKeys key set or reset", () => {
   const KEYS: SqlGrammar = {
     ...DEFAULT_SQL_GRAMMAR,
@@ -3015,142 +3016,53 @@ describe("a confirmConfigKeys key set or reset", () => {
   });
 });
 
-// Spark's row: the forms that replace or overwrite data, load code, start a process, call a Java method, run text the
-// gate cannot read, drop partitions, rebind a catalog or switch variable substitution back on.
-describe("Apache Spark's confirmation forms", () => {
-  test.each([
-    "CREATE OR REPLACE TABLE t AS SELECT 1",
-    "CREATE OR REPLACE TEMPORARY VIEW v AS SELECT 1",
-    "REPLACE TABLE t (a INT) USING parquet",
-    "MERGE INTO t USING s ON t.id = s.id WHEN MATCHED THEN DELETE",
-    "LOAD DATA INPATH '/data/x.csv' OVERWRITE INTO TABLE t",
-    "CALL lake.system.rewrite_data_files('db.t')",
-    "EXECUTE IMMEDIATE 'SELECT 1'",
-    "ADD JAR '/opt/lib/udf.jar'",
-    "ADD ARCHIVES '/opt/lib/a.zip'",
-    "INSERT OVERWRITE TABLE t SELECT 1",
-    "FROM s INSERT INTO u SELECT a INSERT OVERWRITE TABLE t SELECT a",
-    "INSERT INTO t REPLACE WHERE a = 1 SELECT 1",
-    "INSERT INTO t REPLACE USING (a) SELECT 1",
-    // Spark 4.2's INSERT forms: WITH SCHEMA EVOLUTION before OVERWRITE, and REPLACE ON with a condition.
-    "INSERT WITH SCHEMA EVOLUTION OVERWRITE TABLE t SELECT * FROM s",
-    "FROM s INSERT INTO u SELECT a INSERT WITH SCHEMA EVOLUTION OVERWRITE t SELECT a",
-    "INSERT INTO t REPLACE ON t.id = s.id SELECT * FROM s",
-    "INSERT WITH SCHEMA EVOLUTION INTO t AS x BY NAME REPLACE ON x.id = s.id (SELECT * FROM u) AS s",
-    "CREATE FUNCTION f AS 'com.example.F' USING JAR '/opt/lib/udf.jar'",
-    "CREATE TEMPORARY FUNCTION f AS 'com.example.F' USING FILE '/opt/lib/f.py'",
-    "CREATE FUNCTION f AS 'com.example.F' USING ARCHIVE '/opt/lib/a.zip'",
-    "MSCK REPAIR TABLE t DROP PARTITIONS",
-    "REPAIR TABLE t SYNC PARTITIONS",
-    "SELECT TRANSFORM(a) USING 'cat' AS (b) FROM t",
-    'SELECT TRANSFORM(a) USING "cat" FROM t',
-    "SELECT TRANSFORM(a) USING /* c */ r'cat' FROM t",
-    "SELECT reflect('java.util.UUID', 'randomUUID')",
-    "SELECT java_method('java.util.UUID', 'randomUUID')",
-    "SELECT try_reflect('java.util.UUID', 'randomUUID')",
-    // Spark resolves a function name without case, quoted or not, and IDENTIFIER(<expr>) computes the name it calls.
-    "SELECT `reflect`('java.util.UUID', 'randomUUID')",
-    "SELECT `java_method`('java.util.UUID', 'randomUUID')",
-    "SELECT `try_reflect`('java.util.UUID', 'randomUUID')",
-    "SELECT system.builtin.`REFLECT` /* c */ ('java.util.UUID', 'randomUUID')",
-    "SELECT \"Java_Method\"('java.util.UUID', 'randomUUID')",
-    "SELECT IDENTIFIER('reflect')('java.util.UUID', 'randomUUID')",
-    "SELECT identifier -- c\n('java' || '_method') /* d */ ('java.util.UUID', 'randomUUID')",
-    // A dollar-quoted body is code the gate does not read: Spark 4.2 reads it as a metric view's YAML definition.
-    "CREATE VIEW mv WITH METRICS LANGUAGE YAML AS $$\nversion: 0.1\nsource: s\nmeasures:\n  - name: total\n    expr: SUM(amount)\n$$",
-    "SET spark.sql.variable.substitute=true",
-    "SET spark.sql.defaultCatalog=lake",
-    "SET spark.sql.catalog.lake=org.apache.iceberg.spark.SparkCatalog",
-    "RESET",
-    // A quoted key is one token, read past the white space and comments Spark hides.
-    "SET `spark.sql.variable.substitute`/**/=true",
-    "SET `spark.sql.variable.substitute`/**/=`true`",
-    "RESET `spark.sql.variable.substitute`-- note",
-    "RESET `spark.sql.defaultCatalog`/**/",
-    "SET `spark.sql.variable.substitute`=true",
-    "SET　`spark.sql.defaultCatalog`=`lake`",
-    'SET "spark.sql.variable.substitute"/**/=true',
-  ])("asks for %j", (sql) => {
-    expect(isDangerousQuery(sql, "spark")).toBe(true);
-  });
+// The gate under a grammar whose raw strings take no escapes, whose `/*+` hints are code, and whose `--` comments a
+// backslash before the line feed continues and a lone carriage return ends: each reading decides where the code a
+// statement asks for starts, so a write past any of them still asks.
+describe("a write past a raw string, a hint, or a line comment a backslash continues or a carriage return ends", () => {
+  const READER: SqlGrammar = {
+    ...DEFAULT_SQL_GRAMMAR,
+    blockComment: "nesting",
+    backslashAlwaysEscapes: true,
+    rawStrings: true,
+    hintsAreCode: true,
+    lineCommentBackslashContinues: true,
+    lineCommentEndsAtCarriageReturn: true,
+    confirmCodeForms: [
+      ["INSERT", "OVERWRITE"],
+      ["EVOLUTION", "OVERWRITE"],
+      ["REPLACE", "ON"],
+    ],
+  };
 
-  test("a CTE-led DELETE asks with a raw string or a hint in its CTE list, and so does a later statement", () => {
-    expect(isDangerousQuery("WITH x AS (SELECT r'C:\\' AS a) DELETE FROM t", "spark")).toBe(true);
-    expect(isDangerousQuery("WITH x AS (SELECT /*+ REPARTITION(2) */ a FROM u) DELETE FROM t", "spark")).toBe(true);
-    expect(isDangerousQuery("SELECT 1; SET spark.sql.variable.substitute=true", "spark")).toBe(true);
+  test("a CTE-led DELETE asks with a raw string or a hint in its CTE list, and a DROP after a comment holding `/*+`", () => {
+    expect(writesUnderGrammar("WITH x AS (SELECT r'C:\\' AS a) DELETE FROM t", READER)).toBe(true);
+    expect(writesUnderGrammar("WITH x AS (SELECT /*+ REPARTITION(2) */ a FROM u) DELETE FROM t", READER)).toBe(true);
     // A comment that holds `/*+` ends at its first `*/`, so the DROP after it is code.
-    expect(isDangerousQuery("SELECT 1 /* x /*+ */ ; DROP TABLE t; -- */", "spark")).toBe(true);
-    expect(isDangerousQuery("BEGIN SELECT r'\\'; DROP TABLE t; SELECT '\\''; END", "spark")).toBe(true);
+    expect(writesUnderGrammar("/* x /*+ */ DROP TABLE t; -- */", READER)).toBe(true);
   });
 
-  test("a CTE-led DELETE after a `--` comment a backslash continues asks, as Spark reads it", () => {
-    // Spark reads `WITH c AS (SELECT 1 ) DELETE FROM u`: the backslash carries the comment over `) SELECT 1 --`.
-    expect(isDangerousQuery("WITH c AS (SELECT 1 -- note \\\n) SELECT 1 --\n) DELETE FROM u", "spark")).toBe(true);
+  test("a CTE-led DELETE after a `--` comment a backslash continues asks", () => {
+    // The grammar reads `WITH c AS (SELECT 1 ) DELETE FROM u`: the backslash carries the comment over `) SELECT 1 --`.
+    expect(writesUnderGrammar("WITH c AS (SELECT 1 -- note \\\n) SELECT 1 --\n) DELETE FROM u", READER)).toBe(true);
   });
 
-  test("a CTE-led INSERT OVERWRITE on the line after a lone carriage return asks, as Spark reads it", () => {
-    // Spark ends the `--` comment at the carriage return and reads `WITH c AS (SELECT 1) INSERT OVERWRITE TABLE u
+  test("a CTE-led INSERT OVERWRITE on the line after a lone carriage return asks", () => {
+    // The grammar ends the `--` comment at the carriage return and reads `WITH c AS (SELECT 1) INSERT OVERWRITE TABLE u
     // SELECT 1`; a comment read on to the line feed leaves `WITH c AS (SELECT 1) SELECT 1`, which does not ask.
-    expect(isDangerousQuery("WITH c AS (SELECT 1) -- note\rINSERT OVERWRITE TABLE u\nSELECT 1", "spark")).toBe(true);
+    expect(writesUnderGrammar("WITH c AS (SELECT 1) -- note\rINSERT OVERWRITE TABLE u\nSELECT 1", READER)).toBe(true);
   });
 
   test("a CTE-led DELETE after a hint closed right before `*` asks: `*/*` is the hint's closer and a `*`", () => {
-    expect(isDangerousQuery("WITH c AS (SELECT /*+ H */* FROM t) DELETE FROM u -- */", "spark")).toBe(true);
+    expect(writesUnderGrammar("WITH c AS (SELECT /*+ H */* FROM t) DELETE FROM u -- */", READER)).toBe(true);
   });
 
   test("schema evolution and a REPLACE ask only where the INSERT overwrites or replaces rows", () => {
-    expect(isDangerousQuery("INSERT WITH SCHEMA EVOLUTION /* note */ OVERWRITE t SELECT 1", "spark")).toBe(true);
-    expect(isDangerousQuery("INSERT INTO t REPLACE -- note\nON t.id = 1 SELECT 1", "spark")).toBe(true);
-    expect(isDangerousQuery("INSERT WITH SCHEMA EVOLUTION INTO t SELECT 1", "spark")).toBe(false);
-    expect(isDangerousQuery("CREATE VIEW v WITH SCHEMA EVOLUTION AS SELECT 1", "spark")).toBe(false);
-    expect(isDangerousQuery("SELECT replace(a, 'x', 'y') FROM t JOIN u ON t.id = u.id", "spark")).toBe(false);
-  });
-
-  test("a quoted reflection name asks only where a `(` follows it, and IDENTIFIER only where its name is called", () => {
-    expect(isDangerousQuery("SELECT `Reflect` ('java.util.UUID', 'randomUUID')", "spark")).toBe(true);
-    expect(isDangerousQuery("SELECT `reflect`, `java_method` FROM t", "spark")).toBe(false);
-    expect(isDangerousQuery("SELECT `reflection`('a') FROM t", "spark")).toBe(false);
-    expect(isDangerousQuery("SELECT * FROM IDENTIFIER('t') WHERE IDENTIFIER('c') > 1", "spark")).toBe(false);
-    // The text cannot tell a column list from a call's arguments, so a table IDENTIFIER names before one asks too.
-    expect(isDangerousQuery("CREATE TABLE IDENTIFIER('t') (a INT)", "spark")).toBe(true);
-  });
-
-  test("a dollar-quoted body asks only where it stands at a code position", () => {
-    expect(isDangerousQuery("CREATE VIEW mv WITH METRICS LANGUAGE YAML AS $m$ source: s $m$", "spark")).toBe(true);
-    expect(isDangerousQuery("SELECT '$$x$$', `$$y$$` FROM t -- $$z$$", "spark")).toBe(false);
-  });
-
-  test.each([
-    "SELECT transform(arr, x -> x + 1) FROM t",
-    "SELECT map(1, 2)",
-    "SELECT reflection FROM t",
-    "SELECT * FROM a JOIN b USING (id)",
-    "CREATE TABLE t (a INT) USING parquet",
-    "SET spark.sql.shuffle.partitions=8",
-    "SET TIME ZONE 'UTC'",
-    "SELECT /*+ MERGE(t) */ * FROM t JOIN u ON t.id = u.id",
-    "SELECT r'C:\\' AS a",
-    "INSERT INTO t VALUES (1)",
-    "USE NAMESPACE studio",
-    "SET CATALOG 'lake'",
-    "CACHE TABLE t",
-    // A SET without `=` only shows the key's value, and these forms name no listed key.
-    "SET spark.sql.variable.substitute",
-    "SET `spark.sql.defaultCatalog`",
-    "SET VAR x = 1",
-    "SET PATH = DEFAULT_PATH",
-    "SET -v",
-  ])("does not ask for %j", (sql) => {
-    expect(isDangerousQuery(sql, "spark")).toBe(false);
-  });
-
-  test.each(["postgres", "databend", "snowflake"] as const)("%s keeps its verdicts", (type) => {
-    expect(isDangerousQuery("SELECT reflect('a', 'b')", type)).toBe(false);
-    expect(isDangerousQuery("SELECT try_reflect('a', 'b')", type)).toBe(false);
-    expect(isDangerousQuery("SELECT `reflect`('a', 'b')", type)).toBe(false);
-    expect(isDangerousQuery("SELECT IDENTIFIER('reflect')('a', 'b')", type)).toBe(false);
-    expect(isDangerousQuery("SET spark.sql.variable.substitute=true", type)).toBe(false);
-    expect(isDangerousQuery("SELECT TRANSFORM(a) USING 'cat' FROM t", type)).toBe(false);
+    expect(writesUnderGrammar("INSERT WITH SCHEMA EVOLUTION /* note */ OVERWRITE t SELECT 1", READER)).toBe(true);
+    expect(writesUnderGrammar("INSERT INTO t REPLACE -- note\nON t.id = 1 SELECT 1", READER)).toBe(true);
+    expect(writesUnderGrammar("INSERT WITH SCHEMA EVOLUTION INTO t SELECT 1", READER)).toBe(false);
+    expect(writesUnderGrammar("CREATE VIEW v WITH SCHEMA EVOLUTION AS SELECT 1", READER)).toBe(false);
+    expect(writesUnderGrammar("SELECT replace(a, 'x', 'y') FROM t JOIN u ON t.id = u.id", READER)).toBe(false);
   });
 });
 
@@ -3167,7 +3079,6 @@ describe("MERGE asks on every SQL engine", () => {
     ["MERGE INTO t USING s ON t.id = s.id WHEN MATCHED THEN DELETE", "duckdb"],
     ["MERGE INTO t USING s ON t.id = s.id WHEN MATCHED THEN DELETE", "databend"],
     ["MERGE INTO t USING s ON t.id = s.id WHEN MATCHED THEN DELETE", "snowflake"],
-    ["MERGE INTO t USING s ON t.id = s.id WHEN MATCHED THEN DELETE", "spark"],
     ["SELECT 1; MERGE INTO t USING s ON t.id = s.id WHEN MATCHED THEN DELETE", "postgres"],
   ] as const)("%j on %s", (sql, type) => {
     expect(isDangerousQuery(sql, type)).toBe(true);

@@ -170,8 +170,8 @@ describe("agentPosture in plan mode", () => {
     const onSpark = agentPosture({
       catalog: CATALOG,
       mode: "planning",
-      engine: "spark",
-      engineLabel: getDBConfig("spark").label,
+      engine: "snowflake",
+      engineLabel: getDBConfig("snowflake").label,
       handover: false,
     });
     const onPostgres = agentPosture({
@@ -279,51 +279,51 @@ describe("agentPosture in agent mode, where it cannot execute", () => {
     const posture = agentPosture({
       catalog: CATALOG,
       mode: "agent",
-      engine: "spark",
-      engineLabel: getDBConfig("spark").label,
+      engine: "snowflake",
+      engineLabel: getDBConfig("snowflake").label,
       handover: false,
     });
 
     expect(posture.tone).toBe("blocked");
-    expect(posture.headline).toBe("Cannot execute on Apache Spark");
+    expect(posture.headline).toBe("Cannot execute on Snowflake");
     expect(posture.qualifier).toBe("plan mode drafts here, and the operations workflow still runs");
-    expect(posture.title).toBe("Agent mode has no read-only statement path on Apache Spark");
+    expect(posture.title).toBe("Agent mode has no read-only statement path on Snowflake");
     expect(posture.body).toBe(
-      `Agent mode executes only where the provider implements a read-only statement path under a boundary it declares: ${EXECUTION_ENGINE_NAMES}. On Apache Spark a run whose workflow sends a statement is refused when it is started, before a run is opened. The operations workflow still runs here, because it sends no statement at all: it takes the operational readings this engine offers agent mode. Plan mode drafts on every engine.`,
+      `Agent mode executes only where the provider implements a read-only statement path under a boundary it declares: ${EXECUTION_ENGINE_NAMES}. On Snowflake a run whose workflow sends a statement is refused when it is started, before a run is opened. The operations workflow still runs here, because it sends no statement at all: it takes the operational readings this engine offers agent mode. Plan mode drafts on every engine.`,
     );
   });
 
   test("the start refusal names the engine by its label and the operations workflow only where it opens, and the no-adapter sentence where it opens is the legacy posture's body", () => {
-    const spark = { ...legacyAgentEngine("spark"), displayName: "Apache Spark" };
-    const unread = { ...spark, grants: { ...spark.grants, agentReadings: [] } };
+    const snowflake = { ...legacyAgentEngine("snowflake"), displayName: "Snowflake" };
+    const unread = { ...snowflake, grants: { ...snowflake.grants, agentReadings: [] } };
     const noAdapter = { open: false, cause: "no-adapter" } as const;
-    expect(startRefusalSentence(noAdapter, spark, CATALOG)).toBe(
+    expect(startRefusalSentence(noAdapter, snowflake, CATALOG)).toBe(
       agentPosture({
         catalog: CATALOG,
         mode: "agent",
-        engine: "spark",
-        engineLabel: getDBConfig("spark").label,
+        engine: "snowflake",
+        engineLabel: getDBConfig("snowflake").label,
         handover: false,
       }).body,
     );
-    expect(startRefusalSentence(noAdapter, spark, CATALOG)).toBe(
-      noAdapterSentence("Apache Spark", true, EXECUTION_ENGINE_LABELS),
+    expect(startRefusalSentence(noAdapter, snowflake, CATALOG)).toBe(
+      noAdapterSentence("Snowflake", true, EXECUTION_ENGINE_LABELS),
     );
     expect(startRefusalSentence(noAdapter, unread, CATALOG)).toBe(
-      `Agent mode executes only where the provider implements a read-only statement path under a boundary it declares: ${EXECUTION_ENGINE_NAMES}. On Apache Spark a run whose workflow sends a statement is refused when it is started, before a run is opened. Plan mode drafts on every engine.`,
+      `Agent mode executes only where the provider implements a read-only statement path under a boundary it declares: ${EXECUTION_ENGINE_NAMES}. On Snowflake a run whose workflow sends a statement is refused when it is started, before a run is opened. Plan mode drafts on every engine.`,
     );
-    for (const engine of [spark, unread]) {
+    for (const engine of [snowflake, unread]) {
       const opens = manifest.operationsWorkflowOpens(engine);
       expect(startRefusalSentence({ open: false, cause: "not-reviewed" }, engine, CATALOG)).toBe(
-        manifest.notReviewedSentence("Apache Spark", opens),
+        manifest.notReviewedSentence("Snowflake", opens),
       );
       expect(startRefusalSentence({ open: false, cause: "no-statement-session" }, engine, CATALOG)).toBe(
-        manifest.noStatementSessionSentence("Apache Spark", opens),
+        manifest.noStatementSessionSentence("Snowflake", opens),
       );
     }
     for (const cause of ["no-variant", "requirement-unmet"] as const) {
       expect(
-        startRefusalSentence({ open: false, cause, sentence: "The manifest's own sentence." }, spark, CATALOG),
+        startRefusalSentence({ open: false, cause, sentence: "The manifest's own sentence." }, snowflake, CATALOG),
       ).toBe("The manifest's own sentence.");
     }
   });
@@ -332,16 +332,14 @@ describe("agentPosture in agent mode, where it cannot execute", () => {
     const posture = agentPosture({
       catalog: CATALOG,
       mode: "agent",
-      engine: "spark",
-      engineLabel: getDBConfig("spark").label,
+      engine: "snowflake",
+      engineLabel: getDBConfig("snowflake").label,
       handover: true,
     });
 
     expect(posture.tone).toBe("blocked");
-    expect(posture.headline).toBe("Cannot execute on Apache Spark");
-    expect(posture.body).toContain(
-      "On Apache Spark a run whose workflow sends a statement is refused when it is started",
-    );
+    expect(posture.headline).toBe("Cannot execute on Snowflake");
+    expect(posture.body).toContain("On Snowflake a run whose workflow sends a statement is refused when it is started");
   });
 
   test("no resolved connection claims nothing about an engine it has not seen", () => {
@@ -635,8 +633,8 @@ describe("the agent rail's words of a language declared as data", () => {
       agentPosture({
         catalog: CATALOG,
         mode: "planning",
-        engine: "spark",
-        engineLabel: "Apache Spark",
+        engine: "snowflake",
+        engineLabel: "Snowflake",
         handover: false,
       }),
     );
@@ -659,7 +657,7 @@ describe("the agent rail's words of a language declared as data", () => {
       ]);
     }
     // An engine granted no language reads none.
-    expect(railLanguageOf(CATALOG.engines.find(({ id }) => id === "spark") as never)).toBeNull();
+    expect(railLanguageOf(CATALOG.engines.find(({ id }) => id === "snowflake") as never)).toBeNull();
   });
 
   test("plan mode on an engine granted a declared language shows the plan posture its catalog entry carries", () => {
@@ -779,8 +777,8 @@ describe("the engine names follow the catalog", () => {
     const blocked = agentPosture({
       catalog: three,
       mode: "agent",
-      engine: "spark",
-      engineLabel: getDBConfig("spark").label,
+      engine: "snowflake",
+      engineLabel: getDBConfig("snowflake").label,
       handover: false,
     });
     expect(blocked.body).toContain(`boundary it declares: ${namedList(names)}.`);
@@ -836,16 +834,16 @@ describe("the engine names follow the catalog", () => {
   });
 
   test("the start refusal names the executing engines of the catalog it is given", () => {
-    const spark = { ...legacyAgentEngine("spark"), displayName: "Apache Spark" };
+    const snowflake = { ...legacyAgentEngine("snowflake"), displayName: "Snowflake" };
     const noAdapter = { open: false, cause: "no-adapter" } as const;
     // With nothing installed, today's sentence, byte for byte.
-    expect(startRefusalSentence(noAdapter, spark, CATALOG)).toBe(
-      `Agent mode executes only where the provider implements a read-only statement path under a boundary it declares: ${EXECUTION_ENGINE_NAMES}. On Apache Spark a run whose workflow sends a statement is refused when it is started, before a run is opened. The operations workflow still runs here, because it sends no statement at all: it takes the operational readings this engine offers agent mode. Plan mode drafts on every engine.`,
+    expect(startRefusalSentence(noAdapter, snowflake, CATALOG)).toBe(
+      `Agent mode executes only where the provider implements a read-only statement path under a boundary it declares: ${EXECUTION_ENGINE_NAMES}. On Snowflake a run whose workflow sends a statement is refused when it is started, before a run is opened. The operations workflow still runs here, because it sends no statement at all: it takes the operational readings this engine offers agent mode. Plan mode drafts on every engine.`,
     );
     // An admitted package engine whose grants hold agent execution is named, in the catalog's order.
     const planted = withGrants(plantedClientCatalog(["acmestoreone"]).client, "acmestoreone", { agentExecution: true });
     const name = planted.engines.find((engine) => engine.id === "acmestoreone")?.client.displayName as string;
-    expect(startRefusalSentence(noAdapter, spark, planted)).toContain(
+    expect(startRefusalSentence(noAdapter, snowflake, planted)).toContain(
       `boundary it declares: ${namedList([...EXECUTION_ENGINE_LABELS, name])}.`,
     );
   });
@@ -864,7 +862,7 @@ describe("the engine names follow the catalog", () => {
 
   test("the list is read per call, so nothing in the copy is frozen at module load", () => {
     expect(
-      agentPosture({ catalog: CATALOG, mode: "agent", engine: "spark", engineLabel: "Apache Spark", handover: false })
+      agentPosture({ catalog: CATALOG, mode: "agent", engine: "snowflake", engineLabel: "Snowflake", handover: false })
         .body,
     ).toContain(`boundary it declares: ${EXECUTION_ENGINE_NAMES}.`);
   });
@@ -934,12 +932,12 @@ describe("a connection whose last run was refused for the connection itself", ()
       agentPosture({
         catalog: CATALOG,
         mode: "agent",
-        engine: "spark",
-        engineLabel: "Apache Spark",
+        engine: "snowflake",
+        engineLabel: "Snowflake",
         handover: false,
         refusedHere: refusal,
       }).headline,
-    ).toContain("Apache Spark");
+    ).toContain("Snowflake");
   });
 });
 
@@ -1079,15 +1077,15 @@ describe("core decides the tone and the headline from the arm and the review rec
   });
 
   test("the unsupported arm on an engine that offers no reading names only plan mode as the way forward", () => {
-    const unread = withGrants(CATALOG, "spark", { agentReadings: [] });
+    const unread = withGrants(CATALOG, "snowflake", { agentReadings: [] });
     expect(
-      agentPosture({ catalog: unread, mode: "agent", engine: "spark", engineLabel: "Apache Spark", handover: false }),
+      agentPosture({ catalog: unread, mode: "agent", engine: "snowflake", engineLabel: "Snowflake", handover: false }),
     ).toEqual({
       tone: "blocked",
-      headline: "Cannot execute on Apache Spark",
+      headline: "Cannot execute on Snowflake",
       qualifier: "plan mode drafts here",
-      title: "Agent mode has no read-only statement path on Apache Spark",
-      body: noAdapterSentence("Apache Spark", false, EXECUTION_ENGINE_LABELS),
+      title: "Agent mode has no read-only statement path on Snowflake",
+      body: noAdapterSentence("Snowflake", false, EXECUTION_ENGINE_LABELS),
     });
   });
 

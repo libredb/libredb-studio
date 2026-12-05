@@ -2239,14 +2239,14 @@ describe("QueryEditor", () => {
     );
   });
 
-  test("no Format button, Format SQL action or shortcut under supportsSqlFormat: false (Apache Spark)", () => {
-    // Both sql-formatter modes rewrite valid Spark text (raw strings, backticks, nested comments), so the provider
-    // withholds Format for its tabs and the editor offers none.
+  test("no Format button, Format SQL action or shortcut under supportsSqlFormat: false", () => {
+    // A provider whose valid text the shared formatter rewrites (a raw string, here) withholds Format for its tabs, and
+    // the editor offers none.
     mockSqlFormat.mockClear();
     const props = createDefaultProps({
       value: "SELECT r'C:\\' AS a",
       language: "sql",
-      databaseType: "spark",
+      databaseType: "mysql",
       capabilities: { ...defaultCapabilities, supportsSqlFormat: false },
     });
     const { queryByText, queryByTestId } = render(React.createElement(QueryEditor, props));
@@ -3302,7 +3302,7 @@ describe("QueryEditor completion addresses (#1397)", () => {
     mockUseMonacoReturn = { Range: class {} };
     mockRegisterSQLCompletionProvider.mockClear();
     type Capabilities = Parameters<typeof QueryEditor>[0]["capabilities"];
-    const spark = {
+    const spelledCapabilities = {
       queryLanguage: "sql",
       identifierQuoting: "backtick-always",
       containerNameSpelling: "engine",
@@ -3313,7 +3313,10 @@ describe("QueryEditor completion addresses (#1397)", () => {
     } as unknown as Capabilities;
     const calls = mockRegisterSQLCompletionProvider.mock.calls as unknown as [unknown, SchemaCompletionCache][];
     const spelled = render(
-      React.createElement(QueryEditor, createDefaultProps({ capabilities: spark, databaseType: "spark" })),
+      React.createElement(
+        QueryEditor,
+        createDefaultProps({ capabilities: spelledCapabilities, databaseType: "mysql" }),
+      ),
     );
     const spelling = calls[calls.length - 1][1].containerSpelling!;
     expect(spelling.quotePath(["lake", "a.b", "t"])).toBe("`lake`.`a`.`b`.`t`");

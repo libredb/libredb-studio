@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { UnknownProviderError } from "@/lib/db/errors";
+import { literalBackslash, unquoteBackslash } from "@/lib/db/sql-writing/shared";
 import { quoteIdentifier } from "@/lib/sql/identifier";
 import { positionalPlaceholder, quoteLiteral, temporalLiteral, unquoteLiteral } from "@/lib/sql/values";
 import type { DatabaseType } from "@/lib/types";
@@ -28,13 +29,13 @@ describe("quoteLiteral", () => {
     expect(quoteLiteral("O'Brien", "db2")).toBe("'O''Brien'");
   });
 
-  test("escapes both the quote and the backslash with a backslash on spark", () => {
-    // Spark's lexer pairs a backslash with the next character inside '...' under every setting, and its own
-    // Literal.sql writes a quote as \' ; a doubled quote is an escape only from Spark 4.1, so it is not used.
-    expect(quoteLiteral("O'Brien", "spark")).toBe("'O\\'Brien'");
-    expect(quoteLiteral("C:\\dir", "spark")).toBe("'C:\\\\dir'");
-    expect(quoteLiteral("a\\'b", "spark")).toBe("'a\\\\\\'b'");
-    expect(unquoteLiteral(quoteLiteral("a\\'b", "spark"), "spark")).toBe("a\\'b");
+  test("escapes both the quote and the backslash with a backslash under the backslash-only writer", () => {
+    // The writer of an engine whose lexer pairs a backslash with the next character inside '...' and reads no doubled
+    // quote, which a provider package binds by its shared name.
+    expect(literalBackslash("O'Brien")).toBe("'O\\'Brien'");
+    expect(literalBackslash("C:\\dir")).toBe("'C:\\\\dir'");
+    expect(literalBackslash("a\\'b")).toBe("'a\\\\\\'b'");
+    expect(unquoteBackslash(literalBackslash("a\\'b"))).toBe("a\\'b");
   });
 
   test("leaves a backslash alone on duckdb, where it is ordinary data", () => {
@@ -157,10 +158,10 @@ describe("unquoteLiteral", () => {
   });
 
   test("decodes the backslash-only grammar, where doubling is not an escape", () => {
-    expect(unquoteLiteral("'a\\'b'", "spark")).toBe("a'b");
-    expect(unquoteLiteral("'a\\\\b'", "spark")).toBe("a\\b");
+    expect(unquoteBackslash("'a\\'b'")).toBe("a'b");
+    expect(unquoteBackslash("'a\\\\b'")).toBe("a\\b");
     // Two literals side by side, not one with a doubled quote, so this is not one literal.
-    expect(unquoteLiteral("'a''b'", "spark")).toBeUndefined();
+    expect(unquoteBackslash("'a''b'")).toBeUndefined();
   });
 
   test("answers undefined for text that is not exactly one literal", () => {
@@ -189,12 +190,14 @@ describe("unquoteLiteral", () => {
   // third, half-right copy of the escape rules from being written somewhere else.
   test("round-trips every value quoteLiteral can produce, on every dialect", () => {
     const values = ["", "abc", "it's", "a''b", "a\\b", "a\\", "'", "\\", "a\nb", "a\tb", "a\u0000b", "O'Brien\\"];
-    const dialects: DatabaseType[] = ["postgres", "mysql", "spark", "duckdb", "databend"];
+    const dialects: DatabaseType[] = ["postgres", "mysql", "duckdb", "databend"];
     for (const dialect of dialects) {
       for (const value of values) {
         expect(unquoteLiteral(quoteLiteral(value, dialect), dialect)).toBe(value);
       }
     }
+    // And the backslash-only writer, read by its shared name.
+    for (const value of values) expect(unquoteBackslash(literalBackslash(value))).toBe(value);
   });
 });
 

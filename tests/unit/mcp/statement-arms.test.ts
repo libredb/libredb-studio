@@ -195,8 +195,8 @@ describe("the statement arms", () => {
         .length,
     ).toBeGreaterThan(0);
     expect(mcpWithholdsDatabase("postgres")).toBe(false);
-    // Spark's record grants it no statement language, so no reviewed facet says what its database setting is.
-    expect(mcpWithholdsDatabase("spark")).toBe(true);
+    // Snowflake's record grants it no statement language, so no reviewed facet says what its database setting is.
+    expect(mcpWithholdsDatabase("snowflake")).toBe(true);
   });
 
   // A type that names no provider (FND-1) has no language row to read, and an inherited key such as `constructor` would

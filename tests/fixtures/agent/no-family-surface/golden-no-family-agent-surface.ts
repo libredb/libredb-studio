@@ -48,12 +48,12 @@ import { workflowAvailability } from "../../../helpers/bundled-agent-registry";
 
 /**
  * The engine with no statement family on the base commit, frozen here rather than read from the engines' granted
- * statement language, which gains families. It is Spark, a SQL engine whose dialect has no agent language, because it
- * has no read-only boundary to join a family on; Oracle held the place until it joined. No non-SQL engine is left
- * without a family: Sparkplug held the non-SQL place until it joined the last of them, and Redis before it, so the
- * golden holds Spark alone.
+ * statement language, which gains families. It is Snowflake, a SQL engine whose dialect has no agent language, because
+ * it has no read-only boundary to join a family on; Apache Spark held the place until its provider moved into a
+ * package, and Oracle before it until it joined. No non-SQL engine is left without a family: Sparkplug held the non-SQL
+ * place until it joined the last of them, and Redis before it, so the golden holds Snowflake alone.
  */
-const ENGINES: readonly DatabaseType[] = ["spark"];
+const ENGINES: readonly DatabaseType[] = ["snowflake"];
 
 /** The (mode, workflow) pairs recorded per engine: every agent-mode run such an engine opens, and two plans. */
 const CASES: readonly { readonly mode: AgentRunMode; readonly workflowType: AgentRunWorkflowType }[] = [

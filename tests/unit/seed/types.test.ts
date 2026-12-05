@@ -440,14 +440,16 @@ describe("SeedConnectionSchema: Elasticsearch's API key pair", () => {
   });
 });
 
-describe("SeedConnectionSchema: Spark's schema", () => {
+describe("SeedConnectionSchema: Snowflake's schema", () => {
   it("accepts a seeded connection that names its session schema", () => {
     const result = SeedConnectionSchema.safeParse({
       id: "memory",
       name: "Shop",
-      type: "spark",
-      host: "spark.internal",
-      port: 15002,
+      type: "snowflake",
+      host: "myorg-acct",
+      user: "studio",
+      privateKey: "pasted-key",
+      role: "analyst",
       database: "memory",
       schema: "default",
       roles: ["*"],
@@ -461,8 +463,8 @@ describe("SeedConnectionSchema: Spark's schema", () => {
     const result = SeedConnectionSchema.safeParse({
       id: "memory",
       name: "Shop",
-      type: "spark",
-      host: "spark.internal",
+      type: "snowflake",
+      host: "myorg-acct",
       schema: 1,
       roles: ["*"],
     });
@@ -1650,17 +1652,14 @@ describe("SeedConnectionSchema: an agent credential", () => {
     expect(result.data?.agentPassword).toBeUndefined();
   });
 
-  it.each(["snowflake", "spark", "libredb"])(
-    "refuses either field on a %s seed, which takes no agent credential",
-    (type) => {
-      expect(issues(type, { agentUser: "agent", agentPassword: "${AGENT_SECRET}" })).toEqual(
-        ["agentUser", "agentPassword"].map((field) => [
-          field,
-          `Seed connection "store": ${field} is refused: a ${type} seed takes no agent credential, so the agent and MCP could not run under one. Remove ${field} from this connection.`,
-        ]),
-      );
-    },
-  );
+  it.each(["snowflake", "libredb"])("refuses either field on a %s seed, which takes no agent credential", (type) => {
+    expect(issues(type, { agentUser: "agent", agentPassword: "${AGENT_SECRET}" })).toEqual(
+      ["agentUser", "agentPassword"].map((field) => [
+        field,
+        `Seed connection "store": ${field} is refused: a ${type} seed takes no agent credential, so the agent and MCP could not run under one. Remove ${field} from this connection.`,
+      ]),
+    );
+  });
 
   it.each(["agentUser", "agentPassword"])(
     "refuses an empty %s on a seed that takes no agent credential, since the field is present",

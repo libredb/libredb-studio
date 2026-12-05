@@ -14,10 +14,10 @@ import type { DatabaseConnection, DatabaseType } from "@/lib/types";
  * connection type can reach servers from both groups (the measured list is in docs/editor/query-optimization.md). So
  * the text is ambiguous whatever the grammar row says, and every safety decision fails closed on it: the editor gate
  * asks, the agent guard refuses, the EXPLAIN check counts it as more than one statement, and the limiter leaves it
- * unbounded. Each case below runs under every type here, Spark's row (which ends the comment at the carriage return)
- * and the dialect-less reading among them.
+ * unbounded. Each case below runs under every type here, Cassandra's row (which ends the comment at the carriage
+ * return) and the dialect-less reading among them.
  */
-const TYPES: readonly (DatabaseType | undefined)[] = [undefined, "postgres", "mysql", "duckdb", "cassandra", "spark"];
+const TYPES: readonly (DatabaseType | undefined)[] = [undefined, "postgres", "mysql", "duckdb", "cassandra"];
 
 // Code after the carriage return that a reading which ends the comment there runs, while a reading that keeps the
 // comment to the line feed sees none of it.

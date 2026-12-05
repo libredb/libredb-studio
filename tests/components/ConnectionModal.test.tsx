@@ -620,7 +620,7 @@ const MOCK_FIELD_COPY: Record<string, MockFieldCopy> = {
         "Sends the username and password in clear text to the management API and the AMQP port, where anyone on the path can read them. Prefer an SSL mode and the TLS ports 15671 and 5671.",
     },
   },
-  // Mirrored from the real entry; tests/unit/lib/db-ui-config.test.ts pins the real one.
+  // Mirrored from the real entry, which packages/provider-spark/libredb-provider.json states.
   spark: {
     fieldLabels: { host: "Host", port: "Port", password: "Token", database: "Catalog", schema: "Namespace" },
     fieldPlaceholders: { database: "server default (spark_catalog)", schema: "catalog default" },
@@ -2382,7 +2382,7 @@ describe("ConnectionModal: RabbitMQ's AMQP port and Path prefix", () => {
     expect(container.querySelector('label[for="host"]')?.textContent).toBe("Host");
     expect(container.querySelector('label[for="port"]')?.textContent).toBe("Management port");
 
-    // A port label is drawn only where one is declared, and the shipped table declares it for RabbitMQ and Apache
+    // A port label is drawn only where one is declared, and the mirrored entries declare it for RabbitMQ and Apache
     // Spark alone; the census above pins Spark's Port.
     const declaresPortLabel = new Set(["rabbitmq", "spark"]);
     for (const type of Object.keys(MOCK_CONNECTION_FIELDS)

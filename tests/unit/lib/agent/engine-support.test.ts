@@ -130,10 +130,10 @@ describe("the agent execution review rows", () => {
     expect(measured.sort()).toEqual([...AGENT_EXECUTION].sort());
   });
 
-  test("spark still offers no read-only statement path, so agent mode does not execute on it", async () => {
-    expect(databaseTypes).toContain("spark");
-    expect(await hasReadOnlyPath("spark")).toBe(false);
-    expect(AGENT_EXECUTION).not.toContain("spark");
+  test("snowflake still offers no read-only statement path, so agent mode does not execute on it", async () => {
+    expect(databaseTypes).toContain("snowflake");
+    expect(await hasReadOnlyPath("snowflake")).toBe(false);
+    expect(AGENT_EXECUTION).not.toContain("snowflake");
   });
 });
 

@@ -299,20 +299,6 @@ describe("wire-compatibility registry", () => {
     expect(CONNECTION_STRING_ACCEPTED.snowflake).toBe(false);
   });
 
-  test("the Apache Spark row of each record (#1736)", () => {
-    expect(SHIPPED_DATABASE_TYPES).toContain("spark");
-    expect(EXTERNAL_DATABASE_TYPES).toContain("spark");
-    // No engine read-only mode and no file-access posture to read (Apache Spark).
-    expect(legacyEngineGrants("spark").readOnlyEnforced).toBe(false);
-    expect(readsFileAccessPosture.spark).toBe(false);
-    // list_connections and inspect_schema; run_read_query refuses it, since the provider has no queryReadOnly.
-    expect(exposable.spark).toBe(true);
-    // A pasted sc:// address is decomposed into fields; a seed gives fields, never a string.
-    expect(CONNECTION_FORM_URI_MODE.spark).toBe(false);
-    expect(CONNECTION_STRING_ACCEPTED.spark).toBe(false);
-    // 63 and not 62 because MTConnect joined as an external engine with no wire-compatible relative:
-  });
-
   test("duckdb ships as a driver and is a relative of nothing", () => {
     // The negative half is the load-bearing one. DuckDB speaks no wire protocol at all -
     // it is an in-process library reading a file - so no engine can be compatible with

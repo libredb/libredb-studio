@@ -195,28 +195,4 @@ export const BUNDLED_MIGRATION_DDL: Readonly<Record<BundledEngineId, MigrationDd
       "ALTER COLUMN sets a default only to a sequence's NEXTVAL; recreate the column with its default.",
     ] as const),
   }),
-  spark: Object.freeze({
-    tableDdl: "written",
-    transactionWrapper: null,
-    createTable: Object.freeze({
-      kind: "written",
-      primaryKey: "createTablePrimaryKey",
-      foreignKey: "createTableForeignKey",
-    }),
-    columnDef: "columnDefStandard",
-    createIndex: "createIndex",
-    dropIndex: "dropIndex",
-    addForeignKey: "addForeignKey",
-    dropForeignKey: "dropForeignKey",
-    addColumn: "addColumnStandard",
-    dropColumn: "dropColumnStandard",
-    modifyColumn: "modifyColumn",
-    dropTable: "dropTableStandard",
-    reasons: Object.freeze([
-      "Whether a column's type, nullability or default can change depends on the catalog and the table format; write the change by hand.",
-      "Apache Spark: Cannot generate index DDL. Spark SQL's index statements work only in a catalog whose tables support indexes; write the index change by hand.",
-      "Spark accepts a foreign key only as an informational NOT ENFORCED constraint, in a catalog that implements constraints.",
-      "Spark accepts a primary key only as an informational NOT ENFORCED constraint, in a catalog that implements constraints.",
-    ] as const),
-  }),
 });

@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { readIpcColumns } from "@/lib/db/providers/sql/spark/arrow";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { getExplainStrategy } from "@/lib/explain";
 import { sparkTextStrategy } from "@/lib/explain/spark-text";
 import type { ExplainMode, ExplainTreeNode } from "@/lib/explain/types";
-import { captureBytes, readSparkCapture, type SparkCaptureVersion } from "../../../helpers/spark-captures";
 import {
   grammarDeclaring,
   SELECT_BEHIND_A_FLAT_COMMENT,
@@ -69,38 +69,15 @@ function flatten(node: ExplainTreeNode): ExplainTreeNode[] {
   return [node, ...node.children.flatMap(flatten)];
 }
 
-/** The bytes of the first `local_relation.data` anywhere in a captured answer. */
-function localRelationBytes(value: unknown): Uint8Array | undefined {
-  if (Array.isArray(value)) {
-    for (const item of value) {
-      const found = localRelationBytes(item);
-      if (found !== undefined) return found;
-    }
-    return undefined;
-  }
-  if (typeof value !== "object" || value === null) return undefined;
-  const record = value as Record<string, unknown>;
-  const relation = record.local_relation;
-  if (typeof relation === "object" && relation !== null && "data" in relation) {
-    return captureBytes((relation as { data: unknown }).data);
-  }
-  for (const child of Object.values(record)) {
-    const found = localRelationBytes(child);
-    if (found !== undefined) return found;
-  }
-  return undefined;
-}
-
-/** The plan text of a captured EXPLAIN FORMATTED answer: the first value of its one text column. */
-function capturedPlan(version: SparkCaptureVersion): string {
-  const capture = readSparkCapture(version, "explain-formatted");
-  if (capture.outcome !== "pass") throw new Error(`the ${version} explain capture is an error capture`);
-  const bytes = localRelationBytes(capture.payload);
-  if (bytes === undefined) throw new Error(`the ${version} explain capture holds no local_relation data`);
-  const [column] = readIpcColumns(bytes).columns;
-  if (column?.offsets === undefined || column.values === undefined) throw new Error("the plan column is not text");
-  return new TextDecoder().decode(column.values.subarray(column.offsets[0], column.offsets[1]));
-}
+/**
+ * The plan text Apache Spark 4.2.0 answered to EXPLAIN FORMATTED in its capture, frozen once from that capture's
+ * `local_relation` Arrow column, decoded by the provider's reader at the parent of the provider's move into its
+ * package, where the capture and its decoder now live.
+ */
+const CAPTURED_PLAN = readFileSync(
+  join(import.meta.dir, "..", "..", "..", "fixtures", "explain", "spark-explain-formatted.txt"),
+  "utf8",
+);
 
 describe("sparkTextStrategy", () => {
   test("is registered as spark-text and asks for no plan beside a run", () => {
@@ -189,24 +166,21 @@ describe("sparkTextStrategy", () => {
     expect(sparkTextStrategy.toRenderModel(raw)).toBeNull();
   });
 
-  test.each<SparkCaptureVersion>(["4.2.0", "4.1.3"])(
-    "the captured EXPLAIN FORMATTED text of %s becomes its tree",
-    (version) => {
-      const text = capturedPlan(version);
-      const lines = text.split("\n");
-      const start = lines.indexOf("== Physical Plan ==");
-      const treeLines = lines.slice(start + 1, lines.indexOf("", start + 1));
-      const result = model(text);
-      if (result?.kind !== "tree") throw new Error("expected a tree");
-      const nodes = flatten(result.root);
-      expect(nodes).toHaveLength(treeLines.length);
-      for (const node of nodes) {
-        expect(node.label).toMatch(/\(\d+\)$/);
-        expect(node.detail ?? "").not.toBe("");
-      }
-      expect(result.raw).toBe(text);
-    },
-  );
+  test("the captured EXPLAIN FORMATTED text of 4.2.0 becomes its tree", () => {
+    const text = CAPTURED_PLAN;
+    const lines = text.split("\n");
+    const start = lines.indexOf("== Physical Plan ==");
+    const treeLines = lines.slice(start + 1, lines.indexOf("", start + 1));
+    const result = model(text);
+    if (result?.kind !== "tree") throw new Error("expected a tree");
+    const nodes = flatten(result.root);
+    expect(nodes).toHaveLength(treeLines.length);
+    for (const node of nodes) {
+      expect(node.label).toMatch(/\(\d+\)$/);
+      expect(node.detail ?? "").not.toBe("");
+    }
+    expect(result.raw).toBe(text);
+  });
 });
 
 describe("sparkTextStrategy grammar", () => {

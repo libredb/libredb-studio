@@ -1706,7 +1706,6 @@ describe("the statement language an engine requests", () => {
     expect(SHIPPED_DATABASE_TYPES.filter((type) => !legacyEngineGrants(type).requestsStatementLanguage)).toEqual([
       "databend",
       "snowflake",
-      "spark",
     ]);
   });
 });

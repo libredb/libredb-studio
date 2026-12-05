@@ -31,7 +31,6 @@ export const BUNDLED_CONNECTION_FIELDS = Object.freeze({
     "schema",
     "role",
   ] as const),
-  spark: Object.freeze(["host", "port", "password", "database", "schema"] as const),
 }) satisfies Readonly<Record<BundledEngineId, readonly DialogFieldName[]>>;
 
 /** Each engine's own fields, `connection.declaredFields`, read by the legacy records and the grant reader. */
@@ -47,7 +46,6 @@ export const BUNDLED_DECLARED_FIELDS: Readonly<Record<BundledEngineId, DeclaredF
   oracle: Object.freeze([] as const),
   postgres: Object.freeze([] as const),
   snowflake: Object.freeze([] as const),
-  spark: Object.freeze([] as const),
 });
 
 /** Each engine's seed-only fields, `connection.seedOnly`, read by `SEED_ONLY_FIELDS` (CONTRACT.md, M-71). */
@@ -70,7 +68,6 @@ export const BUNDLED_SEED_ONLY: Readonly<Record<BundledEngineId, SeedOnlyFields 
   oracle: null,
   postgres: null,
   snowflake: null,
-  spark: null,
 });
 
 /** Each engine's refused fields, `connection.refused`, read by `REFUSED_CONNECTION_FIELDS` (CONTRACT.md, M-71). */
@@ -91,9 +88,6 @@ export const BUNDLED_REFUSED_FIELDS: Readonly<Record<BundledEngineId, RefusedFie
   oracle: Object.freeze({}),
   postgres: Object.freeze({}),
   snowflake: Object.freeze({}),
-  spark: Object.freeze({
-    user: "Apache Spark connections take no user: every Studio request uses one fixed Spark Connect user id, and Token is the credential. Clear User. Nothing was sent.",
-  }),
 });
 
 /** Each engine's credential warnings, `connection.credentialWarnings`, read by `CREDENTIAL_WARNINGS` (M-71). */

@@ -33,7 +33,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
       "sql/oracle-connection-string.ts",
       "sql/postgres-connection-string.ts",
       "sql/snowflake/connection-string.ts",
-      "sql/spark/connection-string.ts",
     ],
   },
   {
@@ -63,7 +62,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
       "sql/search/elasticsearch-engine-facets.ts",
       "sql/search/opensearch-engine-facets.ts",
       "sql/snowflake/engine-facets.ts",
-      "sql/spark/engine-facets.ts",
     ],
   },
   {
@@ -76,7 +74,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
       "sql/mysql-migration-ddl.ts",
       "sql/oracle-migration-ddl.ts",
       "sql/snowflake/migration-ddl.ts",
-      "sql/spark/migration-ddl.ts",
     ],
   },
   {
@@ -92,7 +89,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
       "sql/postgres.ts",
       "sql/search/index.ts",
       "sql/snowflake/index.ts",
-      "sql/spark/index.ts",
     ],
   },
   {
@@ -118,7 +114,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
       "sql/postgres-typed-literals.ts",
       "sql/snowflake/sql-writing.ts",
       "sql/snowflake/typed-literals.ts",
-      "sql/spark/typed-literals.ts",
     ],
   },
 ];

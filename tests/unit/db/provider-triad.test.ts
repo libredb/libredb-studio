@@ -623,3 +623,24 @@ test("trino lives in the package layout with no agent leg", () => {
     false,
   );
 });
+
+test("spark lives in the package layout with no agent leg", () => {
+  const manifest = JSON.parse(
+    readFileSync(path.join(REPOSITORY_ROOT, "packages", "provider-spark", "libredb-provider.json"), "utf8"),
+  ) as {
+    readonly engines: readonly { readonly id: string; readonly statementLanguageData?: { name: string } | null }[];
+  };
+
+  expect(manifest.engines.map((engine) => [engine.id, engine.statementLanguageData?.name ?? null])).toEqual([
+    ["spark", null],
+  ]);
+  expect(SHIPPED_DATABASE_TYPES).not.toContain("spark");
+  expect(providerTriadViolations(REPOSITORY_ROOT, ["spark"])).toEqual([]);
+  expect(providerTriad(REPOSITORY_ROOT, "spark")).toMatchObject({
+    type: "spark",
+    layout: "package",
+    agent: null,
+  });
+  expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "db", "providers", "sql", "spark"))).toBe(false);
+  expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "db", "engine-declarations", "spark.json"))).toBe(false);
+});

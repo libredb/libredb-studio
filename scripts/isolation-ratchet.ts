@@ -663,6 +663,7 @@ export const EXCEPTIONS: readonly Exception[] = [
   { file: "src/lib/types.ts", ids: ["clickhouse"], line: '| "clickhouse"', reason: PUBLISHED_UNION },
   { file: "src/lib/types.ts", ids: ["couchbase"], line: '| "couchbase"', reason: PUBLISHED_UNION },
   { file: "src/lib/types.ts", ids: ["druid"], line: '| "druid"', reason: PUBLISHED_UNION },
+  { file: "src/lib/types.ts", ids: ["spark"], line: '| "spark"', reason: PUBLISHED_UNION },
   { file: "src/lib/types.ts", ids: ["weaviate"], line: '| "weaviate"', reason: PUBLISHED_UNION },
   { file: "src/lib/db/types.ts", ids: ["weaviate"], line: '| "weaviate"', reason: PUBLISHED_UNION },
   { file: "src/lib/types.ts", ids: ["qdrant"], line: '| "qdrant"', reason: PUBLISHED_UNION },
@@ -733,12 +734,6 @@ export const SECOND_CONSUMER_PENDING: readonly SecondConsumerPending[] = [
     engines: ["snowflake"],
     reason:
       "Snowflake's legacy provider reaches a managed service at a host the service fixes, with no server release of the operator's own to name, the fact this member states as data: the account host suffixes in src/lib/db/providers/sql/snowflake/account-host.ts",
-  },
-  {
-    member: "engines[].sqlStatements.writtenIn",
-    engines: ["cassandra", "elasticsearch", "opensearch", "spark"],
-    reason:
-      "each legacy SQL provider says what its SQL is written in as its statementLanguage label (src/lib/db/providers/sql/{cassandra,search,spark}/index.ts), the words this member states as data, held by tests/unit/lib/agent/engine-view.test.ts",
   },
 ];
 

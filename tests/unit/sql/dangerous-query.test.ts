@@ -3,6 +3,7 @@ import { engineStatementLanguageRow } from "@/lib/db/destructive-commands";
 import { rowRefusal, rowTextByteLimit, rowTypedAsk } from "@/lib/db/statement-language-row";
 import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import {
+  isDangerousQuery as gateAsks,
   grantsWithoutGrammarDefect,
   readingOfEngine,
   readingOfRecord,
@@ -15,6 +16,7 @@ import type { DatabaseType } from "@/lib/types";
 import { hasUnreadableRun, isDangerousQuery } from "../../helpers/browser-gate-by-type";
 import { bundledClientCatalog } from "../../helpers/bundled-client-catalog";
 import { PLANTED_GATE_IDS, plantedGateCatalog, SQL_REVIEWED_EXEMPT_FORM } from "../../helpers/planted-gate-catalog";
+import { plantedSqlEngine } from "../../helpers/planted-sql-engine";
 
 /**
  * The statements the browser's reading of an engine's entry is compared on with the reading of its record: a read,
@@ -177,7 +179,6 @@ describe("isDangerousQuery's cost grows with its text and no faster", () => {
       180,
       (k) => `${"WITH a AS (".repeat(k)}SELECT 1${") SELECT 1".repeat(k)}`,
     ],
-    ["computed calls nested in computed calls", "spark", 180, (k) => `SELECT ${"IDENTIFIER(".repeat(k)}`],
     ["stages created in a block, none at a URL", "snowflake", 180, (k) => `BEGIN ${"CREATE STAGE ".repeat(k)}`],
     // The pattern scanned the text before each copy fast, so the square shows only on a longer text.
     ["cursor lock clauses in a block", "oracle", 1_000, (k) => `BEGIN ${"FOR UPDATE ".repeat(k)}`],
@@ -217,10 +218,6 @@ describe("isDangerousQuery's cost grows with its text and no faster", () => {
   const WALKED: readonly [string, DatabaseType, string][] = [
     ["a block of BEGIN words", "snowflake", "BEGIN ".repeat(16_000)],
     ["a block of CREATE words", "snowflake", `BEGIN ${"CREATE ".repeat(14_000)}`],
-    ["one-letter words", "spark", "x ".repeat(50_000)],
-    ["words that could open a raw string", "spark", "r ".repeat(50_000)],
-    ["quoted names", "spark", `SELECT ${'"x" '.repeat(25_000)}`],
-    ["a script of short statements", "spark", "SELECT 1;\n".repeat(10_000)],
   ];
 
   test.each(WALKED.map(([label, type, text]) => [label, type, text] as const))(
@@ -230,6 +227,86 @@ describe("isDangerousQuery's cost grows with its text and no faster", () => {
       expect(isDangerousQuery(text, type)).toBe(false);
       const { cost: walks, rounds } = costInRuns(
         () => isDangerousQuery(text, type),
+        () => findCodeWord(text, "ABSENT", 0, grammar),
+        BOUND,
+        1,
+      );
+      expect(walks, `the gate cost ${walks.toFixed(1)} walks of the text (rounds ${rounds})`).toBeLessThan(BOUND);
+    },
+    ROUNDS_TIMEOUT_MS,
+  );
+});
+
+/**
+ * The same bounds on a planted engine that declares a form of every kind: raw strings, hints read as code, word forms,
+ * code forms of each shape and session keys, so the gate asks about many forms of a text. Its grammar is crafted here
+ * and reviewed by its register row, so its entry serves it (tests/helpers/planted-sql-engine.ts).
+ */
+describe("the gate's cost on an engine that declares a form of every kind", () => {
+  const planted = plantedSqlEngine({
+    edit: (engine) => {
+      Object.assign(engine.sqlText?.grammar as Record<string, unknown>, {
+        blockComment: "nesting",
+        backslashAlwaysEscapes: true,
+        rawStrings: true,
+        hintsAreCode: true,
+        lineCommentBackslashContinues: true,
+        lineCommentEndsAtCarriageReturn: true,
+        confirmForms: [["CREATE", "OR", "REPLACE"], ["REPLACE", "TABLE"], ["LOAD", "DATA"], ["CALL"], ["ADD"]],
+        confirmCodeForms: [
+          ["INSERT", "OVERWRITE"],
+          ["REPLACE", "WHERE"],
+          ["USING", "JAR"],
+          ["DROP", "PARTITIONS"],
+          { wordThenLiteral: "USING" },
+          ["REFLECT"],
+          { quotedCall: "REFLECT" },
+          { computedCall: "IDENTIFIER" },
+          { dollarQuoted: true },
+        ],
+        confirmConfigKeys: ["studio.substitute", "studio.catalog."],
+      });
+    },
+  });
+  const grammar = planted.record.statementGrammar;
+  if (grammar === null) throw new Error("the planted engine's record serves no grammar");
+  const asks = (text: string) => gateAsks(text, planted.engine);
+
+  test(
+    `computed calls nested in computed calls: eight times the text costs less than ${BOUND} times as much`,
+    () => {
+      const textOf = (k: number) => `SELECT ${"IDENTIFIER(".repeat(k)}`;
+      const short = textOf(180);
+      const long = textOf(8 * 180);
+      // The control: the entry serves the planted forms, so a computed call that closes asks.
+      expect(asks("SELECT IDENTIFIER('f')('a')")).toBe(true);
+      expect(asks(short)).toBe(false);
+      expect(asks(long)).toBe(false);
+      const { cost: growth, rounds } = costInRuns(
+        () => asks(long),
+        () => asks(short),
+        BOUND,
+        2,
+      );
+      expect(
+        growth,
+        `the text 8 times as long cost ${growth.toFixed(1)} times as much (rounds ${rounds})`,
+      ).toBeLessThan(BOUND);
+    },
+    ROUNDS_TIMEOUT_MS,
+  );
+
+  test.each([
+    ["one-letter words", "x ".repeat(50_000)],
+    ["words that could open a raw string", "r ".repeat(50_000)],
+    ["quoted names", `SELECT ${'"x" '.repeat(25_000)}`],
+    ["a script of short statements", "SELECT 1;\n".repeat(10_000)],
+  ] as const)(
+    `%s: the gate costs less than ${BOUND} walks of the text`,
+    (_label, text) => {
+      expect(asks(text)).toBe(false);
+      const { cost: walks, rounds } = costInRuns(
+        () => asks(text),
         () => findCodeWord(text, "ABSENT", 0, grammar),
         BOUND,
         1,

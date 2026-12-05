@@ -722,8 +722,8 @@ describe("the review record", () => {
     const read = mock(async () => answer([{ id: 1 }]));
     const error = await settled(
       runReadOnlyReading({
-        type: "spark",
-        scrub: noForms("spark"),
+        type: "databend",
+        scrub: noForms("databend"),
         statement: "catalog",
         budget,
         read,
@@ -733,7 +733,7 @@ describe("the review record", () => {
     );
     expect(error).toBeInstanceOf(ExecutionProfileError);
     expect((error as ExecutionProfileError).reasonCode).toBe("PROFILE_ENGINE_NOT_REVIEWED");
-    expect((error as ExecutionProfileError).message).toBe(notReviewed("spark"));
+    expect((error as ExecutionProfileError).message).toBe(notReviewed("databend"));
     expect(read).not.toHaveBeenCalled();
   });
 

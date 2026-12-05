@@ -233,8 +233,8 @@ const DEFAULT_PROPS = {
 const ENGINE_POSTURE_BODY = agentPosture({
   catalog: bundledClientCatalog(),
   mode: "agent",
-  engine: "spark",
-  engineLabel: getDBConfig("spark").label,
+  engine: "snowflake",
+  engineLabel: getDBConfig("snowflake").label,
   handover: false,
 }).body;
 
@@ -4159,7 +4159,7 @@ describe("AgentRail", () => {
     describe("the hand-over follows the connection's statement language", () => {
       test("an engine with no statement language reaches no consent step", async () => {
         const fetchMock = mockAgentFetch([OPENED_LINE, STARTED_LINE]);
-        const view = analyze({ connectionType: "spark" });
+        const view = analyze({ connectionType: "snowflake" });
         fireEvent.change(view.getByTestId("agent-objective"), { target: { value: "sales by region" } });
         await act(async () => {
           fireEvent.click(view.getByTestId("agent-start"));
@@ -6026,11 +6026,11 @@ describe("AgentRail", () => {
       });
 
       test("agent mode on an engine it cannot execute on says so, and plan mode is offered", () => {
-        const view = render(<AgentRail {...DEFAULT_PROPS} connectionType="spark" />);
+        const view = render(<AgentRail {...DEFAULT_PROPS} connectionType="snowflake" />);
         fireEvent.click(view.getByTestId("agent-mode-agent"));
 
         expect(view.getByTestId("agent-safety-strip").getAttribute("data-tone")).toBe("blocked");
-        expect(view.getByTestId("agent-safety-headline").textContent).toContain("Apache Spark");
+        expect(view.getByTestId("agent-safety-headline").textContent).toContain("Snowflake");
         expect(view.getByTestId("agent-safety-qualifier").textContent).toContain("plan mode drafts here");
       });
 
@@ -6288,29 +6288,29 @@ describe("AgentRail", () => {
 
     describe("the engine notice", () => {
       test("the agent rail names the engine by its catalog entry's display name", () => {
-        // A copy of the bundled catalog whose Apache Spark entry carries a display name marked at run time: the rail
+        // A copy of the bundled catalog whose Snowflake entry carries a display name marked at run time: the rail
         // names the engine by what the page's catalog serves, never by a table of Studio's.
         const marker = `Acme engine ${crypto.randomUUID()}`;
         const bundled = bundledClientCatalog();
         const catalog = {
           ...bundled,
           engines: bundled.engines.map((engine) =>
-            engine.id === "spark" ? { ...engine, client: { ...engine.client, displayName: marker } } : engine,
+            engine.id === "snowflake" ? { ...engine, client: { ...engine.client, displayName: marker } } : engine,
           ),
         };
-        const view = render(<AgentRail {...DEFAULT_PROPS} connectionType="spark" />, { catalog });
+        const view = render(<AgentRail {...DEFAULT_PROPS} connectionType="snowflake" />, { catalog });
         fireEvent.click(view.getByTestId("agent-mode-agent"));
         const notice = view.getByTestId("agent-engine-unsupported-notice").textContent ?? "";
         expect(notice).toContain(marker);
-        expect(notice).not.toContain(getDBConfig("spark").label);
+        expect(notice).not.toContain(getDBConfig("snowflake").label);
       });
 
       test("agent mode on an engine with no read-only statement path is told, before Start", () => {
-        const view = render(<AgentRail {...DEFAULT_PROPS} connectionType="spark" />);
+        const view = render(<AgentRail {...DEFAULT_PROPS} connectionType="snowflake" />);
         fireEvent.click(view.getByTestId("agent-mode-agent"));
 
         const notice = view.getByTestId("agent-engine-unsupported-notice").textContent ?? "";
-        expect(notice).toContain("Apache Spark");
+        expect(notice).toContain("Snowflake");
         expect(notice).toContain("no read-only statement path");
         // The two things that ARE open here, because a dead end is not what this is:
         // the operations workflow sends no statement at all, and plan mode drafts.
@@ -6339,7 +6339,7 @@ describe("AgentRail", () => {
       });
 
       test("it does not gate Start, because the refusal is the server's and one workflow is unaffected", () => {
-        const view = render(<AgentRail {...DEFAULT_PROPS} connectionType="spark" />);
+        const view = render(<AgentRail {...DEFAULT_PROPS} connectionType="snowflake" />);
         fireEvent.click(view.getByTestId("agent-mode-agent"));
         fireEvent.change(view.getByTestId("agent-objective"), { target: { value: "what is blocked right now" } });
 
@@ -6350,7 +6350,7 @@ describe("AgentRail", () => {
       test("its way out selects plan mode and starts nothing", () => {
         const fetchMock = mock(async () => jsonResponse({}, 202));
         globalThis.fetch = fetchMock as unknown as typeof fetch;
-        const view = render(<AgentRail {...DEFAULT_PROPS} connectionType="spark" />);
+        const view = render(<AgentRail {...DEFAULT_PROPS} connectionType="snowflake" />);
         fireEvent.click(view.getByTestId("agent-mode-agent"));
 
         fireEvent.click(view.getByTestId("agent-engine-unsupported-plan"));
@@ -6385,7 +6385,7 @@ describe("AgentRail", () => {
       */
       test("its facts are the selection's, even while another run is describing the strip", async () => {
         mockAgentFetch([OPENED_LINE, STARTED_LINE]);
-        const view = render(<AgentRail {...DEFAULT_PROPS} connectionType="spark" />);
+        const view = render(<AgentRail {...DEFAULT_PROPS} connectionType="snowflake" />);
         fireEvent.change(view.getByTestId("agent-objective"), { target: { value: "what is slow" } });
         await act(async () => {
           fireEvent.click(view.getByTestId("agent-start"));
@@ -6396,13 +6396,13 @@ describe("AgentRail", () => {
 
         const notice = view.getByTestId("agent-engine-unsupported-notice").textContent ?? "";
         expect(notice).toContain("no read-only statement path");
-        expect(view.getByTestId("agent-engine-unsupported-reason").textContent).toContain("On Apache Spark");
+        expect(view.getByTestId("agent-engine-unsupported-reason").textContent).toContain("On Snowflake");
         // The open plan run is still what the strip describes.
         expect(view.getByTestId("agent-safety-strip").getAttribute("data-tone")).toBe("safe");
       });
 
       test("plan mode is warned about nothing, on any engine", () => {
-        const view = render(<AgentRail {...DEFAULT_PROPS} connectionType="spark" />);
+        const view = render(<AgentRail {...DEFAULT_PROPS} connectionType="snowflake" />);
 
         expect(view.queryByTestId("agent-engine-unsupported-notice")).toBeNull();
       });
@@ -6439,7 +6439,7 @@ describe("AgentRail", () => {
 
       async function refusedStart(startBody: unknown): Promise<RenderResult> {
         globalThis.fetch = mock(async () => jsonResponse(startBody, 400)) as unknown as typeof fetch;
-        const view = render(<AgentRail {...DEFAULT_PROPS} connectionType="spark" />);
+        const view = render(<AgentRail {...DEFAULT_PROPS} connectionType="snowflake" />);
         fireEvent.click(view.getByTestId("agent-mode-agent"));
         fireEvent.change(view.getByTestId("agent-objective"), { target: { value: "why is checkout slow" } });
         await act(async () => {

@@ -11,7 +11,6 @@ import {
   Db2Icon,
   DatabendIcon,
   SnowflakeIcon,
-  SparkIcon,
 } from "@/components/icons/db-icons";
 import type { HostUriScheme } from "@/lib/connection-host-uri";
 import type { ConnectionField } from "@/lib/db/connection-fields";
@@ -33,8 +32,6 @@ export {
   READ_ONLY_TOGGLE_HINT,
   SNOWFLAKE_FIELD_HINTS,
   SNOWFLAKE_FIELD_RULES,
-  SPARK_FIELD_HINTS,
-  SPARK_FIELD_RULES,
   sslPanelOffered,
 } from "@/lib/db/connection-form";
 // The dialog's field rule evaluators are the shared core module's own, which the test-connection path reads too.
@@ -94,11 +91,6 @@ export const DB_UI_CONFIG: Readonly<Record<BundledEngineId, DatabaseUIConfig>> =
   // blue-tinted neutral, joined the identity palette with this entry: mist-700 in light and mist-400 in dark leave
   // both closest pairs where they were (tests/unit/theme-accent-contrast.test.ts).
   snowflake: branded(CONNECTION_FORM.snowflake, SnowflakeIcon, "text-hue-mist"),
-  // A stage DAG drawn for Studio, never the Apache Spark logo.
-  // Every chromatic hue, every `-alt` step, `mist` and `slate` were already an engine's, so `taupe`, the warm neutral
-  // nearest Spark's orange mark, joined the identity palette with this entry: taupe-700 in light and taupe-400 in dark
-  // leave both closest pairs where they were (tests/unit/theme-accent-contrast.test.ts).
-  spark: branded(CONNECTION_FORM.spark, SparkIcon, "text-hue-taupe"),
   // A generic bucket drawn for Studio, never a vendor's logo.
   // `hue-green` was Kafka's; of the hues with no identity `-alt` (amber, pink, green, cyan), `green-alt` left the light
   // set's minimum where it was within 0.0006 and the dark one unchanged, which is why `green` joined IDENTITY_ALTS in

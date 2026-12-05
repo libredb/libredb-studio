@@ -895,8 +895,9 @@ describe("Completion addresses outside the default container (#1397)", () => {
   });
 });
 
-// `containerNameSpelling: "engine"` (Apache Spark): a namespace is the engine's own spelling of one name or several, so
-// `a.b` is the names `a` and `b`, and `` `x.y` `` the one name `x.y`. Completion writes and reads it as quoteObjectPath does.
+// `containerNameSpelling: "engine"` (Apache Spark's package states it): a namespace is the engine's own spelling of one
+// name or several, so `a.b` is the names `a` and `b`, and `` `x.y` `` the one name `x.y`. Completion writes and reads it
+// as quoteObjectPath does; the dialect is a legacy one that quotes names in backticks.
 describe("Completion of a container name the engine spells itself", () => {
   const LEVELS = [
     { id: "catalog", label: "Catalog", labelPlural: "Catalogs" },
@@ -919,7 +920,7 @@ describe("Completion of a container name the engine spells itself", () => {
     };
   }
 
-  const SPARK = capabilities({ identifierQuoting: "backtick-always", containerNameSpelling: "engine" });
+  const SPELLED = capabilities({ identifierQuoting: "backtick-always", containerNameSpelling: "engine" });
 
   /** The suggestions at the end of `line`, from the cache QueryEditor builds for `caps`, outside the default container. */
   function complete(caps: ProviderCapabilities, line: string, dialect?: DatabaseType) {
@@ -953,13 +954,13 @@ describe("Completion of a container name the engine spells itself", () => {
 
   test("a table outside the default container inserts its namespace part by part", () => {
     const line = "SELECT * FROM tri";
-    const trips = complete(SPARK, line, "spark").find((item) => item.label === "trips")!;
+    const trips = complete(SPELLED, line, "mysql").find((item) => item.label === "trips")!;
     expect(applied(line, trips)).toBe("SELECT * FROM `lake`.`a`.`b`.`trips`");
   });
 
   test("a quoted namespace part keeps its dot in the insert", () => {
     const line = "SELECT * FROM eve";
-    const events = complete(SPARK, line, "spark").find((item) => item.label === "events")!;
+    const events = complete(SPELLED, line, "mysql").find((item) => item.label === "events")!;
     expect(applied(line, events)).toBe("SELECT * FROM `lake`.`x.y`.`events`");
   });
 
@@ -967,19 +968,19 @@ describe("Completion of a container name the engine spells itself", () => {
     "the typed qualifier %s names the namespace a.b and offers its table by its own name",
     (qualifier) => {
       const line = `SELECT * FROM ${qualifier}`;
-      const suggestions = complete(SPARK, line, "spark");
+      const suggestions = complete(SPELLED, line, "mysql");
       expect(suggestions.map((item) => item.label)).toStrictEqual(["trips"]);
       expect(applied(line, suggestions[0])).toBe(`${line}\`trips\``);
     },
   );
 
   test("a quoted namespace part is one name: `x.y`. reaches it and x.y. does not", () => {
-    expect(complete(SPARK, "SELECT * FROM `x.y`.", "spark").map((item) => item.label)).toStrictEqual(["events"]);
-    expect(complete(SPARK, "SELECT * FROM x.y.", "spark")).toStrictEqual([]);
+    expect(complete(SPELLED, "SELECT * FROM `x.y`.", "mysql").map((item) => item.label)).toStrictEqual(["events"]);
+    expect(complete(SPELLED, "SELECT * FROM x.y.", "mysql")).toStrictEqual([]);
   });
 
   test("a qualifier names whole segments: b. is not the namespace a.b", () => {
-    expect(complete(SPARK, "SELECT * FROM b.", "spark")).toStrictEqual([]);
+    expect(complete(SPELLED, "SELECT * FROM b.", "mysql")).toStrictEqual([]);
   });
 
   test("a double-quoting engine reads a typed part in its own quote character only", () => {

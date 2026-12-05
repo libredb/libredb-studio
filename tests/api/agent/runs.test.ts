@@ -774,14 +774,14 @@ describe("POST /api/agent/runs", () => {
     connection. A blanket refusal would withhold a workflow over a claim that is not
     true of it (#411), which is exactly why the rail's amber card does not gate Start.
   */
-  const UNSUPPORTED_ENGINE = { id: "seed:lake", name: "Lake Spark", type: "spark" };
+  const UNSUPPORTED_ENGINE = { id: "seed:lake", name: "Lake Snowflake", type: "snowflake" };
 
   /** The sentence the rail's own pre-start card shows, read from the same module. */
   const unsupportedSentence = agentPosture({
     catalog: bundledClientCatalog(),
     mode: "agent",
-    engine: "spark",
-    engineLabel: getDBConfig("spark").label,
+    engine: "snowflake",
+    engineLabel: getDBConfig("snowflake").label,
     handover: false,
   }).body;
 
@@ -924,8 +924,8 @@ describe("POST /api/agent/runs", () => {
     expect(mockStart).toHaveBeenCalledTimes(2);
   });
 
-  test("an Apache Spark investigation is refused with the posture's own paragraph", async () => {
-    mockResolveConnection.mockResolvedValueOnce({ id: "seed:docs", name: "Docs", type: "spark" });
+  test("a Snowflake investigation is refused with the posture's own paragraph", async () => {
+    mockResolveConnection.mockResolvedValueOnce({ id: "seed:docs", name: "Docs", type: "snowflake" });
 
     const res = await POST(startRequest({ ...VALID_BODY, workflowType: "investigation" }));
     const body = await parseResponseJSON<{ error: string; refused?: string }>(res);
@@ -935,8 +935,8 @@ describe("POST /api/agent/runs", () => {
       agentPosture({
         catalog: bundledClientCatalog(),
         mode: "agent",
-        engine: "spark",
-        engineLabel: getDBConfig("spark").label,
+        engine: "snowflake",
+        engineLabel: getDBConfig("snowflake").label,
         handover: false,
       }).body,
     );
@@ -2069,7 +2069,7 @@ describe("POST /api/agent/runs on a provider package's engine", () => {
     expect(refused.body.error).toContain(`On ${refused.displayName} a run whose workflow sends a statement is refused`);
     expect(refused.body.error).not.toContain("operations workflow");
     // A legacy engine with no language opens the operations workflow, and its refusal names it.
-    expect(noAdapterSentence(getDBConfig("spark").label, true, servedExecutingNames())).toContain(
+    expect(noAdapterSentence(getDBConfig("snowflake").label, true, servedExecutingNames())).toContain(
       "The operations workflow still runs here",
     );
     expect(mockAdmitAgentModel).not.toHaveBeenCalled();

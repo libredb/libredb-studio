@@ -129,10 +129,8 @@ export default defineConfig({
     // Pure JS, but external for the same reason it is in `serverExternalPackages`:
     // its optional `require('kerberos')` is unresolvable at build time.
     "cassandra-driver",
-    // Apache Spark's gRPC client, through core's binding of the SDK's gRPC entry, and the loader that reads its
-    // generated descriptor.
+    // gRPC, which core's binding of the SDK's gRPC entry (src/lib/db/grpc/) loads.
     "@grpc/grpc-js",
-    "@grpc/proto-loader",
     "@libredb/libredb",
     // SSH and crypto
     "ssh2",
@@ -176,9 +174,6 @@ export default defineConfig({
     "jose",
     "openid-client",
     "lucide-react",
-    // The Spark provider's Arrow decoder: a regular dependency, exact-pinned; external so a consumer resolves the one
-    // copy its lockfile holds.
-    "apache-arrow",
   ],
   esbuildPlugins: [
     libraryBuildInputs(STAGING_DIRECTORY),

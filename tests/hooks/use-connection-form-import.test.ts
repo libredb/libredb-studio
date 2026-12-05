@@ -237,7 +237,7 @@ describe("useConnectionForm: applyImported fills a new connection", () => {
     ["cassandra", { localDataCenter: "dc1" }, "localDataCenter", "dc1"],
     ["elasticsearch", { apiKeyId: "id", apiKeySecret: "secret" }, "apiKeySecret", "secret"],
     ["databend", { warehouse: "wh" }, "warehouse", "wh"],
-    ["spark", { schema: "public" }, "schema", "public"],
+    ["snowflake", { schema: "public" }, "schema", "public"],
   ] as const)("%s takes %p", (type, fields, read, value) => {
     const { result } = renderForm();
     act(() => result.current.setType(type as DatabaseType));

@@ -199,9 +199,9 @@ describe("filterByRoles: engine-specific fields", () => {
       ),
     ).toThrow(/Elasticsearch-only/);
   });
-  it("carries a Spark connection's session schema through to the managed connection", () => {
+  it("carries a Snowflake connection's schema through to the managed connection", () => {
     const [managed] = filterByRoles(
-      [{ ...baseConn, type: "spark", port: 15002, database: "memory", schema: "default" }],
+      [{ ...baseConn, type: "snowflake", port: undefined, database: "memory", schema: "default" }],
       ["user"],
     );
 
