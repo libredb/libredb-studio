@@ -4,7 +4,6 @@ import type { SqlGeneratorsEntry } from "@/lib/db/engine-catalog/projection";
 import { boundFunction, type FunctionTable, holdsFunction, slotFunctionTable } from "@/lib/db/function-table";
 import { MONGODB_JSON_GENERATORS } from "@/lib/db/providers/document/mongodb/generators";
 import { LIBREDB_GENERATORS } from "@/lib/db/providers/embedded/libredb-generators";
-import { KUBECTL_GENERATORS } from "@/lib/db/providers/platform/kubernetes/generators";
 import { DRUID_GENERATOR_QUOTE } from "@/lib/db/providers/sql/druid/generators";
 import { MSSQL_GENERATOR_QUOTE, MSSQL_GENERATOR_SELECT_LIST } from "@/lib/db/providers/sql/mssql-generators";
 import { MYSQL_GENERATOR_QUOTE } from "@/lib/db/providers/sql/mysql-generators";
@@ -43,7 +42,6 @@ type TemplateDialect = {
  */
 const DIALECT_GENERATOR_FUNCTIONS = Object.freeze({
   libredb: LIBREDB_GENERATORS,
-  kubectl: KUBECTL_GENERATORS,
 } satisfies Record<Exclude<BundledQueryDialect, TemplateDialect>, DialectGenerators>);
 
 /**

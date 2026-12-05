@@ -2877,12 +2877,16 @@ describe("useConnectionForm", () => {
   test("draws the fixed Read-only label on every engine Studio has no write path on, and the toggle on every guarded one", () => {
     const { result } = renderHook(() => useConnectionForm(defaultProps));
     const none = SHIPPED_DATABASE_TYPES.filter((type) => writeReach[type] === "none");
-    // Vacuity: an empty population would draw nothing and pass.
-    expect(none.length).toBeGreaterThan(0);
     for (const type of none) {
       act(() => result.current.setType(type));
       expect({ type, control: result.current.readOnlyControl }).toEqual({ type, control: "fixed" });
     }
+    // Kubernetes' move took the last bundled engine granted none, so the fixed label is held on a crafted grant too.
+    const fixed = renderHook(() => useConnectionForm(defaultProps), {
+      catalog: withGrants(bundledClientCatalog(), "postgres", { writeReach: "none" }),
+    });
+    act(() => fixed.result.current.setType("postgres"));
+    expect(fixed.result.current.readOnlyControl).toBe("fixed");
     // A guarded engine is one the catalog grants guarded: the crafted stand-in this file guards.
     const guarded = renderHook(() => useConnectionForm(defaultProps), { catalog: guardedPostgres() });
     act(() => guarded.result.current.setType("postgres"));

@@ -477,9 +477,8 @@ describe("a statement read through runReadOnlyReading", () => {
 
 /**
  * The same hold for a provider read that is not a statement: the agent's catalog read on an engine whose catalog is
- * not a composed statement (`readCatalogReadOnly`) and the two cluster readings (`readClusterUsage`,
- * `readWorkloadProfile`). Their answers are not a `QueryResult`, so the caller names the rows it serves from one, and
- * those rows are what core holds to the budget.
+ * not a composed statement (`readCatalogReadOnly`). Its answer is not a `QueryResult`, so the caller names the rows it
+ * serves from one, and those rows are what core holds to the budget.
  */
 describe("runReadOnlyReading", () => {
   interface Reading {

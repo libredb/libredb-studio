@@ -126,6 +126,27 @@ export function publishedPackageAgentLanguages(root: string = REPOSITORY_ROOT): 
 }
 
 /**
+ * The goal rules the listed packages' curated readings state, by verifier id, in the list's order: Studio resolves each
+ * from its package's manifest once the package is admitted from the bundled providers directory, so a shipped Studio
+ * judges a run by it although no rule of Studio's own states it.
+ */
+export function publishedPackageGoalVerifiers(root: string = REPOSITORY_ROOT): readonly string[] {
+  const listed = bundledProviderPackages(root);
+  if (!listed.ok) throw new Error(listed.refusal);
+  return listed.packages.flatMap((directory) => {
+    const manifestFile = path.join(root, ...directory.split("/"), "libredb-provider.json");
+    const manifest = JSON.parse(readFileSync(manifestFile, "utf8")) as {
+      engines: {
+        statementLanguageData?: { agent: { readings?: { goal: { verifier: string } }[] } | null } | null;
+      }[];
+    };
+    return manifest.engines.flatMap(({ statementLanguageData: data }) =>
+      (data?.agent?.readings ?? []).map(({ goal }) => goal.verifier),
+    );
+  });
+}
+
+/**
  * The engine declarations of the listed packages' manifests, in the list's order, each engine as its manifest states
  * it: the data a published fact that a bundled declaration would state is read from for a packaged engine.
  */

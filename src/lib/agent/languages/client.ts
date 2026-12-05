@@ -155,11 +155,11 @@ export function projectClientPacks<Value>(
  * language, so a kind two packs both declare fails at load; and total over `AgentPackEvidenceEvent`, so a kind a pack
  * adds to its events does not compile until the pack declares it.
  */
-export const AGENT_EVIDENCE_EVENTS = mergeDisjointMembers(
+export const AGENT_EVIDENCE_EVENTS: AgentEvidenceEventSpecs<AgentPackEvidenceEvent> = mergeDisjointMembers(
   MODULE_CLIENT_PACKS,
   "evidenceEvents",
   "AGENT_EVIDENCE_EVENTS",
-) satisfies AgentEvidenceEventSpecs<AgentPackEvidenceEvent>;
+);
 
 /**
  * What the timeline says of every shortfall a pack's verifiers report, keyed by shortfall. Global, because a verdict
@@ -183,11 +183,8 @@ export const AGENT_PACK_READING_REFUSAL_HEADLINES = mergeDisjointMembers(
  * Every variant requirement a pack names, with the engines it holds on and its refusal, global and total as the
  * shortfalls are. `agent-manifest.ts` reads it beside the requirements the core derives.
  */
-export const AGENT_PACK_REQUIREMENTS = mergeDisjointMembers(
-  MODULE_CLIENT_PACKS,
-  "requirements",
-  "AGENT_PACK_REQUIREMENTS",
-) satisfies Record<AgentPackVariantRequirement, AgentVariantRequirementSpec>;
+export const AGENT_PACK_REQUIREMENTS: Readonly<Record<AgentPackVariantRequirement, AgentVariantRequirementSpec>> =
+  mergeDisjointMembers(MODULE_CLIENT_PACKS, "requirements", "AGENT_PACK_REQUIREMENTS");
 
 /** A ledger event a pack declares, rather than one of the core's own kinds. */
 export type AgentPackEvidenceRunEvent = Extract<AgentRunEvent, AgentPackEvidenceEvent>;
@@ -199,5 +196,7 @@ export function isPackEvidenceEvent(event: AgentRunEvent): event is AgentPackEvi
 
 /** The declaration of a pack evidence event's kind. Keyed by the event's own kind, so it reads that kind's fields. */
 export function evidenceEventSpec(event: AgentPackEvidenceEvent): AgentEvidenceEventSpec<AgentPackEvidenceEvent> {
-  return AGENT_EVIDENCE_EVENTS[event.kind] as AgentEvidenceEventSpec<AgentPackEvidenceEvent>;
+  // Read by the ledger's string kind: while no module language declares an evidence event, the kind type is empty.
+  const specs: Readonly<Record<string, AgentEvidenceEventSpec<AgentPackEvidenceEvent>>> = AGENT_EVIDENCE_EVENTS;
+  return specs[(event as AgentRunEvent).kind];
 }

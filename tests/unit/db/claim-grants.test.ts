@@ -224,9 +224,7 @@ describe("Studio's grant of each policy and MCP claim", () => {
     expect(tables.flatMap(([granted, record]) => differing(granted, record))).toEqual([]);
     expect(SHIPPED_DATABASE_TYPES.filter((type) => legacyEngineGrants(type).ungrantedRefusals !== null)).toEqual([]);
     // Vacuity: the shipped records hold rows that differ from each claim's restrictive value.
-    expect(
-      SHIPPED_DATABASE_TYPES.filter((type) => legacyEngineGrants(type).writeReach !== "open").length,
-    ).toBeGreaterThan(0);
+    // No floor on a write reach other than open: Kubernetes' move took the last bundled engine granted one.
     expect(SHIPPED_DATABASE_TYPES.filter((type) => legacyEngineGrants(type).exposable).length).toBeGreaterThan(0);
     expect(SHIPPED_DATABASE_TYPES.filter((type) => legacyEngineGrants(type).singleWriterFile).length).toBeGreaterThan(
       0,

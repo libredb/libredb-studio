@@ -11,7 +11,6 @@ export const BUNDLED_EXECUTION_UI: Readonly<Record<BundledEngineId, ExecutionUiE
   druid: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
   duckdb: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
   elasticsearch: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
-  kubernetes: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
   libredb: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
   mongodb: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
   mssql: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
@@ -26,7 +25,6 @@ export const BUNDLED_EXECUTION_UI: Readonly<Record<BundledEngineId, ExecutionUiE
 
 /** Each fence alias, `editor.fenceAliases`, mapped to its engine, read by the legacy records and set rules (M-75). */
 export const BUNDLED_FENCE_ALIASES: Readonly<Record<string, BundledEngineId>> = Object.freeze({
-  kubectl: "kubernetes",
   libredbkv: "libredb",
   mongo: "mongodb",
   tsql: "mssql",

@@ -27,13 +27,7 @@ import { LEGACY_LANGUAGE_CLIENT_PACKS } from "./engines/legacy-language-client-p
 import { LEGACY_LANGUAGE_EXECUTIONS } from "./engines/legacy-language-executions.generated";
 import type { LegacyModuleLanguageId } from "./engines/legacy-language-families.generated";
 import { LEGACY_LANGUAGE_SERVER_PACKS } from "./engines/legacy-language-server-packs.generated";
-import type {
-  AgentEvidenceTool,
-  AgentLanguageExecutionPack,
-  AgentLanguagePack,
-  EvidenceToolName,
-  LanguageToolArms,
-} from "./pack";
+import type { AgentLanguageExecutionPack, AgentLanguagePack, LanguageToolArms } from "./pack";
 import { languageServerPack, serverLanguageClientPack } from "./server";
 import { SQL_PACK } from "./sql/index";
 
@@ -94,7 +88,7 @@ function servedPacks(): ServedPacks {
           id,
           client: serverLanguageClientPack(id),
           server: languageServerPack(id),
-          execution: Object.freeze({ arms: Object.freeze({}), evidenceTools: Object.freeze({}) }),
+          execution: Object.freeze({ arms: Object.freeze({}) }),
         }),
       ]),
     );
@@ -142,14 +136,4 @@ const MODULE_TOOL_ARMS = Object.freeze(
     AgentModuleLanguageId,
     LanguageToolArms
   >,
-);
-
-/**
- * Every pack's evidence tools. Global by tool name, because the run loop dispatches a call by its name before it
- * reads the run's language, and a name two packs both hold fails at load.
- */
-export const AGENT_EVIDENCE_TOOLS: Readonly<Record<EvidenceToolName, AgentEvidenceTool>> = mergeDisjointMembers(
-  MODULE_EXECUTIONS,
-  "evidenceTools",
-  "AGENT_EVIDENCE_TOOLS",
 );

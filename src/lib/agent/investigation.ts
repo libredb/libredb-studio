@@ -159,13 +159,11 @@ import {
 import { AGENT_EVIDENCE_CONTRACT, capturedSnapshot, citeSnapshot, handoverText } from "./tool-contracts";
 import { evidenceEventSpec, isPackEvidenceEvent, statementFamilyOf } from "./languages/client";
 import { runServerPack } from "./languages/engines/server";
-import { AGENT_EVIDENCE_TOOLS, agentLanguagePack } from "./languages/index";
-import type { EvidenceToolName, ShortfallAdvice, ShortfallContext, ShortfallNotice } from "./languages/pack";
+import { agentLanguagePack } from "./languages/index";
+import type { ShortfallAdvice, ShortfallContext, ShortfallNotice } from "./languages/pack";
 import {
   declaredPriorProgress,
   LANGUAGE_SHORTFALL_NOTICES,
-  LANGUAGE_USAGE_BAR_NOTICE,
-  LANGUAGE_USAGE_BAR_TOOL,
   languageServer,
   serverLanguageClientPack,
   servedClientPacks,
@@ -260,7 +258,7 @@ export type AgentInvestigationResult =
  * so a new database tool stops this file compiling until it names its handler. Adding a
  * tool means deciding, here, which side it is on.
  */
-type DatabaseToolName = Exclude<AgentToolName, LedgerOnlyToolName | EvidenceToolName>;
+type DatabaseToolName = Exclude<AgentToolName, LedgerOnlyToolName>;
 
 /**
  * Tools that do NOT go through `invokeDatabaseTool`.
@@ -2465,22 +2463,13 @@ function narrowedToolNames(record: AgentRunRecord, since = Number.POSITIVE_INFIN
   return kept;
 }
 
-/** What a core instrument writes when it worked. A pack's evidence tool writes the event its own row names. */
-const CORE_INSTRUMENT_RESULT: Readonly<Partial<Record<AgentToolName, AgentRunEvent["kind"]>>> = Object.freeze({
+/** What an instrument writes when it worked, so a narrowed run can be asked how often it has. */
+const AGENT_INSTRUMENT_RESULT: Readonly<Partial<Record<AgentToolName, AgentRunEvent["kind"]>>> = Object.freeze({
   recommend_change: "recommendation",
   compare_plans: "plan-comparison",
   profile_table: "table-profiled",
   present_answer: "answer-composed",
 });
-
-/** What an instrument writes when it worked, so a narrowed run can be asked how often it has. */
-const AGENT_INSTRUMENT_RESULT: Readonly<Partial<Record<AgentToolName, AgentRunEvent["kind"]>>> = mergeDisjoint(
-  [
-    CORE_INSTRUMENT_RESULT,
-    Object.fromEntries(Object.entries(AGENT_EVIDENCE_TOOLS).map(([name, evidence]) => [name, evidence.event])),
-  ],
-  "AGENT_INSTRUMENT_RESULT",
-);
 
 /**
  * Whether a narrowed run has used one of its kept instruments enough times to stop keeping it.
@@ -3511,10 +3500,6 @@ export async function runInvestigation(
     let reserveAnnounced = delivered["report-reserve"] > 0;
     // Read from the ledger for the reason the line above is: a resumed run has already heard it.
     let planBarAnnounced = delivered["plan-bar"] > 0;
-    // The usage bar, seeded the same way.
-    let usageBarAnnounced = delivered["usage-bar"] > 0;
-    /** Whether THIS turn read usage, so the usage bar is announced after the turn's results, as the plan bar is. */
-    let usageBarDue = false;
     /*
       Whether THIS turn read a plan, so the bar can be announced once the turn's results are all in.
       It cannot be announced where the plan is read: every tool call in one assistant message must
@@ -3609,18 +3594,6 @@ export async function runInvestigation(
       planBarAnnounced = true;
       messages.push({ role: "user", content: notice(AGENT_PLAN_BAR_NOTICE) });
       await issueGuidance("plan-bar");
-    };
-
-    /**
-     * Tells a resource-efficiency run, once, what its report is judged on, at the moment it holds a usage reading.
-     * Safe for the reasons `announcePlanBar` is. Due only on a reading that landed: a cluster with no usage metrics
-     * gave the run nothing to cite, and telling it that it holds a reading would be false.
-     */
-    const announceUsageBar = async (): Promise<void> => {
-      if (!usageBarDue || usageBarAnnounced) return;
-      usageBarAnnounced = true;
-      messages.push({ role: "user", content: notice(LANGUAGE_USAGE_BAR_NOTICE) });
-      await issueGuidance("usage-bar");
     };
 
     /**
@@ -4526,15 +4499,9 @@ export async function runInvestigation(
           if (call.toolName === "inspect_plan") planBarDue = true;
           else if (++planlessCalls >= 2) planBarDue = true;
         }
-        if (call.toolName === LANGUAGE_USAGE_BAR_TOOL && holdsTool(LANGUAGE_USAGE_BAR_TOOL) && !usageBarAnnounced) {
-          const { record: sofar } = await service.resume(context.runId);
-          const barEvent = AGENT_EVIDENCE_TOOLS[LANGUAGE_USAGE_BAR_TOOL].event;
-          if (sofar.events.some((event) => event.kind === barEvent)) usageBarDue = true;
-        }
       }
       // After every result this turn owes, never between two of them.
       await announcePlanBar();
-      await announceUsageBar();
       return null;
     };
 
@@ -4604,10 +4571,6 @@ async function handleCall(input: {
   // own inventory rather than from the model's arguments, so its step identity is
   // the table and depth it names. Handled here, where the run record is in hand.
   if (call.toolName === "profile_table") return profileTable(service, context, call, known);
-  // An evidence reading reaches the cluster as a database tool does, and writes its own event beside the step.
-  if (Object.hasOwn(AGENT_EVIDENCE_TOOLS, call.toolName)) {
-    return readEvidence(service, context, call, known, call.toolName as EvidenceToolName);
-  }
 
   const name = call.toolName as DatabaseToolName;
   const language = statementFamilyOf(context.statementLanguage);
@@ -4737,64 +4700,6 @@ export async function profileTable(
     };
   }
   return { kind: "answered", text: indeterminateText(result.stepId, "profile_table") };
-}
-
-/**
- * One evidence reading, settled as a step and recorded as the event its verdict reads.
- *
- * Modelled on `profileTable`: the step settles through `service.runStep`, so a replay, a cancellation and the audit
- * trail treat it as every other reach, and the event is written inside the settled step, so a reader never sees
- * evidence whose read was not also recorded. A completed reading writes the event its tool builds from the artifact
- * and what it covered, of the kind `AGENT_EVIDENCE_TOOLS[tool].event`. A refusal writes the event its tool builds for
- * it, if any: a refusal alone cannot tell the verdict that the engine, not the run, is why the reading was never taken.
- *
- * The step id is derived from the PARSED arguments where they parse, so two calls that differ only in key order are
- * one step; arguments that do not parse keep their raw form and the tool answers them as invalid.
- */
-async function readEvidence(
-  service: AgentRunService,
-  context: AgentToolContext,
-  call: { readonly input: unknown },
-  known: Set<string>,
-  tool: EvidenceToolName,
-): Promise<CallResult> {
-  const parsed = AGENT_EVIDENCE_TOOLS[tool].input.safeParse(call.input);
-  const covered = parsed.success ? parsed.data : undefined;
-  const stepId = deriveStepId(tool, covered ?? call.input);
-  known.add(stepId);
-
-  const { operationId } = agentToolDefinition(context.statementLanguage, context.workflowType, tool);
-  let modelText = "";
-  const result = await service.runStep(
-    context.runId,
-    { stepId, tool, ...(operationId === undefined ? {} : { operationId }) },
-    async () => {
-      const outcome = await AGENT_EVIDENCE_TOOLS[tool].run(context, call.input);
-      modelText = outcome.modelText;
-      const event =
-        covered === undefined
-          ? null
-          : outcome.kind === "completed"
-            ? AGENT_EVIDENCE_TOOLS[tool].completed(outcome.artifact, covered)
-            : outcome.kind === "refused"
-              ? AGENT_EVIDENCE_TOOLS[tool].refused(outcome.refusal, covered)
-              : null;
-      if (event !== null) await service.recordEvent(context.runId, event);
-      return settlementOf(outcome);
-    },
-    context.readAllowance,
-  );
-
-  if (result.kind === "cancelled") return { kind: "cancelled" };
-  if (result.kind === "paused") return { kind: "paused" };
-  if (result.kind === "performed") return { kind: "answered", text: modelText };
-  if (result.kind === "replayed") {
-    return {
-      kind: "answered",
-      text: `This exact call was already made in this run. ${describeSettled(result.event, tool, context.connection)}`,
-    };
-  }
-  return { kind: "answered", text: indeterminateText(result.stepId, tool) };
 }
 
 /**

@@ -143,23 +143,20 @@ describe("the result export menu offers the SQL formats where the engine's diale
   });
 
   test("the SQL formats follow the active engine's catalog entry", async () => {
-    // Two bundled engines found by what their entries state, each entry crafted to say the opposite: the menu answers
-    // the copy, whatever the capabilities say.
+    // A bundled engine found by what its entry states, its entry crafted to say the opposite: the menu answers the copy,
+    // whatever the capabilities say. Kubernetes' move took the last bundled row declining them, so the row states
+    // whichever offer it holds; the next case holds both answers on planted package engines.
     const bundled = bundledClientCatalog();
-    const offering = bundled.engines.find(({ client }) => client.editor.dialect?.offersSqlExport === true);
-    const declining = bundled.engines.find(({ client }) => client.editor.dialect?.offersSqlExport === false);
-    if (offering === undefined || declining === undefined) throw new Error("the bundled dialect rows do not differ");
+    const engine = bundled.engines.find(({ client }) => client.editor.dialect !== null);
+    if (engine === undefined) throw new Error("no bundled engine states a dialect row");
+    const offers = engine.client.editor.dialect?.offersSqlExport === true;
     const crafted = craftedCatalog(bundled, (copy) => {
-      const offered = engineIn(copy, offering.id).client.editor.dialect;
-      const declined = engineIn(copy, declining.id).client.editor.dialect;
-      if (offered === null || declined === null) throw new Error("the crafted copy lost a dialect row");
-      offered.offersSqlExport = false;
-      declined.offersSqlExport = true;
+      const dialect = engineIn(copy, engine.id).client.editor.dialect;
+      if (dialect === null) throw new Error("the crafted copy lost its dialect row");
+      dialect.offersSqlExport = !offers;
     });
     const json = capabilitiesOf({});
-    expect(await exportMenuItems(json, offering.id, crafted)).toEqual(WITHOUT_SQL);
-    cleanup();
-    expect(await exportMenuItems(json, declining.id, crafted)).toEqual(ALL_ITEMS);
+    expect(await exportMenuItems(json, engine.id, crafted)).toEqual(offers ? WITHOUT_SQL : ALL_ITEMS);
   });
 
   test("a package engine's SQL export formats follow its own dialect row", async () => {

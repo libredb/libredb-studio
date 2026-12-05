@@ -35,21 +35,7 @@ interface RecordedImporter {
 }
 
 /** The core files that may bind value names from `yaml`, each with exactly those names and why. */
-const RECORDED_IMPORTERS: Readonly<Record<string, RecordedImporter>> = {
-  "src/lib/kubernetes/kubeconfig-import.ts": {
-    names: ["LineCounter", "isAlias", "isMap", "isPair", "isScalar", "isSeq", "parseDocument"],
-    reason:
-      "runs only in the browser, loaded by the connection dialog's dynamic import, where the package serves the same build the reviewed entry is",
-  },
-  "src/lib/db/providers/platform/kubernetes/source.ts": {
-    names: ["stringify"],
-    reason: "writes YAML and parses none",
-  },
-  "src/lib/db/providers/platform/kubernetes/console/get-documents.ts": {
-    names: ["stringify"],
-    reason: "writes YAML and parses none",
-  },
-};
+const RECORDED_IMPORTERS: Readonly<Record<string, RecordedImporter>> = {};
 
 interface YamlImport {
   readonly specifier: string;

@@ -17,7 +17,6 @@ export const BUNDLED_SQL_GENERATORS: Readonly<Record<BundledEngineId, SqlGenerat
   }),
   duckdb: null,
   elasticsearch: null,
-  kubernetes: null,
   libredb: null,
   mongodb: null,
   mssql: Object.freeze({

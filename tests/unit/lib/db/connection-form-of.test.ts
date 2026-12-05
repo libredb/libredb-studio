@@ -37,13 +37,13 @@ import {
 
 /**
  * `form` as JSON text: every function member left out (JSON drops a function) and every pattern as its text, for a deep
- * comparison of the data. A rule's check and the import's loader are said to be there or not.
+ * comparison of the data. A rule's check is said to be there or not.
  */
 function dataOf(form: ConnectionFormSpec): unknown {
   return JSON.parse(
     JSON.stringify(form, (key, value: unknown) => {
       if (value instanceof RegExp) return String(value);
-      if (key === "check" || key === "load") return typeof value === "function" ? "bound" : value;
+      if (key === "check") return typeof value === "function" ? "bound" : value;
       return value;
     }),
   );
@@ -54,7 +54,6 @@ function functionsOf(form: ConnectionFormSpec): Record<string, unknown> {
   return {
     hostHint: form.hostHint,
     hostIdentity: form.hostIdentity,
-    load: form.connectionImport?.runs === "browser" ? form.connectionImport.load : undefined,
     ...Object.fromEntries(
       Object.entries(form.fieldRules ?? {}).map(([field, rule]) => [`check:${field}`, rule?.check]),
     ),
@@ -144,8 +143,6 @@ describe("connectionFormOf", () => {
     const hint = (host: string) => `${marker} ${host}`;
     const identity = (host: string) => `${marker}:${host}`;
     const check = (value: string) => (value === marker ? marker : undefined);
-    const load = CONNECTION_FORM_FUNCTIONS.importers.kubernetes?.importer;
-    if (load === undefined) throw new Error("Studio's table holds no kubernetes importer");
     const withRow: ConnectionFormFunctions = {
       checks: { ...CONNECTION_FORM_FUNCTIONS.checks, ["acmeform" as DatabaseType]: { hostCheck: check } },
       hostHints: { ...CONNECTION_FORM_FUNCTIONS.hostHints, ["acmeform" as DatabaseType]: { hostHint: hint } },
@@ -153,13 +150,14 @@ describe("connectionFormOf", () => {
         ...CONNECTION_FORM_FUNCTIONS.hostIdentities,
         ["acmeform" as DatabaseType]: { hostIdentity: identity },
       },
-      importers: { ...CONNECTION_FORM_FUNCTIONS.importers, ["acmeform" as DatabaseType]: { importer: load } },
+      importers: CONNECTION_FORM_FUNCTIONS.importers,
     };
     const bound = composeServedForm(engine, withRow);
     expect(bound.hostHint).toBe(hint);
     expect(bound.hostIdentity).toBe(identity);
     expect(bound.fieldRules?.password?.check).toBe(check);
-    expect(bound.connectionImport).toEqual({ label: "Import Acme profile", runs: "browser", load });
+    // Studio holds no importer, so even beside rows of every other slot the import is read on the server.
+    expect(bound.connectionImport).toEqual({ label: "Import Acme profile", runs: "server" });
 
     const lacking: ConnectionFormFunctions = {
       ...withRow,

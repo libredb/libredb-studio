@@ -477,7 +477,6 @@ function namedSlotPaths(d: BundledDeclaration): string[] {
     ...connection.fieldRules.filter((rule) => rule.check !== null).map((rule) => `fieldRules.${rule.field}.check`),
     ...(connection.hostHint === null ? [] : ["hostHint"]),
     ...(connection.hostIdentity === null ? [] : ["hostIdentity"]),
-    ...(connection.import === null ? [] : ["connectionImport.load"]),
   ];
 }
 
@@ -1291,7 +1290,6 @@ describe("the committed declarations", () => {
     });
     expect(authored("snowflake").connection.fieldRules).toEqual(declared("snowflake").connection.fieldRules);
     expect(authored("snowflake").connection.hostHint).toBe("hostHint");
-    expect(authored("kubernetes").connection.import).toEqual({ label: "Import kubeconfig", importer: "importer" });
     // Every engine's host URI schemes are authored as they are declared; vacuity: some engine declares one.
     expect(
       differing((type, declaration) =>
@@ -2937,7 +2935,7 @@ describe("the census", () => {
     expect(differing(matches)).toEqual([]);
   });
 
-  test("every function a declaration names is, through the census's own resolver, the very function the connection form runs", async () => {
+  test("every function a declaration names is, through the census's own resolver, the very function the connection form runs", () => {
     const checks = SHIPPED_DATABASE_TYPES.flatMap((type) => {
       const form = CONNECTION_FORM[type];
       const { connection } = declared(type);
@@ -2947,18 +2945,12 @@ describe("the census", () => {
         same(rule.check, form.fieldRules?.[rule.field as ConnectionField]?.check),
       );
       const readers = same(connection.hostHint, form.hostHint) && same(connection.hostIdentity, form.hostIdentity);
-      const imported = connection.import;
-      const load = form.connectionImport?.runs === "browser" ? form.connectionImport.load : undefined;
-      const importer: Promise<boolean> =
-        imported === null
-          ? Promise.resolve(true)
-          : load === undefined
-            ? Promise.resolve(false)
-            : load().then((loaded) => resolveNamed(type, imported.importer) === loaded);
-      return [importer.then((importerMatches) => (ruleChecks && readers && importerMatches ? [] : [type]))];
+      // Studio holds no importer (an import is read on the server by a package's), so no bundled declaration names one.
+      const importer = connection.import === null && form.connectionImport === undefined;
+      return ruleChecks && readers && importer ? [] : [type];
     });
 
-    expect((await Promise.all(checks)).flat()).toEqual([]);
+    expect(checks).toEqual([]);
     expect(
       resolveNamed(
         "snowflake",
@@ -2992,12 +2984,7 @@ describe("the census", () => {
     expect(unnamed).toEqual([]);
     expect(
       SHIPPED_DATABASE_TYPES.flatMap((type) => namedSlotPaths(declared(type)).map((slot) => `${type}.${slot}`)),
-    ).toEqual([
-      "kubernetes.connectionImport.load",
-      "snowflake.fieldRules.host.check",
-      "snowflake.hostHint",
-      "snowflake.hostIdentity",
-    ]);
+    ).toEqual(["snowflake.fieldRules.host.check", "snowflake.hostHint", "snowflake.hostIdentity"]);
   });
 
   test("connection.hostHint, hostIdentity and import are the form's, the import with its label", () => {
@@ -4402,7 +4389,7 @@ describe("the census", () => {
     // reader writes it as the declaration states one.
     const paths = (d: BundledDeclaration) => Object.values(d.safeguards.writePaths);
     expect(stated((d) => paths(d).every((path) => path.reach === "open")).length).toBeGreaterThan(0);
-    expect(stated((d) => d.safeguards.writePaths.editor.reach === "absent").length).toBeGreaterThan(0);
+    // No floor on an absent editor path: Kubernetes' move took the last bundled engine declaring one.
     const gate = { module: "src/lib/db/read-only-gate.ts", symbol: "refuseWrites" };
     const planted = declaredWritePaths(PLANTED, {
       editor: { reach: "gated", gate },
@@ -4429,11 +4416,16 @@ describe("the census", () => {
   });
 
   test("a declared write reach that misses a path is refused by name by the census, and the generator writes the authored safeguards whatever the provider declares", () => {
-    // The first shipped engine whose provider declares a write reach, read at run time.
-    const type = SHIPPED_DATABASE_TYPES.find((candidate) => CAPABILITIES[candidate].writeReach !== undefined);
-    if (type === undefined) throw new Error("no shipped provider declares a write reach");
-    const { editor, objectEdit, maintenance } = CAPABILITIES[type].writeReach ?? {};
-    const partial = { editor, objectEdit, maintenance } as unknown as ProviderCapabilities["writeReach"];
+    // The first shipped engine, with a write reach planted on its capabilities: Kubernetes' move took the last bundled
+    // provider declaring one.
+    const type = SHIPPED_DATABASE_TYPES[0];
+    if (type === undefined) throw new Error("no shipped engine");
+    const open: WritePathReach = { reach: "open" };
+    const partial = {
+      editor: open,
+      objectEdit: open,
+      maintenance: open,
+    } as unknown as ProviderCapabilities["writeReach"];
     const refusal = `${type}: the provider declares a write reach with no transaction path`;
 
     // The safeguards are authored, so the generator builds none from the provider: the census reads them back to it.
@@ -4575,9 +4567,7 @@ describe("the census", () => {
     expect(
       differing((type, d) => legacyEngineGrants(type).readOnlyEnforced === (d.policy.writeReach !== "open")),
     ).toEqual([]);
-    expect(SHIPPED_DATABASE_TYPES.filter((type) => legacyEngineGrants(type).readOnlyEnforced).length).toBeGreaterThan(
-      0,
-    );
+    // No floor on an enforcing engine: Kubernetes' move took the last bundled engine whose grant enforces the mode.
     expect(SHIPPED_DATABASE_TYPES.filter((type) => !legacyEngineGrants(type).readOnlyEnforced).length).toBeGreaterThan(
       0,
     );

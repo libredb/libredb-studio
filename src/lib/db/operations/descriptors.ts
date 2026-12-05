@@ -27,7 +27,6 @@ import { readMongoCommand } from "@/lib/db/providers/document/mongodb/envelope";
 import { OperationRegistry } from "./registry";
 import { declaredLanguageReadDescriptor } from "./declared-language-read";
 import { servedLanguageAdmission, servedLanguageData } from "./served-language-data";
-import { kubectlAgentReadInput } from "./kubectl-admission";
 import { libredbkvAgentReadInput } from "./libredbkv-admission";
 import { mongoAgentReadInput } from "./mongo-admission";
 import { agentPlanExecutionSqlInput, agentQueryReadSqlInput, agentReadSqlInput } from "./statement-guard";
@@ -309,37 +308,6 @@ export const dbSchemaReadDescriptor: RegistrableOperationDescriptor = {
   inputSchema: z.strictObject({}),
 };
 
-const KUBECTL_READ_BOUNDARY =
-  "Kubernetes: Studio's request allowlist (request-policy.ts) admits GET on discovery, on collections and objects " +
-  "whose verbs discovery lists and on pod logs, and POST to the three self reviews, checked on the final method and " +
-  "path before any socket; aggregated groups are read with GET semantics; the identity's RBAC decides what is " +
-  "visible. The kubectl reader is not this boundary: it refuses writes, exec and tunnels so a model reads why.";
-
-/**
- * One kubectl read the model wrote, on a `kubernetes` connection.
- *
- * R1 on a boundary the ENGINE does not provide: Kubernetes has no read-only transaction, so what bounds the read is
- * Studio's request allowlist on the final request and the identity's RBAC. The R1 contract admits that shape where
- * the engine has none (see `RiskVerification.boundary`). Its own id, and not a widened `sql.query.read`, so the SQL
- * contract and its audit action stay exactly what they were.
- */
-export const kubectlQueryReadDescriptor: RegistrableOperationDescriptor = {
-  id: "kubectl.query.read",
-  riskClass: 1,
-  accessLevel: "data-read",
-  requiredCapabilities: [],
-  resourceCost: "heavy",
-  supportsDryRun: false,
-  requiresApproval: false,
-  modelStatement: true,
-  inputSchema: kubectlAgentReadInput,
-  verification: {
-    reviewedBy: "Kubernetes agent execution design review",
-    boundary: KUBECTL_READ_BOUNDARY,
-    verifiedOn: "2026-10-14",
-  },
-};
-
 const MONGO_READ_BOUNDARY =
   "MongoDB: the profiled connection opens only after the server identifies itself as the measured engine " +
   "(buildInfo, fail-closed past FerretDB and the other wire relatives), after the session's own privileges read as " +
@@ -527,72 +495,6 @@ export const mongoTableProfileDescriptor: RegistrableOperationDescriptor = {
   },
 };
 
-/** One namespace (a DNS-1123 label, as the API server names one) and an optional label selector over its pods. */
-export const clusterUsageReadInput = z.strictObject({
-  namespace: z.string().regex(/^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$/),
-  selector: z
-    .string()
-    .min(1)
-    .max(1024)
-    .refine((text) => text.trim() !== "", "a label selector may not be blank")
-    .optional(),
-});
-
-/**
- * Container usage against requests and limits in one namespace, on a `kubernetes` connection: a curated reading the
- * agent takes instead of composing `kubectl top` and `kubectl get pods`.
- *
- * R1 `data-read`, not metadata: the selector is model-written and reaches the API server, and the answer is the
- * cluster's own usage data, so it sits under the same boundary as `kubectl.query.read`. `heavy` on the
- * `db.schema.read` precedent: one charge buys a reading of several lists (PodMetrics, pods, ReplicaSets, Jobs). It has
- * its own ceiling of 500 rows, and a reading past it is refused rather than truncated.
- */
-export const clusterUsageReadDescriptor: RegistrableOperationDescriptor = {
-  id: "cluster.usage.read",
-  riskClass: 1,
-  accessLevel: "data-read",
-  requiredCapabilities: [],
-  resourceCost: "heavy",
-  supportsDryRun: false,
-  requiresApproval: false,
-  inputSchema: clusterUsageReadInput,
-  verification: {
-    reviewedBy: "Kubernetes agent execution design review",
-    boundary: KUBECTL_READ_BOUNDARY,
-    verifiedOn: "2026-10-14",
-  },
-};
-
-/** One namespace (a DNS-1123 label, as the API server names one) and nothing to narrow it: a profile is all of it. */
-export const clusterWorkloadsReadInput = z.strictObject({
-  namespace: z.string().regex(/^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$/),
-});
-
-/**
- * The workload profile of one namespace, on a `kubernetes` connection: a curated reading the agent's cluster health
- * workflow takes instead of composing `kubectl get` over each controller kind, the pods and the Warning events.
- *
- * R1 `data-read` under the same boundary as `kubectl.query.read`, for the reason `cluster.usage.read` is: the
- * namespace is model-written and reaches the API server, and the answer is the cluster's own state. `heavy` because
- * one charge buys eight lists. Its own ceiling of 500 workloads, and a reading past it is refused rather than
- * truncated.
- */
-export const clusterWorkloadsReadDescriptor: RegistrableOperationDescriptor = {
-  id: "cluster.workloads.read",
-  riskClass: 1,
-  accessLevel: "data-read",
-  requiredCapabilities: [],
-  resourceCost: "heavy",
-  supportsDryRun: false,
-  requiresApproval: false,
-  inputSchema: clusterWorkloadsReadInput,
-  verification: {
-    reviewedBy: "Kubernetes agent execution design review",
-    boundary: KUBECTL_READ_BOUNDARY,
-    verifiedOn: "2026-10-14",
-  },
-};
-
 /** The descriptors of the operations Studio's own modules define. */
 const MODULE_DESCRIPTORS: readonly RegistrableOperationDescriptor[] = Object.freeze([
   sqlQueryReadDescriptor,
@@ -601,9 +503,6 @@ const MODULE_DESCRIPTORS: readonly RegistrableOperationDescriptor[] = Object.fre
   sqlTableProfileDescriptor,
   dbOperationsReadDescriptor,
   dbSchemaReadDescriptor,
-  kubectlQueryReadDescriptor,
-  clusterUsageReadDescriptor,
-  clusterWorkloadsReadDescriptor,
   mongoQueryReadDescriptor,
   mongoSchemaReadDescriptor,
   mongoPlanEstimateDescriptor,

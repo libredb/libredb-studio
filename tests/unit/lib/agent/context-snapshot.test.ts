@@ -1027,7 +1027,7 @@ describe("captureContextSnapshot — an environment failure on the composed path
 
   test("a provider with no read-only statement path is told so, naming no kind of boundary", async () => {
     // The factory grants the profile to any provider that implements `queryReadOnly`, whatever bounds it: a database
-    // read-only session on the SQL engines, a request allowlist on Kubernetes, a server-proven principal on MongoDB.
+    // read-only session on the SQL engines, a server-proven principal on MongoDB.
     const h = harness("postgres");
 
     const capture = await captureContextSnapshot({
@@ -1332,8 +1332,8 @@ describe("captureContextSnapshot — the provider's own inventory", () => {
 
   test("the profile acquired is the operations one, for a run whose context names no statement language", async () => {
     // A capture on this path takes `agent-read-only` only for an agent run of a
-    // statement-sending workflow on an engine whose statement language is its own, kubectl
-    // or mongo (`groundsUnderExecutionProfile`). This context names none, as for a SQL engine
+    // statement-sending workflow on an engine whose statement language is its own, such as
+    // mongo (`groundsUnderExecutionProfile`). This context names none, as for a SQL engine
     // or one whose provider has no read-only statement path, so the capture takes the
     // operations profile, which every provider serves.
     const h = providerHarness();

@@ -1,6 +1,5 @@
 import type { ClientEngine } from "@/lib/catalog/client-catalog";
 import type { DestructiveVocabulary } from "@/lib/db/destructive-vocabulary";
-import { KUBERNETES_DESTRUCTIVE_VOCABULARY } from "@/lib/languages/kubectl/destructive";
 import {
   rowRefusal,
   rowTextByteLimit,
@@ -54,7 +53,6 @@ import type { DatabaseType } from "@/lib/types";
  * about the same text.
  */
 export const NON_SQL_DESTRUCTIVE_VOCABULARY: Readonly<Partial<Record<DatabaseType, DestructiveVocabulary>>> = {
-  kubernetes: KUBERNETES_DESTRUCTIVE_VOCABULARY,
   mongodb: MONGODB_DESTRUCTIVE_VOCABULARY,
 };
 

@@ -128,7 +128,10 @@ function packRequirementProjection<Value>(
   pick: (spec: AgentVariantRequirementSpec) => Value,
 ): Record<AgentPackVariantRequirement, Value> {
   return Object.fromEntries(
-    Object.entries(AGENT_PACK_REQUIREMENTS).map(([requirement, spec]) => [requirement, pick(spec)]),
+    Object.entries<AgentVariantRequirementSpec>(AGENT_PACK_REQUIREMENTS).map(([requirement, spec]) => [
+      requirement,
+      pick(spec),
+    ]),
   ) as Record<AgentPackVariantRequirement, Value>;
 }
 

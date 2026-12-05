@@ -71,18 +71,6 @@
   "selectQuery": "SELECT\n  id,\n  name\nFROM c0.\"Order\"\"Items\"\nWHERE 1=1\nLIMIT 100",
   "countQuery": "SELECT COUNT(*) AS row_count\nFROM c0.\"Order\"\"Items\""
  },
- "kubernetes": {
-  "queryLanguage": "json",
-  "queryDialect": "kubectl",
-  "tabType": "kubectl",
-  "monacoLanguage": "kubectl",
-  "offersColumnProfiling": false,
-  "offersCodeGeneration": false,
-  "offersCountQuery": false,
-  "tableQuery": "kubectl get Order\"Items -n c0",
-  "selectQuery": "kubectl get Order\"Items -n c0",
-  "countQuery": null
- },
  "libredb": {
   "queryLanguage": "json",
   "queryDialect": "libredb",

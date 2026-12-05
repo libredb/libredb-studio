@@ -59,7 +59,7 @@ describe("every write-reach gate and proof names a real export", () => {
           return evidence.reach === "gated" || (evidence.reach === "absent" && evidence.proof !== null);
         }),
       );
-    expect(declared.length).toBeGreaterThan(0);
+    // No floor: Kubernetes' move took the last bundled engine whose declaration stated a gated or proven write path.
     expect(NAMED).toHaveLength(declared.length);
   });
 

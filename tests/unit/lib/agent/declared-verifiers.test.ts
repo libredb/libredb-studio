@@ -5,6 +5,7 @@ import { type AgentGoalVerifierId, hasGoalRule, verifyRunGoal } from "@/lib/agen
 import { declaredAgentLanguages } from "@/lib/agent/languages/declared-client";
 import { composeDeclaredReadings } from "@/lib/agent/languages/declared-readings";
 import { composeDeclaredGoalRules } from "@/lib/agent/languages/declared-verifiers";
+import { LANGUAGE_GOAL_RULES } from "@/lib/agent/languages/verifiers";
 import { servedClientPacks } from "@/lib/agent/languages/server";
 import type {
   AgentArtifactReference,
@@ -24,8 +25,8 @@ import { withCatalog, withEngineRecord } from "../../../helpers/package-catalog"
  * installed catalog (src/lib/agent/languages/declared-verifiers.ts) and resolved by `hasGoalRule` and `verifyRunGoal`
  * after the core's and the module languages' rules: the held bar (the investigation baseline with the reading's
  * artifacts counted though empty, then a reading held) and the cited bar (the same, then a report claim citing a
- * reading), each read off the run's `declared-evidence` events alone, and judged case by case as kubectl's two rules
- * judge, the cited rule's recommendation card half excepted.
+ * reading), each read off the run's `declared-evidence` events alone, the cited rule's recommendation card half
+ * excepted.
  *
  * The planted language `acmeread` (tests/helpers/declared-agent-language.ts) states two readings on a package engine:
  * `sample`, under the held bar in the database assessment workflow, and `gauge`, under the cited bar in the query
@@ -40,9 +41,16 @@ const SAMPLED = "widgets-sampled" as AgentDeclaredEvidenceKind;
 const OFFLINE = "sampler-offline" as AgentDeclaredEvidenceKind;
 const GAUGED = "widgets-gauged" as AgentDeclaredEvidenceKind;
 
+/** A rule a module language of Studio's states, read at run time: the first of the module languages' rules. */
+const MODULE_RULE: string = (() => {
+  const [rule] = Object.keys(LANGUAGE_GOAL_RULES);
+  if (rule === undefined) throw new Error("no module language states a goal rule");
+  return rule;
+})();
+
 /**
  * `acmeread`'s data with both readings, `sample` and `gauge`, and the card; the gauge may be refused as offline, which
- * writes an event, so both bars have the arm kubectl's cited rule has.
+ * writes an event, so both bars have an arm for a reading the engine could not take.
  */
 function bothReadings(): NonNullable<StatementLanguageData> {
   const data = acmereadCardData(LANGUAGE, "run_acmeverdicts_read");
@@ -183,118 +191,13 @@ describe("the goal rule a provider package's curated reading states", () => {
     });
   });
 
-  test("each declared rule gives kubectl's verdict case by case under a neutral language, the card half excepted", async () => {
-    /*
-      Each case is written once as a run of kubectl's readings and once as the same run of the planted readings: a
-      workload profile is a sample (the held bar), a usage reading a gauge (the cited bar), and a run with no
-      metrics-server is a sampler that is offline. kubectl's shortfalls map onto the planted ones by meaning.
-    */
-    type Step = "reading" | "empty-reading" | "unavailable" | "statement" | "cite-reading" | "cite-statement";
-    const cases: readonly (readonly [string, readonly Step[]])[] = [
-      ["nothing", []],
-      ["a reading and no report", ["reading"]],
-      ["an empty reading cited", ["empty-reading", "cite-reading"]],
-      ["a reading cited", ["reading", "cite-reading"]],
-      ["a reading held and a statement cited", ["reading", "statement", "cite-statement"]],
-      ["a statement cited and no reading", ["statement", "cite-statement"]],
-      ["the engine could not answer, and a statement cited", ["unavailable", "statement", "cite-statement"]],
-    ];
-    const kubectl = {
-      held: { evidence: "workloads-profiled", unavailable: null, verifier: "agent-database-assessment-kubectl.1" },
-      cited: {
-        evidence: "usage-read",
-        unavailable: "usage-unavailable",
-        verifier: "agent-query-optimization-kubectl.1",
-      },
-    } as const;
-    const declared = {
-      held: { evidence: SAMPLED, unavailable: OFFLINE, verifier: HELD },
-      cited: { evidence: GAUGED, unavailable: "gauge-offline", verifier: CITED },
-    } as const;
-    const MEANING: Readonly<Record<string, string>> = {
-      "no-workload-profile": "none",
-      "no-usage-reading": "none",
-      "no-usage-evidence": "uncited",
-      "no-usage-metrics": "unavailable",
-      "no-widget-sample": "none",
-      "no-widget-gauge": "none",
-      "no-gauge-cited": "uncited",
-      "no-widget-sampler": "unavailable",
-      "no-widget-gauger": "unavailable",
-    };
-    const run = (bar: "held" | "cited", side: "kubectl" | "declared", steps: readonly Step[]) => {
-      const spec = side === "kubectl" ? kubectl[bar] : declared[bar];
-      const events: AgentRunEvent[] = [];
-      const readings: AgentArtifactReference[] = [];
-      const statements: AgentArtifactReference[] = [];
-      for (const step of steps) {
-        if (step === "reading" || step === "empty-reading") {
-          const reference = artifact("reading", step === "reading" ? 4 : 0);
-          readings.push(reference);
-          events.push({ kind: "tool-completed", atMs: 1, stepId: randomUUID(), artifact: reference });
-          events.push(
-            side === "kubectl"
-              ? ({ kind: spec.evidence, atMs: 2, artifact: reference, namespace: "shop" } as AgentRunEvent)
-              : {
-                  kind: "declared-evidence",
-                  atMs: 2,
-                  event: spec.evidence as AgentDeclaredEvidenceKind,
-                  artifact: reference,
-                  values: { space: "shop" },
-                },
-          );
-        } else if (step === "unavailable") {
-          // Only a rule whose reading can be refused by the engine has this case on both sides.
-          if (spec.unavailable === null) continue;
-          events.push(
-            side === "kubectl"
-              ? ({ kind: spec.unavailable, atMs: 3, namespace: "shop" } as AgentRunEvent)
-              : {
-                  kind: "declared-evidence",
-                  atMs: 3,
-                  event: spec.unavailable as AgentDeclaredEvidenceKind,
-                  values: { space: "shop" },
-                },
-          );
-        } else if (step === "statement") {
-          const read = statementRead(3);
-          statements.push(read.reference);
-          events.push(read.event);
-        } else {
-          events.push(report(...(step === "cite-reading" ? readings : statements)));
-        }
-      }
-      const workflow = bar === "held" ? "database-assessment" : "query-optimization";
-      const found = unmet(
-        spec.verifier as AgentGoalVerifierId,
-        workflow,
-        events,
-        side === "kubectl" ? "kubectl" : LANGUAGE,
-      );
-      return found?.map((shortfall) => MEANING[shortfall] ?? shortfall);
-    };
-    await withCatalog(CATALOG, () => {
-      for (const bar of ["held", "cited"] as const) {
-        for (const [name, steps] of cases) {
-          // The unavailable case is the same run on both sides only where both rules have that arm.
-          if (
-            steps.includes("unavailable") &&
-            (kubectl[bar].unavailable === null) !== (declared[bar].unavailable === null)
-          )
-            continue;
-          expect(run(bar, "declared", steps), `${bar}: ${name}`).toEqual(run(bar, "kubectl", steps));
-        }
-      }
-    });
-  });
-
   test("a core verifier resolves without reading the installed catalog", () => {
     beginServerCatalogBoot();
     try {
       // While boot is composing the catalog, a read of it is a named composition-order error: the core's and the
       // module languages' rules are read first, so their ids never reach it.
       expect(hasGoalRule("agent-investigation.1")).toBe(true);
-      expect(hasGoalRule("agent-database-assessment-kubectl.1")).toBe(true);
+      expect(hasGoalRule(MODULE_RULE)).toBe(true);
       expect(() => hasGoalRule(HELD)).toThrow(AgentLanguageCompositionOrderError);
     } finally {
       forgetServerCatalog();
@@ -302,7 +205,7 @@ describe("the goal rule a provider package's curated reading states", () => {
   });
 
   test("a declared verifier equal to a core or module rule's id is refused by name", () => {
-    for (const verifier of ["agent-investigation.1", "agent-database-assessment-kubectl.1"]) {
+    for (const verifier of ["agent-investigation.1", MODULE_RULE]) {
       const data = bothReadings();
       const agent = data.agent as NonNullable<typeof data.agent>;
       const [sample] = agent.readings as NonNullable<typeof agent.readings>;

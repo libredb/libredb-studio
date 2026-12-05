@@ -5,7 +5,6 @@
  "provider druid": "da456dbc41331eedc0a35ac6c44cc8b11e785060194f2a573a851e844bc6e30d",
  "provider duckdb": "679bfcb1686fcef81a284ed52a9eed05b7ca66af131defa27000e3513cdbc468",
  "provider elasticsearch": "5ba5931f0260893a42dd250bb49ea461b890bc853e6a09cd19da328efdf44ebe",
- "provider kubernetes": "c13011ffee825f60f8216b1822c3c024be069355f8b06fca6fb03cbc60484674",
  "provider libredb": "59edd9097c013ba4651bdccfd1b3fc63231983884fef6a9a5e9eef3dcfde67f8",
  "provider mongodb": "1df278a4b2709a49f7774283a0125ef810889e031b7256b058be66163870e885",
  "provider mssql": "566275471b760cf369b7689dff12baba1a00f3f7bdbd314ba8c28563980f6eea",

@@ -286,9 +286,9 @@ describe("ConsentCard", () => {
       expect(other.getByTestId("agent-consent-bounds").textContent).not.toContain(planted.consentDeadline.chip);
     });
 
-    // A kubectl or MongoDB answer is never run in the editor, as its terms say, so no chip may bound an editor run
-    // beside those terms: not SQL's session, not the editor's row limit, not its time limit.
-    test.each(["kubectl", "mongo"] as const)(
+    // A MongoDB answer is never run in the editor, as its terms say, so no chip may bound an editor run beside those
+    // terms: not SQL's session, not the editor's row limit, not its time limit.
+    test.each(["mongo"] as const)(
       "no editor-run chip is shown for %s, whose answer is never run in the editor",
       (language) => {
         const { getByTestId } = renderCard({ autoExecute: true, engine: null, language });
@@ -299,7 +299,7 @@ describe("ConsentCard", () => {
   });
 
   describe("the statement language the rail resolved", () => {
-    test.each(["sql", "kubectl", "mongo"] as const)("the terms are %s's own", (language) => {
+    test.each(["sql", "mongo"] as const)("the terms are %s's own", (language) => {
       const { getByTestId } = renderCard({ language });
 
       expect(getByTestId("agent-auto-execute-terms").textContent).toBe(autoExecuteTerms("data-analysis", language));

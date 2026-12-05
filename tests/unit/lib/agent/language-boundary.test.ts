@@ -16,9 +16,8 @@
  * - R1d: a string or template part that names a MongoDB plan stage (`COLLSCAN`, `IXSCAN`).
  * - R1e: a string literal or literal type that starts with a pack id and a separator, or ends in `-<id>.<n>`: an
  *   operation id, a verifier id or a fingerprint prefix.
- * - R1g: a string literal, no-substitution template or literal type whose whole text is another name a pack owns: an
- *   evidence tool (`AGENT_EVIDENCE_TOOLS`), or a reading refusal code, a verdict shortfall or a workflow variant
- *   requirement a pack declares in its client facet. The core reads each through the registry that merges the packs'
+ * - R1g: a string literal, no-substitution template or literal type whose whole text is another name a pack owns: a
+ *   reading refusal code, a verdict shortfall or a workflow variant requirement a pack declares in its client facet. The core reads each through the registry that merges the packs'
  *   rows, so a language that brings its own adds them to its pack and edits no core file.
  * - R1f: under `src/lib/mcp/` only, a string literal or literal type whose whole text is a tool a language's MCP facet
  *   declares, `sql`'s too: the tool is the language's, so MCP reads it off an arm or the facet registry. The agent's
@@ -77,6 +76,7 @@
  * exactly the findings it should.
  */
 import { describe, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
 import { readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { join } from "node:path";
 import ts from "typescript";
@@ -112,9 +112,8 @@ const FACET_TOOLS: ReadonlySet<string> = new Set(
   Object.values(languageMcpFacets.agentLanguageMcpFacets()).flatMap((facet) => (facet === null ? [] : [facet.tool])),
 );
 
-/** The names a pack owns beside its id (R1g): its evidence tools, refusal codes, shortfalls and requirements. */
+/** The names a pack owns beside its id (R1g): its refusal codes, shortfalls and requirements. */
 const PACK_NAMES: ReadonlySet<string> = new Set([
-  ...Object.keys(languages.AGENT_EVIDENCE_TOOLS),
   ...Object.keys(languageClients.AGENT_PACK_READING_REFUSAL_HEADLINES),
   ...Object.keys(languageClients.AGENT_PACK_SHORTFALL_SENTENCES),
   ...Object.keys(languageClients.AGENT_PACK_REQUIREMENTS),
@@ -460,7 +459,7 @@ const isSpecifierName = (node: ts.Node): boolean =>
   ts.isImportSpecifier(node.parent) || ts.isExportSpecifier(node.parent);
 
 /** R1, R2, R5, R8 and R9 over one core file: every finding, once per occurrence. */
-function coreFileFindings(file: string, text: string): string[] {
+function coreFileFindings(file: string, text: string, packNames: ReadonlySet<string> = PACK_NAMES): string[] {
   const inMcp = file.startsWith(`${MCP}/`);
   const source = parse(file, text);
   const findings: string[] = [];
@@ -544,7 +543,7 @@ function coreFileFindings(file: string, text: string): string[] {
       if (!isSpecifier && WHOLE_ID.test(node.text)) add(node, isPropertyName(node) ? "R1b" : "R1a", literal);
       if (!isSpecifier && COMPOUND_ID.some((pattern) => pattern.test(node.text))) add(node, "R1e", literal);
       if (!isSpecifier && inMcp && FACET_TOOLS.has(node.text)) add(node, "R1f", literal);
-      if (!isSpecifier && PACK_NAMES.has(node.text)) add(node, "R1g", literal);
+      if (!isSpecifier && packNames.has(node.text)) add(node, "R1g", literal);
       if (!isSpecifier && node.text === SQL) {
         const parent = node.parent;
         const tableRead =
@@ -648,10 +647,18 @@ function committedFindings(file: string): readonly string[] {
   return found;
 }
 
-function boundaryFindings(planted: Planted = {}): string[] {
+/**
+ * The findings of the boundary files with `planted` in place of the committed text of each file it names. A planted
+ * file is also read for `plantedNames`, names a pack is planted to own beside `PACK_NAMES` (R1g): names generated at run
+ * time, which no committed file holds, so the committed files' findings stand for them.
+ */
+function boundaryFindings(planted: Planted = {}, plantedNames: readonly string[] = []): string[] {
+  const packNames = new Set([...PACK_NAMES, ...plantedNames]);
   const counts = new Map<string, number>();
   for (const file of boundaryFiles()) {
-    const fileFindings = Object.hasOwn(planted, file) ? coreFileFindings(file, planted[file]) : committedFindings(file);
+    const fileFindings = Object.hasOwn(planted, file)
+      ? coreFileFindings(file, planted[file], packNames)
+      : committedFindings(file);
     for (const finding of fileFindings) {
       counts.set(finding, (counts.get(finding) ?? 0) + 1);
     }
@@ -1004,7 +1011,7 @@ describe("the language modules load in tiers", () => {
     const graph = agentGraph({});
     expect([...graph.keys()].some((file) => new RegExp(`^${LANGUAGES}/[^/]+/`).test(file))).toBe(true);
     expect(reach(`${LANGUAGES}/index.ts`, {}).has(`${AGENT}/tools.ts`)).toBe(true);
-    expect(reach(`${AGENT}/agent-manifest.ts`, {}).has(`${LANGUAGES}/kubectl/client.ts`)).toBe(true);
+    expect(reach(`${AGENT}/agent-manifest.ts`, {}).has(`${LANGUAGES}/libredbkv/client.ts`)).toBe(true);
     // The pre-existing `tools.ts` <-> `context-snapshot.ts` cycle passes through no pack, so R3 does not report it.
     expect(cycleText(shortestCycle(graph, `${AGENT}/tools.ts`) as string[])).toBe(
       `${AGENT}/context-snapshot.ts -> ${AGENT}/tools.ts -> ${AGENT}/context-snapshot.ts`,
@@ -1135,9 +1142,9 @@ describe("planted violations yield exactly their findings", () => {
   });
 
   test("a pack id as a property name fails R1b", () => {
-    expect(boundaryFindings(plantInFunction(INVESTIGATION, "workflowToolRules", "const x = { kubectl: 1 };"))).toEqual([
-      `${INVESTIGATION}#x: R1b kubectl`,
-    ]);
+    expect(
+      boundaryFindings(plantInFunction(INVESTIGATION, "workflowToolRules", "const x = { libredbkv: 1 };")),
+    ).toEqual([`${INVESTIGATION}#x: R1b libredbkv`]);
   });
 
   test("a pack's tool imported by a named binding fails R1c and R2", () => {
@@ -1159,16 +1166,16 @@ describe("planted violations yield exactly their findings", () => {
     const required = plantInFunction(
       INVESTIGATION,
       "workflowToolRules",
-      'void require("./languages/kubectl/adapter");',
+      'void require("./languages/libredbkv/adapter");',
     );
-    expect(boundaryFindings(required)).toEqual([`${INVESTIGATION}#<module>: R2 ${LANGUAGES}/kubectl/adapter.ts`]);
+    expect(boundaryFindings(required)).toEqual([`${INVESTIGATION}#<module>: R2 ${LANGUAGES}/libredbkv/adapter.ts`]);
   });
 
   test("a pack id compared as a string in the MCP module fails R1a, and its facet imported there fails R2", () => {
     const arms = `${MCP}/tools/statement-arms.ts`;
     expect(
-      boundaryFindings(plantInFunction(arms, "servingStatementArms", 'if (String(arms) === "kubectl") {}')),
-    ).toEqual([`${arms}#servingStatementArms: R1a "kubectl"`]);
+      boundaryFindings(plantInFunction(arms, "servingStatementArms", 'if (String(arms) === "libredbkv") {}')),
+    ).toEqual([`${arms}#servingStatementArms: R1a "libredbkv"`]);
     const facet = prepend(arms, 'import * as facet from "@/lib/agent/languages/mongo/mcp";');
     expect(boundaryFindings(facet)).toEqual([`${arms}#<module>: R2 ${LANGUAGES}/mongo/mcp.ts`]);
   });
@@ -1179,29 +1186,45 @@ describe("planted violations yield exactly their findings", () => {
       boundaryFindings(plantInFunction(arms, "servingStatementArms", 'void mcpStatementArm("run_read_query");')),
     ).toEqual([`${arms}#servingStatementArms: R1f "run_read_query"`]);
     expect(
-      boundaryFindings(plantInFunction(arms, "servingStatementArms", 'const tools: "run_kubectl_read"[] = [];')),
-    ).toEqual([`${arms}#tools: R1f "run_kubectl_read"`]);
+      boundaryFindings(plantInFunction(arms, "servingStatementArms", 'const tools: "run_libredb_read"[] = [];')),
+    ).toEqual([`${arms}#tools: R1f "run_libredb_read"`]);
   });
 
   test("a name a pack owns, written in a core module or the MCP module, fails R1g", () => {
+    // Names generated at run time, planted as a pack's own: a refusal code, a shortfall and a requirement.
+    const [code, shortfall, requirement] = ["CODE", "shortfall", "requirement"].map(
+      (label) => `${label}-${randomUUID()}`,
+    );
+    const owned = [code, shortfall, requirement] as string[];
     expect(
-      boundaryFindings({
-        ...plantInFunction(TOOLS, "agentToolDefinition", 'if (name === "profile_workloads") {}'),
-        ...plantInTypeAlias(`${AGENT}/types.ts`, "AgentReadingDenyCode", '"METRICS_UNAVAILABLE"'),
-        ...plantInFunction(GOAL_VERIFIER, "verifyRunGoal", 'const shortfall = "no-usage-reading";'),
-      }),
-    ).toEqual([
-      `${GOAL_VERIFIER}#shortfall: R1g "no-usage-reading"`,
-      `${TOOLS}#agentToolDefinition: R1g "profile_workloads"`,
-      `${AGENT}/types.ts#AgentReadingDenyCode: R1g "METRICS_UNAVAILABLE"`,
-    ]);
+      boundaryFindings(
+        {
+          ...plantInFunction(TOOLS, "agentToolDefinition", `if (name === ${JSON.stringify(requirement)}) {}`),
+          ...plantInTypeAlias(`${AGENT}/types.ts`, "AgentReadingDenyCode", JSON.stringify(code)),
+          ...plantInFunction(GOAL_VERIFIER, "verifyRunGoal", `const shortfall = ${JSON.stringify(shortfall)};`),
+        },
+        owned,
+      ),
+    ).toEqual(
+      [
+        `${GOAL_VERIFIER}#shortfall: R1g ${JSON.stringify(shortfall)}`,
+        `${TOOLS}#agentToolDefinition: R1g ${JSON.stringify(requirement)}`,
+        `${AGENT}/types.ts#AgentReadingDenyCode: R1g ${JSON.stringify(code)}`,
+      ].sort(),
+    );
     const arms = `${MCP}/tools/statement-arms.ts`;
     expect(
-      boundaryFindings(plantInFunction(arms, "servingStatementArms", 'const requirement = "cluster-usage-reading";')),
-    ).toEqual([`${arms}#requirement: R1g "cluster-usage-reading"`]);
-    expect(PACK_NAMES.has("inspect_usage")).toBe(true);
-    expect(PACK_NAMES.has("no-usage-metrics")).toBe(true);
-    expect(PACK_NAMES.has("cluster-workload-reading")).toBe(true);
+      boundaryFindings(
+        plantInFunction(arms, "servingStatementArms", `const requirement = ${JSON.stringify(requirement)};`),
+        owned,
+      ),
+    ).toEqual([`${arms}#requirement: R1g ${JSON.stringify(requirement)}`]);
+    // Unplanted, a name no pack owns is no finding.
+    expect(
+      boundaryFindings(
+        plantInFunction(arms, "servingStatementArms", `const requirement = ${JSON.stringify(requirement)};`),
+      ),
+    ).toEqual([]);
   });
 
   test("the default family's row read off the facet registry in the MCP module fails R5b", () => {
@@ -1222,7 +1245,7 @@ describe("planted violations yield exactly their findings", () => {
   });
 
   test("a family's verifier id written back into the core union fails R1e", () => {
-    const id = '"agent-query-optimization-kubectl.1"';
+    const id = '"agent-query-optimization-libredbkv.1"';
     expect(boundaryFindings(plantInTypeAlias(GOAL_VERIFIER, "AgentGoalVerifierId", id))).toEqual([
       `${GOAL_VERIFIER}#AgentGoalVerifierId: R1e ${id}`,
     ]);
@@ -1419,7 +1442,6 @@ describe("planted violations yield exactly their findings", () => {
     const index = `${LANGUAGES}/index.ts`;
     const executions = `${LANGUAGES}/engines/legacy-language-executions.generated.ts`;
     expect(layeringFindings(planted)).toEqual([
-      `R3 cycle: ${executions} -> ${LANGUAGES}/kubectl/execution.ts -> ${LANGUAGES}/kubectl/tools.ts -> ${TOOLS} -> ${index} -> ${executions}`,
       `R3 cycle: ${executions} -> ${LANGUAGES}/mongo/execution.ts -> ${LANGUAGES}/mongo/tools.ts -> ${TOOLS} -> ${index} -> ${executions}`,
       `R3 cycle: ${index} -> ${LANGUAGES}/sql/index.ts -> ${TOOLS} -> ${index}`,
       `R3 server: ${AGENT}/context-snapshot.ts reaches ${index} through ${AGENT}/context-snapshot.ts -> ${TOOLS} -> ${index}`,
@@ -1433,7 +1455,6 @@ describe("planted violations yield exactly their findings", () => {
     const index = `${LANGUAGES}/index.ts`;
     const executions = `${LANGUAGES}/engines/legacy-language-executions.generated.ts`;
     expect(layeringFindings(planted)).toEqual([
-      `R3 cycle: ${executions} -> ${LANGUAGES}/kubectl/execution.ts -> ${LANGUAGES}/kubectl/tools.ts -> ${TOOLS} -> ${index} -> ${executions}`,
       `R3 cycle: ${executions} -> ${LANGUAGES}/mongo/execution.ts -> ${LANGUAGES}/mongo/tools.ts -> ${TOOLS} -> ${index} -> ${executions}`,
       `R3 cycle: ${index} -> ${LANGUAGES}/sql/index.ts -> ${TOOLS} -> ${index}`,
       `R3 server: ${AGENT}/context-snapshot.ts reaches ${index} through ${AGENT}/context-snapshot.ts -> ${TOOLS} -> ${index}`,
@@ -1443,7 +1464,7 @@ describe("planted violations yield exactly their findings", () => {
   }, 60_000);
 
   test("tools.ts imported by a client pack fails the client tier", () => {
-    const client = `${LANGUAGES}/kubectl/client.ts`;
+    const client = `${LANGUAGES}/libredbkv/client.ts`;
     const planted = prepend(client, 'import { executeAgentOperation } from "../../tools";');
     const clients = `${LANGUAGES}/client.ts`;
     const engines = `${LANGUAGES}/engines/client.ts`;
@@ -1476,9 +1497,8 @@ describe("planted violations yield exactly their findings", () => {
       `R3 cycle: ${clients} -> ${packs} -> ${client} -> ${TOOLS} -> ${LANGUAGES}/server.ts -> ${LANGUAGES}/declared-registry.ts -> ${clients}`,
       `R3 verifier: ${claims} reaches ${TOOLS} through ${claims} -> ${toTools}`,
       `R3 verifier: ${GOAL_VERIFIER} reaches ${TOOLS} through ${GOAL_VERIFIER} -> ${clients} -> ${packs} -> ${client} -> ${TOOLS}`,
-      `R3 verifier: ${LANGUAGES}/kubectl/verifiers.ts reaches ${TOOLS} through ${LANGUAGES}/kubectl/verifiers.ts -> ${claims} -> ${toTools}`,
       `R3 verifier: ${LANGUAGES}/mongo/verifiers.ts reaches ${TOOLS} through ${LANGUAGES}/mongo/verifiers.ts -> ${claims} -> ${toTools}`,
-      `R3 verifier: ${LANGUAGES}/verifiers.ts reaches ${TOOLS} through ${LANGUAGES}/verifiers.ts -> ${LANGUAGES}/kubectl/verifiers.ts -> ${claims} -> ${toTools}`,
+      `R3 verifier: ${LANGUAGES}/verifiers.ts reaches ${TOOLS} through ${LANGUAGES}/verifiers.ts -> ${LANGUAGES}/mongo/verifiers.ts -> ${claims} -> ${toTools}`,
     ]);
   }, 60_000);
 
@@ -1543,9 +1563,8 @@ describe("planted violations yield exactly their findings", () => {
       `R3 cycle: ${engines} -> ${client} -> ${server} -> ${engines}`,
       `R3 verifier: ${claims} reaches ${server} through ${claims} -> ${toServer}`,
       `R3 verifier: ${GOAL_VERIFIER} reaches ${server} through ${GOAL_VERIFIER} -> ${toServer}`,
-      `R3 verifier: ${LANGUAGES}/kubectl/verifiers.ts reaches ${server} through ${LANGUAGES}/kubectl/verifiers.ts -> ${claims} -> ${toServer}`,
       `R3 verifier: ${LANGUAGES}/mongo/verifiers.ts reaches ${server} through ${LANGUAGES}/mongo/verifiers.ts -> ${claims} -> ${toServer}`,
-      `R3 verifier: ${LANGUAGES}/verifiers.ts reaches ${server} through ${LANGUAGES}/verifiers.ts -> ${LANGUAGES}/kubectl/verifiers.ts -> ${claims} -> ${toServer}`,
+      `R3 verifier: ${LANGUAGES}/verifiers.ts reaches ${server} through ${LANGUAGES}/verifiers.ts -> ${LANGUAGES}/mongo/verifiers.ts -> ${claims} -> ${toServer}`,
     ]);
   }, 60_000);
 
@@ -1616,7 +1635,7 @@ describe("planted violations yield exactly their findings", () => {
   }, 60_000);
 
   test("the MCP module or the execution tier imported by an MCP facet fails the mcp tier", () => {
-    const facet = `${LANGUAGES}/kubectl/mcp.ts`;
+    const facet = `${LANGUAGES}/libredbkv/mcp.ts`;
     const registry = `${LANGUAGES}/mcp.ts`;
     const facets = `${LANGUAGES}/engines/legacy-language-mcp-facets.generated.ts`;
     const output = `${MCP}/output.ts`;

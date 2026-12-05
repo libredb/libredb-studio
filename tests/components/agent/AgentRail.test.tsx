@@ -4169,21 +4169,8 @@ describe("AgentRail", () => {
         expect(startBodyOf(fetchMock).autoExecute).toBe(false);
       });
 
-      test("a Kubernetes data-analysis run reaches no consent step: its variant cannot auto-execute", async () => {
-        const fetchMock = mockAgentFetch([OPENED_LINE, STARTED_LINE]);
-        const view = analyze({ connectionType: "kubernetes" });
-        fireEvent.change(view.getByTestId("agent-objective"), { target: { value: "pods by status" } });
-        await act(async () => {
-          fireEvent.click(view.getByTestId("agent-start"));
-        });
-
-        expect(view.queryByTestId("agent-consent")).toBeNull();
-        expect(view.queryByTestId("agent-auto-execute")).toBeNull();
-        expect(startBodyOf(fetchMock).autoExecute).toBe(false);
-      });
-
       // No plan of a MongoDB answer can be weighed, so a tick could only ever be declined: the setting is not offered,
-      // as on a cluster, and the run opens with it off.
+      // and the run opens with it off.
       test("a MongoDB data-analysis run reaches no consent step: its variant cannot auto-execute", async () => {
         const fetchMock = mockAgentFetch([OPENED_LINE, STARTED_LINE]);
         const view = analyze({ connectionType: "mongodb" });
@@ -4228,34 +4215,34 @@ describe("AgentRail", () => {
 
       /*
         SQL is the only language whose variants offer the hand-over today, so a real manifest can only show the step
-        stating SQL's terms. This one test substitutes a kubectl client facet whose data-analysis variant may
+        stating SQL's terms. This one test substitutes a libredbkv client facet whose data-analysis variant may
         auto-execute, to show the step states the terms of whichever language the rail resolved rather than SQL's by
         assumption. The rail reads a module language's facet through `languageClientPack`, so that is what is
         substituted. Restored in `finally`: `mock.module` reaches every importer in this process.
       */
       test("the step states the terms of the language the rail resolved, not SQL's by assumption", async () => {
         const real = { ...clientPacks };
-        const kubectl = real.languageClientPack("kubectl");
+        const libredbkv = real.languageClientPack("libredbkv");
         const handingOver = {
-          ...kubectl,
+          ...libredbkv,
           variants: {
-            ...kubectl.variants,
-            "data-analysis": { ...kubectl.variants["data-analysis"]!, canAutoExecute: true },
+            ...libredbkv.variants,
+            "data-analysis": { ...libredbkv.variants["data-analysis"]!, canAutoExecute: true },
           },
         };
         try {
           mock.module("@/lib/agent/languages/client", () => ({
             ...real,
             languageClientPack: (language: AgentModuleLanguageId) =>
-              language === "kubectl" ? handingOver : real.languageClientPack(language),
+              language === "libredbkv" ? handingOver : real.languageClientPack(language),
           }));
           // Control: the substitute is what the rail's modules now read.
           const substituted = await import("@/lib/agent/languages/client");
-          expect(substituted.languageClientPack("kubectl").variants["data-analysis"]?.canAutoExecute).toBe(true);
-          const view = await consentOf({ connectionType: "kubernetes" });
+          expect(substituted.languageClientPack("libredbkv").variants["data-analysis"]?.canAutoExecute).toBe(true);
+          const view = await consentOf({ connectionType: "libredb" });
 
           expect(view.getByTestId("agent-auto-execute-terms").textContent).toBe(
-            autoExecuteTerms("data-analysis", "kubectl"),
+            autoExecuteTerms("data-analysis", "libredbkv"),
           );
         } finally {
           mock.module("@/lib/agent/languages/client", () => real);

@@ -144,8 +144,9 @@ describe("POST /api/db/test-connection and the connection dialog's field rules",
       }
     }
     expect(disagreements).toEqual([]);
-    // The control that the corpus holds refusals at all, and of every engine.
-    expect(refused).toBeGreaterThan(500);
+    // The control that the corpus holds refusals at all. Its size falls with each engine that moves into a package
+    // (364 after Kubernetes' move), so no share of the fleet is held.
+    expect(refused).toBeGreaterThan(0);
   });
 
   test("every connection the dialog lets through reaches the tunnel and the build on Test Connection's route", async () => {

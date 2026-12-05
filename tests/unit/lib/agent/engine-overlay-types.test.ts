@@ -136,7 +136,7 @@ describe("the engine overlay types", () => {
       {
         // @ts-expect-error: base definitions are merged across families by name, so an engine cannot give its own.
         baseDefinitions: {},
-      } as const satisfies AgentEngineServerOverlay<"kubectl">,
+      } as const satisfies AgentEngineServerOverlay<"libredbkv">,
     ];
     expect(fixtures).toHaveLength(14);
   });
@@ -157,7 +157,7 @@ describe("the engine overlay types", () => {
       {
         workflowToolRules: (base) => base,
         answerNotADataRead: "That is not a read of data.",
-      } as const satisfies AgentEngineServerOverlay<"kubectl">,
+      } as const satisfies AgentEngineServerOverlay<"libredbkv">,
     ];
     expect(fixtures).toHaveLength(3);
   });
@@ -178,7 +178,7 @@ describe("the engine overlay types", () => {
         },
       } as const satisfies AgentEngineClientOverlay<"sql">,
       // @ts-expect-error: a family with no client dialect takes no `dialect`.
-      { dialect: { catalogRead: "supported" } } as const satisfies AgentEngineClientOverlay<"kubectl">,
+      { dialect: { catalogRead: "supported" } } as const satisfies AgentEngineClientOverlay<"libredbkv">,
       {
         dialect: { catalogRead: "supported", planEstimate: "supported", catalogCapture: "unsupported" },
       } as const satisfies AgentEngineClientOverlay<"sql">,
@@ -202,7 +202,6 @@ describe("the engine overlay types", () => {
       duckdb: sql,
       mssql: sql,
       mongodb: {},
-      kubernetes: {},
     };
     expect(Object.keys(missing)).not.toContain("mysql");
   });
@@ -218,7 +217,7 @@ describe("the engine overlay types", () => {
     type Widened = AgentStatementLanguageId | "gremlin";
     // @ts-expect-error: a fourth language has no row until one is written for it, and a default branch would give it one.
     type Fourth = AgentFamilyDialectRows["gremlin" & Widened];
-    const rows: readonly (keyof AgentFamilyDialect)[] = ["sql", "mongo", "kubectl"];
+    const rows: readonly (keyof AgentFamilyDialect)[] = ["sql", "mongo", "libredbkv"];
     const fourth: Fourth | undefined = undefined;
     expect([rows.length, fourth]).toEqual([3, undefined]);
   });

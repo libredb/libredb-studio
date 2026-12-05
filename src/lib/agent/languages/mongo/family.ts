@@ -29,7 +29,6 @@ export interface MongoFamily {
    * and judged by this rule as well.
    */
   readonly verifierIds: "agent-query-optimization-mongo.1";
-  readonly evidenceTools: never;
   readonly readingDenyCodes: never;
   readonly shortfalls: never;
   readonly variantRequirements: never;

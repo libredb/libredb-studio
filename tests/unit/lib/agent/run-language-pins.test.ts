@@ -52,7 +52,7 @@ describe("groundsUnderExecutionProfile", () => {
     const table = Object.fromEntries(
       MODES.flatMap((mode) =>
         WORKFLOWS.flatMap((workflowType) =>
-          ([undefined, "sql", "mongo", "kubectl"] as const).map((statementLanguage) => [
+          ([undefined, "sql", "mongo", "acmeread"] as const).map((statementLanguage) => [
             `${mode}/${workflowType}/${statementLanguage ?? "absent"}`,
             groundsUnderExecutionProfile({
               mode,
@@ -63,21 +63,21 @@ describe("groundsUnderExecutionProfile", () => {
         ),
       ),
     );
-    // Only the context's language is read, never its family: an explicit sql answers as mongo and kubectl do,
-    // because the run store copies a persisted header as it is.
+    // Only the context's language is read, never its family: an explicit sql answers as mongo and the planted declared
+    // language acmeread do, because the run store copies a persisted header as it is.
     expect(Object.keys(table).filter((key) => table[key])).toEqual([
       "agent/investigation/sql",
       "agent/investigation/mongo",
-      "agent/investigation/kubectl",
+      "agent/investigation/acmeread",
       "agent/query-optimization/sql",
       "agent/query-optimization/mongo",
-      "agent/query-optimization/kubectl",
+      "agent/query-optimization/acmeread",
       "agent/database-assessment/sql",
       "agent/database-assessment/mongo",
-      "agent/database-assessment/kubectl",
+      "agent/database-assessment/acmeread",
       "agent/data-analysis/sql",
       "agent/data-analysis/mongo",
-      "agent/data-analysis/kubectl",
+      "agent/data-analysis/acmeread",
     ]);
     expect(Object.keys(table)).toHaveLength(MODES.length * WORKFLOWS.length * 4);
   });

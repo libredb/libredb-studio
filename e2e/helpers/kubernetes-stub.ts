@@ -1,7 +1,9 @@
 /**
  * A stub Kubernetes API server for e2e/kubernetes-provider.spec.ts: https on a loopback port the system picks, with the
  * throwaway certificate of tests/fixtures/tls/ (for localhost, 127.0.0.1 and ::1), answering every request from the
- * v1.35.5 captures of tests/fixtures/kubernetes/ through the replay the integration test uses. The bearer token picks
+ * v1.35.5 captures the Kubernetes provider package holds (packages/provider-kubernetes/tests/fixtures/kubernetes/,
+ * read as files) through ./kubernetes-replay.ts, which matches a request by the key the package's integration test
+ * replays by. The bearer token picks
  * the persona's capture; a request nobody recorded answers a `text/plain` 404, and one whose Accept differs from the
  * recorded one a 406, and both are kept in `unrecorded`, so the spec can say which read the capture plan still lacks.
  * Every request is kept in `requests`, so a spec can say that a refused statement sent none. The shop-only capture
@@ -14,13 +16,7 @@ import { readFileSync } from "node:fs";
 import { createServer, type Server } from "node:https";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
-import {
-  NOT_ACCEPTABLE_ANSWER,
-  readCapture,
-  replayAnswer,
-  requestKey,
-  UNRECORDED_ANSWER,
-} from "../../tests/helpers/kubernetes-replay";
+import { NOT_ACCEPTABLE_ANSWER, readCapture, replayAnswer, requestKey, UNRECORDED_ANSWER } from "./kubernetes-replay";
 
 /** The tokens the end-to-end test signs in with, each the key of one persona's capture. */
 export const STUB_TOKENS = Object.freeze({
@@ -40,6 +36,8 @@ export interface KubernetesStub {
 }
 
 const ROOT = process.cwd();
+/** The v1.35.5 capture set, in the provider package that holds it. */
+const CAPTURES = path.join(ROOT, "packages/provider-kubernetes/tests/fixtures/kubernetes/v1.35.5");
 
 /** The paths the health check reads that every identity may read alike. */
 const PUBLIC_INFO_PATHS: ReadonlySet<string> = new Set(["/readyz", "/version"]);
@@ -51,15 +49,11 @@ function tlsFile(name: string): string {
 export async function startKubernetesStub(): Promise<KubernetesStub> {
   const jwk = JSON.parse(tlsFile("server.key.jwk.json")) as webcrypto.JsonWebKey;
   const key = createPrivateKey({ key: jwk, format: "jwk" }).export({ type: "pkcs8", format: "pem" }).toString();
-  const reader = replayAnswer(readCapture(path.join(ROOT, "tests/fixtures/kubernetes/v1.35.5/reader.json")).exchanges);
-  const shopOnly = replayAnswer(
-    readCapture(path.join(ROOT, "tests/fixtures/kubernetes/v1.35.5/shop-only.json")).exchanges,
-  );
+  const reader = replayAnswer(readCapture(path.join(CAPTURES, "reader.json")).exchanges);
+  const shopOnly = replayAnswer(readCapture(path.join(CAPTURES, "shop-only.json")).exchanges);
   const answers: Record<string, ReturnType<typeof replayAnswer>> = {
     [STUB_TOKENS.reader]: reader,
-    [STUB_TOKENS.viewer]: replayAnswer(
-      readCapture(path.join(ROOT, "tests/fixtures/kubernetes/v1.35.5/viewer.json")).exchanges,
-    ),
+    [STUB_TOKENS.viewer]: replayAnswer(readCapture(path.join(CAPTURES, "viewer.json")).exchanges),
     [STUB_TOKENS.shopOnly]: (method, url, body, accept) =>
       PUBLIC_INFO_PATHS.has(url) ? reader(method, url, body, accept) : shopOnly(method, url, body, accept),
   };

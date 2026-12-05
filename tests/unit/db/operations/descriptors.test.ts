@@ -7,13 +7,10 @@ import { composeDeclaredAdmission, declaredLanguageReadDescriptor } from "@/lib/
 import { acmereadText } from "../../../helpers/declared-agent-language";
 import { OperationRegistry } from "@/lib/db/operations/registry";
 import {
-  clusterUsageReadDescriptor,
-  clusterWorkloadsReadDescriptor,
   createCanonicalOperationRegistry,
   dbOperationsReadDescriptor,
   dbSchemaReadDescriptor,
   isStatementReadOperation,
-  kubectlQueryReadDescriptor,
   mongoPlanEstimateDescriptor,
   mongoQueryReadDescriptor,
   mongoSchemaReadDescriptor,
@@ -92,9 +89,6 @@ const canonicalDescriptors = [
   ...sqlDescriptors,
   dbOperationsReadDescriptor,
   dbSchemaReadDescriptor,
-  kubectlQueryReadDescriptor,
-  clusterUsageReadDescriptor,
-  clusterWorkloadsReadDescriptor,
   mongoQueryReadDescriptor,
   mongoSchemaReadDescriptor,
   mongoPlanEstimateDescriptor,
@@ -113,8 +107,6 @@ describe("canonical operation registry", () => {
     expect(languageReads.length).toBeGreaterThan(0);
     expect([...registry.registeredIds()].sort()).toEqual(
       [
-        "cluster.usage.read",
-        "cluster.workloads.read",
         "db.operations.read",
         "db.schema.read",
         "mongo.plan.estimate",
@@ -244,7 +236,6 @@ describe("the statement-read operations", () => {
     // profile exactly as of SQL's.
     const ids = createCanonicalOperationRegistry().registeredIds();
     expect(ids.filter(isStatementReadOperation).sort()).toEqual([
-      "kubectl.query.read",
       "libredbkv.query.read",
       "mongo.query.read",
       "sql.query.read",
@@ -255,105 +246,6 @@ describe("the statement-read operations", () => {
 
   test("an unknown id is not one", () => {
     expect(isStatementReadOperation("nope.read")).toBe(false);
-  });
-});
-
-describe("kubectl.query.read", () => {
-  test("is R1 data-read, heavy, never approval-gated and registered", () => {
-    expect(kubectlQueryReadDescriptor).toMatchObject({
-      id: "kubectl.query.read",
-      riskClass: 1,
-      accessLevel: "data-read",
-      resourceCost: "heavy",
-      requiresApproval: false,
-      supportsDryRun: false,
-      requiredCapabilities: [],
-    });
-    // Asserted on what the registry RESOLVES, not on the descriptor constant: a
-    // descriptor that is defined and never registered would satisfy the block above.
-    const resolution = createCanonicalOperationRegistry().resolve("kubectl.query.read");
-    if (resolution.kind !== "resolved") throw new Error(`expected resolved, got ${resolution.kind}`);
-    expect(resolution.descriptor.riskClass).toBe(1);
-    expect(resolution.descriptor.accessLevel).toBe("data-read");
-    expect(resolution.descriptor.requiresApproval).toBe(false);
-  });
-
-  test("names the request allowlist and RBAC as its boundary, and says the reader is not it", () => {
-    const boundary = kubectlQueryReadDescriptor.verification?.boundary ?? "";
-    expect(boundary).toContain("request allowlist");
-    expect(boundary).toContain("RBAC");
-    expect(boundary).toContain("The kubectl reader is not this boundary");
-  });
-
-  test("takes one statement and nothing else", () => {
-    const schema = kubectlQueryReadDescriptor.inputSchema;
-    expect(schema.safeParse({ statement: "get pods -n shop" }).success).toBe(true);
-    expect(schema.safeParse({ sql: "get pods -n shop" }).success).toBe(false);
-    expect(schema.safeParse({ statement: "get pods", extra: 1 }).success).toBe(false);
-  });
-});
-
-describe("cluster.usage.read", () => {
-  test("is R1 data-read, heavy, never approval-gated, registered, and bounded as kubectl.query.read is", () => {
-    expect(clusterUsageReadDescriptor).toMatchObject({
-      id: "cluster.usage.read",
-      riskClass: 1,
-      accessLevel: "data-read",
-      resourceCost: "heavy",
-      requiresApproval: false,
-      supportsDryRun: false,
-      requiredCapabilities: [],
-    });
-    expect(clusterUsageReadDescriptor.verification?.boundary).toBe(kubectlQueryReadDescriptor.verification?.boundary);
-    const resolution = createCanonicalOperationRegistry().resolve("cluster.usage.read");
-    if (resolution.kind !== "resolved") throw new Error(`expected resolved, got ${resolution.kind}`);
-    expect(resolution.descriptor.riskClass).toBe(1);
-    // A curated reading, not a statement the model wrote.
-    expect(isStatementReadOperation("cluster.usage.read")).toBe(false);
-  });
-
-  test("takes a namespace name and an optional label selector that is not blank, and nothing else", () => {
-    const schema = clusterUsageReadDescriptor.inputSchema;
-    expect(schema.safeParse({ namespace: "shop" }).success).toBe(true);
-    expect(schema.safeParse({ namespace: "shop", selector: "app=web" }).success).toBe(true);
-    expect(schema.safeParse({ namespace: "Shop" }).success).toBe(false);
-    expect(schema.safeParse({ namespace: "-shop" }).success).toBe(false);
-    expect(schema.safeParse({ namespace: "a".repeat(64) }).success).toBe(false);
-    expect(schema.safeParse({ namespace: "shop", selector: "" }).success).toBe(false);
-    expect(schema.safeParse({ namespace: "shop", selector: "   " }).success).toBe(false);
-    expect(schema.safeParse({ namespace: "shop", selector: "a".repeat(1025) }).success).toBe(false);
-    expect(schema.safeParse({ namespace: "shop", statement: "get pods" }).success).toBe(false);
-  });
-});
-
-describe("cluster.workloads.read", () => {
-  test("is R1 data-read, heavy, never approval-gated, registered, and bounded as kubectl.query.read is", () => {
-    expect(clusterWorkloadsReadDescriptor).toMatchObject({
-      id: "cluster.workloads.read",
-      riskClass: 1,
-      accessLevel: "data-read",
-      resourceCost: "heavy",
-      requiresApproval: false,
-      supportsDryRun: false,
-      requiredCapabilities: [],
-    });
-    expect(clusterWorkloadsReadDescriptor.verification?.boundary).toBe(
-      kubectlQueryReadDescriptor.verification?.boundary,
-    );
-    const resolution = createCanonicalOperationRegistry().resolve("cluster.workloads.read");
-    if (resolution.kind !== "resolved") throw new Error(`expected resolved, got ${resolution.kind}`);
-    expect(resolution.descriptor.riskClass).toBe(1);
-    expect(isStatementReadOperation("cluster.workloads.read")).toBe(false);
-  });
-
-  test("takes a namespace name and nothing else", () => {
-    const schema = clusterWorkloadsReadDescriptor.inputSchema;
-    expect(schema.safeParse({ namespace: "shop" }).success).toBe(true);
-    expect(schema.safeParse({ namespace: "Shop" }).success).toBe(false);
-    expect(schema.safeParse({ namespace: "-shop" }).success).toBe(false);
-    expect(schema.safeParse({ namespace: "a".repeat(64) }).success).toBe(false);
-    expect(schema.safeParse({}).success).toBe(false);
-    expect(schema.safeParse({ namespace: "shop", selector: "app=web" }).success).toBe(false);
   });
 });
 
@@ -510,9 +402,6 @@ describe("the R1 boundary contract", () => {
       "sql.query.read",
       "sql.explain.analyze",
       "sql.table.profile",
-      "kubectl.query.read",
-      "cluster.usage.read",
-      "cluster.workloads.read",
       "mongo.query.read",
       "mongo.plan.estimate",
       "mongo.table.profile",

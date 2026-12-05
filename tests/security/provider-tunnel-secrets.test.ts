@@ -45,14 +45,13 @@ const FAR_END = { host: "db.internal", port: 5432 };
 const TAKES_A_TUNNEL = SHIPPED_DATABASE_TYPES.filter((type) => sshTunnel[type] === null);
 
 /**
- * The first engine of `TAKES_A_TUNNEL` whose granted write reach is none, read at run time: its provider takes a tunnel
- * and keeps the read-only mode, so a copy that dropped the tunnel's `enabled` or the record's `readOnly` would build it
- * without them.
+ * The first engine of `TAKES_A_TUNNEL`, read at run time: its provider takes a tunnel, so a copy that dropped the
+ * tunnel's `enabled` would build it without it. Kubernetes' move took the last bundled engine granted no write path,
+ * so the case of a `readOnly` a copy would drop waits for a planted subject (backlog PP381).
  */
-const TUNNEL_NO_WRITE_PATH: DatabaseType = (() => {
-  const writeReach = legacyRegisterTable("writeReach");
-  const type = TAKES_A_TUNNEL.find((candidate) => writeReach[candidate] === "none");
-  if (type === undefined) throw new Error("no shipped engine takes a tunnel and has write reach none");
+const TUNNEL_TAKER: DatabaseType = (() => {
+  const type = TAKES_A_TUNNEL[0];
+  if (type === undefined) throw new Error("no shipped engine takes a tunnel");
   return type;
 })();
 
@@ -173,22 +172,11 @@ describe("no provider receives the SSH tunnel: it gets the route under core's ma
       }
     }
     const record = {
-      ...censusConnection(TUNNEL_NO_WRITE_PATH),
+      ...censusConnection(TUNNEL_TAKER),
       sshTunnel: new Tunnel(),
     } as unknown as DatabaseConnection;
     await expect(createDatabaseProvider(record)).rejects.toThrow(
       "The connection's sshTunnel must be a plain object of data fields; no provider was built.",
-    );
-  });
-
-  test("a connection whose readOnly a copy would drop is refused rather than built writable", async () => {
-    const record: DatabaseConnection = {
-      ...censusConnection(TUNNEL_NO_WRITE_PATH),
-      sshTunnel: tunnelWithMarkers(false),
-    };
-    Object.defineProperty(record, "readOnly", { value: true, enumerable: false });
-    await expect(createDatabaseProvider(record)).rejects.toThrow(
-      "A connection with an sshTunnel must be a plain object of data fields; no provider was built.",
     );
   });
 

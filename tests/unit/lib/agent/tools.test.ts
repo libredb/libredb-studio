@@ -7,7 +7,7 @@ import {
   AGENT_EXECUTION_PROFILE,
   AGENT_OPERATIONS_PROFILE,
 } from "@/lib/agent/execution-policy";
-import type { AgentStatementLanguageId } from "@/lib/agent/agent-manifest";
+import type { AgentDeclaredLanguageId, AgentStatementLanguageId } from "@/lib/agent/agent-manifest";
 import { AgentRunDeadline } from "@/lib/agent/deadline";
 import { AgentRepairLedger, fingerprintStatement } from "@/lib/agent/repair-ledger";
 import {
@@ -109,6 +109,7 @@ import type { ExecuteRequest, MonitoringPanelRequest } from "@libredb/provider-s
 import { createHostCore, type HostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, hostCore, installHostCore } from "@/lib/provider-host/instance";
 import { LEGACY_RUN_SESSIONS } from "../../../helpers/agent-engine-sessions";
+import { agentPackageLanguageCatalog } from "../../../helpers/agent-package-catalog";
 import { admittedFor, admittedManifest, withCatalog } from "../../../helpers/package-catalog";
 import { plantedOverlayRun, plantedSqlOverlay } from "../../../helpers/planted-sql-overlay";
 
@@ -307,21 +308,23 @@ describe("selectAgentTools — the server decides, from the persisted mode and w
     expect(names).toEqual(["inspect_operations", "recommend_change", "compose_report"]);
   });
 
-  test("the persisted statement language picks the variant, and an absent one reads as sql", () => {
+  test("the persisted statement language picks the variant, and an absent one reads as sql", async () => {
     // The same frozen array for the same variant, so a run recorded before languages existed and one recorded
     // as sql are offered exactly the same tools.
     expect(selectAgentTools({ ...persisted("agent"), statementLanguage: "sql" })).toBe(
       selectAgentTools(persisted("agent")),
     );
-    expect(selectAgentTools({ ...persisted("agent", "operations"), statementLanguage: "kubectl" })).toBe(
-      selectAgentTools(persisted("agent", "operations")),
-    );
-    expect(selectAgentTools({ ...persisted("planning"), statementLanguage: "kubectl" })).toEqual([]);
-    expect(
-      selectAgentTools({ ...persisted("agent", "database-assessment"), statementLanguage: "kubectl" }).map(
-        (tool) => tool.name,
-      ),
-    ).toEqual(["run_read_query", "profile_workloads", "compose_report"]);
+    // The planted package engine's own declared language, served while its catalog is installed.
+    const statementLanguage = "acmeread" as AgentDeclaredLanguageId;
+    await withCatalog(agentPackageLanguageCatalog(), () => {
+      expect(selectAgentTools({ ...persisted("agent", "operations"), statementLanguage })).toBe(
+        selectAgentTools(persisted("agent", "operations")),
+      );
+      expect(selectAgentTools({ ...persisted("planning"), statementLanguage })).toEqual([]);
+      expect(
+        selectAgentTools({ ...persisted("agent", "investigation"), statementLanguage }).map((tool) => tool.name),
+      ).toEqual(["run_read_query", "compose_report"]);
+    });
   });
 
   test("a SQL run is offered the SQL definitions themselves, by name", () => {
@@ -481,8 +484,6 @@ describe("selectAgentTools — the server decides, from the persisted mode and w
     // the array comparison this assertion used to make was blind to every tool that
     // declares no operation — it passed unchanged when two more were added.
     expect([...operations].sort()).toStrictEqual([
-      "cluster.usage.read",
-      "cluster.workloads.read",
       "db.operations.read",
       "sql.explain.estimate",
       "sql.query.read",
@@ -7330,37 +7331,40 @@ describe("present_answer records which result IS the answer, and how to show it"
       expect(outcome.modelText).toContain("run_read_query");
     });
 
-    test("a kubectl read the model drafted IS a data read, and is accepted as the answer", () => {
-      // The second statement-read operation. Its id is its own so the SQL contract stays
+    test("a declared language's read the model drafted IS a data read, and is accepted as the answer", async () => {
+      // Another statement-read operation. Its id is its own so the SQL contract stays
       // what it was, and that must not make it a plan or a profile in this tool's eyes:
-      // it is a statement the model wrote and the engine ran.
+      // it is a statement the model wrote and the engine ran. The planted package engine's
+      // own declared language, served while its catalog is installed.
       const h = harness();
       const events: AgentRunEvent[] = [
         {
           kind: "statement-drafted",
           atMs: 1,
-          stepId: "step-kubectl",
-          sql: "get pods -n shop",
-          rationale: "which pods run in shop",
+          stepId: "step-acmeread",
+          sql: '{"read": "topics"}',
+          rationale: "which topics there are",
         },
         {
           kind: "tool-completed",
           atMs: 2,
-          stepId: "step-kubectl",
+          stepId: "step-acmeread",
           artifact: {
-            correlationId: "corr-kubectl-read",
+            correlationId: "corr-acmeread-read",
             runId: "run-1",
-            operationId: "kubectl.query.read",
+            operationId: "acmeread.query.read",
             summary: { rowCount: 2, columnNames: ["NAME", "STATUS"], elapsedMs: 5 },
           },
         },
       ];
 
-      const outcome = present(h, events, { artifact: "corr-kubectl-read", presentation: { kind: "table" } });
+      const outcome = await withCatalog(agentPackageLanguageCatalog(), () =>
+        present(h, events, { artifact: "corr-acmeread-read", presentation: { kind: "table" } }),
+      );
 
       if (outcome.kind !== "answered") throw new Error(`expected an answer, got ${outcome.kind}`);
-      expect(outcome.answer.artifact.correlationId).toBe("corr-kubectl-read");
-      expect(outcome.answer.sql).toBe("get pods -n shop");
+      expect(outcome.answer.artifact.correlationId).toBe("corr-acmeread-read");
+      expect(outcome.answer.sql).toBe('{"read": "topics"}');
     });
 
     test("and when the run already holds a read, the refusal hands over ITS id", () => {

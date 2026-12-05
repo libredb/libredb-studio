@@ -592,24 +592,6 @@ export const EXCEPTIONS: readonly Exception[] = [
     reason: MARKER,
   },
   {
-    file: "src/lib/languages/kubectl/paging.ts",
-    ids: ["libredb"],
-    line: "* one last line `# libredb:page offset=<n> limit=<n>`, which a shell reads as a comment, so the prepared text still",
-    reason: MARKER,
-  },
-  {
-    file: "src/lib/languages/kubectl/paging.ts",
-    ids: ["libredb"],
-    line: "const CLAUSE = /\\n# libredb:page offset=(0|[1-9][0-9]{0,8}) limit=([1-9][0-9]{0,8})$/;",
-    reason: MARKER,
-  },
-  {
-    file: "src/lib/languages/kubectl/paging.ts",
-    ids: ["libredb"],
-    line: "return `${text}\\n# libredb:page offset=${page.offset} limit=${page.limit}`;",
-    reason: MARKER,
-  },
-  {
     file: "src/lib/mcp/client-config.ts",
     ids: ["libredb"],
     line: 'mcpServers: { libredb: { type: "http", url, headers: { Authorization: `Bearer \\${${MCP_TOKEN_ENV_NAME}}` } } },',
@@ -713,6 +695,7 @@ export const EXCEPTIONS: readonly Exception[] = [
   { file: "src/lib/types.ts", ids: ["bigquery"], line: '| "bigquery"', reason: PUBLISHED_UNION },
   { file: "src/lib/types.ts", ids: ["firestore"], line: '| "firestore"', reason: PUBLISHED_UNION },
   { file: "src/lib/db/types.ts", ids: ["firestore"], line: '| "firestore"', reason: PUBLISHED_UNION },
+  { file: "src/lib/types.ts", ids: ["kubernetes"], line: '| "kubernetes"', reason: PUBLISHED_UNION },
 ];
 
 const GOVERNANCE_STORE =
@@ -729,12 +712,6 @@ export const PATH_EXCEPTIONS: readonly PathException[] = [
 
 /** The reviewed claims that a single-consumer contract member gains its second consumer with a legacy engine's move. */
 export const SECOND_CONSUMER_PENDING: readonly SecondConsumerPending[] = [
-  {
-    member: "engines[].cautions[].sentenceOne",
-    engines: ["kubernetes"],
-    reason:
-      "KubernetesProvider's connectWarnings() words its count of discovery entries left out apart for exactly one (entry, it is) and for any other count (entries, they are), which a one-count sentence states",
-  },
   {
     member: "engines[].presentation.icon.shapes[].circle.stroke",
     engines: ["cassandra", "duckdb", "mysql", "postgres", "trino"],

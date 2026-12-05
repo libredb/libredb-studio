@@ -1,7 +1,6 @@
 import type * as Monaco from "monaco-editor";
 import { MONGODB_JSON_COMPLETIONS } from "@/lib/db/providers/document/mongodb/editor-language";
 import { LIBREDB_EDITOR_LANGUAGE } from "@/lib/db/providers/embedded/libredb-editor-language";
-import { KUBECTL_EDITOR_LANGUAGE } from "@/lib/db/providers/platform/kubernetes/editor-language";
 import { BUNDLED_EDITOR_LANGUAGES } from "@/lib/db/engine-catalog/query-editor.generated";
 import type { EditorLanguageEntry } from "@/lib/db/engine-catalog/projection";
 import { compileCompletions } from "@libredb/provider-sdk/completion";
@@ -36,7 +35,6 @@ const EDITOR_LANGUAGE_CODE = Object.freeze({
   sql: SQL_EDITOR_LANGUAGE,
   json: Object.freeze<EditorLanguageCode>({ ...JSON_EDITOR_LANGUAGE, completions: MONGODB_JSON_COMPLETIONS }),
   libredb: LIBREDB_EDITOR_LANGUAGE,
-  kubectl: KUBECTL_EDITOR_LANGUAGE,
 } satisfies Readonly<Record<string, EditorLanguageCode>>);
 
 /** The Monaco ids of the consoles the admitted declarations state as data (`editor.language.consoleData`). */

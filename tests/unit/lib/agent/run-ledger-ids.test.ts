@@ -22,7 +22,7 @@ import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
 import { acmereadData, acmereadReadingData } from "../../../helpers/declared-agent-language";
 import { mcpPackageLanguageCatalog } from "../../../helpers/agent-package-catalog";
-import { publishedPackageAgentLanguages } from "../../../helpers/published-engines";
+import { publishedPackageAgentLanguages, publishedPackageGoalVerifiers } from "../../../helpers/published-engines";
 import {
   admittedFor,
   admittedManifest,
@@ -57,7 +57,6 @@ const WITHOUT_READINGS = shippedEngines()
 /* Total over the module language ids, so the compiler fails here when a module language is added without a row. */
 const LIVE_MODULE_LANGUAGES: Readonly<Record<AgentModuleLanguageId, true>> = {
   sql: true,
-  kubectl: true,
   mongo: true,
   libredbkv: true,
 };
@@ -75,8 +74,6 @@ const JUDGED_VERIFIERS: readonly AgentGoalVerifierId[] = [
   "agent-database-assessment.1",
   "agent-operations.2",
   "agent-data-analysis.1",
-  "agent-query-optimization-kubectl.1",
-  "agent-database-assessment-kubectl.1",
   "agent-query-optimization-mongo.1",
 ];
 
@@ -493,7 +490,12 @@ describe("the ids a run header can carry", () => {
   });
 
   test("a persisted verifier keeps its rule and is never retired", () => {
-    const lost = PERSISTED_GOAL_VERIFIERS.filter((id) => !hasGoalRule(id) || RETIRED_GOAL_VERIFIERS.has(id as never));
+    // A rule a bundled package's curated reading states resolves once the server admits that package, so the rules of
+    // this process, which admits none, are asked only of the verifiers no listed package states.
+    const published = publishedPackageGoalVerifiers();
+    const lost = PERSISTED_GOAL_VERIFIERS.filter(
+      (id) => !published.includes(id) && (!hasGoalRule(id) || RETIRED_GOAL_VERIFIERS.has(id as never)),
+    );
     // A verifier a header can carry keeps its rule; a changed rule takes a new id.
     expect(lost).toEqual([]);
   });
@@ -762,16 +764,12 @@ describe("the goal rule a run header names, stated by a provider package's curat
       expect(runHeaderRefusal({ ...header, workflowType: "investigation", verifier: investigation }, VARIANTS)).toEqual(
         unknownVerifier(investigation),
       );
-      // A module language states no rule as data, so an unknown verifier in its form is unknown too.
-      const kubectl = "agent-database-assessment-kubectl.2";
-      expect(
-        runHeaderRefusal({
-          mode: "agent",
-          statementLanguage: "kubectl",
-          workflowType: "database-assessment",
-          verifier: kubectl,
-        }),
-      ).toEqual(unknownVerifier(kubectl));
+      // A module language states no rule as data, so an unknown verifier in its form is unknown too: SQL's, the
+      // module language an absent one reads as.
+      const sql = "agent-database-assessment-sql.2";
+      expect(runHeaderRefusal({ mode: "agent", workflowType: "database-assessment", verifier: sql })).toEqual(
+        unknownVerifier(sql),
+      );
     });
   });
 });

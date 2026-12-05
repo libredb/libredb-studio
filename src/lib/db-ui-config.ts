@@ -14,7 +14,6 @@ import {
   DuckDBIcon,
   Db2Icon,
   DatabendIcon,
-  KubernetesIcon,
   SnowflakeIcon,
   SparkIcon,
 } from "@/components/icons/db-icons";
@@ -33,8 +32,6 @@ export {
   connectionFieldPlacement,
   DATABEND_FIELD_HINTS,
   DATABEND_FIELD_RULES,
-  KUBERNETES_FIELD_HINTS,
-  KUBERNETES_FIELD_RULES,
   offersSslPanel,
   READ_ONLY_FIXED_HINT,
   READ_ONLY_TOGGLE_HINT,
@@ -120,10 +117,6 @@ export const DB_UI_CONFIG: Readonly<Record<BundledEngineId, DatabaseUIConfig>> =
   // `hue-green` was Kafka's; of the hues with no identity `-alt` (amber, pink, green, cyan), `green-alt` left the light
   // set's minimum where it was within 0.0006 and the dark one unchanged, which is why `green` joined IDENTITY_ALTS in
   // tests/unit/theme-accent-contrast.test.ts with this entry.
-  // A mark drawn for Studio, never the project's own logo.
-  // `hue-amber` is MySQL's; its `-alt` step joins IDENTITY_ALTS with this entry, measured in
-  // tests/unit/theme-accent-contrast.test.ts.
-  kubernetes: branded(CONNECTION_FORM.kubernetes, KubernetesIcon, "text-hue-amber-alt"),
   libredb: branded(CONNECTION_FORM.libredb, LibreDBIcon, "text-hue-violet"),
 };
 

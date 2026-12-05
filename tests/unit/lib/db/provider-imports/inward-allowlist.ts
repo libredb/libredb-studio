@@ -55,18 +55,13 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
   },
   {
     file: "src/lib/db/editor-language/index.ts",
-    modules: [
-      "document/mongodb/editor-language.ts",
-      "embedded/libredb-editor-language.ts",
-      "platform/kubernetes/editor-language.ts",
-    ],
+    modules: ["document/mongodb/editor-language.ts", "embedded/libredb-editor-language.ts"],
   },
   {
     file: "src/lib/db/engine-catalog/legacy-engine-facets.generated.ts",
     modules: [
       "document/mongodb/engine-facets.ts",
       "embedded/libredb-engine-facets.ts",
-      "platform/kubernetes/engine-facets.ts",
       "sql/cassandra/engine-facets.ts",
       "sql/databend/engine-facets.ts",
       "sql/db2/engine-facets.ts",
@@ -103,7 +98,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
     modules: [
       "document/mongodb/index.ts",
       "embedded/libredb.ts",
-      "platform/kubernetes/index.ts",
       "sql/cassandra/index.ts",
       "sql/databend/index.ts",
       "sql/db2/index.ts",
@@ -136,7 +130,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
     modules: [
       "document/mongodb/generators.ts",
       "embedded/libredb-generators.ts",
-      "platform/kubernetes/generators.ts",
       "sql/druid/generators.ts",
       "sql/mssql-generators.ts",
       "sql/mysql-generators.ts",
@@ -163,9 +156,5 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
       "sql/spark/typed-literals.ts",
       "sql/trino/typed-literals.ts",
     ],
-  },
-  {
-    file: "src/lib/kubernetes/kubeconfig-import.ts",
-    modules: ["platform/kubernetes/limits.ts"],
   },
 ];

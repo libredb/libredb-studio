@@ -501,8 +501,6 @@ const CROSSINGS: readonly (readonly [file: string, declaration: string, callee: 
   [agent("tools.ts"), "runAuditedAgentCall", "fenceProviderText"],
   [agent("tools.ts"), "enumerateGroundingContainers", "scrubProviderText"],
   [agent("tools.ts"), "walkObjectInventory", "providerSentence"],
-  [agent("languages", "kubectl", "tools.ts"), "runClusterUsage", "legacyRunReading"],
-  [agent("languages", "kubectl", "tools.ts"), "runWorkloadProfile", "legacyRunReading"],
   [agent("languages", "mongo", "tools.ts"), "invoke", "legacyRunReading"],
   [agent("investigation.ts"), "describeSettled", "scrubProviderText"],
   [agent("context-snapshot.ts"), "scrubSnapshotSentences", "scrubProviderText"],

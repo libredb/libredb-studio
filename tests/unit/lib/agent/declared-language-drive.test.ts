@@ -199,7 +199,7 @@ describe("a data-declared language in the language registries", () => {
     expect(pack.client).toBe(client);
     expect(pack.server).toBe(server);
     expect(languageServer(ACME)).toBe(server.adapter);
-    expect(pack.execution).toEqual({ arms: {}, evidenceTools: {} });
+    expect(pack.execution).toEqual({ arms: {} });
     expect(Object.isFrozen(pack)).toBe(true);
     expect(client.copy.subject).toBe(AGENT.text.copy.subject as string);
     expect<string>(server.adapter.readOperation).toBe("acmeread.query.read");
@@ -218,7 +218,8 @@ describe("a data-declared language in the language registries", () => {
     // A declared language adds nothing to the tables merged across languages.
     expect(Object.keys(AGENT_EVIDENCE_EVENTS)).not.toContain("acmeread");
     expect(Object.keys(AGENT_PACK_REQUIREMENTS).some((key) => key.includes("acme"))).toBe(false);
-    expect(Object.values(LANGUAGE_BASE_DEFINITIONS).some((d) => d?.operationId?.startsWith("acmeread"))).toBe(false);
+    // No pack registers a base definition, a declared language's included.
+    expect(Object.keys(LANGUAGE_BASE_DEFINITIONS)).toEqual([]);
 
     // The MCP facet is composed from the data's MCP part, after the module languages' facets, and the arm is built
     // from it; a declared language whose agent part is null has neither.

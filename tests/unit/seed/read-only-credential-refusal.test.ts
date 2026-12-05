@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach, mock, spyOn } from "bun:test";
+import { describe, it, expect, beforeAll, beforeEach, afterAll, afterEach, mock, spyOn } from "bun:test";
 
 const debug = mock(() => {});
 const info = mock(() => {});
@@ -23,7 +23,10 @@ import {
   SYNTHETIC_PAIR,
   SYNTHETIC_PASSWORD,
 } from "../../helpers/synthetic-credential-warnings";
-import { legacyRegisterTable } from "../../helpers/legacy-register";
+import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
+import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
+import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
+import { withEngineRecord } from "../../helpers/package-catalog";
 import type { DatabaseType } from "@/lib/types";
 
 /**
@@ -34,20 +37,30 @@ import type { DatabaseType } from "@/lib/types";
  */
 
 /**
- * The first shipped engine Studio grants no write path and which declares no credential warning of its own, read at
- * run time. The cases read only the seed's user and password, which the seed schema admits on this engine, so the
- * fields its connection dialog draws are not what they read.
+ * The first shipped engine that declares no credential warning of its own, read at run time, granted no write path on
+ * the catalog this file installs: Kubernetes' move took the last bundled engine Studio grants none, so the grant is
+ * written here, and the seed schema reads it from the served catalog. The cases read only the seed's user and
+ * password, which the seed schema admits on this engine, so the fields its connection dialog draws are not what they
+ * read.
  */
 const READ_ONLY_TYPE: DatabaseType = (() => {
-  const writeReach = legacyRegisterTable("writeReach");
-  const type = SHIPPED_DATABASE_TYPES.find(
-    (candidate) => writeReach[candidate] === "none" && CREDENTIAL_WARNINGS[candidate] === undefined,
-  );
-  if (type === undefined) {
-    throw new Error("no shipped engine has write reach none and declares no credential warning");
-  }
+  const type = SHIPPED_DATABASE_TYPES.find((candidate) => CREDENTIAL_WARNINGS[candidate] === undefined);
+  if (type === undefined) throw new Error("no shipped engine declares no credential warning");
   return type;
 })();
+
+beforeAll(() => {
+  installServerCatalog(
+    withEngineRecord(composeServerCatalog([], [], STUDIO_GRANT_REGISTER), READ_ONLY_TYPE, (engine) => ({
+      ...engine,
+      grants: Object.freeze({ ...engine.grants, writeReach: "none" as const }),
+    })),
+  );
+});
+
+afterAll(() => {
+  forgetServerCatalog();
+});
 
 const PAIR_SENTENCE = `Credential warning: ${SYNTHETIC_PAIR.message}`;
 const NO_SECRET_SENTENCE = `Credential warning: ${SYNTHETIC_NO_SECRET.message}`;

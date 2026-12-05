@@ -356,14 +356,17 @@ function plantedRefusedDdl(): BundledDeclaration {
 }
 
 /**
- * The first committed declaration, in id order, stating a query dialect that offers no count query and that is not
- * `except`: the subject of a generator run that edits that offer, chosen by shape so the case names no engine.
+ * The first committed declaration, in id order, stating a query dialect and that is not `except`: the subject of a
+ * generator run that flips that dialect's count query offer, chosen by shape so the case names no engine. Kubernetes'
+ * move took the last bundled dialect offering no count query, so the run flips whichever offer the dialect states.
  *
- * @throws {Error} When no committed declaration states such a dialect.
+ * @throws {Error} When no committed declaration states a dialect.
  */
-function uncountedDialectDeclaration(except: readonly string[] = []): BundledDeclaration {
-  const declaration = ADMITTED.find((d) => !except.includes(d.id) && d.editor.dialect?.offersCountQuery === false);
-  if (declaration === undefined) throw new Error("no committed declaration states a dialect offering no count query");
+function dialectDeclaration(except: readonly string[] = []): BundledDeclaration {
+  const declaration = ADMITTED.find(
+    (d) => !except.includes(d.id) && d.editor.dialect !== null && d.editor.dialect !== undefined,
+  );
+  if (declaration === undefined) throw new Error("no committed declaration states a query dialect");
   return declaration;
 }
 
@@ -634,9 +637,9 @@ describe("the engine catalog, projected from the admitted declarations", () => {
   });
 
   test("the connection forms hold one entry per declaration, keyed in ascending id order whatever order they come in", () => {
-    const forms = projectConnectionForms([admitted("snowflake"), admitted("libredb"), admitted("kubernetes")]);
+    const forms = projectConnectionForms([admitted("snowflake"), admitted("libredb"), admitted("databend")]);
 
-    expect(Object.keys(forms)).toEqual(["kubernetes", "libredb", "snowflake"]);
+    expect(Object.keys(forms)).toEqual(["databend", "libredb", "snowflake"]);
     // Each entry holds the nine form members in one order, each as the declaration states it.
     const entryOf = ({ displayName, connection }: BundledDeclaration): ConnectionFormEntry => ({
       displayName,
@@ -666,9 +669,8 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     // Functions stay names, and a pattern stays its source and flags.
     expect(forms.snowflake?.hostHint).toBe("hostHint");
     expect(forms.snowflake?.fieldRules.find((rule) => rule.field === "host")?.check).toBe("hostCheck");
-    expect(forms.kubernetes?.import).toEqual({ label: "Import kubeconfig", importer: "importer" });
-    expect(forms.kubernetes?.fieldRules[0]?.format?.pattern).toEqual({
-      source: "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$",
+    expect(forms.databend?.fieldRules.find((rule) => rule.field === "warehouse")?.format?.pattern).toEqual({
+      source: "^[A-Za-z0-9_-]{1,63}$",
       flags: "",
     });
     // An id sorts after the id it begins with, given in either order.
@@ -2451,16 +2453,15 @@ describe("the engine catalog, projected from the admitted declarations", () => {
       // module.
       const queryEditor = path.join(dir, "query-editor.generated.ts");
       const queryEditorText = readFileSync(queryEditor, "utf8");
-      const uncounted = uncountedDialectDeclaration().editor.dialect?.name;
+      const stated = dialectDeclaration().editor.dialect;
+      const offer = `offersCountQuery: ${String(stated?.offersCountQuery)},`;
+      const flipped = `offersCountQuery: ${String(!stated?.offersCountQuery)},`;
       const dialectRow =
-        new RegExp(`^ {2}${uncounted}: Object\\.freeze\\(\\{$[\\s\\S]*?^ {2}\\}\\),$`, "m").exec(
+        new RegExp(`^ {2}${stated?.name}: Object\\.freeze\\(\\{$[\\s\\S]*?^ {2}\\}\\),$`, "m").exec(
           queryEditorText,
         )?.[0] ?? "";
-      expect(dialectRow).toContain("offersCountQuery: false,");
-      writeFileSync(
-        queryEditor,
-        queryEditorText.replace(dialectRow, dialectRow.replace("offersCountQuery: false,", "offersCountQuery: true,")),
-      );
+      expect(dialectRow).toContain(offer);
+      writeFileSync(queryEditor, queryEditorText.replace(dialectRow, dialectRow.replace(offer, flipped)));
       const staleQueryEditor = run("--check", "--out", dir);
       expect(staleQueryEditor.exitCode).toBe(1);
       expect(staleQueryEditor.stderr.toString()).toBe(
@@ -2897,11 +2898,17 @@ describe("the engine catalog, projected from the admitted declarations", () => {
       };
       // Both subjects are chosen by shape, and the dialect's is never the one whose editor language this run edits.
       const languaged = ownLanguageDeclaration();
-      const subject = uncountedDialectDeclaration([languaged.id]);
+      // When the declaration whose language this run edits is the only one stating a dialect, both edits land on it.
+      const subject =
+        ADMITTED.find((d) => d.id !== languaged.id && d.editor.dialect !== null && d.editor.dialect !== undefined) ??
+        dialectDeclaration();
       const dialect = subject.editor.dialect as NonNullable<BundledDeclaration["editor"]["dialect"]>;
       const counted = edit(subject.id, (editor) => ({
         ...editor,
-        dialect: { ...(editor.dialect as NonNullable<typeof editor.dialect>), offersCountQuery: true },
+        dialect: {
+          ...(editor.dialect as NonNullable<typeof editor.dialect>),
+          offersCountQuery: !dialect.offersCountQuery,
+        },
       }));
       const recoloured = edit(languaged.id, (editor) => ({
         ...editor,
@@ -2915,7 +2922,7 @@ describe("the engine catalog, projected from the admitted declarations", () => {
       const regenerated = admittedDeclarations(directory);
       const of = (id: string) => regenerated.find((d) => d.id === id);
       // The declaration generator writes both members back unchanged.
-      expect(of(subject.id)).toEqual(counted);
+      expect(of(subject.id)).toEqual(subject.id === languaged.id ? recoloured : counted);
       expect(of(languaged.id)).toEqual(recoloured);
       const queryEditorModule = readFileSync(path.join(copy.root, ENGINE_QUERY_EDITOR_MODULE), "utf8");
       expect(queryEditorModule).toBe(renderQueryEditorFacts(projectQueryEditorFacts(regenerated)));
@@ -2924,7 +2931,9 @@ describe("the engine catalog, projected from the admitted declarations", () => {
       expect(queryEditorModule).toContain(
         `${key}: Object.freeze({ accent: "border-hue-orange/40", console: ${String(isConsole)} }),`,
       );
-      expect(projectQueryEditorFacts(regenerated).queryDialects[dialect.name]?.offersCountQuery).toBe(true);
+      expect(projectQueryEditorFacts(regenerated).queryDialects[dialect.name]?.offersCountQuery).toBe(
+        !dialect.offersCountQuery,
+      );
       for (const generated of [
         ENGINE_CATALOG_MODULE,
         ENGINE_CONNECTION_MODULE,

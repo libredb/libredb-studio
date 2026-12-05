@@ -169,8 +169,8 @@ describe("the fleet census of object column declarations", () => {
     // A row naming nothing would make its type-id's census pass on the empty set, so each such row is a declaration
     // its census module gives the reason for, and the fleet holds both kinds of row: the census below reads populated
     // rows, and the empty ones are not the whole fleet.
+    // Kubernetes' move took the last bundled engine whose row named no column kind, so the empty kind may be absent.
     const empty = CENSUS_TYPES.filter((type) => expectedColumnKinds(type).length === 0);
-    expect(empty.length).toBeGreaterThan(0);
     expect(empty.length).toBeLessThan(CENSUS_TYPES.length);
   });
 

@@ -23,14 +23,14 @@ const statementLanguage = legacyStatementLanguageTable();
  */
 
 const ALL_TYPES = SHIPPED_DATABASE_TYPES;
-const LANGUAGES = [undefined, "sql", "mongo", "kubectl"] as const;
+const LANGUAGES = [undefined, "sql", "mongo", "libredbkv"] as const;
 
 describe("statementFamilyOf", () => {
   test("an absent language reads as the default, and a present one as itself", () => {
     expect(DEFAULT_STATEMENT_LANGUAGE).toBe("sql");
     expect(statementFamilyOf(undefined)).toBe(DEFAULT_STATEMENT_LANGUAGE);
     expect(statementFamilyOf("mongo")).toBe("mongo");
-    expect(statementFamilyOf("kubectl")).toBe("kubectl");
+    expect(statementFamilyOf("libredbkv")).toBe("libredbkv");
   });
 
   test("the default language's variant record is total over the workflows", () => {

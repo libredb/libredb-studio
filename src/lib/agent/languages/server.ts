@@ -47,12 +47,7 @@ import type { DeclaredAgentLanguage } from "./declared-client";
 import { clientPacksOf, composeDeclaredLanguages } from "./declared-registry";
 import { composeDeclaredServerPack } from "./declared-server";
 import { LEGACY_LANGUAGE_SERVER_PACKS } from "./engines/legacy-language-server-packs.generated";
-import type {
-  AgentLanguageClientPack,
-  AgentLanguageServerAdapter,
-  AgentLanguageServerPack,
-  EvidenceToolName,
-} from "./pack";
+import type { AgentLanguageClientPack, AgentLanguageServerAdapter, AgentLanguageServerPack } from "./pack";
 import { SQL_STATEMENT_DEFINITIONS } from "./sql/definitions";
 import { SQL_RECOMMEND_CHANGE } from "./sql/recommendation";
 import { SQL_SERVER_PACK } from "./sql/server";
@@ -290,36 +285,3 @@ export const LANGUAGE_SHORTFALL_NOTICES = mergeDisjointMembers(
   "shortfallNotices",
   "LANGUAGE_SHORTFALL_NOTICES",
 );
-
-/**
- * The usage bar of the one module language whose server facet supplies it, its notice and its trigger, which
- * `tests/unit/lib/agent/languages.test.ts` holds: read over the module languages' server facets, so the run loop names
- * no language for it.
- *
- * @throws {Error} Naming the languages, where no module language or more than one supplies the notice; naming the
- *   language, where the one that supplies the notice supplies no trigger.
- */
-function moduleUsageBar(): { readonly notice: string; readonly tool: EvidenceToolName } {
-  const packs: Readonly<Record<string, AgentLanguageServerPack>> = MODULE_SERVER_PACKS;
-  const supplying = Object.entries(packs).flatMap(([language, pack]) =>
-    pack.usageBarNotice === undefined ? [] : [{ language, notice: pack.usageBarNotice, tool: pack.usageBarTool }],
-  );
-  const [bar, ...more] = supplying;
-  if (bar === undefined || more.length > 0) {
-    const named = supplying.length === 0 ? "none" : supplying.map(({ language }) => language).join(" and ");
-    throw new Error(`exactly one module language supplies the usage bar, and ${named} does`);
-  }
-  if (bar.tool === undefined) throw new Error(`${bar.language} supplies the usage bar's notice and no trigger for it`);
-  return { notice: bar.notice, tool: bar.tool };
-}
-
-const MODULE_USAGE_BAR = moduleUsageBar();
-
-/** What a run is told the moment it holds a usage reading, from the one pack that supplies it. */
-export const LANGUAGE_USAGE_BAR_NOTICE: string = MODULE_USAGE_BAR.notice;
-
-/**
- * The bar's trigger: the evidence tool whose reading, once it lands as that tool's event, makes the bar due. Supplied
- * by the pack that supplies the notice, so the run loop names no tool of its own for it.
- */
-export const LANGUAGE_USAGE_BAR_TOOL: EvidenceToolName = MODULE_USAGE_BAR.tool;

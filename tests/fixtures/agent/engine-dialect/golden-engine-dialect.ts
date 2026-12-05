@@ -54,7 +54,6 @@ const ENGINES: readonly DatabaseType[] = [
   "mssql",
   "mysql",
   "mongodb",
-  "kubernetes",
   "oracle",
   "elasticsearch",
   "opensearch",

@@ -1095,8 +1095,8 @@ export interface ProviderCapabilities {
    * or the package's own `preview`, the command language its provider package states as data; no arm of Studio's
    * names it.
    *
-   * `"kubectl"` is the Kubernetes provider's: one statement of a read-only kubectl subset per run. It landed through one
-   * record in each registry and no arm anywhere else.
+   * `"kubectl"` is the Kubernetes provider's: one statement of a read-only kubectl subset per run, the language its
+   * provider package states as data; no arm of Studio's names it.
    *
    * `"firestore"` is the Firestore provider's, served from its provider package: one statement of a read-only subset of
    * the Admin SDK's query chain per run, `db.collection(...)` and the rest of its chain.
@@ -1562,16 +1562,6 @@ export interface ProviderCapabilities {
    * Optional for the same published-interface reason as `supportsInlineRowEdit`.
    */
   readonly metadataOnly?: MetadataOnlyDeclaration;
-  /**
-   * The curated cluster readings this provider answers for the agent, each one audited call and one statement charge
-   * instead of composed statements: `"usage"` is `readClusterUsage` (`cluster.usage.read`), `"workloads"` is
-   * `readWorkloadProfile` (`cluster.workloads.read`). Absent: it answers none.
-   * `AGENT_REQUIREMENT_ENGINES` in `src/lib/agent/agent-manifest.ts` mirrors it per engine type, and
-   * `agent-manifest.test.ts` holds the mirror to this declaration.
-   *
-   * Optional for the same published-interface reason as `supportsInlineRowEdit`.
-   */
-  readonly agentReadings?: readonly ("usage" | "workloads")[];
   /**
    * True when this engine's provider reads `ProviderExecutionContext.allowExternalFileAccess` and
    * opens its editor handle under that file-access posture: `false` closes every statement-level file
@@ -2114,35 +2104,6 @@ export interface ReadOnlyStatementBudget {
   readonly readAllowance?: RunReadAllowance;
 }
 
-/** One namespace, and optionally a label selector over its pods, for a curated cluster reading. */
-export interface ClusterUsageInput {
-  readonly namespace: string;
-  readonly selector?: string;
-}
-
-/**
- * What a cluster usage reading answers: the rows, or why there are none. `metrics-unavailable` is the cluster's own
- * fact (no metrics.k8s.io, or one whose backend does not answer), not a failure of the read; `over-ceiling` refuses a
- * reading past its row ceiling rather than truncating it.
- */
-export type ClusterUsageReading =
-  | { readonly kind: "rows"; readonly result: QueryResult }
-  | { readonly kind: "metrics-unavailable" }
-  | { readonly kind: "over-ceiling" };
-
-/** One namespace, for the workload profile: every workload in it, with nothing to narrow it. */
-export interface WorkloadProfileInput {
-  readonly namespace: string;
-}
-
-/**
- * What a workload profile answers: one row per workload, or `over-ceiling`, which refuses a profile past its row
- * ceiling, or one whose lists run past a statement's read, rather than truncating it.
- */
-export type WorkloadProfileReading =
-  | { readonly kind: "rows"; readonly result: QueryResult }
-  | { readonly kind: "over-ceiling" };
-
 /**
  * What the agent's catalog read asks of `readCatalogReadOnly`: one container's objects, or one object's description.
  */
@@ -2453,13 +2414,6 @@ export interface DatabaseProvider {
   ): Promise<QueryResult>;
 
   /**
-   * Container usage against requests and limits in one namespace, for the agent's `cluster.usage.read`. Optional:
-   * only a provider declaring `agentReadings` `"usage"` implements it, and it answers only under the agent read-only
-   * profile, bounded by `budget` as `queryReadOnly` is.
-   */
-  readClusterUsage?(input: ClusterUsageInput, budget: ReadOnlyStatementBudget): Promise<ClusterUsageReading>;
-
-  /**
    * One container's objects, or one object's columns and indexes, for the agent's catalog read on an engine whose
    * catalog is not a statement the agent composes (`inspect_schema`). Optional: only a provider whose agent catalog
    * read needs it has it, and it answers only where `queryReadOnly` on the same provider would, bounded by `budget`
@@ -2469,14 +2423,6 @@ export interface DatabaseProvider {
     selector: ReadOnlyCatalogSelector,
     budget: ReadOnlyStatementBudget,
   ): Promise<ReadOnlyCatalogReading>;
-
-  /**
-   * The workload profile of one namespace, for the agent's `cluster.workloads.read`: one row per workload, with its
-   * desired and ready counts, pods not Ready, restarts, missing requests, limits and probes, and Warning events.
-   * Optional: only a provider declaring `agentReadings` `"workloads"` implements it, and it answers only under the
-   * agent read-only profile, bounded by `budget` as `queryReadOnly` is.
-   */
-  readWorkloadProfile?(input: WorkloadProfileInput, budget: ReadOnlyStatementBudget): Promise<WorkloadProfileReading>;
 
   /**
    * End a transaction that a statement run through `query()` left open on the session

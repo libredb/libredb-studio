@@ -35,8 +35,8 @@ describe("showsReadOnlyMarker", () => {
   test("a connection without readOnly carries it exactly where its engine has no write path", () => {
     const catalog = bundledClientCatalog();
     const none = SHIPPED_DATABASE_TYPES.filter((type) => writeReach[type] === "none");
-    // Vacuity, by name: both answers occur.
-    expect(none.length).toBeGreaterThan(0);
+    // Kubernetes' move took the last bundled engine granted none, so the population may be empty; the planted cases
+    // above hold the marker on a none grant.
     expect(none).not.toContain("postgres");
     for (const type of SHIPPED_DATABASE_TYPES) {
       expect({ type, shown: showsReadOnlyMarker(catalog, { type, readOnly: undefined }) }).toEqual({

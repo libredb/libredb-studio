@@ -20,12 +20,9 @@ import { ExecutionBudgetTracker } from "@/lib/db/operations/budgets";
 import { createCanonicalOperationRegistry } from "@/lib/db/operations/descriptors";
 import { createTargetScope } from "@/lib/db/operations/policy";
 import { MongoDBProvider } from "@/lib/db/providers/document/mongodb";
-import { KubernetesProvider } from "@/lib/db/providers/platform/kubernetes";
-import { WORKLOAD_PROFILE_FIELDS } from "@/lib/db/providers/platform/kubernetes/agent-readings";
 import type { DatabaseProvider, ProviderCapabilities, ProviderLabels } from "@/lib/db/types";
 import type { DatabaseConnection, QueryResult } from "@/lib/types";
 import { TABLE_LABELS } from "../../../fixtures/provider-labels";
-import { kubernetesConnection } from "../../../helpers/kubernetes-connection";
 import {
   answersProse,
   callsTool,
@@ -45,9 +42,8 @@ afterAll(forgetHostCore);
 
 /**
  * The sentences the run loop speaks from core rather than from a language pack, pinned verbatim as they read before
- * the run resolver: what a resumed run is told about a profile, a usage reading it could not take and a statement
- * recommendation it already made; the plan-bar notice; and the instrument count that refuses a narrowed run's fourth
- * workload profile.
+ * the run resolver: what a resumed run is told about a profile and a statement recommendation it already made, and
+ * the plan-bar notice.
  *
  * A resumed mongo run is told its profile under the SQL operation id. That is B127, pinned here as the current
  * behaviour so that no step of the language-pack work moves it by accident; the B127 fix changes this pin on purpose.
@@ -158,16 +154,6 @@ function userMessages(turn: Turn | undefined): string[] {
   );
 }
 
-/** What one request carried as the result of the call `callId`. */
-function toolResult(turn: Turn | undefined, callId: string): string {
-  if (turn === undefined) throw new Error("the drive sent no such request");
-  const found = ((turn.body.messages ?? []) as { role?: string; tool_call_id?: string; content?: unknown }[]).find(
-    (message) => message.role === "tool" && message.tool_call_id === callId,
-  );
-  if (typeof found?.content !== "string") throw new Error(`no result for ${callId}`);
-  return found.content;
-}
-
 /** The one message of the first request that carries `marker`. */
 function openingMessageWith(run: Drive, marker: string): string {
   const found = userMessages(run.turns[0]).filter((message) => message.includes(marker));
@@ -203,10 +189,6 @@ const mongoConnection: DatabaseConnection = {
 };
 const mongo = new MongoDBProvider(mongoConnection);
 const MONGO: Declarations = { capabilities: mongo.getCapabilities(), labels: mongo.getLabels() };
-
-const k8sConnection = kubernetesConnection({ id: "conn_k8s", database: "shop" });
-const k8s = new KubernetesProvider(k8sConnection);
-const KUBERNETES: Declarations = { capabilities: k8s.getCapabilities(), labels: k8s.getLabels() };
 
 const artifact = (correlationId: string, operationId: string): AgentArtifactReference => ({
   correlationId,
@@ -295,19 +277,6 @@ describe("a resumed SQL run that already recommended a statement", () => {
   });
 });
 
-describe("a resumed kubectl run whose cluster served no usage metrics", () => {
-  test("is told the namespace and why asking again will not help", async () => {
-    const run = await drive(k8sConnection, KUBERNETES, {
-      workflowType: "query-optimization",
-      prior: [{ kind: "usage-unavailable", atMs: 1, namespace: "web" }],
-    });
-
-    expect(openingMessageWith(run, "Usage could not be read")).toContain(
-      "Usage could not be read in namespace web: this cluster serves no usage metrics (metrics.k8s.io), because metrics-server is not installed or not answering. Asking again will not change that.",
-    );
-  });
-});
-
 describe("the plan-bar notice", () => {
   test("follows an optimization run's first plan, in these words", async () => {
     const run = await drive(postgres, POSTGRES, {
@@ -319,49 +288,5 @@ describe("the plan-bar notice", () => {
       "You have a plan in hand, and this workflow is judged on a comparison rather than on the plan alone: a report answers when two plans have been compared, or when an index is recommended citing the plan whose access path it would change. Neither is recorded yet. Before you call compose_report, either call inspect_plan on a rewritten form of the statement and then compare_plans with the two artifact ids, or call recommend_change for an index citing the plan artifact you already hold.",
     );
     expect(userMessages(run.turns[0]).join("\n")).not.toContain("You have a plan in hand");
-  });
-});
-
-/** One workload's state, as `readWorkloadProfile` answers it. */
-const WORKLOAD_ROWS = {
-  kind: "rows",
-  result: {
-    rows: [{ kind: "Deployment", name: "web", desired: 1, ready: 1 }],
-    fields: [...WORKLOAD_PROFILE_FIELDS],
-    rowCount: 1,
-    executionTime: 3,
-  },
-} as const;
-
-describe("a narrowed kubectl cluster-health run", () => {
-  test("is refused its fourth workload profile after the narrowing, as a tool it no longer holds", async () => {
-    // Twelve unreported calls narrow the run; every call profiles a namespace of its own, so none is a repeat.
-    const namespaces = Array.from({ length: 16 }, (_, index) => `ns-${String(index + 1).padStart(2, "0")}`);
-    const run = await drive(k8sConnection, KUBERNETES, {
-      workflowType: "database-assessment",
-      turns: namespaces.map((namespace, index) =>
-        callsTool("profile_workloads", { namespace }, `call_profile_${index + 1}`),
-      ),
-      methods: {
-        listContainers: async () => [
-          { path: ["shop"], name: "shop", level: 0, isSessionDefault: true, kinds: ["pods"] },
-        ],
-        readWorkloadProfile: async () => WORKLOAD_ROWS,
-      },
-    });
-
-    // Narrowed at the twelfth call, so the twelfth, thirteenth and fourteenth are its three kept uses.
-    expect(run.events.flatMap((event) => (event.kind === "workloads-profiled" ? [event.namespace] : []))).toEqual(
-      namespaces.slice(0, 14),
-    );
-    expect(toolResult(run.turns[14], "call_profile_14")).toStartWith("Stored as artifact ");
-    for (const [turn, callId] of [
-      [15, "call_profile_15"],
-      [16, "call_profile_16"],
-    ] as const) {
-      expect(toolResult(run.turns[turn], callId)).toBe(
-        'There is no tool called "profile_workloads" in this run. Use one of the tools you were given, or answer without a tool.',
-      );
-    }
   });
 });

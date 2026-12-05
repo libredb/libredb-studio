@@ -1711,8 +1711,6 @@ export const AGENT_TOOL_NAMES = Object.freeze([
   "compare_plans",
   "recommend_change",
   "inspect_operations",
-  "inspect_usage",
-  "profile_workloads",
   "present_answer",
   "compose_report",
 ] as const);

@@ -5944,7 +5944,7 @@ describe("a run whose grounding the execution profile refuses", () => {
     const run = (fields: Pick<AgentToolContext, "mode" | "workflowType" | "statementLanguage">) =>
       groundsUnderExecutionProfile(fields as AgentToolContext);
     expect(run({ mode: "agent", workflowType: "investigation", statementLanguage: "mongo" })).toBe(true);
-    expect(run({ mode: "agent", workflowType: "data-analysis", statementLanguage: "kubectl" })).toBe(true);
+    expect(run({ mode: "agent", workflowType: "data-analysis", statementLanguage: "libredbkv" })).toBe(true);
     expect(run({ mode: "agent", workflowType: "operations", statementLanguage: "mongo" })).toBe(false);
     expect(run({ mode: "planning", workflowType: "investigation", statementLanguage: "mongo" })).toBe(false);
     expect(run({ mode: "agent", workflowType: "investigation" })).toBe(false);

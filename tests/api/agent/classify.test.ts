@@ -29,7 +29,7 @@ import {
   agentPackageCatalog,
   agentPackageLanguageCatalog,
 } from "../../helpers/agent-package-catalog";
-import { craftedCatalog, withCatalog } from "../../helpers/package-catalog";
+import { withCatalog, withEngineRecord } from "../../helpers/package-catalog";
 import { servedResolveOver } from "../../helpers/served-resolve";
 import { openWorkflows } from "../../helpers/bundled-agent-registry";
 import { shippedEngines } from "../../helpers/shipped-engines";
@@ -207,41 +207,25 @@ describe("POST /api/agent/classify", () => {
     expect(mockClassify).toHaveBeenCalledWith("this update takes 40 seconds, why");
   });
 
-  test("a Kubernetes connection is classified in kubectl's own terms", async () => {
-    mockResolveConnection.mockResolvedValueOnce({ id: "seed:cluster", name: "Cluster", type: "kubernetes" });
-
-    const res = await POST(
-      classifyRequest({ objective: "which pods are over-provisioned", connectionId: "seed:cluster", mode: "agent" }),
-    );
-
-    expect(res.status).toBe(200);
-    expect(mockResolveConnection).toHaveBeenCalledWith(
-      { connectionId: "seed:cluster" },
-      { role: "user", username: "ada" },
-    );
-    expect(mockClassify).toHaveBeenCalledWith("which pods are over-provisioned", {
-      statementLanguage: "kubectl",
-      workflows: openWorkflows("agent", legacyAgentEngine("kubernetes")),
-    });
-  });
-
   test("classifies in the statement language the connection's engine record grants", async () => {
-    mockResolveConnection.mockResolvedValueOnce({ id: "seed:cluster", name: "Cluster", type: "kubernetes" });
+    // The planted package engine of a declared language, its record crafted to grant SQL instead.
+    const catalog = withEngineRecord(agentPackageLanguageCatalog(), AGENT_PACKAGE_LANGUAGE, (engine) => ({
+      ...engine,
+      grants: Object.freeze({ ...engine.grants, statementLanguage: "sql" }),
+    }));
+    mockResolveConnection.mockResolvedValueOnce({ id: "seed:acme", name: "Acme", type: AGENT_PACKAGE_LANGUAGE });
 
-    const res = await withCatalog(craftedCatalog({ kubernetes: { statementLanguage: "sql" } }), () =>
-      POST(
-        classifyRequest({ objective: "which pods are over-provisioned", connectionId: "seed:cluster", mode: "agent" }),
-      ),
+    const res = await withCatalog(catalog, () =>
+      POST(classifyRequest({ objective: "what is slow", connectionId: "seed:acme", mode: "agent" })),
     );
 
     expect(res.status).toBe(200);
     // The workflows are the ones availability opens on the same record: SQL's variants need a composed catalog read,
-    // which no SQL dialect of Kubernetes supplies, so only the operations workflow opens.
-    expect(mockClassify).toHaveBeenCalledWith("which pods are over-provisioned", {
+    // which the planted engine supplies no SQL dialect for, so only the operations workflow opens.
+    expect(mockClassify).toHaveBeenCalledWith("what is slow", {
       statementLanguage: "sql",
       workflows: ["operations"],
     });
-    expect(openWorkflows("agent", legacyAgentEngine("kubernetes"))).toContain("investigation");
     expect(serverCatalogInstalled()).toBe(false);
   });
 

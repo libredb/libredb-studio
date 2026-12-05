@@ -145,7 +145,6 @@ export const READ_QUERY_FORMS: Readonly<Record<BundledEngineId, ReadQueryForms |
   },
   mongodb: null,
   databend: null,
-  kubernetes: null,
   libredb: null,
 } satisfies Record<BundledEngineId, ReadQueryForms | null>);
 

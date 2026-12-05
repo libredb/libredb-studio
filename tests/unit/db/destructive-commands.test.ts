@@ -426,7 +426,7 @@ describe("vocabularySendsToModel", () => {
   test("keeps a legacy engine's statements from the AI analysis exactly where its census module says so, and sends some", () => {
     const kept = SHIPPED_DATABASE_TYPES.filter((type) => !vocabularySendsToModel(type));
     expect(kept).toEqual(SHIPPED_DATABASE_TYPES.filter((type) => !censusOf(type).sendsStatementsToModel));
-    expect(kept.length).toBeGreaterThan(0);
+    // No floor on the kept population: Kubernetes' move took the last bundled engine whose statements stayed back.
     expect(kept.length).toBeLessThan(SHIPPED_DATABASE_TYPES.length);
   });
 
@@ -467,7 +467,7 @@ describe("statementRefusal and the console text bound", () => {
       legacyEngineIds().filter((id) => censusOf(id).consoleRefusal === refusal);
     const declaring = stating("refusal and bound");
     const refusingAlone = stating("refusal alone");
-    expect(declaring.length).toBeGreaterThan(0);
+    // No floor on the declaring population: Kubernetes' move took the last bundled engine whose census stated both.
     for (const [type, row] of Object.entries(NON_SQL_DESTRUCTIVE_VOCABULARY)) {
       if (declaring.includes(type)) {
         expect(row?.refuse, type).toBeDefined();
