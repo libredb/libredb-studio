@@ -61,7 +61,7 @@ type Flag = EditorCompletionFlag | EditorCompletionGlobalFlag;
  * - `completion-state-undeclared` and `completion-state-shape`: a position's state or a typed text's open state the
  *   tokenizer does not declare, and a nested state among a position's states or a main state among its open states;
  * - `completion-join-shape`: a name list writing all segments with no `join`, refused at the list, or one writing one
- *   segment with a `join`, refused at the join;
+ *   segment or the object's own name (`name`) with a `join`, refused at the join;
  * - `completion-escape-twice`: a delimited quote escaping one character twice, refused at the later escape, or
  *   escaping a character that is neither its close character, a character another of its escapes writes with, nor a
  *   line feed, refused at its `of`;

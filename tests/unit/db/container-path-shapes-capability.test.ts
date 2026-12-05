@@ -16,9 +16,7 @@ import { legacyEngineIds } from "../../helpers/shipped-engines";
  * `containerPathShapes` in its census module (tests/helpers/engine-census/).
  * The eighteen providers that call `assertContainerPathShape` declare a value explicitly; the
  * providers that call no kernel check and declare no container level leave it absent, as their census modules state,
- * which the kernel reads as `exact`: the same `[]`-only set their own `container.length !== 0` checks accept. neo4j leaves it absent too: its one level is the
- * database, and `GraphBaseProvider` refuses any container but `[database]` with a check of its own,
- * which is the `exact` reading the kernel gives the absent field.
+ * which the kernel reads as `exact`: the same `[]`-only set their own `container.length !== 0` checks accept.
  *
  * It reads the field DIRECTLY on purpose. A census of the declaration must tell absent from
  * `exact`, and `acceptedContainerShapes()` collapses the two, which is its job and not this

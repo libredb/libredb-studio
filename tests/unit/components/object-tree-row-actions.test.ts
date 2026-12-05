@@ -2,8 +2,6 @@ import { randomUUID } from "node:crypto";
 import { describe, test, expect } from "bun:test";
 import { rowActions, type TreeRowActionHandlers } from "@/components/object-tree/row-actions";
 import type { TreeRowModel } from "@/components/object-tree/flatten";
-import { Neo4jProvider } from "@/lib/db/providers/graph/neo4j/index";
-import { graphObjectSegment } from "@/lib/db/graph/objects";
 import { db2Capabilities } from "@/lib/db/providers/sql/db2/capabilities";
 import type { DatabaseObject, DialectOffers, ProviderCapabilities, ProviderLabels } from "@/lib/db/types";
 import { QUERY_DIALECTS } from "@/lib/db/query-dialects";
@@ -1050,29 +1048,6 @@ describe("the actions whose destination speaks only some query languages", () =>
       "generate-code",
       "view-source",
     ]);
-  });
-
-  test("a graph label or relationship type is offered Generate Query only: nothing profiles, models, counts or writes its rows (Neo4j spec 6.5)", () => {
-    // The provider's own declaration: Cypher is a language the profile route, the code generator and the
-    // count write nothing in, and no graph kind takes row writes, so Generate Test Data, the one caller of
-    // TestDataGenerator, whose fall-through would write SQL INSERTs, is never offered.
-    const neo4j = new Neo4jProvider({
-      id: "neo4j-row-actions",
-      name: "Neo4j",
-      type: "neo4j",
-      host: "127.0.0.1",
-      port: 7687,
-      createdAt: new Date(0),
-    }).getCapabilities();
-    const handlers: TreeRowActionHandlers = { ...allHandlers(), onGenerateCount: () => {} };
-    for (const kind of ["label", "relationship_type"] as const) {
-      const path = ["neo4j", graphObjectSegment(kind, "Person")];
-      const object: DatabaseObject = { path, name: "Person", kind };
-      expect({ kind, ids: idsFor({ ...objectRow(kind), path }, neo4j, handlers, object) }).toEqual({
-        kind,
-        ids: ["generate-select"],
-      });
-    }
   });
 
   test("a key-prefix group of a derived grouping in a dialect of its own is offered Generate Query and Browse Keys, and nothing that profiles, models, counts or writes its rows", () => {

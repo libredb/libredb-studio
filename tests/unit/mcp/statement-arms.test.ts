@@ -78,11 +78,9 @@ const ARMS = Object.values(BUNDLED_ARMS).flatMap((arm) => (arm === null ? [] : [
 const RUN_READ_QUERY_ARM = mcpStatementArm("run_read_query");
 const RUN_MONGO_COMMAND_ARM = mcpStatementArm("run_mongo_command");
 const RUN_LIBREDB_READ_ARM = mcpStatementArm("run_libredb_read");
-const RUN_CYPHER_READ_ARM = mcpStatementArm("run_cypher_read");
 const RunReadQueryInputSchema = RUN_READ_QUERY_ARM.inputSchema;
 const RunMongoCommandInputSchema = RUN_MONGO_COMMAND_ARM.inputSchema;
 const RunLibredbReadInputSchema = RUN_LIBREDB_READ_ARM.inputSchema;
-const RunCypherReadInputSchema = RUN_CYPHER_READ_ARM.inputSchema;
 
 /** True only when `A` and `B` are the same union, member for member. */
 type SameUnion<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
@@ -515,91 +513,6 @@ describe("the MongoDB arm", () => {
   });
 });
 
-describe("the Cypher arm", () => {
-  const server = languageServer("cypher");
-  const read = "MATCH (n:Person) RETURN n.name AS name LIMIT 10";
-
-  test("takes one statement, no offset and no database, and sends it as written", () => {
-    expect(RUN_CYPHER_READ_ARM.title).toBe("Run a read-only Cypher statement");
-    expect(RUN_CYPHER_READ_ARM.argument).toBe("statement");
-    expect(RUN_CYPHER_READ_ARM.paging).toBe("none");
-    expect<readonly string[]>(RUN_CYPHER_READ_ARM.types).toEqual(["neo4j"]);
-    expect(RUN_CYPHER_READ_ARM.inputSchema.shape).not.toHaveProperty("offset");
-    expect(RUN_CYPHER_READ_ARM.inputSchema.shape).not.toHaveProperty("database");
-    for (const extra of [{ offset: 5 }, { database: "neo4j" }, { sql: "SELECT 1" }]) {
-      expect(RunCypherReadInputSchema.safeParse({ connection_id: "seed:g", statement: read, ...extra }).success).toBe(
-        false,
-      );
-    }
-    expect(RunCypherReadInputSchema.safeParse({ connection_id: "seed:g", statement: "" }).success).toBe(false);
-  });
-
-  test("reads its argument with the agent's canonicalize", () => {
-    expect(RUN_CYPHER_READ_ARM.canonicalize(read)).toBe(server.canonicalize(read));
-    expect(RUN_CYPHER_READ_ARM.canonicalize({ statement: read })).toBeNull();
-  });
-
-  test.each([
-    ["a write", "CREATE (:Probe)"],
-    ["LOAD CSV", "LOAD CSV FROM 'file:///probe.csv' AS row RETURN row"],
-    ["USE", "USE other MATCH (n) RETURN n LIMIT 1"],
-    ["a procedure outside the schema reads", "CALL db.checkpoint()"],
-    ["a comment", "MATCH (n) RETURN n LIMIT 1 // why"],
-  ])("fences %s with the agent's admission and quotes its sentence", (_what, statement) => {
-    const refusal = server.admit?.(statement);
-    expect(refusal).not.toBeNull();
-    expect(RUN_CYPHER_READ_ARM.fence(statement, "neo4j")).toBe(
-      `The statement was refused before it reached the database (${refusal?.code}). ${refusal?.message}`,
-    );
-  });
-
-  test("admits a read, a schema procedure and an index listing", () => {
-    for (const statement of [read, "CALL db.labels()", "SHOW INDEXES"]) {
-      expect(RUN_CYPHER_READ_ARM.fence(statement, "neo4j")).toBeNull();
-    }
-  });
-
-  test("answers a row refusal with the language's own row-cap advice", () => {
-    const rows = classifyReadQueryFailure(
-      new RowBudgetRefusal("Read-only execution exceeded the row budget: 1001 rows > 1000 allowed"),
-      1,
-      2,
-      RUN_CYPHER_READ_ARM.tooLarge(read, "neo4j"),
-    );
-    expect(rows).toEqual({
-      kind: "too-large",
-      text: `The result has more than 1000 rows, the most this server reads for one call. ${server.rowCapAdvice(read, "1000")}`,
-    });
-  });
-
-  test("names no SQL clause or MongoDB stage where more rows exist, and pages with SKIP and LIMIT", () => {
-    const hint = RUN_CYPHER_READ_ARM.moreRows(read, "neo4j", { maxRows: 100, shown: 100, cut: "max_rows" });
-    expect(hint).toBe(
-      `More rows exist than this result holds, and this tool does not page with offset. ${server.rowCapAdvice(read, "100")} To read past the 100 rows returned, ORDER BY a unique property and add SKIP 100 before the LIMIT.`,
-    );
-    const bytes = RUN_CYPHER_READ_ARM.moreRows(read, "neo4j", { maxRows: 100, shown: 4, cut: "result_bytes" });
-    expect(bytes).toBe(
-      "More rows exist than the 32 KiB result limit holds, and 4 of them fitted; this tool does not page with offset. Return fewer or smaller properties to fit more rows, and to read past the 4 rows returned, ORDER BY a unique property and add SKIP 4 before the LIMIT.",
-    );
-    for (const text of [hint, bytes, RUN_CYPHER_READ_ARM.rowOverCap]) {
-      expect(text).not.toContain("$skip");
-      expect(text).not.toContain("FETCH");
-    }
-    expect(RUN_CYPHER_READ_ARM.rowOverCap).toBe(
-      "One row of this result is larger than the 32 KiB result limit. Return fewer or smaller properties instead of whole nodes, and run it again.",
-    );
-  });
-
-  test("describes the reads it takes, the refusals, the user proof and its engine", () => {
-    const description = RUN_CYPHER_READ_ARM.description;
-    expect(description.startsWith("Run one read-only Cypher statement")).toBe(true);
-    expect(description).toContain("Runs on Neo4j; other engines refuse it.");
-    expect(description).toContain("this tool takes no offset");
-    expect(description).toContain("LOAD CSV");
-    expect(description).toContain("Enterprise Edition");
-  });
-});
-
 describe("the tool each engine is read with", () => {
   test("is the tool whose arm serves it, and null where none does", () => {
     for (const type of SHIPPED_DATABASE_TYPES) {
@@ -920,12 +833,11 @@ describe("the libredbkv arm", () => {
  * to its provider's own declaration: no relation kind where the arm says none, at least one where it does not.
  */
 describe("the arms whose engines hold no table", () => {
-  test("SQL, MongoDB, libredbkv and Cypher do not declare it", () => {
+  test("SQL, MongoDB and libredbkv do not declare it", () => {
     expect(RUN_READ_QUERY_ARM.holdsNoTables).toBe(false);
     expect(RUN_MONGO_COMMAND_ARM.holdsNoTables).toBe(false);
     // A LibreDB table, collection and keyspace are relations, so inspect_schema lists them.
     expect(RUN_LIBREDB_READ_ARM.holdsNoTables).toBe(false);
-    expect(RUN_CYPHER_READ_ARM.holdsNoTables).toBe(false);
   });
 
   test.each(ARMS.flatMap((arm) => arm.types.map((type) => [arm.tool, type, arm] as const)))(

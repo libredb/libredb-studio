@@ -50,7 +50,6 @@ export const LEGACY_CLIENT_OVERLAYS = Object.freeze({
       dialect: Object.freeze({ catalogRead: "supported", planEstimate: "supported", catalogCapture: "unsupported" }),
     }),
   }),
-  neo4j: Object.freeze({ family: "cypher", overlay: Object.freeze({}) }),
   opensearch: Object.freeze({
     family: "sql",
     overlay: Object.freeze({

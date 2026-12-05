@@ -393,14 +393,7 @@ describe("db-ui-config", () => {
           readdirSync(base, { recursive: true, encoding: "utf8" })
             .map((entry) => path.join(base, entry))
             .filter((entry) => entry.endsWith(".ts")));
-      // A provider on the shared graph layer reads the connection in the base class it extends
-      // (`src/lib/db/graph/graph-base-provider.ts`), outside its own directory, so every graph-layer
-      // module the provider imports is read with it; without this, Neo4j would be seen reading nothing.
-      const own = files.map((file) => readFileSync(file, "utf8")).join("\n");
-      const shared = [...own.matchAll(/from "@\/lib\/db\/graph\/([^"]+)"/g)].map((match) =>
-        readFileSync(path.join(ROOT, "src/lib/db/graph", `${match[1]}.ts`), "utf8"),
-      );
-      const source = [own, ...shared].join("\n");
+      const source = files.map((file) => readFileSync(file, "utf8")).join("\n");
       return source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
     };
 
@@ -493,22 +486,6 @@ describe("db-ui-config", () => {
         "With no SSL mode this driver sends the password in cleartext, so the connection is refused unless this is ticked. Choose an SSL mode under SSL / TLS instead wherever the server offers one.",
     });
     expect(db2.fieldLabels).toBeUndefined();
-  });
-
-  test("neo4j declares the fields of its spec 6.1, the Bolt port, no connection string and the read-only hint", () => {
-    const neo4j = getDBConfig("neo4j");
-    expect(neo4j).toMatchObject({
-      label: "Neo4j",
-      color: "text-hue-fuchsia-alt",
-      defaultPort: "7687",
-      showConnectionStringToggle: false,
-      connectionFields: ["host", "port", "user", "password", "database"],
-    });
-    // The SSL panel and the SSH tunnel are both offered: a bolt:// URI dials the one server it names.
-    expect(offersSshTunnel(CATALOG, "neo4j")).toBe(true);
-    expect(neo4j.fieldHints).toEqual({ database: "Leave empty to use the server's home database." });
-    expect(neo4j.fieldLabels).toBeUndefined();
-    expect(neo4j.fieldOptions).toBeUndefined();
   });
 });
 

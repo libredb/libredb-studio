@@ -34,7 +34,7 @@ describe("resolveTabType", () => {
     expect(resolveTabType(makeCaps({ queryLanguage: "json", queryDialect: "firestore" }))).toBe("firestore");
   });
 
-  test("Neo4j (queryLanguage cypher, no dialect) gets a cypher tab, not the SQL fallback (Neo4j spec 6.5)", () => {
+  test("queryLanguage cypher with no dialect gets a cypher tab, not the SQL fallback", () => {
     expect(resolveTabType(makeCaps({ queryLanguage: "cypher" }))).toBe("cypher");
   });
 
@@ -49,7 +49,6 @@ describe("editorLanguageForTabType", () => {
     expect(editorLanguageForTabType("sql")).toBe("sql");
     expect(editorLanguageForTabType("mongodb")).toBe("json");
     expect(editorLanguageForTabType("libredb")).toBe("libredb");
-    expect(editorLanguageForTabType("cypher")).toBe("graph-cypher");
   });
 
   test("a firestore tab renders in the firestore language, restored with no capabilities", () => {

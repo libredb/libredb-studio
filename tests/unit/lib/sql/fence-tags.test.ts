@@ -104,19 +104,6 @@ describe("fenceTagEngine", () => {
     expect(isQueryFenceTag("cassandra", BUNDLED_FENCE_TAGS)).toBe(true);
   });
 
-  test("cypher is a language tag that still names one engine, because one type-id runs Cypher", () => {
-    // The rule of a language tag one type-id runs (Neo4j spec 6.4): Cypher is a language, and while
-    // `neo4j` is the only type-id that runs it, a ```cypher block on any other connection was written
-    // for another engine. Naming none would let it pass on PostgreSQL as the run's deliverable. A
-    // second graph type-id is the moment to revisit this.
-    expect(fenceTagEngine("cypher", BUNDLED_FENCE_TAGS)).toBe("neo4j");
-    // Naming an engine does not stop the block holding a query, so the editor is still offered it.
-    expect(isQueryFenceTag("cypher", BUNDLED_FENCE_TAGS)).toBe(true);
-    // The control: the canonical tag names the same engine, so the two spellings cannot disagree.
-    expect(isQueryFenceTag("neo4j", BUNDLED_FENCE_TAGS)).toBe(true);
-    expect(fenceTagEngine("neo4j", BUNDLED_FENCE_TAGS)).toBe("neo4j");
-  });
-
   test("libredbkv names libredb, the agent's name for the only command language libredb runs", () => {
     expect(fenceTagEngine("libredbkv", BUNDLED_FENCE_TAGS)).toBe("libredb");
     expect(isQueryFenceTag("libredbkv", BUNDLED_FENCE_TAGS)).toBe(true);

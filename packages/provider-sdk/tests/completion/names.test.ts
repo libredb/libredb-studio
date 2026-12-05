@@ -89,6 +89,25 @@ describe("a name list's spelled name", () => {
     expect(spelledName({ ...oneSegment, segments: "first" }, ["a", "b"])).toBe("[a]");
   });
 
+  test("a name list of segments name writes the object's name, not its path", () => {
+    const { name, objectKinds, quote, label: itemLabel, kind } = SHELVES;
+    const byName: EditorCompletionNameList = { name, objectKinds, segments: "name", quote, label: itemLabel, kind };
+    const [first, second] = [generatedName("db"), generatedName("db")];
+    const label = generatedName("label");
+    const closing = `${generatedName("label")}]x`;
+    const lone = generatedName("lone");
+    const objects: CompletionSchemaObject[] = [
+      // A path whose last segment is not the name: the name is written, never a segment.
+      { name: label, kind: "shelf", path: [first, `(:${label})`] },
+      // The same name in another container is offered once.
+      { name: label, kind: "shelf", path: [second, `(:${label})`] },
+      { name: closing, kind: "shelf", path: [first, `(:${closing})`] },
+      // An object with no path is written from its name too.
+      { name: lone, kind: "shelf" },
+    ];
+    expect(offered(byName, objects)).toEqual([`[${label}]`, `[${closing.replace("]", "]]")}]`, `[${lone}]`]);
+  });
+
   test("a path a name list cannot spell has no spelled name", () => {
     const db = generatedName("db");
     const unescaped: EditorCompletionNameList = { ...SHELVES, quote: { open: "[", close: "]", escapes: [] } };

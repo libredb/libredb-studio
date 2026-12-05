@@ -14,7 +14,7 @@ export interface EditorSchemaObject {
    * offers an object's name only under a name list of its kind.
    */
   readonly kind?: string;
-  /** The object's address; Cypher completion reads a label or relationship type from its last segment. */
+  /** The object's address; a completion name list stated as data writes its segments where the list says so. */
   readonly path?: string[];
   readonly rowCount?: number | null;
   readonly columns?: ReadonlyArray<{

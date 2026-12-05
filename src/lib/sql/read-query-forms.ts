@@ -145,7 +145,6 @@ export const READ_QUERY_FORMS: Readonly<Record<BundledEngineId, ReadQueryForms |
     pagesWithOffset: true,
   },
   mongodb: null,
-  neo4j: null,
   databend: null,
   kubernetes: null,
   firestore: null,

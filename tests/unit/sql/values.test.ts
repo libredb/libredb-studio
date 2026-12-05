@@ -103,14 +103,6 @@ describe("quoteLiteral", () => {
     expect(quoteLiteral("O'Brien", "mongodb")).toBe("'O''Brien'");
   });
 
-  test("escapes with a backslash for Cypher, where a doubled quote is not an escape (Neo4j)", () => {
-    // Cypher's string grammar has backslash escapes and no doubling, the reading the graph lexer
-    // (`src/lib/db/graph/cypher/lexer.ts`) decodes, so a quote and a backslash are both spelled with one.
-    expect(quoteLiteral("O'Brien", "neo4j")).toBe("'O\\'Brien'");
-    expect(quoteLiteral("a\\b", "neo4j")).toBe("'a\\\\b'");
-    expect(unquoteLiteral("'O\\'Brien'", "neo4j")).toBe("O'Brien");
-  });
-
   test("falls back to the standard form when no dialect is known", () => {
     // A generator that has no connection yet (no engine has been picked) can only
     // claim the SQL standard, which is also what its identifier quoting claims.
@@ -169,9 +161,6 @@ describe("positionalPlaceholder", () => {
     // unbound placeholder.
     expect(positionalPlaceholder("mongodb", 1)).toBeNull();
     expect(positionalPlaceholder("libredb", 1)).toBeNull();
-    // Nor a Cypher statement: Cypher binds named `$name` parameters only, and the provider sends none in
-    // this version, so the read policy refuses a parameter in the text before it is sent.
-    expect(positionalPlaceholder("neo4j", 1)).toBeNull();
     // Nor Databend: the provider refuses bound params and writes every value through `quoteLiteral` (design 5.1).
     expect(positionalPlaceholder("databend", 1)).toBeNull();
   });

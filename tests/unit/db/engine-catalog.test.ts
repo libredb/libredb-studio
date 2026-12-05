@@ -301,6 +301,20 @@ function plantedConsoleDialect(): BundledDeclaration {
   });
 }
 
+/**
+ * A planted engine stating no query dialect, written in PromQL under the Monaco id `acme-series`, a key that is not an
+ * identifier: its tabs open under PromQL's tab type.
+ */
+function plantedDialectless(): BundledDeclaration {
+  return planted("acmeseries", (engine) => {
+    engine.editor = {
+      ...engine.editor,
+      dialect: null,
+      language: { queryLanguage: "promql", monacoId: "acme-series", accent: "border-hue-purple/40", console: false },
+    };
+  });
+}
+
 /** The credential flags `plantedMaskedDialect`'s history mask states, in its order. */
 const PLANTED_MASKED_FLAGS: readonly string[] = Object.freeze(["--acme-pass", "--acme-key", "--acme-ticket"]);
 
@@ -872,7 +886,7 @@ describe("the engine catalog, projected from the admitted declarations", () => {
   });
 
   test("the query dialects, the tab type editors and the editor languages hold one entry per stated key, keyed in ascending order whatever order the declarations come in", () => {
-    const set = [...["postgres", "neo4j", "mongodb"].map(admitted), plantedMaskedDialect()];
+    const set = [admitted("postgres"), plantedDialectless(), admitted("mongodb"), plantedMaskedDialect()];
     set.splice(2, 0, plantedConsoleDialect());
     set.push(plantedDialect(), admitted("mysql"));
     const facts = projectQueryEditorFacts(set);
@@ -922,32 +936,36 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     }
     expect(facts.queryDialects.acmemasked?.historyMask?.credentialFlags).toEqual([...PLANTED_MASKED_FLAGS]);
     // One editor per tab type: a dialect engine's tabs open under the dialect's name, a dialect-less one's under its
-    // query language's tab type, so MongoDB's JSON opens as mongodb and Neo4j's Cypher as cypher.
+    // query language's tab type, so MongoDB's JSON opens as mongodb and the planted PromQL engine's as promql.
     expect(facts.dialectEditors).toEqual({
       acmeconsole: { monacoId: "acmeconsole" },
       acmedial: { monacoId: "json" },
       acmemasked: { monacoId: "acmemasked" },
-      cypher: { monacoId: "graph-cypher" },
       mongodb: { monacoId: "json" },
+      promql: { monacoId: "acme-series" },
       sql: { monacoId: "sql" },
     });
     expect(Object.keys(facts.dialectEditors)).toEqual([
       "acmeconsole",
       "acmedial",
       "acmemasked",
-      "cypher",
       "mongodb",
+      "promql",
       "sql",
     ]);
     // One language entry per Monaco id, holding the accent and console the declarations state.
     expect(facts.editorLanguages).toEqual({
+      "acme-series": { accent: "border-hue-purple/40", console: false },
       acmeconsole: { accent: "border-hue-teal/40", console: true },
       acmemasked: { accent: "border-hue-teal-alt/40", console: false },
-      "graph-cypher": { accent: "border-hue-purple/40", console: false },
       json: { accent: "border-hue-cyan/40", console: false },
       sql: { accent: "border-hue-blue/40", console: false },
     });
-    expect(Object.keys(facts.editorLanguages)).toEqual(["acmeconsole", "acmemasked", "graph-cypher", "json", "sql"]);
+    expect(Object.keys(facts.editorLanguages)).toEqual(["acme-series", "acmeconsole", "acmemasked", "json", "sql"]);
+    // A key that is not an identifier is rendered in the formatter's quotes, as the formatter keeps it.
+    expect(renderQueryEditorFacts(facts)).toContain(
+      '  "acme-series": Object.freeze({ accent: "border-hue-purple/40", console: false }),',
+    );
     // The same answer for the set reversed and shuffled.
     expect(projectQueryEditorFacts([...set].reverse())).toEqual(facts);
     const shuffled = [set[3], set[0], set[6], set[1], set[5], set[2], set[4]];
@@ -1773,8 +1791,6 @@ describe("the engine catalog, projected from the admitted declarations", () => {
       "BUNDLED_DIALECT_EDITORS",
       "BUNDLED_EDITOR_LANGUAGES",
     ]);
-    // A key that is not an identifier is written in the formatter's quotes, as the formatter keeps it.
-    expect(committed).toContain('  "graph-cypher": Object.freeze({ accent: "border-hue-purple/40", console: false }),');
     // No import and no annotation: a reader of the module loads no other module through it, and each reader types its
     // record over Studio's own key set.
     expect([...committed.matchAll(/^import .*$/gm)]).toEqual([]);

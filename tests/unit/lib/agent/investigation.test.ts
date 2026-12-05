@@ -184,16 +184,12 @@ describe("the statement a plan run drafted", () => {
       labels: TABLE_LABELS,
     });
     const statement = `read ${crypto.randomUUID()}`;
-    // A query language Studio holds other than SQL and JSON whose tab renders in an editor language of its own, read
-    // at run time from Studio's table, so the case holds on whichever such language is left.
+    // JSON with no dialect, whose tab renders in an editor language other than SQL's, read at run time from Studio's
+    // table, so the stand-in's own SQL is not what the event records.
     const tabEditorOf = (language: ProviderCapabilities["queryLanguage"]) =>
       editorLanguageForTabType(QUERY_LANGUAGE_TAB_TYPES[language] as QueryTab["type"]);
-    const declared = (Object.keys(QUERY_LANGUAGE_TAB_TYPES) as ProviderCapabilities["queryLanguage"][]).find(
-      (language) => language !== "sql" && language !== "json" && tabEditorOf(language) !== "sql",
-    );
-    if (declared === undefined) {
-      throw new Error("no query language Studio holds besides sql and json renders in an editor language of its own");
-    }
+    const declared: ProviderCapabilities["queryLanguage"] = "json";
+    expect(tabEditorOf(declared)).not.toBe("sql");
 
     const drafted = await planDrive(connection, planted(declared), statement);
 

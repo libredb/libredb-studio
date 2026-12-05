@@ -406,34 +406,6 @@ export const BUNDLED_CLAIM_REQUESTS = Object.freeze({
     }),
     agent: Object.freeze({ statementLanguage: "sql", catalogReadCommandShaped: false }),
   }),
-  neo4j: Object.freeze({
-    policy: Object.freeze({
-      writeReach: "none",
-      readsFileAccessPosture: false,
-      deniedFileAccessRefusal: null,
-      singleWriterFile: false,
-      readRootsRequired: false,
-      agentCredentialForm: "pair",
-      maskingExemptColumns: null,
-    }),
-    mcp: Object.freeze({
-      exposable: true,
-      statementRead: true,
-      metadataReadChangesState: false,
-      agentCredentialRequired: false,
-    }),
-    connection: Object.freeze({
-      sshTunnel: Object.freeze({ offered: true }),
-      hostPathFields: Object.freeze([] as const),
-      opensLocalFile: false,
-      serverLevelWithoutDatabase: false,
-      agentCredential: Object.freeze({ form: "pair", supersededBy: Object.freeze([] as const) }),
-    }),
-    facets: Object.freeze({
-      agentReadings: Object.freeze(["sessions", "table-stats", "index-stats", "health"] as const),
-    }),
-    agent: Object.freeze({ statementLanguage: "cypher", catalogReadCommandShaped: false }),
-  }),
   opensearch: Object.freeze({
     policy: Object.freeze({
       writeReach: "open",

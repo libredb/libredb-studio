@@ -43,7 +43,6 @@ export const BUNDLED_QUERY_DIALECTS = Object.freeze({
 
 /** Each tab type's editor language, `editor.language.monacoId`, read by `DIALECT_EDITORS` (CONTRACT.md, M-77). */
 export const BUNDLED_DIALECT_EDITORS = Object.freeze({
-  cypher: Object.freeze({ monacoId: "graph-cypher" }),
   firestore: Object.freeze({ monacoId: "firestore" }),
   kubectl: Object.freeze({ monacoId: "kubectl" }),
   libredb: Object.freeze({ monacoId: "libredb" }),
@@ -54,7 +53,6 @@ export const BUNDLED_DIALECT_EDITORS = Object.freeze({
 /** Each editor language's accent, console and console, tokenizer and completion data, read by `EDITOR_LANGUAGES`. */
 export const BUNDLED_EDITOR_LANGUAGES = Object.freeze({
   firestore: Object.freeze({ accent: "border-hue-pink-alt/40", console: false }),
-  "graph-cypher": Object.freeze({ accent: "border-hue-purple/40", console: false }),
   json: Object.freeze({ accent: "border-hue-cyan/40", console: false }),
   kubectl: Object.freeze({ accent: "border-hue-teal-alt/40", console: false }),
   libredb: Object.freeze({ accent: "border-hue-violet/40", console: false }),

@@ -30,7 +30,6 @@ export const BUNDLED_CONNECTION_FIELDS = Object.freeze({
   mongodb: Object.freeze(["host", "port", "user", "password", "database", "connectionString", "authSource"] as const),
   mssql: Object.freeze(["host", "port", "user", "password", "database", "instanceName"] as const),
   mysql: Object.freeze(["host", "port", "user", "password", "database"] as const),
-  neo4j: Object.freeze(["host", "port", "user", "password", "database"] as const),
   opensearch: Object.freeze(["host", "port", "user", "password"] as const),
   oracle: Object.freeze(["host", "port", "user", "password", "database", "serviceName"] as const),
   postgres: Object.freeze(["host", "port", "user", "password", "database"] as const),
@@ -65,7 +64,6 @@ export const BUNDLED_DECLARED_FIELDS: Readonly<Record<BundledEngineId, DeclaredF
   mongodb: Object.freeze([] as const),
   mssql: Object.freeze([] as const),
   mysql: Object.freeze([] as const),
-  neo4j: Object.freeze([] as const),
   opensearch: Object.freeze([] as const),
   oracle: Object.freeze([] as const),
   postgres: Object.freeze([] as const),
@@ -96,7 +94,6 @@ export const BUNDLED_SEED_ONLY: Readonly<Record<BundledEngineId, SeedOnlyFields 
   mongodb: null,
   mssql: null,
   mysql: null,
-  neo4j: null,
   opensearch: null,
   oracle: null,
   postgres: null,
@@ -122,7 +119,6 @@ export const BUNDLED_REFUSED_FIELDS: Readonly<Record<BundledEngineId, RefusedFie
   mongodb: Object.freeze({}),
   mssql: Object.freeze({}),
   mysql: Object.freeze({}),
-  neo4j: Object.freeze({}),
   opensearch: Object.freeze({
     apiKeyId:
       "OpenSearch does not accept API key authentication. Elasticsearch publishes Authorization: ApiKey; nothing here has measured whether OpenSearch's security plugin accepts that scheme, so the pair is refused rather than sent as Basic or as a guessed header.",

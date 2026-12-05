@@ -200,11 +200,11 @@ describe("the object model of every shipped engine", () => {
     // every variant is built by some engine.
     expect(differing.length).toBeGreaterThan(0);
     for (const variant of VARIANT_NAMES) expect(projections.some((p) => p.variant === variant)).toBe(true);
-    // Vacuity: the shipped models state every container level list the level order rule admits, each one admitted.
+    // Vacuity: the shipped models state no container level, one level and two, each list admitted.
     const levelLists = new Set(
       projections.map(({ model }) => model.containerLevels.map((level) => level.id).join(",")),
     );
-    expect([...levelLists].sort()).toEqual(["", "catalog", "catalog,schema", "schema"]);
+    expect([...levelLists].sort()).toEqual(["", "catalog,schema", "schema"]);
   });
 
   test("the variants reach exactly the engines whose model depends on the connection, and skip exactly the engines that refuse a variant's connection", () => {

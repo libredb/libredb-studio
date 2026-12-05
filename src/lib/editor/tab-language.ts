@@ -29,10 +29,10 @@ export type { EditorLanguage };
  * language rungs, and PromQL is not JSON, so without the rung a Prometheus tab would be typed `sql` and its
  * expression highlighted and completed as SQL.
  *
- * `"cypher"` (Neo4j spec 6.5) has a rung of its own for the same reason: Cypher declares no dialect
- * and is not JSON, so without the rung a Neo4j tab would be typed `sql`. It renders in the
- * `graph-cypher` language Neo4j's editor contribution registers over the graph layer's own lexer; the id is not
- * `cypher`, which Monaco's own bundle registers.
+ * `"cypher"` (Neo4j spec 6.5) has a rung of its own for the same reason: Neo4j's provider package states a dialect
+ * of its own, which has no record in `QUERY_DIALECTS`, and Cypher is not JSON, so without the rung a Neo4j tab would
+ * be typed `sql`. It renders in the `graph-cypher` language the package states as data; the id is not `cypher`, which
+ * Monaco's own bundle registers.
  *
  * `"influxql"` (InfluxDB spec 6.7) has a rung of its own for the reason `"promql"` has: InfluxDB's provider
  * package states a dialect of its own, which has no record in `QUERY_DIALECTS`, and InfluxQL is not JSON, so

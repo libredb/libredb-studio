@@ -165,22 +165,6 @@ describe("a code row's named operations (rowNamesAsked)", () => {
       remove();
     }
   });
-
-  // ── Neo4j ────────────────────────────────────────────────────────────────
-
-  test.each<[string, string]>([
-    ["a read", "MATCH (n:Person) RETURN n LIMIT 25"],
-    ["a write", "CREATE (n:Person {name: 'Ada'})"],
-    ["a detach delete", "MATCH (n) DETACH DELETE n"],
-    ["a schema change", "DROP INDEX person_name"],
-    ["SQL", "DROP TABLE users"],
-    ["a statement that never closes", "MATCH (n RETURN n"],
-    ["nothing at all", ""],
-  ])("names nothing for %s, because the provider refuses every write before sending it", (_label, query) => {
-    // Not "unreadable, so ask": the read policy refuses a write before anything is sent (Neo4j spec 5.5), so a
-    // confirmation would ask about a statement that cannot run.
-    expect(rowAsks(query, "neo4j")).toBe(false);
-  });
 });
 
 describe("a code row deciding alone (rowDecidesAlone)", () => {
@@ -282,10 +266,6 @@ describe("NON_SQL_DESTRUCTIVE_VOCABULARY", () => {
     );
   });
 
-  test("names no Neo4j operation, because the provider sends no write to name", () => {
-    expect(NON_SQL_DESTRUCTIVE_VOCABULARY.neo4j?.operations.size).toBe(0);
-  });
-
   // `readsSqlText` is the gate's other table. A type it reports as not SQL skips the SQL
   // span check, and without a row here nothing but the SQL keyword test reads its text:
   // that is how PromQL came to be read as SQL. A type added to one table and not the
@@ -324,16 +304,14 @@ describe("NON_SQL_DESTRUCTIVE_VOCABULARY", () => {
   test("refuses a row from another language's family module, a row declared inline and a row from a family module other than destructive", () => {
     // The row from a module other than destructive is keyed by the first shipped engine, in id order, granted a
     // statement language and named by no other planted row: chosen by shape, so the case names no further engine.
-    const subject = SHIPPED_DATABASE_TYPES.find(
-      (type) => statementLanguage[type] !== null && !["mongodb", "neo4j"].includes(type),
-    );
+    const subject = SHIPPED_DATABASE_TYPES.find((type) => statementLanguage[type] !== null && type !== "mongodb");
     const language = subject === undefined ? null : statementLanguage[subject];
     if (subject === undefined || language === null) throw new Error("no other shipped engine is granted a language");
     // The row beside its provider, which the check accepts, is keyed by the next legacy type id named by no other
     // planted row, and imported from a planted provider directory's destructive module: the check reads the path's
     // shape, so no shipped provider's module is named.
     const beside = SHIPPED_DATABASE_TYPES.find(
-      (type) => Object.hasOwn(statementLanguage, type) && !["mongodb", "neo4j", subject].includes(type),
+      (type) => Object.hasOwn(statementLanguage, type) && !["mongodb", subject].includes(type),
     );
     if (beside === undefined) throw new Error("no further legacy type id keys the planted row beside its provider");
     const commandText = `@/${statementLanguageFamilyDirectory(language).replace(/^src\//, "")}/command-text`;
@@ -350,13 +328,11 @@ describe("NON_SQL_DESTRUCTIVE_VOCABULARY", () => {
       [
         `import { MONGODB_DESTRUCTIVE_VOCABULARY } from "${otherFamily}";`,
         `import { SUBJECT_DESTRUCTIVE_VOCABULARY } from "${commandText}";`,
-        'import { NEO4J_DESTRUCTIVE_VOCABULARY } from "@/lib/db/graph/cypher/destructive";',
         'import { ACMEKV_DESTRUCTIVE_VOCABULARY } from "@/lib/db/providers/keyvalue/acmekv/destructive";',
         "export const NON_SQL_DESTRUCTIVE_VOCABULARY = {",
         "  mongodb: MONGODB_DESTRUCTIVE_VOCABULARY,",
         "  acmeinline: { operations: new Set() },",
         `  ${subject}: SUBJECT_DESTRUCTIVE_VOCABULARY,`,
-        "  neo4j: NEO4J_DESTRUCTIVE_VOCABULARY,",
         `  ${beside}: ACMEKV_DESTRUCTIVE_VOCABULARY,`,
         "};",
       ].join("\n"),
@@ -399,7 +375,6 @@ describe("vocabularyTypedConfirmation", () => {
   test.each<[DatabaseType, string]>([
     ["postgres", "DROP TABLE users"],
     ["mongodb", '{"collection":"users","operation":"deleteMany","filter":{}}'],
-    ["neo4j", "MATCH (n) DETACH DELETE n"],
   ])(
     "asks for nothing to be typed on %s, whose row declares no typed confirmation or which has no row",
     (type, text) => {

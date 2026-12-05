@@ -22,7 +22,7 @@ import { ChunkBoundary } from "@/components/LazyView";
 import { ChunkLoadError } from "@/lib/lazy";
 import { chartTheme } from "@/lib/charts/palette";
 import { DEFAULT_MASKING_CONFIG, type MaskingConfig, maskingInForce } from "@/lib/data-masking";
-import type { GraphNodeJson, GraphRelationshipJson } from "@/lib/db/graph/values";
+import type { GraphNodeJson, GraphRelationshipJson } from "@libredb/provider-sdk/values";
 import type { QueryResult } from "@/lib/types";
 
 function node(id: string, labels: string[], properties: Record<string, unknown> = {}): GraphNodeJson {

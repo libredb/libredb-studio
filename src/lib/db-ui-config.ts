@@ -13,7 +13,6 @@ import {
   CassandraIcon,
   DuckDBIcon,
   Db2Icon,
-  Neo4jIcon,
   DatabendIcon,
   BigQueryIcon,
   FirestoreIcon,
@@ -104,11 +103,6 @@ export const DB_UI_CONFIG: Readonly<Record<BundledEngineId, DatabaseUIConfig>> =
   // distinct-colour assertion in tests/unit/lib/db-ui-config.test.ts rules a
   // duplicate out, so sky-300 is the nearest free shade.
   cassandra: branded(CONNECTION_FORM.cassandra, CassandraIcon, "text-hue-sky-alt"),
-  // A generic graph glyph, never Neo4j's logo (spec E12).
-  // No identity hue is free. `hue-fuchsia` is Prometheus's; its `-alt` step is a second identity only
-  // because it clears the separation test, which is why `fuchsia` joined IDENTITY_ALTS in
-  // tests/unit/theme-accent-contrast.test.ts with this entry, as `blue` did with etcd's.
-  neo4j: branded(CONNECTION_FORM.neo4j, Neo4jIcon, "text-hue-fuchsia-alt"),
   // Databend's published icon in its own colours, at the Databend team's request (databendlabs/databend-docs#3512).
   // `hue-red` is Oracle's; its `-alt` step joins IDENTITY_ALTS with this entry, the first of the hues with no
   // identity `-alt` to clear tests/unit/theme-accent-contrast.test.ts. The icon has fixed fills, so this class no

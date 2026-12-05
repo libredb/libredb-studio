@@ -17,10 +17,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
     modules: ["document/mongodb/generators.ts"],
   },
   {
-    file: "src/lib/agent/languages/cypher/adapter.ts",
-    modules: ["graph/neo4j/agent-statement.ts"],
-  },
-  {
     file: "src/lib/agent/languages/fsquery/adapter.ts",
     modules: ["document/firestore/agent-statement.ts"],
   },
@@ -71,7 +67,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
       "document/firestore/editor-language.ts",
       "document/mongodb/editor-language.ts",
       "embedded/libredb-editor-language.ts",
-      "graph/neo4j/editor-language.ts",
       "platform/kubernetes/editor-language.ts",
     ],
   },
@@ -81,7 +76,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
       "document/firestore/engine-facets.ts",
       "document/mongodb/engine-facets.ts",
       "embedded/libredb-engine-facets.ts",
-      "graph/neo4j/engine-facets.ts",
       "platform/kubernetes/engine-facets.ts",
       "sql/bigquery/engine-facets.ts",
       "sql/cassandra/engine-facets.ts",
@@ -122,7 +116,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
       "document/firestore/index.ts",
       "document/mongodb/index.ts",
       "embedded/libredb.ts",
-      "graph/neo4j/index.ts",
       "platform/kubernetes/index.ts",
       "sql/bigquery/index.ts",
       "sql/cassandra/index.ts",
@@ -139,14 +132,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
       "sql/spark/index.ts",
       "sql/trino/index.ts",
     ],
-  },
-  {
-    file: "src/lib/db/graph-policy-profiles.ts",
-    modules: ["graph/neo4j/profile.ts"],
-  },
-  {
-    file: "src/lib/db/operations/cypher-admission.ts",
-    modules: ["graph/neo4j/agent-statement.ts"],
   },
   {
     file: "src/lib/db/operations/descriptors.ts",

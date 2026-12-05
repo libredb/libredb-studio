@@ -12,11 +12,11 @@ describe("grantedAgentLanguage", () => {
   });
 
   test("the installed record is what is read, not Studio's tables", async () => {
-    const language = await withCatalog(craftedCatalog({ postgres: { statementLanguage: "cypher" } }), () =>
+    const language = await withCatalog(craftedCatalog({ postgres: { statementLanguage: "mongo" } }), () =>
       grantedAgentLanguage("postgres"),
     );
 
-    expect(language).toBe("cypher");
+    expect(language).toBe("mongo");
     expect(grantedAgentLanguage("postgres")).toBe("sql");
   });
 

@@ -271,18 +271,6 @@ describe("POST /api/agent/classify", () => {
     });
   });
 
-  test("a Neo4j connection is classified in its own family's terms", async () => {
-    mockResolveConnection.mockResolvedValueOnce({ id: "seed:graph", name: "Graph", type: "neo4j" });
-
-    const res = await POST(classifyRequest({ objective: "who knows whom", connectionId: "seed:graph", mode: "agent" }));
-
-    expect(res.status).toBe(200);
-    expect(mockClassify).toHaveBeenCalledWith("who knows whom", {
-      statementLanguage: "cypher",
-      workflows: openWorkflows("agent", legacyAgentEngine("neo4j")),
-    });
-  });
-
   test("a connection with no statement language is classified in SQL's terms", async () => {
     mockResolveConnection.mockResolvedValueOnce({ id: "seed:lake", name: "Lake", type: "spark" });
 

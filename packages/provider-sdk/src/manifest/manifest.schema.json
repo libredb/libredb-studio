@@ -4368,7 +4368,7 @@
       "additionalProperties": false
     },
     "editorCompletionNameList": {
-      "description": "How the names of the schema objects of stated kinds are offered, one item for each written name, in the schema's order. objectKinds: the object kinds read, each one the engine's object model declares. segments: which segments of an object's path are written: all of them, joined by join, which is stated exactly then, or the first or the last; an object with no path is written from its name. prefix and suffix: the text written before and after the segments. quote: how a segment is written, between delimiters or, with shell-word, the whole of prefix, segments and suffix as one word of a command line. label: the item's label, the text inserted or the plain text with no quoting. A name no quote writes is not offered.",
+      "description": "How the names of the schema objects of stated kinds are offered, one item for each written name, in the schema's order. objectKinds: the object kinds read, each one the engine's object model declares. segments: which segments of an object's path are written: all of them, joined by join, which is stated exactly then, or the first or the last; an object with no path is written from its name; or name, the object's own name as one segment, never its path, with no join. prefix and suffix: the text written before and after the segments. quote: how a segment is written, between delimiters or, with shell-word, the whole of prefix, segments and suffix as one word of a command line. label: the item's label, the text inserted or the plain text with no quoting. A name no quote writes is not offered.",
       "type": "object",
       "properties": {
         "name": {
@@ -4384,7 +4384,7 @@
           "uniqueItems": true
         },
         "segments": {
-          "enum": ["all", "first", "last"]
+          "enum": ["all", "first", "last", "name"]
         },
         "join": {
           "type": "string",

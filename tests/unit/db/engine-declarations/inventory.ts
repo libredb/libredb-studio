@@ -232,7 +232,6 @@ export const ENGINE_TABLE_INVENTORY: readonly InventoryEntry[] = [
     destination:
       "engine declaration: editor.commitKeyword and editor.consentDeadline, authored in each declaration and read from the generated execution UI record",
   },
-  { module: "src/lib/db/graph-policy-profiles.ts", name: "GRAPH_POLICY_PROFILES", destination: STATEMENT_FAMILY },
   {
     module: "src/lib/db/migration-ddl/index.ts",
     name: "MIGRATION_DDL",

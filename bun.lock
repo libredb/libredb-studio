@@ -65,7 +65,6 @@
         "mongodb": "^7.6.0",
         "mssql": "^12.7.0",
         "mysql2": "^3.24.3",
-        "neo4j-driver-lite": "6.2.0",
         "next": "^16.3.6",
         "next-themes": "^0.4.6",
         "openid-client": "^6.8.8",
@@ -229,6 +228,17 @@
     "packages/provider-mtconnect": {
       "name": "@libredb/provider-mtconnect",
       "version": "0.1.0",
+      "devDependencies": {
+        "esbuild": "0.28.2",
+        "typescript": "^6.0.3",
+      },
+    },
+    "packages/provider-neo4j": {
+      "name": "@libredb/provider-neo4j",
+      "version": "0.1.0",
+      "dependencies": {
+        "neo4j-driver-lite": "6.2.0",
+      },
       "devDependencies": {
         "esbuild": "0.28.2",
         "typescript": "^6.0.3",
@@ -760,6 +770,8 @@
     "@libredb/provider-mqtt": ["@libredb/provider-mqtt@workspace:packages/provider-mqtt"],
 
     "@libredb/provider-mtconnect": ["@libredb/provider-mtconnect@workspace:packages/provider-mtconnect"],
+
+    "@libredb/provider-neo4j": ["@libredb/provider-neo4j@workspace:packages/provider-neo4j"],
 
     "@libredb/provider-netconf": ["@libredb/provider-netconf@workspace:packages/provider-netconf"],
 
