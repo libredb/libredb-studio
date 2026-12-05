@@ -37,7 +37,6 @@ export const CROSS_UNIT_IMPORTS: readonly CrossUnitAllowlistEntry[] = [
       "sql/postgres",
       "sql/search",
       "sql/snowflake",
-      "sql/spark",
     ],
   },
 ];

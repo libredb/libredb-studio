@@ -246,42 +246,44 @@ describe("readStatementEnd", () => {
       expect(readStatementEnd("SELECT $t$x FROM t").rewritable).toBe(false);
     });
 
-    // Spark's raw string and its hint are read whole, so the cut lands after them; without the two facts both texts
-    // hold a literal that never closes and no cut is allowed.
+    // A raw string and a hint are read whole where the dialect declares them, so the cut lands after them; without the
+    // two facts both texts hold a literal that never closes and no cut is allowed.
     test("a raw string and a hint holding `*/` in a string allow the cut only where the dialect declares them", () => {
-      const spark = resolveSqlGrammar("spark");
       const withoutFacts: SqlGrammar = {
         ...DEFAULT_SQL_GRAMMAR,
         blockComment: "nesting",
         backslashAlwaysEscapes: true,
       };
+      const withFacts: SqlGrammar = { ...withoutFacts, rawStrings: true, hintsAreCode: true };
       const raw = "SELECT r'C:\\' AS a -- note";
       const hint = "SELECT /*+ REPARTITION(3, '*/') */ a FROM t -- note";
 
-      expect(split(raw, spark)).toEqual(["SELECT r'C:\\' AS a", " -- note"]);
-      expect(split(hint, spark)).toEqual(["SELECT /*+ REPARTITION(3, '*/') */ a FROM t", " -- note"]);
+      expect(split(raw, withFacts)).toEqual(["SELECT r'C:\\' AS a", " -- note"]);
+      expect(split(hint, withFacts)).toEqual(["SELECT /*+ REPARTITION(3, '*/') */ a FROM t", " -- note"]);
       expect(readStatementEnd(raw, withoutFacts).rewritable).toBe(false);
       expect(readStatementEnd(hint, withoutFacts).rewritable).toBe(false);
     });
 
-    // Spark continues a `--` comment past a line feed a backslash stands right before, so the cut lands before the
-    // comment and the WHERE on its second line is comment text; with CR LF endings the comment ends at the line break.
+    // A dialect that continues a `--` comment past a line feed a backslash stands right before cuts before the comment,
+    // and the WHERE on its second line is comment text; with CR LF endings the comment ends at the line break.
     test("a `--` comment a backslash continues takes the next line with it only where the dialect declares the fact", () => {
-      const spark = resolveSqlGrammar("spark");
+      const continues: SqlGrammar = { ...DEFAULT_SQL_GRAMMAR, lineCommentBackslashContinues: true };
       const lf = "SELECT * FROM t -- note \\\nWHERE x = 1";
       const crlf = "SELECT * FROM t -- note \\\r\nWHERE x = 1";
 
-      expect(split(lf, spark)).toEqual(["SELECT * FROM t", " -- note \\\nWHERE x = 1"]);
+      expect(split(lf, continues)).toEqual(["SELECT * FROM t", " -- note \\\nWHERE x = 1"]);
       expect(split(lf, DEFAULT_SQL_GRAMMAR)).toEqual([lf, ""]);
-      expect(split(crlf, spark)).toEqual([crlf, ""]);
+      expect(split(crlf, continues)).toEqual([crlf, ""]);
     });
 
-    // Spark ends a `--` comment at a lone carriage return and the default runs it on to the line feed, but servers on
-    // one connection type disagree about it, so no reading may cut the text: either one misplaces the bound on the other.
+    // A dialect may end a `--` comment at a lone carriage return where the default runs it on to the line feed, but
+    // servers on one connection type disagree about it, so no reading may cut the text: either one misplaces the bound
+    // on the other.
     test("a lone carriage return in a `--` comment leaves the end uncut under every dialect", () => {
       const cr = "SELECT * FROM t -- note\rWHERE x = 1";
 
-      for (const grammar of [resolveSqlGrammar("spark"), DEFAULT_SQL_GRAMMAR]) {
+      const endsAtCr: SqlGrammar = { ...DEFAULT_SQL_GRAMMAR, lineCommentEndsAtCarriageReturn: true };
+      for (const grammar of [endsAtCr, DEFAULT_SQL_GRAMMAR]) {
         expect(readStatementEnd(cr, grammar)).toEqual({ end: cr.length, rewritable: false });
       }
     });

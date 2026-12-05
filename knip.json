@@ -63,6 +63,9 @@
     "packages/provider-s3": {
       "entry": ["tests/live/*.ts", "tests/fixtures/docker/s3/make-data.ts"]
     },
+    "packages/provider-spark": {
+      "entry": ["tests/live/*.ts"]
+    },
     "packages/provider-qdrant": {
       "entry": ["tests/fixtures/qdrant/*-probe.mjs"]
     },

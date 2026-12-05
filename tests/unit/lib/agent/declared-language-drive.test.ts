@@ -17,22 +17,21 @@ import { LEGACY_RUN_SESSIONS } from "../../../helpers/agent-engine-sessions";
  *
  * The server composes a declared language, and the browser reads what the server composed: the words its rail draws
  * reach it in the engine's catalog entry (`agentRail`). This file substitutes the statement language projection
- * (`@/lib/db/engine-catalog/statement-language.generated`) with the shipped one plus `acmeread`, stated under Spark,
- * and `acmeplain`, a language with no agent part, stated under Snowflake, and the legacy grants of Spark
+ * (`@/lib/db/engine-catalog/statement-language.generated`) with the shipped one plus `acmeread`, stated under Databend,
+ * and `acmeplain`, a language with no agent part, stated under Snowflake, and the legacy grants of Databend
  * (`legacyEngineGrants`) with the crafted grants the cases read (`STAND_IN_GRANTS`): `acmeread`, agent execution, a
  * statement read, and no agent reading. The server's registries compose the language data of each served record whose
- * grant names it (`servedLanguageData`), so the file installs a crafted catalog whose Spark record is granted the same
- * crafted grants and states the projection's very `acmeread` data object, so the server composes the language once,
- * from Spark's record, and the client catalog it serves carries Spark's rail words composed from it. Spark because the
- * file already crafts its record, a legacy engine whose every fact a case reads is crafted here or read from its
- * record; and rather than an engine whose declaration states its language as data, so no such engine's test reads a
- * substituted language. Spark's provider has no read-only statement, so a run and an MCP read on it are answered by a
- * stand-in provider carrying its capabilities and labels, acquired as a legacy provider is.
- * Spark and Snowflake state no statement language of their own and Studio holds no code row for either, so the
- * confirmation gate's resolver, which compiles a row from each engine's stated data and refuses an engine holding both,
- * loads in this process; both follow every shipped engine stating its language as data in the projection's id order,
- * so `acmeread` is the last declared language. The real grant reader and projection are captured as plain objects
- * before the substitution, because a namespace follows its replacement.
+ * grant names it (`servedLanguageData`), so the file installs a crafted catalog whose Databend record is granted the
+ * same crafted grants and states the projection's very `acmeread` data object, so the server composes the language
+ * once, from Databend's record, and the client catalog it serves carries Databend's rail words composed from it.
+ * Databend because the file already crafts its record, a legacy engine whose every fact a case reads is crafted here
+ * or read from its record; and rather than an engine whose declaration states its language as data, so no such
+ * engine's test reads a substituted language. Databend's provider has no read-only statement, so a run and an MCP
+ * read on it are answered by a stand-in provider carrying its capabilities and labels, acquired as a legacy provider
+ * is. Databend and Snowflake state no statement language of their own and Studio holds no code row for either, so the
+ * confirmation gate's resolver, which compiles a row from each engine's stated data and refuses an engine holding
+ * both, loads in this process. The real grant reader and projection are captured as plain objects before the
+ * substitution, because a namespace follows its replacement.
  * `mock.module` is process-wide, so the substitutions are made before anything that reads them is loaded: every such
  * module is imported dynamically below them, and the runner gives this file its own process. The crafted catalog is
  * installed before those imports too, though the server's language registries and MCP's statement arms read the
@@ -47,8 +46,8 @@ import { LEGACY_RUN_SESSIONS } from "../../../helpers/agent-engine-sessions";
  * execute. A declared statement is admitted by its declared form and sent through the package's read-only statement
  * session, never judged by the SQL guard, and agent mode sends a package granted `sql` no statement, since the SQL
  * workflows' requirements hold on legacy engines alone: its text meets only plan mode's draft fence, which reads
- * Studio's default grammar. While the package catalog is installed, Spark's substituted grant names a language no
- * served record states, so neither case reads Spark; each reinstalls the crafted catalog when it ends. The fence
+ * Studio's default grammar. While the package catalog is installed, Databend's substituted grant names a language no
+ * served record states, so neither case reads Databend; each reinstalls the crafted catalog when it ends. The fence
  * and the query events are recorded by substitutions spreading the real modules captured before them, each recorder
  * calling the captured function, so every other case reads them unchanged.
  */
@@ -68,7 +67,7 @@ const REAL_PROJECTION = { ...(await import("@/lib/db/engine-catalog/statement-la
 const SUBSTITUTED_PROJECTION = Object.freeze({
   ...REAL_PROJECTION.BUNDLED_STATEMENT_LANGUAGE_DATA,
   snowflake: ACMEPLAIN,
-  spark: ACMEREAD,
+  databend: ACMEREAD,
 });
 mock.module("@/lib/db/engine-catalog/statement-language.generated", () => ({
   BUNDLED_STATEMENT_LANGUAGE_DATA: SUBSTITUTED_PROJECTION,
@@ -76,7 +75,7 @@ mock.module("@/lib/db/engine-catalog/statement-language.generated", () => ({
 mock.module("@/lib/db/claim-grants", () => ({
   ...REAL_CLAIM_GRANTS,
   legacyEngineGrants: (id: string) =>
-    id === "spark"
+    id === "databend"
       ? Object.freeze({ ...REAL_CLAIM_GRANTS.legacyEngineGrants(id), ...STAND_IN_GRANTS })
       : REAL_CLAIM_GRANTS.legacyEngineGrants(id),
 }));
@@ -99,7 +98,7 @@ const { forgetServerCatalog, installServerCatalog, servedEngines, servedEngineRe
 const { craftedCatalog, withEngineRecord, withLoosestClaims, withStatementLanguageData } = await import(
   "../../../helpers/package-catalog"
 );
-const CRAFTED = withEngineRecord(craftedCatalog({ spark: STAND_IN_GRANTS }), "spark", (engine) => ({
+const CRAFTED = withEngineRecord(craftedCatalog({ databend: STAND_IN_GRANTS }), "databend", (engine) => ({
   ...engine,
   statementLanguageData: ACMEREAD,
 }));
@@ -187,9 +186,9 @@ describe("a data-declared language in the language registries", () => {
   test("the language registries hold a data-declared language beside the module languages, and refuse one whose name a module or another declared language holds", () => {
     expect(Object.hasOwn(servedClientPacks(), "acmeread")).toBe(true);
     expect(Object.hasOwn(servedClientPacks(), "acmeplain")).toBe(false);
-    expect<string | null>(agentLanguageOfGrant("spark", "acmeread", servedClientPacks())).toBe("acmeread");
-    expect(() => agentLanguageOfGrant("spark", "acmeplain", servedClientPacks())).toThrow(
-      'spark is granted the statement language "acmeplain", for which agent mode holds no pack',
+    expect<string | null>(agentLanguageOfGrant("databend", "acmeread", servedClientPacks())).toBe("acmeread");
+    expect(() => agentLanguageOfGrant("databend", "acmeplain", servedClientPacks())).toThrow(
+      'databend is granted the statement language "acmeplain", for which agent mode holds no pack',
     );
 
     const client = serverLanguageClientPack(ACME);
@@ -246,18 +245,18 @@ describe("a data-declared language in the language registries", () => {
     const client = serverLanguageClientPack(ACME);
     const variant = client.variants.investigation ?? null;
     const tables = servedAvailabilityTables();
-    expect(workflowAvailability("agent", "investigation", legacyAgentEngine("spark"), tables)).toEqual({
+    expect(workflowAvailability("agent", "investigation", legacyAgentEngine("databend"), tables)).toEqual({
       open: true,
       statementLanguage: ACME,
       variant,
     });
-    // The operations variant is Studio's, which needs an agent reading Spark's crafted grants do not offer.
+    // The operations variant is Studio's, which needs an agent reading Databend's crafted grants do not offer.
     expect(client.variants.operations?.requires).toEqual(["agent-readings"]);
-    expect(workflowAvailability("agent", "operations", legacyAgentEngine("spark"), tables)).toMatchObject({
+    expect(workflowAvailability("agent", "operations", legacyAgentEngine("databend"), tables)).toMatchObject({
       open: false,
       cause: "requirement-unmet",
     });
-    expect(workflowAvailability("agent", "data-analysis", legacyAgentEngine("spark"), tables)).toMatchObject({
+    expect(workflowAvailability("agent", "data-analysis", legacyAgentEngine("databend"), tables)).toMatchObject({
       open: false,
       cause: "no-variant",
     });
@@ -271,13 +270,13 @@ describe("a data-declared language in the language registries", () => {
     expect(workflowToolRules()[ACME]?.investigation).toBe(AGENT.text.investigation.toolRule as string);
 
     const bounds = AGENT_WORKFLOW_BUDGETS.investigation.policy.budgets;
-    // The strip draws the words the server composed into Spark's entry of the client catalog it serves.
+    // The strip draws the words the server composed into Databend's entry of the client catalog it serves.
     expect(
       agentPosture({
         catalog: JSON.parse(servedClientCatalog().text),
         mode: "agent",
-        engine: "spark",
-        engineLabel: getDBConfig("spark").label,
+        engine: "databend",
+        engineLabel: getDBConfig("databend").label,
         handover: true,
       }),
     ).toEqual({
@@ -287,8 +286,8 @@ describe("a data-declared language in the language registries", () => {
     });
     expect(client.posture.reads(BOUNDS).body).toContain(" 7 rows and 2.5 seconds each.");
 
-    expect(agentEnginePack("spark")).toBe(agentLanguagePack(ACME));
-    expect<string | null>(mcpStatementToolFor("spark")).toBe("run_acme_read");
+    expect(agentEnginePack("databend")).toBe(agentLanguagePack(ACME));
+    expect<string | null>(mcpStatementToolFor("databend")).toBe("run_acme_read");
 
     // The read operation is registered and resolved like any language's.
     expect(isStatementReadOperation("acmeread.query.read")).toBe(true);
@@ -326,8 +325,8 @@ describe("a data-declared language in the language registries", () => {
     // The arm: the declared tool on the engine granted the language, with the input Studio fixes.
     expect<string>(arm.tool).toBe("run_acme_read");
     expect(arm.title).toBe(mcp.text.title as string);
-    expect<readonly string[]>(arm.types).toEqual(["spark"]);
-    expect(arm.engines).toBe(getDBConfig("spark").label);
+    expect<readonly string[]>(arm.types).toEqual(["databend"]);
+    expect(arm.engines).toBe(getDBConfig("databend").label);
     expect(arm.argument).toBe("statement");
     expect(arm.paging).toBe("none");
     expect(arm.holdsNoTables).toBe(true);
@@ -351,10 +350,10 @@ describe("a data-declared language in the language registries", () => {
     expect(listedConnectionSchema(mcpStatementSurface().tools).shape.read_tool.safeParse("run_acme_read").success).toBe(
       true,
     );
-    expect<string | null>(mcpStatementToolFor("spark")).toBe("run_acme_read");
-    expect<string | null>(mcpTablelessReadTool("spark")).toBe("run_acme_read");
+    expect<string | null>(mcpStatementToolFor("databend")).toBe("run_acme_read");
+    expect<string | null>(mcpTablelessReadTool("databend")).toBe("run_acme_read");
     expect(
-      servingStatementArms().filter((other) => other !== arm && other.types.some((type) => type === "spark")),
+      servingStatementArms().filter((other) => other !== arm && other.types.some((type) => type === "databend")),
     ).toEqual([]);
 
     // Through the route: tools/list offers it, a refused request answers the declared sentence before anything is
@@ -369,12 +368,12 @@ describe("a data-declared language in the language registries", () => {
         executionTime: 1,
       }),
     );
-    // Spark's provider has no read-only statement: the acquisition answers one carrying its capabilities and labels.
-    const spark = await createDatabaseProvider(censusConnection("spark") as DatabaseConnection);
+    // Databend's provider has no read-only statement: the acquisition answers one carrying its capabilities and labels.
+    const databend = await createDatabaseProvider(censusConnection("databend") as DatabaseConnection);
     const provider = {
       queryReadOnly,
-      getCapabilities: () => spark.getCapabilities(),
-      getLabels: () => spark.getLabels(),
+      getCapabilities: () => databend.getCapabilities(),
+      getLabels: () => databend.getLabels(),
     } as unknown as DatabaseProvider;
     const acquire = spyOn(McpConnectionContext.prototype, "acquire").mockImplementation(async () => provider);
     const serve = handlerServe(testAuthInfo());
@@ -390,7 +389,7 @@ describe("a data-declared language in the language registries", () => {
       }
     };
     try {
-      writeSeedFile(dir, [{ id: "plant", type: "spark", host: "agent.example", port: 15002 }]);
+      writeSeedFile(dir, [{ id: "plant", type: "databend", host: "agent.example", port: 8000, user: "agent" }]);
       const session = await connectClient(serve, { negotiation: "legacy" });
       try {
         const listed = (await session.client.listTools()).tools.find((tool) => tool.name === "run_acme_read");
@@ -443,7 +442,7 @@ describe("a data-declared language in the language registries", () => {
       expect(queryReadOnly).toHaveBeenCalledTimes(1);
       expect(queryReadOnly.mock.calls[0]?.[0]).toBe('{"read":"topics"}');
       expect(admitted.isError ?? false).toBe(false);
-      expect(admitted.content[0]).toEqual({ type: "text", text: databaseContentNotice(providerAuthor("spark")) });
+      expect(admitted.content[0]).toEqual({ type: "text", text: databaseContentNotice(providerAuthor("databend")) });
       expect(JSON.parse(admitted.content[1]?.text as string)).toMatchObject({
         connection_id: "seed:plant",
         rows: [{ name: "t" }],
@@ -468,9 +467,9 @@ describe("a data-declared language in the language registries", () => {
   });
 });
 
-/** A run on a Spark connection granted `acmeread`, whose provider answers one row. */
+/** A run on a Databend connection granted `acmeread`, whose provider answers one row. */
 async function harness() {
-  const connection = censusConnection("spark") as DatabaseConnection;
+  const connection = censusConnection("databend") as DatabaseConnection;
   const real = await createDatabaseProvider(connection);
   const queryReadOnly = mock(
     async (): Promise<QueryResult> => ({ rows: [{ name: "t" }], fields: ["name"], rowCount: 1, executionTime: 1 }),

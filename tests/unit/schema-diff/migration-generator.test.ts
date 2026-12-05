@@ -1607,68 +1607,6 @@ describe("generateMigrationSQL: qualified names and non-table objects", () => {
   });
 });
 
-/**
- * Apache Spark: a column type change, an index, a foreign key and a primary key are each declined
- * in a comment, because whether a Spark table takes them is the catalog's and the table format's answer, and no
- * transaction spans two Spark statements.
- */
-describe("generateMigrationSQL: spark", () => {
-  test("a modified column is declined with the catalog and table-format reason", () => {
-    const sql = generateMigrationSQL(makeModifiedTableDiff(), "spark");
-    expect(sql).toContain('-- Apache Spark: Cannot alter column "name".');
-    expect(sql).toContain(
-      "Whether a column's type, nullability or default can change depends on the catalog and the table format; write the change by hand.",
-    );
-    expect(sql).not.toContain("ALTER COLUMN");
-  });
-
-  test("an added and a dropped index are declined, and no index statement is written", () => {
-    const refusal =
-      "-- Apache Spark: Cannot generate index DDL. Spark SQL's index statements work only in a catalog whose tables support indexes; write the index change by hand.";
-    const modified = generateMigrationSQL(makeModifiedTableDiff(), "spark");
-    expect(modified.split(refusal).length - 1).toBe(2);
-    expect(modified).not.toContain("CREATE INDEX");
-    expect(modified).not.toContain("DROP INDEX");
-    expect(generateMigrationSQL(makeAddedTableDiff(), "spark")).toContain(refusal);
-  });
-
-  test("an added and a dropped foreign key are declined as informational only, and no constraint statement is written", () => {
-    const reason =
-      "Spark accepts a foreign key only as an informational NOT ENFORCED constraint, in a catalog that implements constraints.";
-    const sql = generateMigrationSQL(makeModifiedTableDiff(), "spark");
-    expect(sql).toContain(`-- Apache Spark: Cannot add a foreign key. ${reason}`);
-    expect(sql).toContain(`-- Apache Spark: Cannot drop a foreign key. ${reason}`);
-    expect(sql).not.toContain("DROP CONSTRAINT");
-    expect(sql).not.toContain("FOREIGN KEY");
-    const added = makeAddedTableDiff();
-    added.tables[0].foreignKeys = [
-      {
-        action: "added",
-        columnName: "dept_id",
-        targetReferencedTable: "departments",
-        targetReferencedColumn: "id",
-        changes: ["Added FK"],
-      },
-    ];
-    expect(generateMigrationSQL(added, "spark")).toContain(`-- Apache Spark: Cannot add a foreign key. ${reason}`);
-  });
-
-  test("an added table's primary key is declined after the statement", () => {
-    const sql = generateMigrationSQL(makeAddedTableDiff(), "spark");
-    expect(sql).toContain(
-      "-- Apache Spark: Cannot declare a primary key. Spark accepts a primary key only as an informational NOT ENFORCED constraint, in a catalog that implements constraints.",
-    );
-    expect(sql).toContain("CREATE TABLE `users` (");
-    expect(sql).not.toContain("PRIMARY KEY (");
-  });
-
-  test("the migration is not wrapped in a transaction", () => {
-    const sql = generateMigrationSQL(makeModifiedTableDiff(), "spark");
-    expect(sql).not.toContain("BEGIN");
-    expect(sql).not.toContain("COMMIT;");
-  });
-});
-
 // ============================================================================
 // A provider package's engine, written from its served entry (docs/providers/CONTRACT.md, clause S-19)
 // ============================================================================

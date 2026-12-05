@@ -8,7 +8,7 @@
  * provider's guard.
  *
  * The transport row holds the transport's code, packages/provider-sdk/src/grpc/ (the SDK's gRPC entry), its binding
- * for the legacy gRPC engines, src/lib/db/grpc/, and the tests and helpers of both.
+ * src/lib/db/grpc/, which no legacy gRPC engine is left to import, and the tests and helpers of both.
  */
 
 /** One gRPC seam guard's share of the repository. */
@@ -49,18 +49,9 @@ export const GRPC_SEAM_HOLDINGS: Readonly<Record<string, GrpcSeamHolding>> = {
     providerDirectory: "packages/provider-oxia/src",
   },
   spark: {
-    held: [
-      /^src\/lib\/db\/providers\/sql\/spark\//,
-      /^scripts\/generate-spark-descriptor\.mjs$/,
-      /^tests\/unit\/db\/spark\//,
-      /^tests\/helpers\/spark-/,
-      /^tests\/live\/spark-/,
-    ],
-    transportImporters: [
-      "src/lib/db/providers/sql/spark/connection-options.ts",
-      "src/lib/db/providers/sql/spark/grpc-client.ts",
-    ],
-    providerDirectory: "src/lib/db/providers/sql/spark",
+    held: [/^packages\/provider-spark\//],
+    transportImporters: [],
+    providerDirectory: "packages/provider-spark/src",
   },
 };
 

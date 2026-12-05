@@ -164,8 +164,8 @@ describe("the engine registry", () => {
     ).toThrow(new Error("no engine pack for toString"));
     // The resolver reads the engine's record first: a name the server catalog serves no record of is refused by it.
     expect(() => agentEnginePack("toString")).toThrow(UnknownProviderError);
-    expect(() => agentEnginePack("spark")).toThrow(
-      new Error("no engine pack for spark: Studio grants it no statement language"),
+    expect(() => agentEnginePack("snowflake")).toThrow(
+      new Error("no engine pack for snowflake: Studio grants it no statement language"),
     );
   });
 
@@ -323,7 +323,7 @@ describe("engineServerDialect", () => {
         rowed.manifest.engines[0]?.agent.overlay?.dialect?.planEstimate ?? "unsupported",
       );
       expect(engineServerDialect("acmerowed").catalogRead).not.toBe("unsupported");
-      expect(engineServerDialect("acmebare")).toEqual(engineServerDialect("spark"));
+      expect(engineServerDialect("acmebare")).toEqual(engineServerDialect("snowflake"));
       expect(runServerPack(undefined, "acmerowed")).toBe(sql.server);
       expect(runServerPack(undefined, "acmebare")).toBe(sql.server);
       // A legacy engine still reads its own overlay with a catalog installed.
@@ -356,7 +356,7 @@ describe("engineServerDialect", () => {
   });
 
   test("a type with no overlay holds an empty one, so its server facet is its family's own", () => {
-    for (const type of ["spark", "libredb"] as DatabaseType[]) {
+    for (const type of ["libredb"] as DatabaseType[]) {
       expect(Object.keys(engineServerOverlay(type))).toEqual([]);
     }
     expect(engineServerOverlay("postgres").dialect).toBe(engineServerDialect("postgres"));

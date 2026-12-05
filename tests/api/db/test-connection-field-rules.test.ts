@@ -145,7 +145,7 @@ describe("POST /api/db/test-connection and the connection dialog's field rules",
     }
     expect(disagreements).toEqual([]);
     // The control that the corpus holds refusals at all. Its size falls with each engine that moves into a package
-    // (364 after Kubernetes' move), so no share of the fleet is held.
+    // (391 after Apache Spark's move), so no share of the fleet is held.
     expect(refused).toBeGreaterThan(0);
   });
 

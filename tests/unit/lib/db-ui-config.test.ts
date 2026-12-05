@@ -21,8 +21,6 @@ import {
   READ_ONLY_TOGGLE_HINT,
   SNOWFLAKE_FIELD_HINTS,
   SNOWFLAKE_FIELD_RULES,
-  SPARK_FIELD_HINTS,
-  SPARK_FIELD_RULES,
   takesConnectionField,
   type ConnectionField,
   type DatabaseUIConfig,
@@ -38,7 +36,7 @@ import {
   buildDatabendConnectionOptions,
   DATABEND_CONNECTION_SENTENCES,
 } from "@/lib/db/providers/sql/databend/connection-options";
-import { DatabendIcon, SnowflakeIcon, SparkIcon } from "@/components/icons/db-icons";
+import { DatabendIcon, SnowflakeIcon } from "@/components/icons/db-icons";
 import {
   snowflakeAccountRefusal,
   SNOWFLAKE_FIELD_SENTENCES,
@@ -46,8 +44,6 @@ import {
   snowflakeHostHint,
 } from "@/lib/db/providers/sql/snowflake/account-host";
 import { CONNECTION_FIELDS as FIELD_CLASS } from "@/lib/storage/secret-fields";
-import { buildSparkConnectionOptions, SPARK_FIELD_SENTENCES } from "@/lib/db/providers/sql/spark/connection-options";
-import { SPARK_NAMESPACE_PATTERN, SPARK_TOKEN_PATTERN } from "@/lib/db/providers/sql/spark/namespace";
 import { CREDENTIAL_WARNINGS } from "@/lib/db/credential-warnings";
 import { PROVIDER_DIRECTORY_MAP, providerDirectoryFiles } from "../../helpers/provider-directory-map";
 import {
@@ -989,18 +985,21 @@ describe("the Snowflake entry", () => {
     ).toBeUndefined();
     // The dialog reads a padded Snowflake user as filled; connect() trims it and refuses it.
     expect(connectionFieldRefusal(snowflake, connection({ user: "  " }))).toBeUndefined();
-    // A secret without `required` still reaches its format rule with a whitespace value.
-    const spark = getDBConfig("spark");
+    // A secret without `required` still reaches its format rule with a whitespace value: a planted form whose one rule
+    // is the password's format.
+    const sentence = `Token takes no space at either end (${crypto.randomUUID()}).`;
+    const postgres = getDBConfig("postgres");
+    const planted = { ...postgres, fieldRules: { password: { format: { pattern: /^\S(?:.*\S)?$/, sentence } } } };
     expect(
-      connectionFieldRefusal(spark, {
-        id: "spark",
-        name: "Apache Spark",
-        type: "spark",
-        host: "spark.example.internal",
+      connectionFieldRefusal(planted, {
+        id: "pg",
+        name: "PostgreSQL",
+        type: "postgres",
+        host: "localhost",
         password: " ",
         createdAt: new Date(0),
       } as DatabaseConnection),
-    ).toBe(SPARK_FIELD_RULES.password?.format?.sentence);
+    ).toBe(sentence);
   });
 
   test("declares exactly Snowflake's key and token as required secrets, each sentence naming its field's label, and a default for every controlling select", () => {
@@ -1097,126 +1096,6 @@ describe("the Snowflake entry", () => {
         expect(connectionFieldShown(config, field, {})).toBe(true);
       }
     }
-  });
-});
-
-describe("the Apache Spark entry", () => {
-  const spark = getDBConfig("spark");
-  const connection = (fields: Record<string, unknown>): DatabaseConnection =>
-    ({
-      id: "spark",
-      name: "Apache Spark",
-      type: "spark",
-      host: "spark.example.internal",
-      port: 15002,
-      createdAt: new Date(0),
-      ...fields,
-    }) as DatabaseConnection;
-
-  test("declares its icon, hue, label, port, fields, labels, placeholders and hints, and offers both panels", () => {
-    expect(spark).toMatchObject({
-      icon: SparkIcon,
-      color: "text-hue-taupe",
-      label: "Apache Spark",
-      defaultPort: "15002",
-      showConnectionStringToggle: false,
-    });
-    // No `showSslPanel` key, and a null tunnel row: the SSH tunnel and the SSL / TLS panel are both offered.
-    expect(offersSshTunnel(CATALOG, "spark")).toBe(true);
-    expect(spark.showSslPanel).toBeUndefined();
-    // No User box: every request uses one fixed Spark Connect user id, and Token is the credential.
-    expect(spark.connectionFields).toEqual(["host", "port", "password", "database", "schema"]);
-    expect(connectionFieldLabel(spark, "host", "Host & Instance")).toBe("Host");
-    expect(connectionFieldLabel(spark, "port", "fallback")).toBe("Port");
-    expect(connectionFieldLabel(spark, "password", "Password")).toBe("Token");
-    expect(connectionFieldLabel(spark, "database", "Database Name")).toBe("Catalog");
-    expect(connectionFieldLabel(spark, "schema", "Schema")).toBe("Namespace");
-    expect(connectionFieldPlaceholder(spark, "database", "")).toBe("server default (spark_catalog)");
-    expect(connectionFieldPlaceholder(spark, "schema", "")).toBe("catalog default");
-    expect(spark.fieldHints).toBe(SPARK_FIELD_HINTS);
-    expect(connectionFieldHint(spark, "password")).toBe(
-      "The server's spark.connect.authenticate.token (Spark 4.0 and later), sent on every call. Leave it empty for a server without a token. Studio sends a token only over TLS or an SSH tunnel, unless the host is this machine.",
-    );
-    expect(spark.fieldRules).toBe(SPARK_FIELD_RULES);
-  });
-
-  test("its rules refuse an empty Host, a token with a line break, a dotted Catalog and a malformed Namespace, and pass the rest", () => {
-    expect(connectionFieldRefusal(spark, connection({}))).toBeUndefined();
-    expect(connectionFieldRefusal(spark, connection({ host: "" }))).toBe(SPARK_FIELD_RULES.host?.required);
-    expect(connectionFieldRefusal(spark, connection({ password: "abc\ndef" }))).toBe(
-      SPARK_FIELD_RULES.password?.format?.sentence,
-    );
-    expect(connectionFieldRefusal(spark, connection({ password: "s3cr3t-token" }))).toBeUndefined();
-    expect(connectionFieldRefusal(spark, connection({ password: " abc" }))).toBe(
-      "Token takes printable ASCII with no space at either end: a gRPC header cannot carry other characters, and Spark compares the token exactly. Nothing was sent.",
-    );
-    expect(connectionFieldRefusal(spark, connection({ database: "spark_catalog" }))).toBeUndefined();
-    for (const catalog of ["a.b", "x".repeat(256), "tab\there"]) {
-      expect(connectionFieldRefusal(spark, connection({ database: catalog }))).toBe(
-        SPARK_FIELD_RULES.database?.format?.sentence,
-      );
-    }
-    for (const namespace of ["default", "a.b", "`x.y`", "`a``b`.c", "a.b.c.d.e.f.g.h"]) {
-      expect(connectionFieldRefusal(spark, connection({ schema: namespace }))).toBeUndefined();
-    }
-    for (const namespace of ["1a", "a.", ".a", "a..b", "``", "a.b.c.d.e.f.g.h.i", "a b"]) {
-      expect(connectionFieldRefusal(spark, connection({ schema: namespace }))).toBe(
-        SPARK_FIELD_RULES.schema?.format?.sentence,
-      );
-    }
-  });
-
-  test("SPARK_FIELD_RULES take what the provider takes, in its sentences: Token its pattern, Namespace its pattern or only white space", () => {
-    expect(Object.keys(SPARK_FIELD_RULES)).toStrictEqual(["host", "password", "database", "schema"]);
-    expect(SPARK_FIELD_RULES.host).toStrictEqual({ required: SPARK_FIELD_SENTENCES.hostEmpty });
-    // The provider reads a Namespace of only white space as none, so the rule takes it before the provider's pattern.
-    const copies = [
-      ["password", SPARK_TOKEN_PATTERN.source, SPARK_TOKEN_PATTERN.flags, SPARK_FIELD_SENTENCES.tokenCharacters],
-      [
-        "schema",
-        `^\\s*$|${SPARK_NAMESPACE_PATTERN.source}`,
-        SPARK_NAMESPACE_PATTERN.flags,
-        SPARK_FIELD_SENTENCES.namespaceFormat,
-      ],
-    ] as const;
-    for (const [field, source, flags, sentence] of copies) {
-      // Only a format: a blank Token, Catalog or Namespace is none on the provider's side, so no rule may require it.
-      expect(Object.keys(SPARK_FIELD_RULES[field] ?? {})).toStrictEqual(["format"]);
-      const rule = SPARK_FIELD_RULES[field]?.format;
-      expect({ field, source: rule?.pattern.source, flags: rule?.pattern.flags, sentence: rule?.sentence }).toEqual({
-        field,
-        source,
-        flags,
-        sentence,
-      });
-    }
-    expect(Object.keys(SPARK_FIELD_RULES.database ?? {})).toStrictEqual(["format"]);
-    expect(SPARK_FIELD_RULES.database?.format?.sentence).toBe(SPARK_FIELD_SENTENCES.catalogFormat);
-  });
-
-  test("Spark's Catalog rule takes exactly the texts the provider takes once trimmed", () => {
-    const providerSentence = (database: string): string | undefined => {
-      try {
-        buildSparkConnectionOptions(connection({ database }), { queryTimeout: 30_000 });
-        return undefined;
-      } catch (error) {
-        return (error as Error).message;
-      }
-    };
-    // Every text of up to three characters over an alphabet of the characters the two readings could disagree on,
-    // plus the lengths at the limit with padding at either end.
-    const alphabet = ["a", "_", ".", " ", "\t", "\n", "\u00a0", "\u0001", "\u200b", "\u00e9", "`"];
-    const texts: string[] = [""];
-    for (let length = 1; length <= 3; length++) {
-      for (const text of texts.filter((t) => t.length === length - 1)) {
-        for (const character of alphabet) texts.push(text + character);
-      }
-    }
-    texts.push("x".repeat(255), "x".repeat(256), ` ${"x".repeat(255)} `, `\t${"x".repeat(255)}\n`, "a\t", "\ta");
-    const disagreements = texts.filter(
-      (database) => connectionFieldRefusal(spark, connection({ database })) !== providerSentence(database),
-    );
-    expect(disagreements).toEqual([]);
   });
 });
 

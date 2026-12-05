@@ -88,7 +88,7 @@ const PLANTED: Record<string, string> = {
     "  holder[LANES_KEY] ??= new Map();",
     "  return holder[LANES_KEY];",
     "}",
-    "// From src/lib/db/providers/sql/spark/heartbeat.ts, the SparkHeartbeat constructor.",
+    "// From packages/provider-spark/src/heartbeat.ts, the SparkHeartbeat constructor.",
     "export class Heartbeat {",
     "  constructor(",
     '    private readonly timers: Pick<typeof globalThis, "setInterval" | "clearInterval"> = globalThis,',

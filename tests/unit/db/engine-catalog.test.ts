@@ -2167,7 +2167,7 @@ describe("the engine catalog, projected from the admitted declarations", () => {
         format !== null && format.pattern.source.includes("\\") ? [format.pattern.source] : [],
       ),
     );
-    expect(backslashed.length).toBeGreaterThan(0);
+    // No legacy paste format holds a backslash since Apache Spark's move took the last; the loop holds any that returns.
     for (const source of backslashed) expect(rendered).toContain(JSON.stringify(source));
     expect(rendered).toContain("defaults: Object.freeze({ port: 5432 }),");
   });
@@ -2308,7 +2308,8 @@ describe("the engine catalog, projected from the admitted declarations", () => {
       );
 
       const text = readFileSync(connection, "utf8");
-      writeFileSync(connection, text.replace("Nothing was sent.", "Nothing at all was sent."));
+      // A line no projection writes, so the check reads the module stale whichever engines it holds.
+      writeFileSync(connection, `${text}// stale\n`);
       const stale = run("--check", "--out", dir);
       expect(stale.exitCode).toBe(1);
       expect(stale.stderr.toString()).toBe(

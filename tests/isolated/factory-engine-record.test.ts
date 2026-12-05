@@ -4,7 +4,7 @@
  * mode, an ungranted refusal, a denied file-access posture, the trust material a build reads, the single-writer
  * registration and borrow, the agent credential's form and the agent user.
  *
- * Under tests/isolated because it replaces the postgres and spark provider modules with `mock.module()` before it
+ * Under tests/isolated because it replaces the postgres provider module with `mock.module()` before it
  * imports the factory, which holds only while this file is the first in its bun process to evaluate them: the
  * replacement records its construction and connects without a network, so a case reads whether a build or an open got
  * through; the single-writer case names a file in a scratch directory, which the recorded provider never opens. Each
@@ -48,10 +48,6 @@ const recordedBuild = (connection: DatabaseConnection) => new RecordedProvider(c
 mock.module("@/lib/db/providers/sql/postgres", () => ({
   PostgresProvider: RecordedProvider,
   POSTGRES_LEGACY_PROVIDER: recordedBuild,
-}));
-mock.module("@/lib/db/providers/sql/spark/index", () => ({
-  SparkProvider: RecordedProvider,
-  SPARK_LEGACY_PROVIDER: recordedBuild,
 }));
 
 const {
@@ -241,26 +237,22 @@ describe("the factory reads the installed record of a legacy engine", () => {
       expect((error as Error).message).toContain("and this engine takes none");
     });
 
-    // Studio's row refuses spark's user, so the agent user is refused; a record that refuses no field takes it.
-    const spark = (): DatabaseConnection =>
-      ({
-        id: `spark-${randomUUID()}`,
-        name: "spark",
-        type: "spark",
-        host: "spark.internal",
-        port: 10000,
-        createdAt: new Date(0),
-        agentUser: "agent",
-        agentPassword: randomUUID(),
-      }) as DatabaseConnection;
+    // A record that refuses the user field refuses the agent user the overlay writes into it, with the record's own
+    // sentence, before any connect; Studio's postgres record refuses no field and takes it.
+    const withAgentUser = (): DatabaseConnection => postgres({ agentUser: "agent", agentPassword: randomUUID() });
+    const sentence = "This engine takes no user name.";
     await crafted(async () => {
-      const error = await rejection(acquireExecutionProfileProvider(spark(), "agent-operations"));
-      expect(error).toBeInstanceOf(StudioProfileRefusal);
-      expect((error as Error).message).toContain("and this engine takes no user name");
+      installCrafted("postgres", { connection: { refused: Object.freeze({ user: sentence }) } });
+      const built = RecordedProvider.built.length;
+      const error = await rejection(acquireExecutionProfileProvider(withAgentUser(), "agent-operations"));
+      expect(error).toBeInstanceOf(DatabaseConfigError);
+      expect((error as Error).message).toBe(sentence);
+      expect(RecordedProvider.built.length).toBe(built);
     });
     await crafted(async () => {
-      installCrafted("spark", { connection: { refused: Object.freeze({}) } });
-      expect(await acquireExecutionProfileProvider(spark(), "agent-operations")).toBeInstanceOf(RecordedProvider);
+      expect(await acquireExecutionProfileProvider(withAgentUser(), "agent-operations")).toBeInstanceOf(
+        RecordedProvider,
+      );
     });
   });
 });

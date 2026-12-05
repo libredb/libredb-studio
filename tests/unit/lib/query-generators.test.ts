@@ -516,9 +516,10 @@ describe('identifierQuoting "backtick-always"', () => {
   });
 });
 
-// `containerNameSpelling: "engine"` (Apache Spark): the schema-level segment is the engine's own spelling of a possibly
-// multi-part name, already quoted where it needs quoting, so it is quoted part by part; the last segment is always the
-// object's own name.
+// `containerNameSpelling: "engine"` (Apache Spark's package states it): the schema-level segment is the engine's own
+// spelling of a possibly multi-part name, already quoted where it needs quoting, so it is quoted part by part; the last
+// segment is always the object's own name. The engine is a legacy one that quotes names in backticks, and the
+// capabilities are crafted.
 describe('containerNameSpelling "engine"', () => {
   const LEVELS = [
     { id: "catalog", label: "Catalog", labelPlural: "Catalogs" },
@@ -532,27 +533,27 @@ describe('containerNameSpelling "engine"', () => {
   });
 
   test("a multi-part spelling is quoted part by part, and a one-part spelling as itself", () => {
-    expect(quoteObjectPath(["lake", "a.b", "t"], generatorEngine("spark"), spelled)).toBe("`lake`.`a`.`b`.`t`");
-    expect(quoteObjectPath(["lake", "c1", "t"], generatorEngine("spark"), spelled)).toBe("`lake`.`c1`.`t`");
+    expect(quoteObjectPath(["lake", "a.b", "t"], generatorEngine("mysql"), spelled)).toBe("`lake`.`a`.`b`.`t`");
+    expect(quoteObjectPath(["lake", "c1", "t"], generatorEngine("mysql"), spelled)).toBe("`lake`.`c1`.`t`");
   });
 
   test("a quoted part keeps its dots, and a doubled backtick stays one character of the name", () => {
-    expect(quoteObjectPath(["lake", "`x.y`", "t"], generatorEngine("spark"), spelled)).toBe("`lake`.`x.y`.`t`");
-    expect(quoteObjectPath(["lake", "a.`b``c`", "t"], generatorEngine("spark"), spelled)).toBe("`lake`.`a`.`b``c`.`t`");
+    expect(quoteObjectPath(["lake", "`x.y`", "t"], generatorEngine("mysql"), spelled)).toBe("`lake`.`x.y`.`t`");
+    expect(quoteObjectPath(["lake", "a.`b``c`", "t"], generatorEngine("mysql"), spelled)).toBe("`lake`.`a`.`b``c`.`t`");
   });
 
   test.each(["a b", "a.", ".a", "`a", "`a``", "a..b", "``", "1a", "a.`b`c"])(
     "%j does not read completely as a spelling, so it is quoted as one name",
     (segment) => {
-      expect(quoteObjectPath(["lake", segment, "t"], generatorEngine("spark"), spelled)).toBe(
-        `\`lake\`.${quoteIdentifier(segment, generatorEngine("spark"), spelled)}.\`t\``,
+      expect(quoteObjectPath(["lake", segment, "t"], generatorEngine("mysql"), spelled)).toBe(
+        `\`lake\`.${quoteIdentifier(segment, generatorEngine("mysql"), spelled)}.\`t\``,
       );
     },
   );
 
   test("the last segment is always the object's own name, even where the schema level is last", () => {
-    expect(quoteObjectPath(["lake", "a.b"], generatorEngine("spark"), spelled)).toBe("`lake`.`a.b`");
-    expect(quoteObjectPath(["lake", "a", "x.y"], generatorEngine("spark"), spelled)).toBe("`lake`.`a`.`x.y`");
+    expect(quoteObjectPath(["lake", "a.b"], generatorEngine("mysql"), spelled)).toBe("`lake`.`a.b`");
+    expect(quoteObjectPath(["lake", "a", "x.y"], generatorEngine("mysql"), spelled)).toBe("`lake`.`a`.`x.y`");
   });
 
   test("a one-level engine spells its first segment", () => {
@@ -561,7 +562,7 @@ describe('containerNameSpelling "engine"', () => {
       containerNameSpelling: "engine",
       containerLevels: [{ id: "schema", label: "Namespace", labelPlural: "Namespaces" }],
     });
-    expect(quoteObjectPath(["a.b", "t"], generatorEngine("spark"), oneLevel)).toBe("`a`.`b`.`t`");
+    expect(quoteObjectPath(["a.b", "t"], generatorEngine("mysql"), oneLevel)).toBe("`a`.`b`.`t`");
   });
 
   test("with no schema level, or with the capability absent, every segment is a raw name, as before", () => {
@@ -570,9 +571,9 @@ describe('containerNameSpelling "engine"', () => {
       containerNameSpelling: "engine",
       containerLevels: [{ id: "catalog", label: "Catalog", labelPlural: "Catalogs" }],
     });
-    expect(quoteObjectPath(["a.b", "t"], generatorEngine("spark"), noSchema)).toBe("`a.b`.`t`");
+    expect(quoteObjectPath(["a.b", "t"], generatorEngine("mysql"), noSchema)).toBe("`a.b`.`t`");
     const absent = makeCaps({ identifierQuoting: "backtick-always", containerLevels: LEVELS });
-    expect(quoteObjectPath(["lake", "a.b", "t"], generatorEngine("spark"), absent)).toBe("`lake`.`a.b`.`t`");
+    expect(quoteObjectPath(["lake", "a.b", "t"], generatorEngine("mysql"), absent)).toBe("`lake`.`a.b`.`t`");
   });
 
   test("a double-quoting engine reads its own quote character", () => {
@@ -581,16 +582,16 @@ describe('containerNameSpelling "engine"', () => {
       containerNameSpelling: "engine",
       containerLevels: LEVELS,
     });
-    expect(quoteObjectPath(["lake", 'a."b.c"', "t"], generatorEngine("spark"), double)).toBe('"lake"."a"."b.c"."t"');
+    expect(quoteObjectPath(["lake", 'a."b.c"', "t"], generatorEngine("mysql"), double)).toBe('"lake"."a"."b.c"."t"');
   });
 
   test("a declaration without identifierQuoting is refused: the spelling has no quote character to read", () => {
     const noQuote = makeCaps({ containerNameSpelling: "engine", containerLevels: LEVELS });
-    expect(() => quoteObjectPath(["lake", "a.b", "t"], generatorEngine("spark"), noQuote)).toThrow(RangeError);
+    expect(() => quoteObjectPath(["lake", "a.b", "t"], generatorEngine("mysql"), noQuote)).toThrow(RangeError);
   });
 
   test("the generated Count names the spelled parts", () => {
-    expect(generators.generateCountQuery(["lake", "a.b", "t"], generatorEngine("spark"), spelled)).toBe(
+    expect(generators.generateCountQuery(["lake", "a.b", "t"], generatorEngine("mysql"), spelled)).toBe(
       "SELECT COUNT(*) AS row_count\nFROM `lake`.`a`.`b`.`t`;",
     );
   });
@@ -603,21 +604,21 @@ describe('containerNameSpelling "engine"', () => {
   });
 
   test("options.always reaches every spelled part", () => {
-    expect(quoteObjectPath(["lake", "a.b", "t"], generatorEngine("spark"), conditional, { always: true })).toBe(
+    expect(quoteObjectPath(["lake", "a.b", "t"], generatorEngine("mysql"), conditional, { always: true })).toBe(
       "`lake`.`a`.`b`.`t`",
     );
-    expect(quoteObjectPath(["lake", "a.b", "t"], generatorEngine("spark"), conditional)).toBe("lake.a.b.t");
+    expect(quoteObjectPath(["lake", "a.b", "t"], generatorEngine("mysql"), conditional)).toBe("lake.a.b.t");
   });
 
   test("a quoted part followed by a bare one is two names, the quoted one keeping its dot", () => {
-    expect(quoteObjectPath(["lake", "`x.y`.c", "t"], generatorEngine("spark"), conditional, { always: true })).toBe(
+    expect(quoteObjectPath(["lake", "`x.y`.c", "t"], generatorEngine("mysql"), conditional, { always: true })).toBe(
       "`lake`.`x.y`.`c`.`t`",
     );
-    expect(quoteObjectPath(["lake", "`x.y`.c", "t"], generatorEngine("spark"), conditional)).toBe("lake.`x.y`.c.t");
+    expect(quoteObjectPath(["lake", "`x.y`.c", "t"], generatorEngine("mysql"), conditional)).toBe("lake.`x.y`.c.t");
   });
 
   test("completion writes an address as quoteObjectPath does and reads the names each segment holds", () => {
-    const spelling = generators.containerSpellingOf(generatorEngine("spark"), spelled)!;
+    const spelling = generators.containerSpellingOf(generatorEngine("mysql"), spelled)!;
     expect(spelling.quote).toBe("`");
     expect(spelling.quotePath(["lake", "a.b", "t"])).toBe("`lake`.`a`.`b`.`t`");
     expect(spelling.pathNames(["lake", "a.b", "t"])).toStrictEqual([["lake"], ["a", "b"], ["t"]]);
@@ -634,18 +635,18 @@ describe('containerNameSpelling "engine"', () => {
       containerNameSpelling: "engine",
       containerLevels: LEVELS,
     });
-    expect(generators.containerSpellingOf(generatorEngine("spark"), double)!.quote).toBe('"');
+    expect(generators.containerSpellingOf(generatorEngine("mysql"), double)!.quote).toBe('"');
   });
 
   test("an engine without the declaration gives completion no spelling, and one without a quote is refused", () => {
     expect(
       generators.containerSpellingOf(
-        generatorEngine("spark"),
+        generatorEngine("mysql"),
         makeCaps({ identifierQuoting: "backtick-always", containerLevels: LEVELS }),
       ),
     ).toBeUndefined();
     const noQuote = makeCaps({ containerNameSpelling: "engine", containerLevels: LEVELS });
-    expect(() => generators.containerSpellingOf(generatorEngine("spark"), noQuote)).toThrow(RangeError);
+    expect(() => generators.containerSpellingOf(generatorEngine("mysql"), noQuote)).toThrow(RangeError);
   });
 });
 

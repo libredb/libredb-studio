@@ -28,5 +28,4 @@ export const BUNDLED_SQL_GENERATORS: Readonly<Record<BundledEngineId, SqlGenerat
   }),
   postgres: null,
   snowflake: null,
-  spark: null,
 });

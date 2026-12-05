@@ -13,7 +13,6 @@ import { OPENSEARCH_ENGINE_FACETS } from "@/lib/db/providers/sql/search/opensear
 import { ORACLE_ENGINE_FACETS } from "@/lib/db/providers/sql/oracle-engine-facets";
 import { POSTGRES_ENGINE_FACETS } from "@/lib/db/providers/sql/postgres-engine-facets";
 import { SNOWFLAKE_ENGINE_FACETS } from "@/lib/db/providers/sql/snowflake/engine-facets";
-import { SPARK_ENGINE_FACETS } from "@/lib/db/providers/sql/spark/engine-facets";
 
 /** Each legacy engine's facets row, imported from the module beside its provider, read by `ENGINE_FACETS`. */
 export const LEGACY_ENGINE_FACETS: Readonly<Record<BundledEngineId, EngineFacets>> = Object.freeze({
@@ -28,5 +27,4 @@ export const LEGACY_ENGINE_FACETS: Readonly<Record<BundledEngineId, EngineFacets
   oracle: ORACLE_ENGINE_FACETS,
   postgres: POSTGRES_ENGINE_FACETS,
   snowflake: SNOWFLAKE_ENGINE_FACETS,
-  spark: SPARK_ENGINE_FACETS,
 });

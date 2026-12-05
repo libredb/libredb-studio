@@ -84,7 +84,6 @@ export const READ_QUERY_FORMS: Readonly<Record<BundledEngineId, ReadQueryForms |
     pagesWithOffset: true,
   },
   snowflake: null,
-  spark: null,
   // MariaDB has no TABLE statement; MySQL's VALUES is VALUES ROW(...), MariaDB's a bare VALUES list.
   mysql: {
     statements: "a SELECT (a WITH is fine), VALUES, TABLE (MySQL, not MariaDB), or EXPLAIN without ANALYZE",

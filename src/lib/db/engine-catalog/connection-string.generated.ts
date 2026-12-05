@@ -50,10 +50,4 @@ export const BUNDLED_CONNECTION_STRINGS: Readonly<Record<BundledEngineId, Connec
     }),
     seedCheck: "seedCheck",
   }),
-  spark: Object.freeze({
-    scheme: null,
-    urlTls: null,
-    paste: Object.freeze({ reader: "pasteReader", catchAll: false, formats: Object.freeze(["sc://"] as const) }),
-    seedCheck: null,
-  }),
 });

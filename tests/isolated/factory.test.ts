@@ -643,17 +643,6 @@ describe("createDatabaseProvider", () => {
     await expect(createDatabaseProvider(conn)).rejects.toThrow(DatabaseConfigError);
   });
 
-  test('creates provider for type "spark", unconnected, with the factory passing no transport', async () => {
-    const { SparkProvider } = await import("@/lib/db/providers/sql/spark/index");
-    const provider = await createDatabaseProvider(
-      makeConnection("spark", { host: "127.0.0.1", port: 15002, user: undefined }),
-    );
-    expect(provider).toBeInstanceOf(SparkProvider);
-    expect(provider.isConnected()).toBe(false);
-    // The third constructor argument, the transport seam, defaults to an empty object when the factory omits it.
-    expect((provider as unknown as { deps: Record<string, unknown> }).deps).toStrictEqual({});
-  });
-
   test('creates provider for type "cassandra"', async () => {
     // `database` carries the KEYSPACE and `localDataCenter` is required by the
     // driver, so a connection missing it cannot be constructed at all.
@@ -3421,7 +3410,7 @@ describe("acquireExecutionProfileProvider", () => {
     // review record whose provider implements no read-only statement path, before connecting
     // it, and query() is never the fallback".
     const refused: unknown = await acquireExecutionProfileProvider(
-      makeConnection("spark", { id: "spark-handover" }),
+      makeConnection("snowflake", { id: "snowflake-handover" }),
       "agent-handover",
     ).catch((e: unknown) => e);
     expect(refused).toBeInstanceOf(ExecutionProfileError);
@@ -3870,25 +3859,6 @@ describe("acquireExecutionProfileProvider", () => {
         }
       });
     });
-
-    test.each(["spark"])(
-      "%s, which takes no user name, refuses an agent user by name rather than drop it, and connects nothing",
-      async (type) => {
-        const base = makeConnection(type, { id: `${type}-agent-pair`, user: undefined, database: undefined });
-        const connect = await connectStubbed(base);
-        try {
-          const error = await refusal({ ...base, agentUser: "agent", agentPassword: crypto.randomUUID() });
-          expect(error.reasonCode).toBe("AGENT_CREDENTIAL_UNRESOLVABLE");
-          expect(error.message).toBe(
-            `Connection "${type}-agent-pair" configures an agent user, and this engine takes no user name: clear the agent user`,
-          );
-          expect(connect).not.toHaveBeenCalled();
-          expect(getExecutionProfileCacheStats().size).toBe(0);
-        } finally {
-          connect.mockRestore();
-        }
-      },
-    );
 
     test("the token form takes the agent's token alone and refuses an agent user", async () => {
       await withCatalog(TOKEN_FORM, async () => {

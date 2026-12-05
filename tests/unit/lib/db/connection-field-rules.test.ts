@@ -86,9 +86,6 @@ describe("src/lib/db/connection-field-rules.ts", () => {
     };
     expect(connectionFieldRefusal(planted, withFields("postgres", { apiPath: null }))).toBeUndefined();
     // A required field holding null is blank, so its required sentence answers, as the provider's does.
-    expect(connectionFieldRefusal(CONNECTION_FORM.spark, withFields("spark", { host: null }))).toBe(
-      CONNECTION_FORM.spark.fieldRules?.host?.required,
-    );
     expect(connectionFieldRefusal(CONNECTION_FORM.databend, withFields("databend", { user: null }))).toBe(
       CONNECTION_FORM.databend.fieldRules?.user?.required,
     );

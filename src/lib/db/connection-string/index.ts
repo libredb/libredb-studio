@@ -8,7 +8,6 @@ import { MYSQL_PASTE_READER, MYSQL_URL_TLS } from "@/lib/db/providers/sql/mysql-
 import { ORACLE_PASTE_READER } from "@/lib/db/providers/sql/oracle-connection-string";
 import { POSTGRES_PASTE_READER, POSTGRES_URL_TLS } from "@/lib/db/providers/sql/postgres-connection-string";
 import { SNOWFLAKE_PASTE_READER, SNOWFLAKE_SEED_CHECK } from "@/lib/db/providers/sql/snowflake/connection-string";
-import { SPARK_PASTE_READER } from "@/lib/db/providers/sql/spark/connection-string";
 import { typeIdRow } from "@/lib/db/type-id";
 import type { DatabaseType } from "@/lib/types";
 import { NO_CONNECTION_CONNECTION_STRING } from "./no-connection";
@@ -59,7 +58,6 @@ export const CONNECTION_STRING_FUNCTIONS: ConnectionStringFunctions = Object.fre
     oracle: Object.freeze({ pasteReader: ORACLE_PASTE_READER }),
     postgres: Object.freeze({ pasteReader: POSTGRES_PASTE_READER }),
     snowflake: Object.freeze({ pasteReader: SNOWFLAKE_PASTE_READER }),
-    spark: Object.freeze({ pasteReader: SPARK_PASTE_READER }),
   }),
   seedChecks: Object.freeze({
     snowflake: Object.freeze({ seedCheck: SNOWFLAKE_SEED_CHECK }),
@@ -157,7 +155,6 @@ export const CONNECTION_STRING: Readonly<Record<BundledEngineId, ConnectionStrin
  */
 export const CONNECTION_STRING_PASTE_ORDER: readonly BundledEngineId[] = Object.freeze([
   "databend",
-  "spark",
   "snowflake",
   "postgres",
   "mysql",
@@ -324,10 +321,6 @@ export function connectionStringFor(type: string | undefined): ConnectionStringS
  * prefix to make one would invent a `trino://` form no Trino tool emits. So the id is
  * absent, its capabilities say `supportsConnectionString: false`, and its form offers no
  * paste toggle. Pinned by tests/unit/lib/connection-string-parser.test.ts.
- *
- * Apache Spark is absent on purpose too, though its `sc://` address is pasted and decomposed (`parseSparkConnectUri`):
- * the login signature prints every scheme here with the tail `user@db.internal:<port>/app`, and Spark's grammar
- * refuses both a user part and a path, so the hero would show an address the product refuses.
  *
  * Aliases the parser also accepts (`postgresql://`,
  * `sqlserver://` and `couchbases://`) are not listed: this map

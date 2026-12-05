@@ -256,7 +256,7 @@ describe("POST /api/agent/classify", () => {
   });
 
   test("a connection with no statement language is classified in SQL's terms", async () => {
-    mockResolveConnection.mockResolvedValueOnce({ id: "seed:lake", name: "Lake", type: "spark" });
+    mockResolveConnection.mockResolvedValueOnce({ id: "seed:lake", name: "Lake", type: "snowflake" });
 
     const res = await POST(
       classifyRequest({ objective: "what is connected", connectionId: "seed:lake", mode: "agent" }),
@@ -265,7 +265,7 @@ describe("POST /api/agent/classify", () => {
     expect(res.status).toBe(200);
     expect(mockClassify).toHaveBeenCalledWith("what is connected", {
       statementLanguage: undefined,
-      workflows: openWorkflows("agent", legacyAgentEngine("spark")),
+      workflows: openWorkflows("agent", legacyAgentEngine("snowflake")),
     });
   });
 
@@ -307,7 +307,7 @@ describe("POST /api/agent/classify", () => {
   });
 
   test("an agent-mode run on an engine with no statement language is offered only the operations workflow", async () => {
-    mockResolveConnection.mockResolvedValueOnce({ id: "seed:lake", name: "Lake", type: "spark" });
+    mockResolveConnection.mockResolvedValueOnce({ id: "seed:lake", name: "Lake", type: "snowflake" });
 
     const res = await POST(classifyRequest({ objective: "what is running", connectionId: "seed:lake", mode: "agent" }));
 

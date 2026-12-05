@@ -200,9 +200,9 @@ export type DatabaseType =
   // is one endpoint URL, which carries its own host and port. Read-only is structural rather than a mode: the client
   // seam names eight read services and none of them writes, so there is no Write, Call or HistoryUpdate to send.
   | "opcua"
-  // Apache Spark (#1736): Spark SQL over Spark Connect (gRPC with Arrow results) for self-hosted Spark 4.1 and later
-  // (`src/lib/db/providers/sql/spark/`). One Spark session per request, released at its end, plus a provider-owned
-  // session for the tree and the panels that never runs user text. The connection's Password is the server's
+  // Apache Spark (#1736): Spark SQL over Spark Connect (gRPC with Arrow results) for self-hosted Spark 4.1 and later,
+  // served from its provider package (`packages/provider-spark/`). One Spark session per request, released at its end,
+  // plus a provider-owned session for the tree and the panels that never runs user text. The connection's Password is the server's
   // spark.connect.authenticate.token, Database the catalog and Schema the namespace.
   | "spark"
   // MTConnect (#1722). One agent read only over HTTP: the probe document's device model, its current and sample

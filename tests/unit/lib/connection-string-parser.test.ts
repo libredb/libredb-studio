@@ -10,7 +10,6 @@ import {
   SNOWFLAKE_PASTE_SENTENCES,
 } from "@/lib/connection-string-parser";
 import { getDBConfig } from "@/lib/db-ui-config";
-import { SPARK_PASTE_SENTENCES } from "@/lib/db/providers/sql/spark/sc-uri";
 import type { SSLMode } from "@/lib/types";
 
 // ─── parseConnectionString ──────────────────────────────────────────────────
@@ -1211,29 +1210,6 @@ describe("parseConnectionString: Snowflake URLs, decomposed into fields and neve
   });
 });
 
-describe("parseConnectionString: sc:// addresses (Apache Spark)", () => {
-  test("hands an sc:// address to the Spark reader, which decomposes it into fields", () => {
-    expect(parseConnectionString("sc://spark.example.internal:15003/;use_ssl=true;token=abc")).toEqual({
-      type: "spark",
-      host: "spark.example.internal",
-      port: "15003",
-      password: "abc",
-      sslMode: "verify-system",
-    });
-  });
-
-  test("hands the JDBC form to the Spark reader, which refuses it and fills nothing", () => {
-    expect(parseConnectionString("jdbc:sc://h:15002")).toEqual({
-      type: "spark",
-      refusal: SPARK_PASTE_SENTENCES.jdbcPrefix,
-    });
-  });
-
-  test("ENGINE_URI_SCHEMES names no spark scheme: the login signature would show an address Spark refuses", () => {
-    expect(ENGINE_URI_SCHEMES.spark).toBeUndefined();
-  });
-});
-
 // ─── case-insensitive schemes (#1916) ───────────────────────────────────────
 
 describe("parseConnectionString: case-insensitive schemes (#1916)", () => {
@@ -1327,26 +1303,6 @@ describe("parseConnectionString: case-insensitive schemes (#1916)", () => {
     });
     expect(detectConnectionStringType(uri)).toBe("snowflake");
   });
-
-  test("SC:// reaches the Spark reader with the token's case preserved", () => {
-    expect(parseConnectionString("SC://spark.example.internal:15003/;use_ssl=true;token=AbC")).toEqual({
-      type: "spark",
-      host: "spark.example.internal",
-      port: "15003",
-      password: "AbC",
-      sslMode: "verify-system",
-    });
-  });
-
-  test.each(["JDBC:sc://h:15002", "jdbc:SC://h:15002", "JdBc:Sc://h:15002"])(
-    "%s reaches the Spark JDBC refusal without filling fields",
-    (uri) => {
-      expect(parseConnectionString(uri)).toEqual({
-        type: "spark",
-        refusal: SPARK_PASTE_SENTENCES.jdbcPrefix,
-      });
-    },
-  );
 
   test.each(['export BENDSQL_DSN="DATABEND://User:PaSS@Host/MyDB"', "BENDSQL_DSN=DATABEND://User:PaSS@Host/MyDB"])(
     "keeps the shell-export refusal for %s",

@@ -9,8 +9,7 @@
  *
  * So each scoped provider with a level above the deepest is driven here through its provider class's own
  * `listContainers`, connected on one session through the seam its own tests use: Snowflake over the scripted node
- * transport, which answers its connect, SHOW DATABASES and SHOW SCHEMAS, and Apache Spark over the recorded transport,
- * which answers from the captures of a session in spark_catalog.studio. A provider class that stops passing the mark
+ * transport, which answers its connect, SHOW DATABASES and SHOW SCHEMAS. A provider class that stops passing the mark
  * through to either level the walk reads fails here by name. A provider whose census states one container level
  * (`groundingWalkScope` in tests/helpers/engine-census/index.ts) lists no parent, so `scopeReadsUnder` is never asked;
  * its depth is held instead. The census builds every shipped provider unconnected, as the capability censuses do, and
@@ -25,18 +24,15 @@ import { scopeReadsUnder, sessionDefaultContainer } from "@/lib/db/container-wal
 import { createDatabaseProvider } from "@/lib/db/factory";
 import { containerDepth } from "@/lib/db/object-kinds";
 import { SnowflakeProvider } from "@/lib/db/providers/sql/snowflake/index";
-import { SparkProvider } from "@/lib/db/providers/sql/spark/index";
 import type { Container, DatabaseProvider, ProviderCapabilities } from "@/lib/db/types";
 import type { DatabaseConnection, DatabaseType } from "@/lib/types";
 import { ALLOWS_PRIVATE_HOSTS } from "../../../helpers/egress-decisions";
-import type { SparkCaptureName } from "../../../live/spark-evidence-plan";
 import { censusConnection } from "../../../helpers/census-connection";
 import { censusOf } from "../../../helpers/engine-census";
 import { legacyEngineIds } from "../../../helpers/shipped-engines";
 import { resultAnswer } from "../../../helpers/snowflake-answers";
 import { fakeClock, scriptedTransports, testDeps } from "../../../helpers/snowflake-node-transport";
 import { roleAnswer, SUBMIT } from "../../../helpers/snowflake-statements";
-import { recordedSparkTransport } from "../../../helpers/spark-fixtures";
 
 /** A provider's `listContainers` on one session: the top level, or the level below `parent`. */
 type Listing = (parent?: readonly string[]) => Promise<readonly Container[]>;
@@ -62,23 +58,6 @@ const listingOf =
 /** A Snowflake answer of one `name` column, as SHOW DATABASES and SHOW SCHEMAS answer. */
 const names = (...rows: string[]) =>
   resultAnswer({ columns: [{ name: "name", type: "text" }], rows: rows.map((name) => [name]) });
-
-/**
- * A Spark connect with a Catalog and a Namespace, as the integration replay records it: the version read and the
- * probe's release, the metadata session's setup with SET CATALOG and USE NAMESPACE, and SHOW CURRENT NAMESPACE answering
- * spark_catalog.studio; then SHOW CATALOGS, the configured catalog keys and SHOW NAMESPACES of spark_catalog.
- */
-const SPARK_STUDIO_SESSION: readonly SparkCaptureName[] = [
-  "connect-version",
-  "release-session",
-  "connect-session-setup",
-  "set-catalog",
-  "use-namespace",
-  "connect-current-namespace-studio",
-  "show-catalogs",
-  "config-catalog-keys",
-  "show-namespaces",
-];
 
 /** Every shipped provider whose census states a level above the deepest, with the proof of its parent's mark. */
 const HELD: Readonly<Partial<Record<DatabaseType, ParentProof>>> = {
@@ -119,35 +98,6 @@ const HELD: Readonly<Partial<Record<DatabaseType, ParentProof>>> = {
       await provider.connect();
       transports.answer(SUBMIT, names("ANALYTICS", "OTHER", "SALES"), names("INFORMATION_SCHEMA", "PUBLIC", "RAW"));
       return { listing: listingOf(provider), done: () => provider.disconnect() };
-    },
-  },
-  // A session in spark_catalog.studio, beside the configured catalog Spark has not loaded.
-  spark: {
-    sessionDefault: ["spark_catalog", "studio"],
-    connected: async () => {
-      const transport = recordedSparkTransport("4.2.0", SPARK_STUDIO_SESSION);
-      const provider = new SparkProvider(
-        {
-          id: "spark",
-          name: "spark",
-          type: "spark",
-          host: "127.0.0.1",
-          port: 15002,
-          database: "spark_catalog",
-          schema: "studio",
-        } as DatabaseConnection,
-        {},
-        { transport },
-      );
-      await provider.connect();
-      return {
-        listing: listingOf(provider),
-        done: async () => {
-          await provider.disconnect();
-          // A request no capture answered: the replay invents no answer.
-          expect(transport.missed).toStrictEqual([]);
-        },
-      };
     },
   },
 };

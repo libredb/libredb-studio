@@ -2025,7 +2025,7 @@ describe("a dialect's declared non-numeric LIMIT and OFFSET values are bounds (S
   });
 
   test("every other dialect reads these forms exactly as before: a LIMIT is appended", () => {
-    for (const type of ["postgres", "mysql", "duckdb", "databend", "spark"] as const) {
+    for (const type of ["postgres", "mysql", "duckdb", "databend"] as const) {
       for (const tail of ["LIMIT NULL", "LIMIT ''", "LIMIT 2 OFFSET NULL", "OFFSET NULL", "OFFSET $$$$"]) {
         const result = applyQueryLimit(`${read} ${tail}`, 501, 0, {}, type);
         expect(result.sql).toBe(`${read} ${tail} LIMIT 501`);
@@ -2084,7 +2084,7 @@ describe("PostgreSQL's LIMIT ALL is the statement's own unlimited bound (#1926)"
   });
 
   test("every other dialect keeps reading LIMIT ALL as before: a LIMIT is appended", () => {
-    for (const type of ["mysql", "duckdb", "databend", "spark", "snowflake"] as const) {
+    for (const type of ["mysql", "duckdb", "databend", "snowflake"] as const) {
       const result = applyQueryLimit(`${read} LIMIT ALL`, 501, 0, {}, type);
       expect(result.sql).toBe(`${read} LIMIT ALL LIMIT 501`);
       expect(analyzeQuery(`${read} LIMIT ALL`, type).hasLimit).toBe(false);
@@ -2569,7 +2569,6 @@ describe("the trailing-clause strip stays linear in the statement's length", () 
     ["mysql", "FOR"],
     ["mysql", "LOCK"],
     ["databend", "FORMAT"],
-    ["spark", "OFFSET"],
   ] as const)(
     "%s: a long whitespace run before the word %s is read once",
     (type, word) => {

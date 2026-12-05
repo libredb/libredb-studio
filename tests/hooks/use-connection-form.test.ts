@@ -71,7 +71,6 @@ const DEFAULT_PORTS: Record<string, string> = {
 // list that omitted `user` while the provider authenticated with it. The real table is the
 // authority; tests/unit/lib/db-ui-config.test.ts derives it from the provider sources.
 const MOCK_CONNECTION_FIELDS: Record<string, string[]> = {
-  spark: ["host", "port", "password", "database", "schema"],
   libredb: ["database"],
   duckdb: ["database"],
   // The planted engine that takes a user and no database.
@@ -2109,8 +2108,6 @@ describe("useConnectionForm", () => {
     expect(result.current.testResult!.message).toContain("Could not parse");
     // The list of formats it names includes every scheme the parser reads, `db2://` among them (#786).
     expect(result.current.testResult!.message).toContain("db2://");
-    // Apache Spark's sc:// address is read by the parser's sc:// branch, so the sentence names it too.
-    expect(result.current.testResult!.message).toContain("sc://");
   });
 
   // ── environment defaults to 'other' ────────────────────────────────────────
@@ -3588,7 +3585,7 @@ describe("useConnectionForm", () => {
     expect(body.apiKeySecret).toBeUndefined();
   });
 
-  test("buildConnection includes the Spark schema", async () => {
+  test("buildConnection includes the Snowflake schema", async () => {
     const fetchMock = mockGlobalFetch({
       "/api/db/test-connection": { ok: true, json: { success: true, latency: 20 } },
     });
@@ -3597,7 +3594,7 @@ describe("useConnectionForm", () => {
     act(() => result.current.setType("postgres"));
 
     act(() => {
-      result.current.setType("spark");
+      result.current.setType("snowflake");
       result.current.setSchema("default");
     });
 
@@ -3612,15 +3609,15 @@ describe("useConnectionForm", () => {
     expect(body.schema).toBe("default");
   });
 
-  test.each(["default", ""])("saving an edited Spark connection writes schema %s", async (schema) => {
+  test.each(["default", ""])("saving an edited Snowflake connection writes schema %s", async (schema) => {
     mockGlobalFetch({
       "/api/db/test-connection": { ok: true, json: { success: true } },
     });
     const onConnect = mock<(connection: DatabaseConnection) => void>(() => {});
     const editConnection: DatabaseConnection = {
-      id: "spark-1",
-      name: "Spark",
-      type: "spark",
+      id: "snowflake-1",
+      name: "Snowflake",
+      type: "snowflake",
       host: "localhost",
       database: "memory",
       schema: "tiny",
@@ -3660,12 +3657,12 @@ describe("useConnectionForm", () => {
     expect(body.schema).toBeUndefined();
   });
 
-  test("populates the Spark schema in edit mode, and clears it when there is none", () => {
+  test("populates the Snowflake schema in edit mode, and clears it when there is none", () => {
     const withSchema: DatabaseConnection = {
       id: "m1",
       name: "Shop",
-      type: "spark",
-      host: "spark.internal",
+      type: "snowflake",
+      host: "myorg-acct",
       port: 10000,
       database: "memory",
       schema: "default",
@@ -3674,8 +3671,8 @@ describe("useConnectionForm", () => {
     const withoutSchema: DatabaseConnection = {
       id: "m2",
       name: "Other",
-      type: "spark",
-      host: "spark-2.internal",
+      type: "snowflake",
+      host: "myorg-acct2",
       port: 10000,
       database: "memory",
       createdAt: new Date(),
@@ -3699,7 +3696,7 @@ describe("useConnectionForm", () => {
     act(() => result.current.setType("postgres"));
 
     act(() => {
-      result.current.setType("spark");
+      result.current.setType("snowflake");
       result.current.setSchema("default");
     });
 

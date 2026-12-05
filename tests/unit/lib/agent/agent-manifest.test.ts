@@ -341,7 +341,7 @@ describe("workflowAvailability", () => {
     }
   });
 
-  test.each(["spark"] as const)(
+  test.each(["snowflake"] as const)(
     "%s opens operations and planning, and refuses a statement workflow in agent mode",
     (type) => {
       expect(workflowAvailability("agent", "operations", legacyAgentEngine(type)).open).toBe(true);
@@ -364,7 +364,7 @@ describe("workflowAvailability", () => {
   });
 
   test("operations on an engine with no language opens under the one operations variant", () => {
-    expect(workflowAvailability("agent", "operations", legacyAgentEngine("spark"))).toEqual({
+    expect(workflowAvailability("agent", "operations", legacyAgentEngine("snowflake"))).toEqual({
       open: true,
       statementLanguage: null,
       variant: requiredVariant("sql", "operations", BUNDLED_CLIENT_PACKS),
@@ -372,7 +372,7 @@ describe("workflowAvailability", () => {
   });
 
   test("a plan on an engine with no language opens under no variant", () => {
-    expect(workflowAvailability("planning", "investigation", legacyAgentEngine("spark"))).toEqual({
+    expect(workflowAvailability("planning", "investigation", legacyAgentEngine("snowflake"))).toEqual({
       open: true,
       statementLanguage: null,
       variant: null,
@@ -426,7 +426,7 @@ describe("workflowAvailability", () => {
     },
   );
 
-  test.each(["spark"] as const)("operations still opens in agent mode on %s, which offers a reading", (type) => {
+  test.each(["snowflake"] as const)("operations still opens in agent mode on %s, which offers a reading", (type) => {
     expect(workflowAvailability("agent", "operations", legacyAgentEngine(type))).toMatchObject({
       open: true,
       variant: { requires: ["agent-readings"] },
@@ -434,15 +434,15 @@ describe("workflowAvailability", () => {
   });
 
   test("the operations arm refuses an engine whose grants hold no agent reading", () => {
-    const spark = legacyAgentEngine("spark");
-    const unread = { id: spark.id, grants: { ...spark.grants, agentReadings: [] }, offers: spark.offers };
+    const snowflake = legacyAgentEngine("snowflake");
+    const unread = { id: snowflake.id, grants: { ...snowflake.grants, agentReadings: [] }, offers: snowflake.offers };
     expect(workflowAvailability("agent", "operations", unread)).toEqual({
       open: false,
       cause: "requirement-unmet",
       sentence: AGENT_READINGS_SENTENCE,
     });
     expect(workflowAvailability("planning", "operations", unread).open).toBe(true);
-    expect(workflowAvailability("agent", "operations", spark).open).toBe(true);
+    expect(workflowAvailability("agent", "operations", snowflake).open).toBe(true);
   });
 
   test("a workflow with no variant on an engine without a reading names only plan mode as the way forward", () => {
@@ -661,9 +661,9 @@ describe("workflowAvailability", () => {
 
   test("a run on an engine with no language persists only its engine", () => {
     for (const mode of ["agent", "planning"] as const) {
-      const open = workflowAvailability(mode, "operations", legacyAgentEngine("spark"));
+      const open = workflowAvailability(mode, "operations", legacyAgentEngine("snowflake"));
       if (!open.open) throw new Error("refused");
-      expect(persistedRunFacts(mode, "operations", "spark", open), mode).toEqual({ engine: "spark" });
+      expect(persistedRunFacts(mode, "operations", "snowflake", open), mode).toEqual({ engine: "snowflake" });
     }
   });
 

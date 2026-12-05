@@ -2,8 +2,9 @@
  * The shared gRPC transport's seam guard, on the shape of the etcd guard Studio's legacy etcd provider had.
  *
  * The transport is the SDK's gRPC entry, packages/provider-sdk/src/grpc/, the one place a gRPC channel is opened, and
- * src/lib/db/grpc/ is its binding: three files that re-export the entry for the legacy gRPC engines, channel.ts with
- * the entry's channel given Studio's egress rule as its lookup source. This file keeps it that way. It reads the
+ * src/lib/db/grpc/ is its binding: three files that re-export the entry, which no legacy gRPC engine is left to import,
+ * channel.ts with the entry's channel given Studio's egress rule as its lookup source. This file keeps it that way, so a
+ * planted importer stands in for a provider's where a case needs one. It reads the
  * repository through git's own lists (tracked, and untracked but not ignored), parses each source file with the
  * TypeScript compiler, resolves module names with the repository's tsconfig, and fails the build when an ordinary edit
  * crosses one of these lines:
@@ -364,10 +365,17 @@ const g4NoEngineName: Rule = (root, env) =>
       ),
   );
 
-/** G5: the files of src/ outside the binding that import it are exactly the registry's `transportImporters`. */
-const g5TransportImporters: Rule = (root, env) => {
+/**
+ * G5: the files of src/ outside the binding that import it are exactly the registry's `transportImporters`, read from
+ * `holdings` (the real registry unless a planted case names its own).
+ */
+function g5TransportImporters(
+  root: string,
+  env?: NodeJS.ProcessEnv,
+  holdings: Holdings = GRPC_SEAM_HOLDINGS,
+): string[] {
   const { files, paths } = repositoryOf(root, env);
-  const named = Object.values(GRPC_SEAM_HOLDINGS).flatMap((holding) => holding.transportImporters);
+  const named = Object.values(holdings).flatMap((holding) => holding.transportImporters);
   const holding = files
     .filter(
       ({ path, sf }) =>
@@ -384,7 +392,7 @@ const g5TransportImporters: Rule = (root, env) => {
     paths,
     () => `imports ${BINDING}/, and no row of ${REGISTRY} names it`,
   );
-};
+}
 
 /** G6: among the transport's tests and helpers, who loads each client package, held exactly. */
 const TEST_IMPORTERS: readonly (readonly [string, readonly string[]])[] = [
@@ -624,9 +632,6 @@ describe("the real tree holds every rule", () => {
     ]) {
       expect(files.some((file) => file.path === path)).toBe(true);
     }
-    expect(Object.values(GRPC_SEAM_HOLDINGS).flatMap((holding) => holding.transportImporters).length).toBeGreaterThan(
-      0,
-    );
   });
 });
 
@@ -672,9 +677,22 @@ function inPlantedRepository<T>(
   }
 }
 
-const IMPORTERS = Object.values(GRPC_SEAM_HOLDINGS).flatMap((holding) => holding.transportImporters);
-const FIRST_IMPORTER = IMPORTERS[0] as string;
-const PROVIDER_DIRECTORY = dirname(FIRST_IMPORTER);
+/**
+ * A provider's importer of the binding, planted where a case needs one: no legacy gRPC engine is left to import the
+ * binding, so the real registry names no importer, and the holding repository holds none.
+ */
+const PROVIDER_DIRECTORY = "src/lib/db/providers/planted";
+const FIRST_IMPORTER = `${PROVIDER_DIRECTORY}/connection-options.ts`;
+const IMPORTER_TEXT = 'import { open } from "@/lib/db/grpc/channel";\n';
+/** The real registry with a row that names the planted importer. */
+const PLANTED_HOLDINGS: Holdings = {
+  ...GRPC_SEAM_HOLDINGS,
+  planted: { held: [], transportImporters: [FIRST_IMPORTER], providerDirectory: PROVIDER_DIRECTORY },
+};
+/** The first provider directory the real registry names, which G10 reads and a row holds for G14. */
+const REGISTERED_DIRECTORY = Object.values(GRPC_SEAM_HOLDINGS).flatMap((holding) =>
+  holding.providerDirectory === undefined ? [] : [holding.providerDirectory],
+)[0] as string;
 
 /**
  * A repository that holds every rule, as each planted one starts: the transport, its binding, its tests and every named
@@ -697,7 +715,6 @@ const HOLDING: Readonly<Record<string, string>> = {
   [RESOLVER_TEST]: `import { experimental } from "${GRPC_JS}";\n`,
   [LOOKUP_CASES]: `import { Server } from "${GRPC_JS}";\n`,
   [REGISTRY]: "export const GRPC_SEAM_HOLDINGS = {};\n",
-  ...Object.fromEntries(IMPORTERS.map((path) => [path, 'import { open } from "@/lib/db/grpc/channel";\n'])),
 };
 
 const planted = (files: Readonly<Record<string, string>>, rule: Rule) =>
@@ -855,12 +872,15 @@ describe("planted violations: each rule fails by name", () => {
       expect(planted({ [sibling]: `export * from "${relative}";\n` }, g5TransportImporters)).toEqual([
         `who imports the transport: ${sibling} imports src/lib/db/grpc/, and no row of ${REGISTRY} names it`,
       ]);
-      expect(planted({ [FIRST_IMPORTER]: "export {};\n" }, g5TransportImporters)).toEqual([
+      const underPlanted = (files: Readonly<Record<string, string>>) =>
+        inPlantedRepository({ ...HOLDING, ...files }, (root, env) => g5TransportImporters(root, env, PLANTED_HOLDINGS));
+      expect(underPlanted({ [FIRST_IMPORTER]: IMPORTER_TEXT })).toEqual([]);
+      expect(underPlanted({ [FIRST_IMPORTER]: "export {};\n" })).toEqual([
         `who imports the transport: ${FIRST_IMPORTER} is named, and no longer imports src/lib/db/grpc/`,
       ]);
-      expect(
-        inPlantedRepository(holdingWithout(FIRST_IMPORTER), (root, env) => g5TransportImporters(root, env)),
-      ).toEqual([`who imports the transport: ${FIRST_IMPORTER} is named, and is not in the repository`]);
+      expect(underPlanted({})).toEqual([
+        `who imports the transport: ${FIRST_IMPORTER} is named, and is not in the repository`,
+      ]);
     },
     platformTimeoutMs(40_000),
   );
@@ -963,7 +983,7 @@ describe("planted violations: each rule fails by name", () => {
     "G10: a TLS mode table in a provider directory of the registry, and nowhere else",
     () => {
       const table = "const TLS_MODES = { disable: false };\nexport {};\n";
-      const copy = `${PROVIDER_DIRECTORY}/tls-copy.ts`;
+      const copy = `${REGISTERED_DIRECTORY}/tls-copy.ts`;
       expect(planted({ [copy]: table }, g10NoTlsMapping)).toEqual([
         `no third copy, check 3: ${copy}:1 holds TLS_MODES`,
       ]);
@@ -1080,9 +1100,9 @@ describe("planted violations: each rule fails by name", () => {
       expect(
         planted({ [TLS_TEST]: `export {};\nconst file = join(dir, "proto", "${fileName}");\n` }, g13NoDescriptor),
       ).toEqual([`${rule}: ${TLS_TEST}:2 names the file of a descriptor`]);
-      expect(
-        planted({ [FIRST_IMPORTER]: `${HOLDING[FIRST_IMPORTER]}import "./proto/descriptor";\n` }, g13NoDescriptor),
-      ).toEqual([]);
+      expect(planted({ [FIRST_IMPORTER]: `${IMPORTER_TEXT}import "./proto/descriptor";\n` }, g13NoDescriptor)).toEqual(
+        [],
+      );
     },
     platformTimeoutMs(40_000),
   );
@@ -1111,7 +1131,8 @@ describe("planted violations: each rule fails by name", () => {
         `${rule}: ${stray} imports a descriptor generator, ${generator}`,
       ]);
       // A file a row holds is that row's guard's to read: the same import there passes G14.
-      expect(planted({ [FIRST_IMPORTER]: `import { Client } from "${GRPC_JS}";\n` }, g14HeldByARow)).toEqual([]);
+      const heldFile = `${REGISTERED_DIRECTORY}/stray.ts`;
+      expect(planted({ [heldFile]: `import { Client } from "${GRPC_JS}";\n` }, g14HeldByARow)).toEqual([]);
     },
     platformTimeoutMs(40_000),
   );

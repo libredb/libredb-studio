@@ -20,7 +20,6 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { CONNECTION_FORM } from "@/lib/db/connection-form";
 import { connectionFieldRefusal } from "@/lib/db/connection-field-rules";
 import { DatabaseConfigError } from "@/lib/db/errors";
-import { buildSparkConnectionOptions } from "@/lib/db/providers/sql/spark/connection-options";
 import type { DatabaseConnection, DatabaseType } from "@/lib/types";
 import { ALLOWS_PRIVATE_HOSTS } from "../../../helpers/egress-decisions";
 import { censusOf } from "../../../helpers/engine-census";
@@ -93,17 +92,5 @@ describe("the shared field rules against their providers", () => {
     // The control that the corpus reaches each dialled engine's rules at all: every one has a refused entry.
     expect(DIALLED.length).toBeGreaterThan(0);
     expect(DIALLED.filter((type) => (refused.get(type) ?? 0) === 0)).toEqual([]);
-  });
-
-  test("a whitespace-only Spark Namespace passes the shared rules and its provider reads it as none", () => {
-    for (const schema of [" ", "  ", "\t", "\n"]) {
-      const connection = { ...fieldRuleBase("spark"), schema } as DatabaseConnection;
-      expect({ schema, refusal: connectionFieldRefusal(CONNECTION_FORM.spark, connection) }).toEqual({
-        schema,
-        refusal: undefined,
-      });
-      const options = buildSparkConnectionOptions(connection, { queryTimeout: 30_000 });
-      expect({ schema, has: "namespace" in options }).toEqual({ schema, has: false });
-    }
   });
 });

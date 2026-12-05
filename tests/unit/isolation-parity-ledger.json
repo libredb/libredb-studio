@@ -1172,6 +1172,34 @@
       "heldBy": null
     },
     {
+      "id": "spark/pasteReader",
+      "engine": "spark",
+      "surface": "pasteReader",
+      "kind": "switch",
+      "openedBy": "#3157",
+      "foundIn": null,
+      "legacy": "SPARK_PASTE_READER in src/lib/db/providers/sql/spark/connection-string.ts@fd6431523 read an sc:// address through parseSparkConnectUri (src/lib/db/providers/sql/spark/sc-uri.ts@fd6431523) with its parameters after the authority: ;token= filled Token and set TLS to verify-system off localhost, ;use_ssl=true set verify-system; it refused a token with a broken percent escape, a Databricks Connect address, a jdbc:sc:// text, a path, a user part and an empty authority, each in its own sentence, cleared the box after the token, Databricks and user part refusals (discardPaste), and named the parameters it did not apply (user_id, session_id, any other) in a not-applied notice.",
+      "now": "Spark's manifest states no paste until the sweep: the Paste URL box names no engine for an sc:// address, so a pasted address fills no field. A URL form was tried and withheld: Spark's grammar sc://host[:port][/][;key=value]* lets the slash go, and Studio's URL reader then read sc://host;token=X as the host host;token=X, putting the token in the unmasked Host box (review F1). The parameters after the authority, the legacy refusals and the secret the legacy reader cleared wait for a paste vocabulary member.",
+      "closingItem": "m18a-parity-sweep (#3146)",
+      "state": "open",
+      "closedBy": null,
+      "heldBy": null
+    },
+    {
+      "id": "spark/exportTypedLiterals",
+      "engine": "spark",
+      "surface": "exportTypedLiterals",
+      "kind": "switch",
+      "openedBy": "#3157",
+      "foundIn": null,
+      "legacy": "sparkLiteral in src/lib/db/providers/sql/spark/typed-literals.ts@fd6431523, bound by the typedLiterals table of src/lib/db/sql-writing/index.ts@fd6431523, wrote a date, timestamp, timestamp_ntz or time cell as its type keyword before the quoted text (DATE, TIMESTAMP_LTZ, TIMESTAMP_NTZ, TIME), a bigint or decimal cell of digit text unquoted, an ANSI interval as its literal, a variant as PARSE_JSON of its text and an array, map or struct through FROM_JSON in FAILFAST mode, and skipped by name a cell it could not write back (a calendar interval, a geospatial value, a nested binary, variant, char or varchar, a map whose keys are not strings, a temporal cell not in the form Studio reads from Spark), so each row went back into its column or was named as skipped.",
+      "now": "Spark's manifest states sqlWriting.export.typedLiteral null and compositeLiterals null, since the SDK's vocabulary has no typed scalar literal member, so the SQL INSERT export writes such a cell as the generic writer writes it, a plain quoted text or a bare word, which Spark reads by its own store assignment rules, refusing a quoted text into a bigint or decimal column, and names none of them as skipped: the SQL INSERT export of a Spark result.",
+      "closingItem": "m18a-parity-sweep (#3146)",
+      "state": "open",
+      "closedBy": null,
+      "heldBy": null
+    },
+    {
       "id": "trino/exportTypedLiterals",
       "engine": "trino",
       "surface": "exportTypedLiterals",
@@ -6366,6 +6394,141 @@
       "legacy": "Governance mode admitted no S3 row by default: s3 was not among the engines of ALLOWED_ENGINES_DEFAULT (src/lib/governance/config.ts@99045ca7a), and an install naming it in GOVERNANCE_ALLOWED_ENGINES opened the legacy provider.",
       "now": "Governance mode admits no provider package engine, so an install naming s3 in GOVERNANCE_ALLOWED_ENGINES skips a governed S3 row as PROVIDER_UNKNOWN: governance installs.",
       "why": "Governance admits only bundled engines until it opens to package engines (PP123), the owner's exception of 2026-11-30 that the earlier package engines' governance rows state, so S3 leaves governance mode as every engine served from its package did; no item of this milestone closes it, so it is recorded here and opens no gap."
+    },
+    {
+      "id": "spark/governance",
+      "engine": "spark",
+      "surface": "governance",
+      "openedBy": "#3157",
+      "legacy": "Governance mode admitted no Apache Spark row by default: spark was not among the engines of ALLOWED_ENGINES_DEFAULT (src/lib/governance/config.ts@fd6431523), and an install naming it in GOVERNANCE_ALLOWED_ENGINES opened the legacy provider.",
+      "now": "Governance mode admits no provider package engine, so an install naming spark in GOVERNANCE_ALLOWED_ENGINES skips a governed Spark row as PROVIDER_UNKNOWN: governance installs.",
+      "why": "Governance admits only bundled engines until it opens to package engines (PP123), the rule the earlier package engines' governance rows state; no item of this milestone closes it, so it is recorded here and opens no gap."
+    },
+    {
+      "id": "spark/enginesCatalog",
+      "engine": "spark",
+      "surface": "enginesCatalog",
+      "openedBy": "#3157",
+      "legacy": "Spark's row of GET /api/engines from src/lib/db/engine-declarations/spark.json@fd6431523, which declares no object model, no presentation, no schema refresh pattern, no SQL statement words and no SQL writing forms, so the row's objectModel and presentation were null, its paste form named the legacy pasteReader and no URL form, its migration DDL slots named the legacy writer functions and its sqlText's explainReading was declared, a legacy record's.",
+      "now": "The row carries the object model the package declares (Catalog and Namespace container levels, the table, view and function kinds), the presentation (hue-taupe, the package's icon and labels), the schema refresh pattern ^\\s*(CREATE|DROP|ALTER|REPLACE|REPAIR|MSCK)\\b, the SQL statement words (backtick-always quoting, the semicolon delimiter, written in Spark SQL), the SQL writing forms (no create table form, inline row edit and test data not offered), the declared URL paste form, each migration DDL slot as a declared decline of the same comment line, and explainReading either, a package record's; the paste and the typed literals are spark/pasteReader, spark/pasteFormats and spark/exportTypedLiterals.",
+      "why": "The package states each as manifest data; its consumers are the browser's served catalog (the tree reads the object model, the editor the refresh pattern and the statement words, the connection dialog the paste form, the engine list the presentation, the migration dialog the declines)."
+    },
+    {
+      "id": "spark/engineListOrder",
+      "engine": "spark",
+      "surface": "engineListOrder",
+      "openedBy": "#3157",
+      "legacy": "Apache Spark was listed in the bundled catalog's order, after Snowflake and before Trino, from src/lib/db/engine-declarations/spark.json@fd6431523 among the bundled declarations: GET /api/engines and the connection dialog's engine list.",
+      "now": "Apache Spark is listed among the provider package engines, after every bundled engine, in the packages' admission order of distribution/bundled-providers.json, after SNMP and before Sparkplug (measured after Trino, the last bundled engine, on the served record): the connection dialog's engine list.",
+      "why": "The served catalog lists the bundled engines first and the provider package engines after them, in admission order (distribution/bundled-providers.json)."
+    },
+    {
+      "id": "spark/providerMetaCapabilities",
+      "engine": "spark",
+      "surface": "providerMetaCapabilities",
+      "openedBy": "#3157",
+      "legacy": "SparkProvider.getCapabilities in src/lib/db/providers/sql/spark/index.ts@fd6431523: supportsExternalQueryLimiting true, containerPathShapes exact, supportsColumnProfiling, supportsResultPagination and supportsSqlFormat false, the function kind's hasColumns and hasSource false, and the statementLanguage label Spark SQL from getLabels, answered by POST /api/db/provider-meta as its capabilities and labels alone.",
+      "now": "From recordCapabilities in src/lib/db/client-capabilities.ts: supportsExternalQueryLimiting false, containerPathShapes, the three false members, the function kind's two false members and the statementLanguage label left out; POST /api/db/provider-meta also answers engine (id and displayName), the declared objectModel and runControls declared.",
+      "why": "No Studio code reads supportsExternalQueryLimiting, every reader of the false members asks === true, the container path shapes and the kinds' members are the record's object model, which the browser reads from GET /api/engines, and the statement language words are the record's sqlStatements.writtenIn."
+    },
+    {
+      "id": "spark/providerMetaDefaultPort",
+      "engine": "spark",
+      "surface": "providerMetaDefaultPort",
+      "openedBy": "#3157",
+      "legacy": "SparkProvider.getCapabilities defaultPort 15002 in src/lib/db/providers/sql/spark/index.ts@fd6431523, answered by POST /api/db/provider-meta.",
+      "now": "null, from recordCapabilities in src/lib/db/client-capabilities.ts.",
+      "why": "The connection dialog fills the port from the catalog (formOf in src/hooks/use-connection-form.ts), whose defaults hold 15002, not from provider-meta."
+    },
+    {
+      "id": "spark/mcpProvenance",
+      "engine": "spark",
+      "surface": "mcpProvenance",
+      "openedBy": "#3157",
+      "legacy": "MCP's untrusted-data notice named the Apache Spark provider, bundled with Studio, through engineAuthor in src/lib/db/operations/provider-text.ts@fd6431523 for the legacy provider.",
+      "now": "The notice names the Apache Spark provider, from the provider package @libredb/provider-spark and its version: MCP clients reading Spark.",
+      "why": "The answer comes from the package."
+    },
+    {
+      "id": "spark/hostTypedOptions",
+      "engine": "spark",
+      "surface": "hostTypedOptions",
+      "openedBy": "#3157",
+      "legacy": "The provider read Host itself when it built its channel (buildSparkConnectionOptions in src/lib/db/providers/sql/spark/connection-options.ts@fd6431523, through the gRPC host rule), so a host written as host:port or as a URL was refused in its own words: Host takes a name or address only; put the port in Port and choose TLS under SSL / TLS.",
+      "now": "Without a tunnel, such a host is refused by core's open check before the package is reached, Invalid host: expected a hostname, an IPv4 address or an IPv6 address (measured on validateHost for spark.example.test:15002, sc://spark.example.test and http://spark.example.test); the package's own Host, Port, Token, Catalog, Namespace and TLS rules answer as before: the connection dialog, seeds and API callers.",
+      "why": "Core holds a package engine's host and port to its own form rules (the host and port step of src/lib/db/open-check.ts) before any package opens."
+    },
+    {
+      "id": "spark/executeParams",
+      "engine": "spark",
+      "surface": "executeParams",
+      "openedBy": "#3157",
+      "legacy": "A console execute with bound params was refused with Studio sends no bound parameters to Spark; write the value in the statement. (SparkProvider.query in src/lib/db/providers/sql/spark/index.ts@fd6431523).",
+      "now": "The SDK refuses an execute request carrying params before the package is called, under request-field-not-honoured, since the manifest honours no request field; Studio's editor sends none.",
+      "why": "A package states the request fields it honours; the SDK holds every other field."
+    },
+    {
+      "id": "spark/callDeadline",
+      "engine": "spark",
+      "surface": "callDeadline",
+      "openedBy": "#3157",
+      "legacy": "Every statement of a read took its own deadline at its send, now plus the connection's query timeout (callTimeoutMs in src/lib/db/providers/sql/spark/index.ts@fd6431523), so the count's three statements, the overview's namespace read and table listing and the tree's statements could each wait the whole timeout.",
+      "now": "Every read (the tree, the count, Source, the overview) runs all its statements under its call's one deadline, and connect's namespace read under the shorter of the statement timeout and the open's deadline; a scope's setup statements still take the statement timeout from the setup's start: the tree, Source, the overview and Test Connection.",
+      "why": "The host hands a package each call's deadline (the package's client.ts), and a scope's setup is shared by every caller, so no one call's deadline bounds it."
+    },
+    {
+      "id": "spark/connectCaution",
+      "engine": "spark",
+      "surface": "connectCaution",
+      "openedBy": "#3157",
+      "legacy": "Test Connection showed the tokenless caution from connectWarnings and, with a token, the token-unchecked caution from testConnectionWarnings, whose AnalyzePlan without the token and its ReleaseSession each waited the control deadline (SparkProvider in src/lib/db/providers/sql/spark/index.ts@fd6431523); the cautions carried no id.",
+      "now": "Test Connection's check answers the tokenless caution, id spark-tokenless, with nothing sent, or with a token the token-unchecked caution, id spark-token-unchecked, its two control calls capped by the check's deadline; every text is unchanged and neither caution shows outside Test Connection, as before: the connection dialog.",
+      "why": "A package answers Test Connection's cautions from its check (calls.testConnection), each with an id, under the check's deadline."
+    },
+    {
+      "id": "spark/logLines",
+      "engine": "spark",
+      "surface": "logLines",
+      "openedBy": "#3157",
+      "legacy": "A failed session release was logged as the warning A Spark session release failed, with its category (the release of SparkProvider's run registry in src/lib/db/providers/sql/spark/index.ts@fd6431523).",
+      "now": "No such line is logged; the registry still swallows the failure, and the server drops the session after its idle timeout: operators reading Studio's log.",
+      "why": "A package writes no line to Studio's log."
+    },
+    {
+      "id": "spark/errorRecords",
+      "engine": "spark",
+      "surface": "errorRecords",
+      "openedBy": "#3157",
+      "legacy": "A failure was one of Studio's classes, DatabaseConfigError, ConnectionError, AuthenticationError, QueryError or QueryCancelledError, carrying provider spark and, for a query or a cancel, the statement text (toDatabaseError in src/lib/db/providers/sql/spark/errors.ts@fd6431523).",
+      "now": "Every failure crosses the host as an error record with its kind (config, connection, authentication, query, cancelled) and its sentence, unchanged, which Studio maps to its own classes; no statement text travels with it, and a recorded egress refusal passes as the very object the egress service raised.",
+      "why": "A provider package states what failed through the SDK's error kinds, the same for every package engine."
+    },
+    {
+      "id": "spark/refusalLogLevel",
+      "engine": "spark",
+      "surface": "refusalLogLevel",
+      "openedBy": "#3157",
+      "legacy": "A Spark statement the server refused was a QueryError, logged at WARN as Query error, and a failed open at ERROR as Connection error, by the arms of src/lib/api/error-body.ts@fd6431523.",
+      "now": "A provider package's failed call, a refused statement or a failed open included, is logged at ERROR as A provider package's <call> failed (logPackageError in src/lib/api/package-errors.ts).",
+      "why": "The host logs a provider package's failure at one level for every package engine; backlog PP111 holds the return to the legacy levels."
+    },
+    {
+      "id": "spark/idleEviction",
+      "engine": "spark",
+      "surface": "idleEviction",
+      "openedBy": "#3157",
+      "legacy": "The idle sweep kept a Spark provider while hasRunsInFlight answered true, a run of any connection it could reach or a session release still in flight (SparkProvider.hasRunsInFlight in src/lib/db/providers/sql/spark/index.ts@fd6431523, read by keepsRunInFlight in src/lib/db/factory.ts@fd6431523).",
+      "now": "The sweep keeps a package session only while one of its calls is running (entry.running in src/lib/db/factory.ts), so an idle Spark session whose last call ended is torn down even where a run or a release it started is still in flight; the server drops a session left unreleased after its idle timeout: every surface, after the idle timeout.",
+      "why": "The host's idle sweep reads its own count of running calls for every package engine, not a provider's report."
+    },
+    {
+      "id": "spark/pasteFormats",
+      "engine": "spark",
+      "surface": "pasteFormats",
+      "openedBy": "#3157",
+      "legacy": "The Paste URL box listed sc:// as src/lib/db/engine-declarations/spark.json@fd6431523 declared it, read by SPARK_PASTE_READER (src/lib/db/providers/sql/spark/connection-string.ts@fd6431523) in the bundled paste order.",
+      "now": "It lists sc:// unchanged, read by the manifest's declared URL form after every bundled reader: an address with no parameters fills the same host, port 15002 or its own, and TLS mode disable (measured on 16 texts; the rest is gap spark/pasteReader): the connection dialog.",
+      "why": "A provider package states its paste as a URL form (paste.urlForm), whose formats are its schemes one by one."
     },
     {
       "id": "trino/governance",

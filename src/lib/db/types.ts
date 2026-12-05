@@ -2272,11 +2272,11 @@ export function newQueryCallScope(): string {
  * A runtime shape check, the same one `POST /api/db/transaction` uses for the interactive
  * session: the method is optional on `DatabaseProvider` because only a provider that can
  * name the session its statements ran on can answer truthfully (`endOpenQueryTransaction`'s
- * declaration argues why). `postgres`, `duckdb` and `spark` implement
+ * declaration argues why). `postgres` and `duckdb` implement
  * it; on the rest a caller leaves the handle exactly as it found it, because inventing a
- * rollback there would be guessing at another engine's state. On `spark` it releases the
- * scope's Spark session and answers `"none"`, since Spark has no transaction across
- * statements. Read by the legacy bridge alone, which offers `console.endScope` exactly where it
+ * rollback there would be guessing at another engine's state. Apache Spark, which releases
+ * the scope's Spark session and answers `"none"`, ends its scope in its provider package
+ * since its move. Read by the legacy bridge alone, which offers `console.endScope` exactly where it
  * holds, so every caller that ends a run's scope asks the same provider the same question
  * (docs/providers/CONTRACT.md, clause C-60).
  */
@@ -2455,13 +2455,13 @@ export interface DatabaseProvider {
    *
    * OPTIONAL, for the reason `queryReadOnly` is: only a provider that can name the session
    * its own `query()` ran on can answer truthfully, and a provider that cannot must say
-   * nothing rather than guess. `postgres`, `duckdb` and `spark` implement
-   * it: the first two are engines D71 was measured on (its third, SQLite, ends its scope in
+   * nothing rather than guess. `postgres` and `duckdb` implement
+   * it: they are engines D71 was measured on (its third, SQLite, ends its scope in
    * its provider package since its move), and D75 walked every remaining type-id, added the
    * one engine it could, which ends its scope in its provider package since its move too,
-   * and wrote the absence down where it could not. On
-   * `spark` it releases the scope's Spark session and answers `"none"`, since Spark has no
-   * transaction across statements. A caller shape-checks for it; there is no default,
+   * and wrote the absence down where it could not. Apache Spark, which releases the scope's
+   * Spark session and answers `"none"` since Spark has no transaction across statements,
+   * ends its scope in its provider package since its move as well. A caller shape-checks for it; there is no default,
    * because a default that answered `"none"` would certify an absence nobody read. Every
    * type-id that does NOT implement it says which absence it is in its own
    * `docs/providers/<type-id>.md`.

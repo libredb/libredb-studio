@@ -575,48 +575,5 @@
       "agentCredential": "Null although the granted agent credential form is the pair: this engine's key-pair sign-in ignores the password and every statement runs as the connection's role, so an agent pair would narrow nothing.",
       "confirmExemptForms": "Each Snowflake statement runs in its own session, so a session setting cannot outlive the statement that sets or unsets it (SF-030)."
     }
-  },
-  {
-    "legacy": "@libredb/studio",
-    "engine": "spark",
-    "grants": {
-      "writeReach": "open",
-      "readsFileAccessPosture": false,
-      "deniedFileAccessRefusal": null,
-      "singleWriterFile": false,
-      "readRootsRequired": false,
-      "agentCredentialForm": null,
-      "maskingExemptColumns": null,
-      "exposable": true,
-      "statementRead": false,
-      "metadataReadChangesState": false,
-      "agentCredentialRequired": false,
-      "opensLocalFile": false,
-      "hostPathFields": [],
-      "serverLevelWithoutDatabase": false,
-      "sshTunnel": null,
-      "agentCredential": null,
-      "statementLanguage": null,
-      "agentReadings": [
-        "health"
-      ],
-      "catalogReadCommandShaped": false,
-      "servesOneSession": null,
-      "agentExecution": false,
-      "ownWords": "scrubbed",
-      "redaction": {
-        "kind": "sql",
-        "nameQuote": null
-      },
-      "readsSqlText": true,
-      "confirmExemptForms": [],
-      "decidesAlone": false,
-      "grammarSha256": "cd205f2352246d37e1b2873d1cdcf23ce6696cbc4a769f3bc69b3564d7fc3c71",
-      "languageSha256": null,
-      "connectionFieldClasses": []
-    },
-    "reasons": {
-      "agentCredential": "Null although the granted agent credential form is the pair: this engine signs in with a secret and no user, so a user and a password cannot open it."
-    }
   }
 ]

@@ -37,7 +37,7 @@ afterEach(cleanup);
 const AGENT_EXECUTION = legacyRegisterEngines("agentExecution");
 
 /** An engine agent mode has no read-only statement path on, taken from the real gate. */
-const UNSUPPORTED_ENGINE: DatabaseType = (["spark", "oracle", "mssql", "mysql"] as DatabaseType[]).filter(
+const UNSUPPORTED_ENGINE: DatabaseType = (["snowflake", "oracle", "mysql"] as DatabaseType[]).filter(
   (type) => !AGENT_EXECUTION.includes(type),
 )[0] as DatabaseType;
 
