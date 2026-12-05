@@ -2790,12 +2790,12 @@ describe("useQueryExecution", () => {
         json: { rows: [{ "QUERY PLAN": {} }], fields: ["QUERY PLAN"], rowCount: 1, executionTime: 5 },
       },
     });
-    const mysqlConnection = { ...mockConnection, type: "mysql" as const };
-    const mysqlMetadata: ProviderMetadata = {
+    const duckdbConnection = { ...mockConnection, type: "duckdb" as const };
+    const duckdbMetadata: ProviderMetadata = {
       ...mockMetadata,
-      capabilities: { ...mockMetadata.capabilities, explainFormat: "mysql-json" as const },
+      capabilities: { ...mockMetadata.capabilities, explainFormat: "duckdb-json" as const },
     };
-    const params = createDefaultParams({ activeConnection: mysqlConnection, metadata: mysqlMetadata });
+    const params = createDefaultParams({ activeConnection: duckdbConnection, metadata: duckdbMetadata });
 
     const { result } = renderHook(() => useQueryExecution(params));
 
@@ -3157,7 +3157,7 @@ describe("useQueryExecution", () => {
   // not a SELECT, or not one statement.
   describe("an Explain the strategy declines with a reason of its own", () => {
     // A legacy engine's connection whose metadata names the strategy, so the hook reads the strategy's declines.
-    const declining: DatabaseConnection = { ...mockConnection, id: "qe-declining", type: "mysql", port: 3306 };
+    const declining: DatabaseConnection = { ...mockConnection, id: "qe-declining", type: "oracle", port: 1521 };
     const decliningMetadata: ProviderMetadata = {
       ...mockMetadata,
       capabilities: { ...mockMetadata.capabilities, explainFormat: "databend-text" },
@@ -6215,20 +6215,22 @@ describe("the server's confirmation", () => {
     expect(hook.result.current.safetyCheckQuery).toBeNull();
   });
 
+  const MERGE_STATEMENT = "MERGE INTO users USING s ON (users.id = s.id) WHEN MATCHED THEN UPDATE SET a = 1";
+
   test("a 428 for a run the local gate let through opens the dialog", async () => {
     const token = TOKEN();
     const fetchMock = askingServer(token);
     const onFailure = mock(() => {});
     const { result } = renderHook(() =>
-      useQueryExecution(createDefaultParams({ activeConnection: { ...mockConnection, type: "mysql" as const } })),
+      useQueryExecution(createDefaultParams({ activeConnection: { ...mockConnection, type: "oracle" as const } })),
     );
     let ran = true;
     await act(async () => {
       // The dialog stub of this file answers "not dangerous" for it, as a client whose gate missed it would.
-      ran = await result.current.executeQuery("REPLACE INTO users VALUES (1)", undefined, false, { onFailure });
+      ran = await result.current.executeQuery(MERGE_STATEMENT, undefined, false, { onFailure });
     });
     expect(ran).toBe(false);
-    expect(result.current.safetyCheckQuery).toBe("REPLACE INTO users VALUES (1)");
+    expect(result.current.safetyCheckQuery).toBe(MERGE_STATEMENT);
     expect(bodiesTo(fetchMock, "/api/db/query").filter((body) => body.explain === undefined)).toHaveLength(1);
     expect(onFailure).not.toHaveBeenCalled();
     expect(mockToastError).not.toHaveBeenCalled();
@@ -6238,13 +6240,13 @@ describe("the server's confirmation", () => {
     const token = TOKEN();
     const fetchMock = askingServer(token);
     const { result } = renderHook(() =>
-      useQueryExecution(createDefaultParams({ activeConnection: { ...mockConnection, type: "mysql" as const } })),
+      useQueryExecution(createDefaultParams({ activeConnection: { ...mockConnection, type: "oracle" as const } })),
     );
     await act(async () => {
-      await result.current.executeQuery("REPLACE INTO users VALUES (1)");
+      await result.current.executeQuery(MERGE_STATEMENT);
     });
     await act(async () => {
-      result.current.forceExecuteQuery("REPLACE INTO users VALUES (1)");
+      result.current.forceExecuteQuery(MERGE_STATEMENT);
     });
     await waitFor(() => expect(bodiesTo(fetchMock, "/api/db/query")).toHaveLength(2));
     expect(bodiesTo(fetchMock, "/api/db/query").map((body) => body.confirmation)).toEqual(["ask", { token }]);
@@ -6255,16 +6257,16 @@ describe("the server's confirmation", () => {
     const token = TOKEN();
     const fetchMock = askingServer(token);
     const { result } = renderHook(() =>
-      useQueryExecution(createDefaultParams({ activeConnection: { ...mockConnection, type: "mysql" as const } })),
+      useQueryExecution(createDefaultParams({ activeConnection: { ...mockConnection, type: "oracle" as const } })),
     );
     await act(async () => {
-      await result.current.executeQuery("REPLACE INTO users VALUES (1)");
+      await result.current.executeQuery(MERGE_STATEMENT);
     });
     act(() => {
       result.current.setSafetyCheckQuery(null);
     });
     await act(async () => {
-      result.current.forceExecuteQuery("REPLACE INTO users VALUES (1)");
+      result.current.forceExecuteQuery(MERGE_STATEMENT);
     });
     await waitFor(() => expect(bodiesTo(fetchMock, "/api/db/query")).toHaveLength(2));
     expect(bodiesTo(fetchMock, "/api/db/query").map((body) => body.confirmation)).toEqual(["ask", "ask"]);

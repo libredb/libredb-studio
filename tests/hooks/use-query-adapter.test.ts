@@ -709,16 +709,17 @@ describe("useQueryAdapter", () => {
    * another's, and only the connection says which.
    */
   test("executeQuery reads the statement under the active connection's dialect", async () => {
-    const hidden = "WITH t AS (\n  #- drop the ) SELECT here\n  SELECT id FROM logs\n) DELETE FROM users";
+    // PostgreSQL nests block comments, so the `)` inside this one is comment text and the DELETE is the statement's.
+    const hidden = "WITH t AS (\n  /* a /* b */ ) SELECT here */\n  SELECT id FROM logs\n) DELETE FROM users";
 
-    const onMysql = makeHookParams({ activeConnection: makeConnection({ type: "mysql" }) });
-    const { result: mysql } = renderHook(() => useQueryAdapter(onMysql));
+    const onPostgres = makeHookParams({ activeConnection: makeConnection({ type: "postgres" }) });
+    const { result: postgres } = renderHook(() => useQueryAdapter(onPostgres));
     await act(async () => {
-      await mysql.current.executeQuery(hidden);
+      await postgres.current.executeQuery(hidden);
     });
 
-    expect(mysql.current.safetyCheckQuery).toBe(hidden);
-    expect(onMysql.onQueryExecute).not.toHaveBeenCalled();
+    expect(postgres.current.safetyCheckQuery).toBe(hidden);
+    expect(onPostgres.onQueryExecute).not.toHaveBeenCalled();
   });
 
   /**

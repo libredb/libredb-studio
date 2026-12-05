@@ -248,7 +248,7 @@ import { renderWithEngineCatalog as render } from "../helpers/engine-catalog";
 import { SchemaDiff } from "@/components/SchemaDiff";
 import { logger } from "@/lib/logger";
 import { mockSchema } from "../fixtures/schemas";
-import { mockMySQLConnection, mockPostgresConnection } from "../fixtures/connections";
+import { mockOracleConnection, mockPostgresConnection } from "../fixtures/connections";
 import { plantedClientCatalog } from "../helpers/planted-client-catalog";
 import type { ClientEngine } from "@/lib/catalog/client-catalog";
 import type { DatabaseConnection } from "@/lib/types";
@@ -963,7 +963,7 @@ describe("SchemaDiff", () => {
         // While it is still in flight the user switches to B, whose own read lands.
         const b = answerSchemaReads([{ name: "b_table" }]);
         await act(async () => {
-          view.rerender(<SchemaDiff schema={mockSchema} connection={mockMySQLConnection} />);
+          view.rerender(<SchemaDiff schema={mockSchema} connection={mockOracleConnection} />);
         });
         b.restore();
 
@@ -1009,7 +1009,7 @@ describe("SchemaDiff", () => {
 
         const b = answerSchemaReads([{ name: "b_table" }]);
         await act(async () => {
-          view.rerender(<SchemaDiff schema={mockSchema} connection={mockMySQLConnection} />);
+          view.rerender(<SchemaDiff schema={mockSchema} connection={mockOracleConnection} />);
         });
         b.restore();
 
@@ -1437,7 +1437,7 @@ describe("SchemaDiff", () => {
         // A different entry, and it is not their report to answer.
         const c = answerSchemaReads([{ name: "mysql_table" }]);
         await act(async () => {
-          view.rerender(<SchemaDiff schema={mockSchema} connection={mockMySQLConnection} />);
+          view.rerender(<SchemaDiff schema={mockSchema} connection={mockOracleConnection} />);
           await new Promise((r) => setTimeout(r, 0));
         });
         c.restore();
@@ -1471,7 +1471,7 @@ describe("SchemaDiff", () => {
         // The user moves to another database, which reads cleanly.
         const b = answerSchemaReads([{ name: "b_table" }]);
         await act(async () => {
-          view.rerender(<SchemaDiff schema={mockSchema} connection={mockMySQLConnection} />);
+          view.rerender(<SchemaDiff schema={mockSchema} connection={mockOracleConnection} />);
           await new Promise((r) => setTimeout(r, 0));
         });
         b.restore();
@@ -3098,7 +3098,7 @@ describe("SchemaDiff", () => {
         // The second connection's read never lands, which is the window that matters.
         holdInventory = true;
         await act(async () => {
-          rendered.rerender(<SchemaDiff schema={mockSchema} connection={mockMySQLConnection} />);
+          rendered.rerender(<SchemaDiff schema={mockSchema} connection={mockOracleConnection} />);
         });
 
         const latest = (mockDiffSchemas.mock.calls as unknown[][]).at(-1)!;
@@ -4736,10 +4736,10 @@ describe("SchemaDiff on a session-container engine", () => {
       expect(inventoryBodies.at(-1)?.containers).toEqual([["analytics"]]);
 
       await act(async () => {
-        view.rerender(<SchemaDiff schema={mockSchema} connection={mockMySQLConnection} />);
+        view.rerender(<SchemaDiff schema={mockSchema} connection={mockOracleConnection} />);
       });
       const last = inventoryBodies.at(-1) as { connection: { id: string }; containers: unknown };
-      expect(last.connection.id).toBe(mockMySQLConnection.id);
+      expect(last.connection.id).toBe(mockOracleConnection.id);
       expect(last.containers).toEqual([["shop"]]);
     } finally {
       restore();

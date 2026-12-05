@@ -43,17 +43,17 @@
  * refusal that never lifts is a second defect: it would leave a connection unusable to everyone
  * else for as long as one abandoned tab holds it. Two independent releases apply.
  *
- *  1. The route reconciles against the provider on every call. `PostgresProvider` and
- *     `MySQLProvider` auto-roll back after their own `TX_TIMEOUT_MS` (5 minutes from BEGIN, not
+ *  1. The route reconciles against the provider on every call. `PostgresProvider`
+ *     auto-rolls back after its own `TX_TIMEOUT_MS` (5 minutes from BEGIN, not
  *     refreshed by activity) with no session behind that rollback at all, so a record can outlive
  *     the transaction it names. `OracleProvider` does the same, but ONLY when it is owned, that is
  *     created with the `owner` of a per-user provider, which only governance sets
- *     (docs/GOVERNANCE.md#per-user-providers). SQL Server's package session
- *     (packages/provider-mssql/src/session.ts) has no timer at all: its transaction ends at its
- *     commit, its rollback or the session's close. When the provider reports no open transaction,
- *     the record is dropped and the connection is free.
+ *     (docs/GOVERNANCE.md#per-user-providers). SQL Server's and MySQL's package sessions
+ *     (packages/provider-mssql/src/session.ts, packages/provider-mysql/src/session.ts) have no timer
+ *     at all: a transaction ends at its commit, its rollback or the session's close. When the
+ *     provider reports no open transaction, the record is dropped and the connection is free.
  *  2. This lease expires after `OWNERSHIP_IDLE_MS` with no action from the owner. That is the
- *     release that matters for SQL Server's package session always, and for `OracleProvider`
+ *     release that matters for SQL Server's and MySQL's package sessions always, and for `OracleProvider`
  *     without an owner, every install without governance, where they have no timeout of their own: without it an abandoned
  *     transaction there would hold the connection for the life of the process. An open
  *     transaction with no live record is treated as unowned and any session may commit or roll it

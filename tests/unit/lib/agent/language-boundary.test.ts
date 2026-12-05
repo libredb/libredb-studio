@@ -1070,8 +1070,8 @@ describe("every engine overlay is declared satisfies its overlay type", () => {
     expect(overlayShapeFindings(plant("export { POSTGRES_SERVER_OVERLAY as DUCKDB_SERVER_OVERLAY };"))).toEqual([
       `${duckdb}#DUCKDB_SERVER_OVERLAY: R6`,
     ]);
-    expect(overlayShapeFindings(plant('export { MYSQL_SERVER_OVERLAY } from "./mysql";'))).toEqual([
-      `${duckdb}#MYSQL_SERVER_OVERLAY: R6`,
+    expect(overlayShapeFindings(plant('export { ORACLE_SERVER_OVERLAY } from "./oracle";'))).toEqual([
+      `${duckdb}#ORACLE_SERVER_OVERLAY: R6`,
     ]);
     expect(overlayShapeFindings(plant("const { X_SERVER_OVERLAY } = {};"))).toEqual([`${duckdb}#X_SERVER_OVERLAY: R6`]);
     // A shaped overlay of the same file exported by a second name is still that declaration.
@@ -1081,10 +1081,10 @@ describe("every engine overlay is declared satisfies its overlay type", () => {
   test("an engine module that re-exports everything from another fails R6", () => {
     const duckdb = `${LANGUAGES}/sql/engines/duckdb.ts`;
     const text = read(duckdb);
-    expect(overlayShapeFindings({ [duckdb]: `${text}\nexport * from "./mysql";\n` })).toEqual([
+    expect(overlayShapeFindings({ [duckdb]: `${text}\nexport * from "./oracle";\n` })).toEqual([
       `${duckdb}#<export *>: R6`,
     ]);
-    expect(overlayShapeFindings({ [duckdb]: `${text}\nexport * as mysql from "./mysql";\n` })).toEqual([
+    expect(overlayShapeFindings({ [duckdb]: `${text}\nexport * as oracle from "./oracle";\n` })).toEqual([
       `${duckdb}#<export *>: R6`,
     ]);
   });
@@ -1324,8 +1324,8 @@ describe("planted violations yield exactly their findings", () => {
 
   test("an engine id as a property name fails R8b", () => {
     const posture = `${AGENT}/posture.ts`;
-    expect(boundaryFindings(prepend(posture, "const T = { postgres: 1, mysql: 2 };"))).toEqual([
-      `${posture}#T: R8b mysql`,
+    expect(boundaryFindings(prepend(posture, "const T = { postgres: 1, oracle: 2 };"))).toEqual([
+      `${posture}#T: R8b oracle`,
       `${posture}#T: R8b postgres`,
     ]);
     // A total map keyed by every engine id has no exemption either: the manifest declaring one fails once per key.
@@ -1368,8 +1368,8 @@ describe("planted violations yield exactly their findings", () => {
       `${posture}#PG_SCAN_NODE: R8d PG_SCAN_NODE`,
     ]);
     // An engine id spelled in an identifier stays R8c's, and a word that only contains an alias is no alias.
-    expect(boundaryFindings(prepend(posture, "const MYSQL_SCAN_STEP = 1;"))).toEqual([
-      `${posture}#MYSQL_SCAN_STEP: R8c MYSQL_SCAN_STEP`,
+    expect(boundaryFindings(prepend(posture, "const ORACLE_SCAN_STEP = 1;"))).toEqual([
+      `${posture}#ORACLE_SCAN_STEP: R8c ORACLE_SCAN_STEP`,
     ]);
     expect(boundaryFindings(prepend(posture, "const pgnLimit = 1; const upgrade = 2;"))).toEqual([]);
   });

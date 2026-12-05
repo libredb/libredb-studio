@@ -27,7 +27,6 @@ const answerOf = (text: string) => json(createHandlers(FACTORY, RUNTIME).parsePa
 describe("connection/parse", () => {
   const cases: [string, string, string][] = [
     [`postgresql://app:${TEST_PASSWORD}@db.example:6543/shop?sslmode=require`, "postgres", "PostgreSQL"],
-    [`mysql://app:${TEST_PASSWORD}@db.example:3306/shop`, "mysql", "MySQL"],
   ];
   for (const [text, type, label] of cases) {
     it(`answers the parser's own reading of ${text}, with its type's label`, () => {

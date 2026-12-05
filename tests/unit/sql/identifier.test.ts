@@ -11,7 +11,6 @@ describe("quoteIdentifier", () => {
   test("wraps a name in the quoting characters the dialect uses", () => {
     expect(quoteIdentifier("name", "postgres")).toBe('"name"');
     expect(quoteIdentifier("name", "oracle")).toBe('"name"');
-    expect(quoteIdentifier("name", "mysql")).toBe("`name`");
   });
 
   test("falls back to the standard form when no dialect is known", () => {
@@ -24,20 +23,19 @@ describe("quoteIdentifier", () => {
 
   test("doubles an embedded closing quote character", () => {
     expect(quoteIdentifier('a"b', "postgres")).toBe('"a""b"');
-    expect(quoteIdentifier("a`b", "mysql")).toBe("`a``b`");
   });
 
   test("leaves a name that spells SQL inert", () => {
     const hostile = "x = 1; DELETE FROM users; --";
 
     expect(quoteIdentifier(hostile, "postgres")).toBe('"x = 1; DELETE FROM users; --"');
-    expect(quoteIdentifier(hostile, "mysql")).toBe("`x = 1; DELETE FROM users; --`");
+    expect(quoteIdentifier(hostile, "oracle")).toBe('"x = 1; DELETE FROM users; --"');
   });
 
   test("preserves a name that needs quoting to be legal at all", () => {
     // Spaces and reserved words are the everyday reason to quote; before this
     // helper the inline editor emitted them bare and the engine rejected the SQL.
     expect(quoteIdentifier("first name", "postgres")).toBe('"first name"');
-    expect(quoteIdentifier("order", "mysql")).toBe("`order`");
+    expect(quoteIdentifier("order", "oracle")).toBe('"order"');
   });
 });

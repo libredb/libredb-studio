@@ -7,6 +7,8 @@
  * triad code (the one file or the directory whole) and finds a call of `checkoutPhase` in the TypeScript syntax tree,
  * so a comment or a string naming it is never a call. The callers found are pinned by name, so the scan cannot pass by finding nothing, and a
  * provider that starts or stops running its checkout through `checkoutPhase` changes this list on purpose.
+ * MySQL left the list with its move into its provider package, which cannot import Studio's errors module: its
+ * session takes a connection through its own `checkout` (packages/provider-mysql/src/session.ts), which its suite holds.
  */
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
@@ -19,7 +21,7 @@ import { providerTriad } from "../../helpers/provider-layout";
 const ROOT = path.resolve(import.meta.dir, "../../..");
 
 /** The type-ids whose provider code runs a checkout through `checkoutPhase`. */
-const CLAIMING: readonly DatabaseType[] = ["mysql", "oracle", "postgres"];
+const CLAIMING: readonly DatabaseType[] = ["oracle", "postgres"];
 
 interface SourceText {
   readonly path: string;
@@ -60,7 +62,7 @@ function claims(type: DatabaseType): boolean {
 }
 
 describe("the providers that run a checkout through checkoutPhase", () => {
-  test("the type-ids whose provider code calls checkoutPhase are mysql, oracle and postgres", () => {
+  test("the type-ids whose provider code calls checkoutPhase are oracle and postgres", () => {
     const claiming = SHIPPED_DATABASE_TYPES.filter((type) => claims(type));
     expect<readonly string[]>(claiming.toSorted()).toEqual([...CLAIMING].toSorted());
   });

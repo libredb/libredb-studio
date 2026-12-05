@@ -17,11 +17,11 @@ mock.module("@/lib/db/engine-catalog/connection.generated", () => ({
   ...generated,
   BUNDLED_CONNECTION_FIELDS: {
     ...generated.BUNDLED_CONNECTION_FIELDS,
-    mysql: [...generated.BUNDLED_CONNECTION_FIELDS.mysql, PLANTED_FIELD],
+    duckdb: [...generated.BUNDLED_CONNECTION_FIELDS.duckdb, PLANTED_FIELD],
   },
   BUNDLED_DECLARED_FIELDS: {
     ...generated.BUNDLED_DECLARED_FIELDS,
-    mysql: [
+    duckdb: [
       {
         name: PLANTED_FIELD,
         class: "public",
@@ -52,7 +52,7 @@ describe("providerConnection, the connection a provider is built from (FND-2)", 
     const declaring = legacyEngineIds().find((id) =>
       BUNDLED_DECLARED_FIELDS[id].some(({ name }) => (CONNECTION_FIELDS[id] as readonly string[]).includes(name)),
     );
-    expect(declaring).toBe("mysql");
+    expect(declaring).toBe("duckdb");
     if (declaring === undefined) {
       throw new Error("no legacy engine's connection fields hold a field it declares for itself");
     }

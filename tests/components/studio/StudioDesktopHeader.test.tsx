@@ -60,7 +60,7 @@ const connectionWithEnv: DatabaseConnection = {
   ...baseConnection,
   id: "2",
   name: "prod-db",
-  type: "mysql",
+  type: "oracle",
   environment: "production" as DatabaseConnection["environment"],
   color: "#ef4444",
 };
@@ -430,7 +430,7 @@ describe("StudioDesktopHeader", () => {
         />,
       );
       expect(getByText("prod-db")).toBeTruthy();
-      expect(container.textContent).toContain("mysql");
+      expect(container.textContent).toContain("oracle");
       expect(container.textContent).toContain("production");
       expect(container.querySelector('[title="Connection: healthy"]')).toBeTruthy();
       expect(getByText("Admin Dashboard")).toBeTruthy();

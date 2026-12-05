@@ -268,7 +268,7 @@ describe("governance/preflight verifyGovernanceEnvAtBoot", () => {
   });
 
   test("names each GOVERNANCE_ALLOWED_ENGINES entry that names no provider with the sentence every surface refuses its type with", () => {
-    process.env.GOVERNANCE_ALLOWED_ENGINES = "postgres,postgress,mysql,constructor,acmefoo";
+    process.env.GOVERNANCE_ALLOWED_ENGINES = "postgres,postgress,oracle,constructor,acmefoo";
     const run = runPreflight();
     expect(run.passed).toBe(false);
     expect(run.exitCalls).toEqual([1]);
@@ -361,7 +361,7 @@ describe("governance/preflight verifyGovernanceEnvAtBoot", () => {
       GOVERNANCE_POSTGRES_SCHEMA: ["", "bridge", "governance"],
       GOVERNANCE_REFRESH_MS: ["1000", "120000"],
       GOVERNANCE_MAX_STALENESS_MS: ["30000", "3600000"],
-      GOVERNANCE_ALLOWED_ENGINES: ["", "postgres", "postgres, mysql"],
+      GOVERNANCE_ALLOWED_ENGINES: ["", "postgres", "postgres, oracle"],
     };
     for (const [variable, values] of Object.entries(accepted)) {
       for (const value of values) {

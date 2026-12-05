@@ -3638,9 +3638,10 @@ services:
       - "3307:3306"
     volumes:
       # The MariaDB half of the object-browser fixture (#789), and it is a SEPARATE file
-      # from the MySQL one on purpose: this provider's `objectKinds` is resolved from the
-      # server's own version string, and MariaDB declares `package` and `sequence`, which
-      # MySQL does not have at all. See docs/providers/mysql.md.
+      # from the MySQL one on purpose: the MySQL session's object kinds are resolved from the
+      # server's own version string, and MariaDB has `package` and `sequence`, which MySQL
+      # does not have at all (the package's manifest states MySQL's six kinds, so Studio's
+      # tree shows neither). See docs/providers/mysql.md.
       - ./docker/mariadb-init:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD", "mariadb-admin", "ping", "-uroot", "-proot", "--silent"]

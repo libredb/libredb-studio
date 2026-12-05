@@ -84,14 +84,6 @@ describe("generateMigrationSQL: CREATE TABLE", () => {
     expect(sql).toContain("COMMIT;");
   });
 
-  test("mysql uses backtick identifiers", () => {
-    const sql = generateMigrationSQL(makeAddedTableDiff(), "mysql");
-    expect(sql).toContain("CREATE TABLE `users`");
-    expect(sql).toContain("`id` integer NOT NULL");
-    expect(sql).toContain("BEGIN;");
-    expect(sql).toContain("COMMIT;");
-  });
-
   test("oracle uses double-quoted identifiers", () => {
     const sql = generateMigrationSQL(makeAddedTableDiff(), "oracle");
     expect(sql).toContain('CREATE TABLE "users"');
@@ -144,12 +136,6 @@ describe("generateMigrationSQL: CREATE TABLE", () => {
     expect(sql).toContain('CREATE UNIQUE INDEX "idx_users_email" ON "users" ("email")');
   });
 
-  test("MySQL's PRIMARY index is skipped the same way (#1395)", () => {
-    const sql = generateMigrationSQL(withKeyIndex("PRIMARY", ["id"]), "mysql");
-    expect(sql).toContain("PRIMARY KEY (`id`)");
-    expect(sql).not.toContain("INDEX `PRIMARY`");
-  });
-
   test("a composite key's index is recognised whatever its column order (#1395)", () => {
     const diff = withKeyIndex("users_pkey", ["name", "id"]);
     diff.tables[0].columns[1].targetIsPrimary = true;
@@ -183,11 +169,6 @@ describe("generateMigrationSQL: DROP TABLE", () => {
     const sql = generateMigrationSQL(makeDroppedTableDiff(), "postgres");
     expect(sql).toContain('DROP TABLE IF EXISTS "legacy"');
   });
-
-  test("mysql uses backtick for DROP", () => {
-    const sql = generateMigrationSQL(makeDroppedTableDiff(), "mysql");
-    expect(sql).toContain("DROP TABLE IF EXISTS `legacy`");
-  });
 });
 
 // ============================================================================
@@ -202,11 +183,6 @@ describe("generateMigrationSQL: ALTER TABLE", () => {
     expect(sql).toContain('ALTER TABLE "users" ALTER COLUMN "name" TYPE varchar(255)');
     expect(sql).toContain('ALTER TABLE "users" ALTER COLUMN "name" SET NOT NULL');
     expect(sql).toContain('ALTER TABLE "users" ALTER COLUMN "name" SET DEFAULT \'unknown\'');
-  });
-
-  test("mysql: MODIFY COLUMN syntax", () => {
-    const sql = generateMigrationSQL(makeModifiedTableDiff(), "mysql");
-    expect(sql).toContain("ALTER TABLE `users` MODIFY COLUMN `name` varchar(255) NOT NULL");
   });
 
   test("oracle: MODIFY() syntax", () => {
@@ -234,11 +210,6 @@ describe("generateMigrationSQL: indexes in ALTER", () => {
     const sql = generateMigrationSQL(makeModifiedTableDiff(), "postgres");
     expect(sql).toContain('DROP INDEX IF EXISTS "idx_legacy"');
   });
-
-  test("DROP INDEX ON for removed index (mysql)", () => {
-    const sql = generateMigrationSQL(makeModifiedTableDiff(), "mysql");
-    expect(sql).toContain("DROP INDEX `idx_legacy` ON `users`");
-  });
 });
 
 // ============================================================================
@@ -254,11 +225,6 @@ describe("generateMigrationSQL: foreign keys in ALTER", () => {
   test("DROP CONSTRAINT for removed FK (postgres)", () => {
     const sql = generateMigrationSQL(makeModifiedTableDiff(), "postgres");
     expect(sql).toContain('DROP CONSTRAINT IF EXISTS "fk_users_old_ref"');
-  });
-
-  test("DROP FOREIGN KEY for removed FK (mysql)", () => {
-    const sql = generateMigrationSQL(makeModifiedTableDiff(), "mysql");
-    expect(sql).toContain("DROP FOREIGN KEY `fk_users_old_ref`");
   });
 
   // Db2 has neither `DROP CONSTRAINT IF EXISTS` nor `DROP INDEX IF EXISTS`: measured on Db2 LUW
@@ -1016,27 +982,30 @@ function makeAddedColumnDiff(col: Partial<ColumnDiff>): SchemaDiff {
 
 describe("generateMigrationSQL: a default is emitted as SQL, not as its value", () => {
   test("a string default is emitted quoted, the way the catalog spells it", () => {
-    const sql = generateMigrationSQL(makeAddedColumnDiff({ targetDefault: "abc", targetDefaultSql: "'abc'" }), "mysql");
-    expect(sql).toContain("ADD COLUMN `note` varchar(20) DEFAULT 'abc';");
+    const sql = generateMigrationSQL(
+      makeAddedColumnDiff({ targetDefault: "abc", targetDefaultSql: "'abc'" }),
+      "postgres",
+    );
+    expect(sql).toContain(`ADD COLUMN "note" varchar(20) DEFAULT 'abc';`);
     expect(sql).not.toContain("DEFAULT abc");
   });
 
   test("an empty-string default survives, where the value alone would be falsy", () => {
-    const sql = generateMigrationSQL(makeAddedColumnDiff({ targetDefault: "", targetDefaultSql: "''" }), "mysql");
-    expect(sql).toContain("ADD COLUMN `note` varchar(20) DEFAULT '';");
+    const sql = generateMigrationSQL(makeAddedColumnDiff({ targetDefault: "", targetDefaultSql: "''" }), "postgres");
+    expect(sql).toContain(`ADD COLUMN "note" varchar(20) DEFAULT '';`);
   });
 
   test("a BIT default keeps its b'' literal", () => {
     const sql = generateMigrationSQL(
       makeAddedColumnDiff({ targetType: "bit(1)", targetDefault: "b'1'", targetDefaultSql: "b'1'" }),
-      "mysql",
+      "postgres",
     );
-    expect(sql).toContain("ADD COLUMN `note` bit(1) DEFAULT b'1';");
+    expect(sql).toContain(`ADD COLUMN "note" bit(1) DEFAULT b'1';`);
   });
 
   test("a column with no default at all emits no DEFAULT clause", () => {
-    const sql = generateMigrationSQL(makeAddedColumnDiff({}), "mysql");
-    expect(sql).toContain("ADD COLUMN `note` varchar(20);");
+    const sql = generateMigrationSQL(makeAddedColumnDiff({}), "postgres");
+    expect(sql).toContain(`ADD COLUMN "note" varchar(20);`);
     expect(sql).not.toContain("DEFAULT");
   });
 
@@ -1044,38 +1013,20 @@ describe("generateMigrationSQL: a default is emitted as SQL, not as its value", 
   // PRESENCE and not truthiness. `diffColumns` reports a column whose default changed TO the
   // empty string, so a truthiness gate drops the clause and the migration silently does not
   // carry the change the panel promised. Presence keeps the two halves saying one thing. What
-  // MySQL emits for it is still not SQL, for the reason above, and a statement the server
-  // rejects is the honest form of that defect rather than one that quietly does nothing.
-  test("a MySQL empty-string default still emits a clause rather than vanishing from the migration", () => {
-    const sql = generateMigrationSQL(makeAddedColumnDiff({ targetDefault: "" }), "mysql");
-    expect(sql).toContain("ADD COLUMN `note` varchar(20) DEFAULT ;");
+  // is emitted for a default with no SQL text is still not SQL, for the reason above, and a
+  // statement the server rejects is the honest form of that defect rather than one that
+  // quietly does nothing.
+  test("an empty-string default with no SQL text still emits a clause rather than vanishing from the migration", () => {
+    const sql = generateMigrationSQL(makeAddedColumnDiff({ targetDefault: "" }), "postgres");
+    expect(sql).toContain(`ADD COLUMN "note" varchar(20) DEFAULT ;`);
   });
 
-  test("a MODIFY COLUMN carries an empty-string default the same way", () => {
+  test("a changed column carries an empty-string default the same way", () => {
     const sql = generateMigrationSQL(
       makeModifiedColumnDiff({ targetType: "varchar(20)", targetDefault: "", targetDefaultSql: "''" }),
-      "mysql",
+      "postgres",
     );
-    expect(sql).toContain("MODIFY COLUMN `note` varchar(20) NULL DEFAULT '';");
-  });
-
-  // Pinning a PRE-EXISTING DEFECT, deliberately left untouched by #795. MySQL's
-  // COLUMN_DEFAULT is the evaluated value and its EXTRA cannot say whether that text is SQL:
-  // `abc` is a value, `b'1'` and `0x616263` are SQL, and all three carry an empty EXTRA. So
-  // the MySQL provider declares no `targetDefaultSql`, and a string default still emits
-  // `DEFAULT abc`, which the server rejects. Fixing that needs a per-type decoding the
-  // catalog does not support, and widening #795 to it is not wanted.
-  test("a MySQL string default still emits unquoted, which is the known defect this change does not fix", () => {
-    const sql = generateMigrationSQL(makeAddedColumnDiff({ targetDefault: "abc" }), "mysql");
-    expect(sql).toContain("ADD COLUMN `note` varchar(20) DEFAULT abc;");
-  });
-
-  test("MySQL MODIFY COLUMN prefers the SQL text", () => {
-    const sql = generateMigrationSQL(
-      makeModifiedColumnDiff({ targetType: "varchar(20)", targetDefault: "abc", targetDefaultSql: "'abc'" }),
-      "mysql",
-    );
-    expect(sql).toContain("MODIFY COLUMN `note` varchar(20) NULL DEFAULT 'abc';");
+    expect(sql).toContain(`SET DEFAULT '';`);
   });
 
   test("Oracle MODIFY prefers the SQL text", () => {
@@ -1097,57 +1048,6 @@ describe("generateMigrationSQL: a default is emitted as SQL, not as its value", 
   test("a dialect whose provider declares no SQL text is unchanged", () => {
     const sql = generateMigrationSQL(makeAddedColumnDiff({ targetDefault: "42" }), "postgres");
     expect(sql).toContain(`ADD COLUMN "note" varchar(20) DEFAULT 42;`);
-  });
-});
-
-describe("a MySQL column's declared type reaches the DDL (#1033)", () => {
-  /**
-   * The table `docker/mysql-init/01-object-fixture.sql` creates, as the provider now reads it
-   * back: `type` is the type AS DECLARED and `baseType` the family beside it.
-   *
-   * The generator interpolates `ColumnDiff.targetType` verbatim, and `diffSchemas` fills that
-   * field from `ColumnSchema.type`, so this asserts the whole path the issue names - provider
-   * reading, diff, generated statement - and not the generator alone.
-   */
-  const target: StoredObject[] = [
-    {
-      name: "column_types",
-      columns: [
-        { name: "c_varchar", type: "varchar(20)", baseType: "varchar", nullable: true, isPrimary: false },
-        { name: "c_decimal", type: "decimal(12,2)", baseType: "decimal", nullable: true, isPrimary: false },
-        { name: "c_char", type: "char(2)", baseType: "char", nullable: true, isPrimary: false },
-        { name: "c_enum", type: "enum('x','y')", baseType: "enum", nullable: true, isPrimary: false },
-        { name: "c_set", type: "set('a','b')", baseType: "set", nullable: true, isPrimary: false },
-        { name: "c_unsigned", type: "int unsigned", baseType: "int", nullable: true, isPrimary: false },
-        { name: "c_text", type: "text", nullable: true, isPrimary: false },
-      ],
-      indexes: [],
-    },
-  ];
-
-  test("CREATE TABLE carries every length, precision, value list and attribute", () => {
-    const sql = generateMigrationSQL(diffSchemas([], target), "mysql");
-
-    expect(sql).toContain("`c_varchar` varchar(20)");
-    expect(sql).toContain("`c_decimal` decimal(12,2)");
-    expect(sql).toContain("`c_char` char(2)");
-    expect(sql).toContain("`c_enum` enum('x','y')");
-    expect(sql).toContain("`c_set` set('a','b')");
-    expect(sql).toContain("`c_unsigned` int unsigned");
-    expect(sql).toContain("`c_text` text");
-    // The defect this replaces: a bare family. `CREATE TABLE t (note varchar)` is error 1064
-    // on both servers, so a definition of exactly `varchar` is not DDL either engine accepts.
-    expect(sql).not.toMatch(/`c_varchar` varchar[^(]/);
-  });
-
-  test("ADD COLUMN carries them too, because one column reading feeds both", () => {
-    const source: StoredObject[] = [{ name: "column_types", columns: [], indexes: [] }];
-    const sql = generateMigrationSQL(diffSchemas(source, target), "mysql");
-
-    expect(sql).toContain("ADD COLUMN `c_varchar` varchar(20);");
-    expect(sql).toContain("ADD COLUMN `c_decimal` decimal(12,2);");
-    expect(sql).toContain("ADD COLUMN `c_enum` enum('x','y');");
-    expect(sql).toContain("ADD COLUMN `c_unsigned` int unsigned;");
   });
 });
 
@@ -1307,7 +1207,7 @@ describe("generateMigrationSQL: qualified names and non-table objects", () => {
     expect(sql).not.toMatch(/ALTER TABLE "t1"/);
   });
 
-  test("MySQL leaves a view out of the DDL and names it in a comment, and qualifies the table", () => {
+  test("a view is left out of the DDL and named in a comment, and the table is qualified", () => {
     const source = [
       object(["app", "t1"], [col("name", "varchar(50)", false)]),
       object(["app", "v1"], [col("name", "varchar(50)", false)], "view"),
@@ -1318,11 +1218,11 @@ describe("generateMigrationSQL: qualified names and non-table objects", () => {
       object(["app", "v2"], [col("x", "int")], "view"),
     ];
 
-    const sql = generateMigrationSQL(diffSchemas(source, target), "mysql");
+    const sql = generateMigrationSQL(diffSchemas(source, target), "postgres");
 
-    expect(sql).toContain("ALTER TABLE `app`.`t1` MODIFY COLUMN `name` varchar(80) NULL;");
-    expect(sql).not.toContain("`v1` MODIFY");
-    expect(sql).not.toContain("CREATE TABLE `app`.`v2`");
+    expect(sql).toContain('ALTER TABLE "app"."t1" ALTER COLUMN "name" TYPE varchar(80);');
+    expect(sql).not.toContain('"v1" ALTER');
+    expect(sql).not.toContain('CREATE TABLE "app"."v2"');
     expect(sql).toContain(
       "-- Skipped v1 (view): only tables are created, altered or dropped here; change it by hand. If it reads a table changed below, drop it before this script and recreate it after.",
     );

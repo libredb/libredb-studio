@@ -43,3 +43,13 @@ export function withBatchScript(facts: Record<string, unknown>): void {
 export function batchScriptGrammar(): SqlGrammar {
   return plantedSqlGrammar(withBatchScript);
 }
+
+/**
+ * Grammar facts changed to read `#` as a line comment, to end a block comment at its first closer and to read `[...]` as a
+ * quoted name. A core test of Studio's readers over a `#` comment plants these facts, with no engine of Studio's named.
+ */
+export function withHashComment(facts: Record<string, unknown>): void {
+  facts.hash = "comment";
+  facts.blockComment = "flat";
+  facts.bracket = "quoted-identifier";
+}

@@ -5,7 +5,6 @@ import type { BundledEngineId } from "./catalog.generated";
 import { DB2_ENGINE_FACETS } from "@/lib/db/providers/sql/db2/engine-facets";
 import { DUCKDB_ENGINE_FACETS } from "@/lib/db/providers/sql/duckdb/engine-facets";
 import { LIBREDB_ENGINE_FACETS } from "@/lib/db/providers/embedded/libredb-engine-facets";
-import { MYSQL_ENGINE_FACETS } from "@/lib/db/providers/sql/mysql-engine-facets";
 import { ORACLE_ENGINE_FACETS } from "@/lib/db/providers/sql/oracle-engine-facets";
 import { POSTGRES_ENGINE_FACETS } from "@/lib/db/providers/sql/postgres-engine-facets";
 
@@ -14,7 +13,6 @@ export const LEGACY_ENGINE_FACETS: Readonly<Record<BundledEngineId, EngineFacets
   db2: DB2_ENGINE_FACETS,
   duckdb: DUCKDB_ENGINE_FACETS,
   libredb: LIBREDB_ENGINE_FACETS,
-  mysql: MYSQL_ENGINE_FACETS,
   oracle: ORACLE_ENGINE_FACETS,
   postgres: POSTGRES_ENGINE_FACETS,
 });

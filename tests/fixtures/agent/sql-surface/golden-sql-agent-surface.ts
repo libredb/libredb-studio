@@ -54,11 +54,12 @@ const WORKFLOWS: readonly AgentRunWorkflowType[] = [
 ];
 
 /**
- * The five SQL engines `AGENT_EXECUTION_ENGINES` named on the base commit but SQLite and SQL Server, frozen here rather
- * than imported: the agent execution list gains engines that are not SQL, and the oracle has to keep reading exactly
- * these. SQLite and SQL Server left with their moves into their provider packages, whose suites hold their own answers.
+ * The five SQL engines `AGENT_EXECUTION_ENGINES` named on the base commit but SQLite, SQL Server and MySQL, frozen here
+ * rather than imported: the agent execution list gains engines that are not SQL, and the oracle has to keep reading
+ * exactly these. SQLite, SQL Server and MySQL left with their moves into their provider packages, whose suites hold
+ * their own answers.
  */
-const ENGINES: readonly DatabaseType[] = ["postgres", "duckdb", "mysql"];
+const ENGINES: readonly DatabaseType[] = ["postgres", "duckdb"];
 
 const OBJECTIVE = "Which customers ordered most last month?";
 

@@ -7,7 +7,7 @@ import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { cleanup, fireEvent, render as renderBare, waitFor } from "@testing-library/react";
 import { renderWithEngineCatalog as render } from "../helpers/engine-catalog";
 import { PLANTED_REFUSAL_CODE, plantedClientCatalog } from "../helpers/planted-client-catalog";
-import { plantedSqlEngine, withPlantedSqlWriting } from "../helpers/planted-sql-engine";
+import { plantedSqlEngine, withBacktickSqlWriting, withPlantedSqlWriting } from "../helpers/planted-sql-engine";
 import { TestDataGenerator } from "@/components/TestDataGenerator";
 import { TestDataGenerator as PublishedTestDataGenerator } from "@/exports/components";
 import { unavailableTypeSentence } from "@/lib/db/type-id-sentences";
@@ -147,27 +147,30 @@ describe("TestDataGenerator", () => {
   test("quotes COLUMN names the way the connected engine reads an identifier", () => {
     // The target moved onto `quoteObjectPath` (#789) while the column list kept a
     // hardcoded `"`, so the two halves of one statement spoke different dialects.
-    // A column whose name needs quoting is what separates them: MySQL backticks it,
-    // PostgreSQL double-quotes it, and `"order date"` is what MySQL reads as a string
-    // literal rather than a column, so the INSERT did not parse at all.
+    // A column whose name needs quoting is what separates them: an engine that quotes
+    // names in backticks (a planted package engine here, as MySQL's package declares)
+    // backticks it, PostgreSQL double-quotes it, and `"order date"` is what MySQL reads
+    // as a string literal rather than a column, so the INSERT did not parse at all.
     const awkward: DetailedObject = {
       ...schema,
       columns: [{ name: "order date", type: "VARCHAR(50)", nullable: false, isPrimary: false }],
     };
+    const planted = plantedSqlEngine({ edit: withBacktickSqlWriting });
     const render1 = render(
       <TestDataGenerator
         isOpen
         onClose={mock(() => {})}
         tablePath={["shop", "employees"]}
         tableSchema={awkward}
-        databaseType="mysql"
-        capabilities={capsOf({ defaultPort: 3306 })}
+        databaseType={planted.engine.id}
+        capabilities={planted.capabilities}
         onExecuteQuery={mock(() => {})}
       />,
+      { catalog: planted.catalog },
     );
-    const mysql = render1.container.textContent ?? "";
-    expect(mysql).toContain("`order date`");
-    expect(mysql).not.toContain('"order date"');
+    const backticked = render1.container.textContent ?? "";
+    expect(backticked).toContain("`order date`");
+    expect(backticked).not.toContain('"order date"');
     cleanup();
 
     // The control: the same column, a different engine, a different spelling. Without
@@ -197,14 +200,15 @@ describe("TestDataGenerator", () => {
         onClose={mock(() => {})}
         tablePath={["shop", "Order Items"]}
         tableSchema={awkward}
-        databaseType="mysql"
+        databaseType="oracle"
         capabilities={capsOf({ defaultPort: 5432 })}
         onExecuteQuery={mock(() => {})}
       />,
     );
+    // Oracle folds a bare name to upper case, so its quoting keeps the lower-case schema quoted, which PostgreSQL's
+    // port would leave bare.
     const text = container.textContent ?? "";
-    expect(text).toContain("INSERT INTO shop.`Order Items` (`order date`)");
-    expect(text).not.toContain('"order date"');
+    expect(text).toContain('INSERT INTO "shop"."Order Items" ("order date")');
   });
 
   test("capabilities without a databaseType draw the refusal by name, whatever port or quoting they declare", () => {

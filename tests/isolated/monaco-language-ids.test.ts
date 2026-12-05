@@ -77,7 +77,6 @@ import { createDatabaseProvider } from "@/lib/db/factory";
 import { declaredKinds } from "@/lib/db/object-kinds";
 import type { DatabaseConnection } from "@/lib/db/types";
 import { MONACO_OWN_LANGUAGES } from "@/lib/editor/monaco-languages.generated";
-import type { DatabaseType } from "@/lib/types";
 import { censusOf } from "../helpers/engine-census";
 import { SOURCE_PART_FALLBACK_LANGUAGE } from "../helpers/object-surface-conformance";
 import { legacyEngineIds } from "../helpers/shipped-engines";
@@ -181,51 +180,7 @@ const unconnected = (type: BundledEngineId): DatabaseConnection =>
   }) as DatabaseConnection;
 
 /**
- * The flavour a MariaDB server is measured as, which is the derived fact the provider stores
- * once it has read `SELECT VERSION()`.
- *
- * SECOND OWNER, DISCLOSED RATHER THAN HOISTED. `tests/isolated/object-source-declarations.test.ts`
- * carries the same constant and the same private-field write, because the census needs the MariaDB
- * branch for the same structural reason this file does. Standing ruling 5h says to report a helper
- * about to be written again rather than hoist it while another implementer holds the checkout, and
- * a shared module for it would be a third file this task does not own, so the two copies stay and
- * this note is the pointer between them.
- *
- * The duplication cannot drift in SILENCE, which is the part that matters and which was measured
- * in fix round 1: a flavour the provider no longer knows is a type error at the write, and a write
- * that lands on nothing leaves the MySQL default answering. Here that is `toContain("mysql/package")`
- * in the membership test; in the census it is the named throw plus the MariaDB triple set. So a
- * rename applied in one file only fails the other rather than quietly censusing six kinds.
- */
-const MARIADB_FLAVOUR = "mariadb";
-
-/** The source-bearing kinds the MariaDB branch adds to the MySQL ones: `package` and `sequence`. */
-const MARIADB_EXTRA_KINDS = 2;
-
-/**
- * The mysql provider with a MariaDB server's flavour already measured onto it.
- *
- * Isolated here rather than written inline inside the fleet loop, so this file holds ONE place
- * that knows about MariaDB instead of a type-id branch in the middle of a population walk. The
- * private `measuredFlavour` is written directly rather than stubbing `getCapabilities`,
- * because a stub would answer a kind list this test typed and the point of the guard is that the
- * code produces it. If the field is ever renamed the write lands on nothing, the MySQL six answer,
- * and the membership test's `mysql/package` control fails by name.
- */
-const MARIADB_CAPABLE_TYPE: DatabaseType = "mysql";
-
-const withMeasuredMariaDBFlavour = <T>(provider: T): T => {
-  (provider as unknown as { measuredFlavour: "mysql" | "mariadb" }).measuredFlavour = MARIADB_FLAVOUR;
-  return provider;
-};
-
-/**
  * Every `sourceLanguage` any provider in the fleet declares, with the kind it came from.
- *
- * The MariaDB branch is included, because `createDatabaseProvider("mysql")` is unconnected and
- * `objectKindsFor(undefined)` answers the MySQL six: MariaDB's `package` and `sequence` would
- * otherwise never be language-checked at all. `withMeasuredMariaDBFlavour` above is the only place
- * in this file that knows which type-id that is.
  */
 async function everyDeclaredSourceLanguage(): Promise<
   readonly { readonly where: string; readonly language: string }[]
@@ -237,8 +192,7 @@ async function everyDeclaredSourceLanguage(): Promise<
     const built = await createDatabaseProvider(
       type === "db2" ? { ...unconnected(type), connectionString: undefined } : unconnected(type),
     );
-    const provider = type === MARIADB_CAPABLE_TYPE ? withMeasuredMariaDBFlavour(built) : built;
-    for (const kind of declaredKinds(provider.getCapabilities())) {
+    for (const kind of declaredKinds(built.getCapabilities())) {
       if (kind.sourceLanguage !== undefined) found.push({ where: `${type}/${kind.id}`, language: kind.sourceLanguage });
     }
   }
@@ -328,15 +282,11 @@ describe("the installed editor's language ids", () => {
       if (declared.length === 0) {
         throw new Error("the language guard inspected 0 declared languages, so it certifies nothing about the fleet");
       }
-      // MariaDB's two kinds are inside the population, which no unconnected read would show. This
-      // and the throw above are what make the membership assertion below non-vacuous, so both come
-      // first.
-      expect(declared.map((entry) => entry.where)).toContain("mysql/package");
-      expect(declared.map((entry) => entry.where)).toContain("mysql/sequence");
       // Every source-bearing kind the census modules state (each declares a sourceLanguage, which
-      // tests/isolated/object-source-declarations.test.ts holds), plus MariaDB's `package` and `sequence`.
+      // tests/isolated/object-source-declarations.test.ts holds). This and the throw above are what
+      // make the membership assertion below non-vacuous, so both come first.
       const stated = legacyEngineIds().reduce((sum, type) => sum + censusOf(type).sourceDeclarations.length, 0);
-      expect(declared).toHaveLength(stated + MARIADB_EXTRA_KINDS);
+      expect(declared).toHaveLength(stated);
 
       const unregistered = declared.filter((entry) => !registered.has(entry.language));
       // Named, so a failure says which kind on which engine declared what, rather than false. This
@@ -353,8 +303,7 @@ describe("the installed editor's language ids", () => {
       // why the Source tab shows the provider's own bytes rather than a re-encoding of them. And a
       // kind whose text is in a language the bundle registers no grammar for declares an ABSENCE
       // rather than a language: `plaintext` says so instead of pretending. The editor CORE registers
-      // it, which is why it passes the membership check above (#1724). MariaDB's two kinds declare
-      // languages the census already states.
+      // it, which is why it passes the membership check above (#1724).
       const statedLanguages = new Set(
         legacyEngineIds().flatMap((type) =>
           censusOf(type).sourceDeclarations.map((declaration) => declaration.slice(declaration.indexOf("/") + 1)),

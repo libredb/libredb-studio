@@ -58,7 +58,7 @@ const FIXTURE: EngineForm = {
 const CATALOG: EngineCatalog = {
   // SQL Server and MongoDB, two of the four v0 engines, are served from their provider packages, as boot serves them.
   engines: [
-    ...engineCatalog(committedPackageCatalog("provider-mssql", "provider-mongodb").engines, [
+    ...engineCatalog(committedPackageCatalog("provider-mssql", "provider-mongodb", "provider-mysql").engines, [
       "postgres",
       "mssql",
       "mysql",

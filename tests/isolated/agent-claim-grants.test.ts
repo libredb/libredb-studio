@@ -19,7 +19,7 @@ const realGrants = { ...(await import("@/lib/db/claim-grants")) };
 /** The legacy grants planted over the real ones, by engine: postgres granted no language, one engine no reading. */
 const PLANTED: Readonly<Record<string, object>> = Object.freeze({
   postgres: Object.freeze({ statementLanguage: null }),
-  mysql: Object.freeze({ agentReadings: Object.freeze([]) }),
+  duckdb: Object.freeze({ agentReadings: Object.freeze([]) }),
 });
 mock.module("@/lib/db/claim-grants", () => ({
   ...realGrants,
@@ -40,8 +40,8 @@ describe("the agent mode gates", () => {
   test("each agent mode gate answers Studio's grant of its claim, not the record", () => {
     // The record holds the row the planted grant differs from.
     expect(legacyRegisterTable("statementLanguage").postgres).toBe("sql");
-    // Vacuity: mysql, whose grant is its record's row, still speaks sql at every gate.
-    expect(workflowAvailability("agent", "data-analysis", legacyAgentEngine("mysql"))).toMatchObject({ open: true });
+    // Vacuity: oracle, whose grant is its record's row, still speaks sql at every gate.
+    expect(workflowAvailability("agent", "data-analysis", legacyAgentEngine("oracle"))).toMatchObject({ open: true });
 
     // The posture is the unsupported one, availability refuses the language postgres still requests as not reviewed,
     // and plan mode persists no language.
@@ -65,13 +65,13 @@ describe("the agent mode gates", () => {
     });
 
     // The records hold the readings the planted grants take away.
-    expect(legacyRegisterTable("agentReadings").mysql?.length).toBeGreaterThan(0);
+    expect(legacyRegisterTable("agentReadings").duckdb?.length).toBeGreaterThan(0);
     // The operations workflow does not open on an engine granted no reading, and refuses with the requirement's
     // sentence; one granted its readings still opens.
-    expect(operationsWorkflowOpens(legacyAgentEngine("mysql"))).toBe(false);
-    // The control of an engine granted its readings left with Databend's move: MySQL is the last legacy engine that
-    // offers one, and it is the planted subject here.
-    expect(workflowAvailability("agent", "operations", legacyAgentEngine("mysql"))).toEqual({
+    expect(operationsWorkflowOpens(legacyAgentEngine("duckdb"))).toBe(false);
+    // The control of an engine granted its readings left with Databend's move: DuckDB, one of the legacy engines
+    // still offering one, is the planted subject here.
+    expect(workflowAvailability("agent", "operations", legacyAgentEngine("duckdb"))).toEqual({
       open: false,
       cause: "requirement-unmet",
       sentence: expect.stringContaining("Agent mode takes no operational reading on this engine"),

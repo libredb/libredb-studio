@@ -55,7 +55,8 @@
     "pasteFormats": "The connection strings the dialog's Paste URL box reads into the engine's fields, and the forms it names; legacy: the engine's paste reader row of the connection string function table in src/lib/db/connection-string/index.ts, named by the declaration's connectionString.paste.",
     "billedComputeHold": "The hold that reads nothing of a connection past its declaration until the person uses it and sends it no background health check, so Studio resumes no billed compute by itself, and the monitoring auto-refresh's billing note; legacy: the provider's getCapabilities resumesBilledCompute, answered by POST /api/db/provider-meta and read by src/hooks/use-connection-manager.ts, src/hooks/use-connection-pulse.ts, src/components/Studio.tsx, src/components/monitoring/MonitoringDashboard.tsx and the fleet health route.",
     "fixStatement": "The statement Test Connection shows to copy beside a refusal that one statement fixes, such as an administrator's statement registering a key; legacy: the fixStatement of the provider's AuthenticationError, answered by the AuthenticationError arm of src/lib/api/error-body.ts and drawn by src/components/ConnectionModal.tsx.",
-    "exportCreateTableKey": "The key clause and its note a SQL INSERT export's CREATE TABLE writes where the engine's CREATE TABLE needs a key a result cannot supply; legacy: the engine's createTableKey clause, a row of SQL_WRITING_FUNCTIONS.createTableKeyClauses in src/lib/db/sql-writing/index.ts."
+    "exportCreateTableKey": "The key clause and its note a SQL INSERT export's CREATE TABLE writes where the engine's CREATE TABLE needs a key a result cannot supply; legacy: the engine's createTableKey clause, a row of SQL_WRITING_FUNCTIONS.createTableKeyClauses in src/lib/db/sql-writing/index.ts.",
+    "mariadbObjectKinds": "The object tree folders Studio draws for a MySQL connection whose server is MariaDB; legacy: objectKindsFor in src/lib/db/providers/sql/mysql.ts, answered by the provider's getCapabilities objectKinds for the flavour it measured at connect."
   },
   "gaps": [
     {
@@ -1326,6 +1327,62 @@
       "foundIn": null,
       "legacy": "The Cypher completion provider in src/lib/db/providers/graph/neo4j/editor-completions.ts@99045ca7a offered, after the first word of a SHOW form, the rest of each allowed form the words typed begin, and read the innermost open bracket, so it offered the keywords at a colon inside a map's braces and the labels at a bar inside a parenthesis that a closed list or pattern bracket comes before.",
       "now": "Cypher's completions are stated as data and offered by Studio: after a SHOW form's first word the keywords are offered, not the rest of the form (37 cursors of the ported corpus), a colon inside a map's braces offers the labels (7 cursors) and such a bar offers the keywords (8 cursors), since the tokenizer's main states follow the last bracket opened within its twelve states and stack of two: the editor.",
+      "closingItem": "m18a-parity-sweep (#3146)",
+      "state": "open",
+      "closedBy": null,
+      "heldBy": null
+    },
+    {
+      "id": "mysql/pasteReader",
+      "engine": "mysql",
+      "surface": "pasteReader",
+      "kind": "switch",
+      "openedBy": "#3168",
+      "foundIn": null,
+      "legacy": "MYSQL_PASTE_READER and MYSQL_URL_TLS in src/lib/db/providers/sql/mysql-connection-string.ts@a3e79b594 read a pasted mysql:// URL and mapped its ssl-mode, sslmode, ssl and useSSL parameters onto the form's TLS mode (ssl-mode=VERIFY_IDENTITY as verify-full, useSSL=true as verify-system), with the \"TLS setting not applied\" notice for a value it could not map.",
+      "now": "The Paste URL box reads mysql:// through the package's URL form, which states no TLS parameter: a pasted ssl-mode, sslmode, ssl or useSSL sets no TLS mode and raises no notice, so the form keeps the mode it had and the connection opens under it: the connection dialog's Paste URL box. A connection string kept in the connection field is unaffected, since the package still refuses one whose TLS mysql2 would ignore.",
+      "closingItem": "m18a-parity-sweep (#3146)",
+      "state": "open",
+      "closedBy": null,
+      "heldBy": null
+    },
+    {
+      "id": "mysql/migrationDdl",
+      "engine": "mysql",
+      "surface": "migrationDdl",
+      "kind": "switch",
+      "openedBy": "#3168",
+      "foundIn": null,
+      "legacy": "MYSQL_DROP_INDEX and MYSQL_DROP_FOREIGN_KEY in src/lib/db/providers/sql/mysql-migration-ddl.ts@a3e79b594 wrote DROP INDEX <index> ON <table>; and ALTER TABLE <table> DROP FOREIGN KEY <constraint>;.",
+      "now": "Each of the two is declined in one comment line, -- MySQL: Cannot drop this index. ... and -- MySQL: Cannot drop this foreign key. ..., with the reason the manifest states: the schema diff's migration view. The shared migration vocabulary writes DROP INDEX IF EXISTS and DROP CONSTRAINT IF EXISTS, which MySQL 8 refuses, and a package names no DDL function of its own.",
+      "closingItem": "m18a-parity-sweep (#3146)",
+      "state": "open",
+      "closedBy": null,
+      "heldBy": null
+    },
+    {
+      "id": "mysql/explainPlan",
+      "engine": "mysql",
+      "surface": "explainPlan",
+      "kind": "switch",
+      "openedBy": "#3168",
+      "foundIn": null,
+      "legacy": "probeExplainFormat in src/lib/db/providers/sql/mysql.ts@a3e79b594 measured the EXPLAIN grammar at connect: mysql-json where EXPLAIN FORMAT=JSON answered, mysql-text where only a plain EXPLAIN did (TiDB, Apache Doris, StarRocks and SingleStore), and no Explain at all where neither did.",
+      "now": "The manifest states mysql-json once for every server: on TiDB, Apache Doris, StarRocks and SingleStore the Explain panel shows the server's refusal of EXPLAIN FORMAT=JSON where the text plan was shown, and a server refusing both grammars offers Explain: the editor's Explain. The SDK has no per-session explain format.",
+      "closingItem": "m18a-parity-sweep (#3146)",
+      "state": "open",
+      "closedBy": null,
+      "heldBy": null
+    },
+    {
+      "id": "mysql/mariadbObjectKinds",
+      "engine": "mysql",
+      "surface": "mariadbObjectKinds",
+      "kind": "switch",
+      "openedBy": "#3168",
+      "foundIn": null,
+      "legacy": "objectKindsFor and MARIADB_EXTRA_OBJECT_KINDS in src/lib/db/providers/sql/mysql.ts@a3e79b594 answered eight object kinds on a MariaDB server, MySQL's six with Packages and Sequences.",
+      "now": "The manifest states MySQL's six kinds for every server, so a MariaDB connection's tree has no Packages and Sequences folders: the schema tree. A manifest states one object model, and the SDK has no per-session object model.",
       "closingItem": "m18a-parity-sweep (#3146)",
       "state": "open",
       "closedBy": null,
@@ -7603,6 +7660,105 @@
       "legacy": "Governance mode admitted no Neo4j row by default: neo4j was not among the engines of ALLOWED_ENGINES_DEFAULT (src/lib/governance/config.ts@99045ca7a), and an install naming it in GOVERNANCE_ALLOWED_ENGINES opened the legacy provider.",
       "now": "Governance mode admits no provider package engine, so an install naming neo4j in GOVERNANCE_ALLOWED_ENGINES skips a governed Neo4j row as PROVIDER_UNKNOWN: governance installs.",
       "why": "Governance admits only bundled engines until it opens to package engines (PP123), the owner's exception of 2026-11-30 that the earlier package engines' governance rows state, so Neo4j leaves governance mode as every engine served from its package did; no item of this milestone closes it, so it is recorded here and opens no gap."
+    },
+    {
+      "id": "mysql/governance",
+      "engine": "mysql",
+      "surface": "governance",
+      "openedBy": "#3168",
+      "legacy": "Governance mode admitted a MySQL connection row: mysql was one of the three engines of ALLOWED_ENGINES_DEFAULT (src/lib/governance/config.ts@a3e79b594), and a governed MySQL row opened the legacy provider.",
+      "now": "Governance mode admits no provider package engine: a governed MySQL row is skipped as PROVIDER_UNKNOWN, ALLOWED_ENGINES_DEFAULT names postgres and oracle, and a deployment whose GOVERNANCE_ALLOWED_ENGINES names mysql does not start: governance installs.",
+      "why": "Governance admits only bundled engines until it opens to package engines (PP123), the rule Redis's and the earlier package engines' governance rows state."
+    },
+    {
+      "id": "mysql/compatibilityRelatives",
+      "engine": "mysql",
+      "surface": "compatibilityRelatives",
+      "openedBy": "#3168",
+      "legacy": "MySQL's row of GET /api/engines carried no relatives, and MariaDB, Percona Server for MySQL, TiDB, StarRocks, Apache Doris, Vitess, OceanBase and SingleStore, each with its tier, probed version and caveats, were via mysql rows of WIRE_COMPATIBLE_ENGINES in src/lib/db/compatibility.ts@a3e79b594.",
+      "now": "The manifest declares the eight relatives, each with its probed version as tested and its caveats condensed to at most eight notes of at most 300 characters, every fact kept: the connection dialog. The connectable product count is unchanged.",
+      "why": "A package states its relatives as manifest data."
+    },
+    {
+      "id": "mysql/logLines",
+      "engine": "mysql",
+      "surface": "logLines",
+      "openedBy": "#3168",
+      "legacy": "The provider wrote five lines to Studio's log (src/lib/db/providers/sql/mysql.ts@a3e79b594): the info line of a pool that writes parameter values into the statement text, a failed cancel, the two warnings of a read-only statement's KILL QUERY that was not sent or failed, and the warning of an expired transaction.",
+      "now": "None of these lines is written; a failure the caller waits on still reaches it as the call's error: operators reading Studio's log.",
+      "why": "A package writes no line to Studio's log."
+    },
+    {
+      "id": "mysql/transactionTimeout",
+      "engine": "mysql",
+      "surface": "transactionTimeout",
+      "openedBy": "#3168",
+      "legacy": "The provider rolled an open transaction back five minutes after BEGIN (TX_TIMEOUT_MS in src/lib/db/providers/sql/mysql.ts@a3e79b594).",
+      "now": "The package session arms no timer at BEGIN: an open transaction is rolled back when the session closes, as the factory ends a cached session, and the transaction route's own lease still ends it for anyone else: POST /api/db/transaction.",
+      "why": "A package session keeps no owner and no timer of its own; ending the session's scope is Studio's."
+    },
+    {
+      "id": "mysql/readOnlyTimeBudget",
+      "engine": "mysql",
+      "surface": "readOnlyTimeBudget",
+      "openedBy": "#3168",
+      "legacy": "The legacy bridge held a read-only statement to the open's statement timeout (src/lib/provider-host/legacy-bridge.ts@a3e79b594).",
+      "now": "The package session holds it to what is left of the call's deadline and refuses a passed deadline before sending, as a time budget refusal, and still sends KILL QUERY from the main pool when the deadline passes: agent and MCP reads.",
+      "why": "A package reads the call's deadline from its context, as every package engine does."
+    },
+    {
+      "id": "mysql/providerMetaCapabilities",
+      "engine": "mysql",
+      "surface": "providerMetaCapabilities",
+      "openedBy": "#3168",
+      "legacy": "MySQLProvider.getCapabilities in src/lib/db/providers/sql/mysql.ts@a3e79b594: defaultPort 3306, supportsConnectionString true and supportsExternalQueryLimiting true, answered by POST /api/db/provider-meta and the library's getCapabilities() with no supportsQueryCancel member, and containerPathShapes exact.",
+      "now": "defaultPort null, supportsConnectionString false and supportsExternalQueryLimiting false from recordCapabilities in src/lib/db/client-capabilities.ts, supportsQueryCancel true from the package's calls, identifierQuoting backtick from its statement facts, and containerPathShapes absent, which reads exact; POST /api/db/provider-meta also answers engine, objectModel and runControls.",
+      "why": "The connection dialog fills the port from the catalog, not from provider-meta, and no Studio code reads supportsConnectionString or supportsExternalQueryLimiting, the rule the SQLite, ClickHouse and SQL Server rows state."
+    },
+    {
+      "id": "mysql/explainAnalyzeConfirmation",
+      "engine": "mysql",
+      "surface": "explainAnalyzeConfirmation",
+      "openedBy": "#3168",
+      "legacy": "The confirmation gate read MySQL's grammar's explain claim as declared (explainReading in src/lib/provider-host/legacy-adapter/records.ts@a3e79b594).",
+      "now": "The gate reads a provider package's statements under both explain readings and asks where either asks (explainReading either), so EXPLAIN ANALYZE before a write asks first: the confirmation dialog and 428 CONFIRMATION_REQUIRED.",
+      "why": "The rule the libSQL, SQLite, ClickHouse and SQL Server rows state."
+    },
+    {
+      "id": "mysql/mcpProvenance",
+      "engine": "mysql",
+      "surface": "mcpProvenance",
+      "openedBy": "#3168",
+      "legacy": "MCP's untrusted-data provenance line named the MySQL provider bundled with Studio, for the legacy provider of src/lib/db/providers/sql/mysql.ts@a3e79b594, and mcpStatementEngines(\"sql\") listed mysql among the legacy engines.",
+      "now": "The line names the provider package @libredb/provider-mysql and its version, and mcpStatementEngines(\"sql\") lists the same engines with mysql after the legacy ones: MCP clients.",
+      "why": "The answer comes from the package."
+    },
+    {
+      "id": "mysql/enginesCatalog",
+      "engine": "mysql",
+      "surface": "enginesCatalog",
+      "openedBy": "#3168",
+      "legacy": "MySQL's row of GET /api/engines from src/lib/db/engine-declarations/mysql.json@a3e79b594, its object model, SQL writing forms, presentation and migration DDL read from the legacy provider and Studio's tables.",
+      "now": "The row carries the same values from the package's manifest, with the declared relatives (mysql/compatibilityRelatives) and the declared implicit commit statements (editor.implicitCommit).",
+      "why": "The package states them as manifest data."
+    },
+    {
+      "id": "mysql/driverErrorOrder",
+      "engine": "mysql",
+      "surface": "driverErrorOrder",
+      "openedBy": "#3168",
+      "legacy": "MYSQL_DRIVER_ERRORS came first in DRIVER_ERROR_CLASSIFIERS (src/lib/db/driver-errors/index.ts@a3e79b594), so mapDatabaseError classified by MySQL's row every error carrying a mysql2 errno and sqlState (1045, 1064, 1142, 1203, 3118) or the message Query execution was interrupted, whatever engine raised it.",
+      "now": "MySQL's row left core: mapDatabaseError classifies such an input by the remaining engines' rows, which differs in 196 of the 1,736 postgres and oracle corpus cases, every one an input only mysql2 raises; the package classifies MySQL's errors itself (packages/provider-mysql/src/errors.ts): Studio's error answers for a legacy engine.",
+      "why": "No legacy driver raises those inputs, and a package's errors are classified by the package."
+    },
+    {
+      "id": "mysql/hostTypedOptions",
+      "engine": "mysql",
+      "surface": "hostTypedOptions",
+      "openedBy": "#3168",
+      "legacy": "A TLS panel that named no mode, as a seed connection's ssl may, was read as verify-full, so the server's certificate was checked against the host (panelMode in src/lib/db/providers/sql/mysql.ts@a3e79b594).",
+      "now": "Studio's host refuses a TLS panel whose mode the manifest does not declare before the package is called, so a panel with no mode is refused, not sent, in Studio's own sentence.",
+      "why": "The open context hands a package a copy of the TLS panel only in a mode its declaration lists (tlsOf in src/lib/provider-host/open-context.ts), so the package states no default of its own."
     },
     {
       "id": "cassandra/pageBound",

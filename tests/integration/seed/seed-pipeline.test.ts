@@ -34,7 +34,7 @@ describe("seed pipeline integration", () => {
   afterEach(() => {
     delete process.env.SEED_CONFIG_PATH;
     delete process.env.TEST_PG_PASSWORD;
-    delete process.env.TEST_MYSQL_PASSWORD;
+    delete process.env.TEST_DB2_PASSWORD;
     delete process.env.TEST_PG_URI;
     delete process.env.TEST_REPLICA_PASSWORD;
     delete process.env.SEED_CACHE_TTL_MS;
@@ -45,7 +45,7 @@ describe("seed pipeline integration", () => {
   it("full pipeline: load -> resolve -> filter (admin)", async () => {
     process.env.SEED_CONFIG_PATH = path.join(FIXTURES, "valid-config.yaml");
     process.env.TEST_PG_PASSWORD = "pg-secret";
-    process.env.TEST_MYSQL_PASSWORD = "mysql-secret";
+    process.env.TEST_DB2_PASSWORD = "mysql-secret";
     process.env.TEST_PG_URI = "postgresql://host/db";
     process.env.TEST_REPLICA_PASSWORD = randomUUID();
 
@@ -59,13 +59,13 @@ describe("seed pipeline integration", () => {
   it("full pipeline: load -> resolve -> filter (user)", async () => {
     process.env.SEED_CONFIG_PATH = path.join(FIXTURES, "valid-config.yaml");
     process.env.TEST_PG_PASSWORD = "pg-secret";
-    process.env.TEST_MYSQL_PASSWORD = "mysql-secret";
+    process.env.TEST_DB2_PASSWORD = "mysql-secret";
     process.env.TEST_PG_URI = "postgresql://host/db";
     process.env.TEST_REPLICA_PASSWORD = randomUUID();
 
     const conns = await getManagedConnections(["user"]);
     expect(conns).toHaveLength(2);
-    expect(conns.map((c) => c.seedId)).toEqual(["test-mysql", "test-replica"]);
+    expect(conns.map((c) => c.seedId)).toEqual(["test-db2", "test-replica"]);
   });
 
   it("partial failure: one connection skipped, others work", async () => {
@@ -88,7 +88,7 @@ describe("seed pipeline integration", () => {
     process.env.SEED_CONFIG_PATH = path.join(FIXTURES, "valid-config.yaml");
     process.env.SEED_CACHE_TTL_MS = "1";
     process.env.TEST_PG_PASSWORD = "pg-secret";
-    process.env.TEST_MYSQL_PASSWORD = "mysql-secret";
+    process.env.TEST_DB2_PASSWORD = "mysql-secret";
     process.env.TEST_PG_URI = "postgresql://host/db";
     process.env.TEST_REPLICA_PASSWORD = randomUUID();
 
@@ -108,13 +108,13 @@ describe("seed pipeline integration", () => {
   it("defaults merge: global defaults applied to connections", async () => {
     process.env.SEED_CONFIG_PATH = path.join(FIXTURES, "valid-config.yaml");
     process.env.TEST_PG_PASSWORD = "pg-secret";
-    process.env.TEST_MYSQL_PASSWORD = "mysql-secret";
+    process.env.TEST_DB2_PASSWORD = "mysql-secret";
     process.env.TEST_PG_URI = "postgresql://host/db";
     process.env.TEST_REPLICA_PASSWORD = randomUUID();
 
     const conns = await getManagedConnections(["admin"]);
-    const mysql = conns.find((c) => c.seedId === "test-mysql");
-    expect(mysql?.managed).toBe(false);
+    const db2 = conns.find((c) => c.seedId === "test-db2");
+    expect(db2?.managed).toBe(false);
 
     const replica = conns.find((c) => c.seedId === "test-replica");
     expect(replica?.managed).toBe(true);

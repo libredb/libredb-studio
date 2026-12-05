@@ -7,9 +7,9 @@
  * The ungranted requests are planted, since no shipped declaration makes one: a decides-alone row is the stand-in
  * vocabulary row under PostgreSQL, and the two grammar claims are planted as a declaration states them, in the generated
  * SQL text the grammar is composed from: an exempt form is Db2's real entry with `DELETE FROM` added to its
- * `confirmExemptForms`, and a text-not-SQL claim is DuckDB's real entry with `readsSqlText: false`. MySQL's entry
+ * `confirmExemptForms`, and a text-not-SQL claim is DuckDB's real entry with `readsSqlText: false`. PostgreSQL's entry
  * requests `DELETE FROM` too. The register is planted through its reader (tests/helpers/planted-legacy-register.ts):
- * SQL Server's row reviews no grammar, and MySQL's row grants `DELETE FROM`. A row that lists the form though the
+ * SQL Server's row reviews no grammar, and PostgreSQL's row grants `DELETE FROM`. A row that lists the form though the
  * engine's grammar does not request it is a planted package engine's, composed beside the bundled ones with its own
  * register row (`rowListedEngine`). A row its register row grants decides alone is a planted package engine whose
  * statement language data names a confirmation reader (`confirmationCatalog` in
@@ -28,9 +28,9 @@ mock.module("@/lib/db/engine-catalog/sql-text.generated", () => ({
       grammar: { ...BUNDLED_SQL_TEXT.db2.grammar, confirmExemptForms: [["DELETE", "FROM"]] },
     },
     duckdb: { ...BUNDLED_SQL_TEXT.duckdb, readsSqlText: false },
-    mysql: {
-      ...BUNDLED_SQL_TEXT.mysql,
-      grammar: { ...BUNDLED_SQL_TEXT.mysql.grammar, confirmExemptForms: [["DELETE", "FROM"]] },
+    postgres: {
+      ...BUNDLED_SQL_TEXT.postgres,
+      grammar: { ...BUNDLED_SQL_TEXT.postgres.grammar, confirmExemptForms: [["DELETE", "FROM"]] },
     },
   },
 }));
@@ -40,7 +40,7 @@ mock.module("@libredb/grant-register", () => ({
   ...realRegister,
   readGrantRegister: plantedRegisterReader(realRegister, {
     oracle: { grammarSha256: null },
-    mysql: { confirmExemptForms: [["DELETE", "FROM"]] },
+    postgres: { confirmExemptForms: [["DELETE", "FROM"]] },
   }),
 }));
 
@@ -120,10 +120,10 @@ describe("a grammar its register row did not review", () => {
 
 describe("a form its register row grants", () => {
   test("a form the engine's register row grants is exempt, and a form only its row lists asks", () => {
-    // The vacuity check: MySQL's declared grammar holds the form, and its row lists it.
-    expect(resolveSqlGrammar("mysql").confirmExemptForms).toEqual([["DELETE", "FROM"]]);
-    expect(legacyEngineGrants("mysql").confirmExemptForms).toEqual([["DELETE", "FROM"]]);
-    expect(isDangerousQuery("DELETE FROM t", "mysql")).toBe(false);
+    // The vacuity check: PostgreSQL's declared grammar holds the form, and its row lists it.
+    expect(resolveSqlGrammar("postgres").confirmExemptForms).toEqual([["DELETE", "FROM"]]);
+    expect(legacyEngineGrants("postgres").confirmExemptForms).toEqual([["DELETE", "FROM"]]);
+    expect(isDangerousQuery("DELETE FROM t", "postgres")).toBe(false);
     // A package engine's row lists the form, and its grammar does not request it.
     const listedOnly = rowListedEngine([], [["DELETE", "FROM"]]);
     expect(listedOnly.record.statementGrammar?.confirmExemptForms ?? []).toEqual([]);

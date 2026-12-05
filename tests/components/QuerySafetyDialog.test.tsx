@@ -23,7 +23,7 @@ import { schemaContextOf } from "@/lib/db/detailed-object";
 import { SAMPLED_MARKER, sampledSchema } from "../fixtures/sampled-schema";
 import { plantedEditorEngine } from "../helpers/planted-editor-engine";
 import { isDangerousQuery as entryIsDangerousQuery } from "@/lib/sql/dangerous-query";
-import { TRIGGER_BODY_SCRIPT, withBatchScript } from "../helpers/planted-sql-grammar";
+import { TRIGGER_BODY_SCRIPT, withBatchScript, withHashComment } from "../helpers/planted-sql-grammar";
 import { plantedSqlEngine } from "../helpers/planted-sql-engine";
 import { confirmationCatalog, namingDrop } from "../helpers/planted-confirmation-readers";
 import { readingOfRecord, unreadableRun } from "@/lib/sql/dangerous-query";
@@ -48,6 +48,17 @@ function onSlashComments(sql: string): boolean {
     edit: (planted) => {
       (planted.sqlText.grammar as Record<string, unknown>).doubleSlashComment = true;
     },
+  });
+  return entryIsDangerousQuery(sql, engine);
+}
+
+/**
+ * The browser gate's verdict on `sql` under a planted package SQL engine whose declared grammar reads `#` as a line
+ * comment and ends a block comment at its first closer: no engine Studio bundles reads `#` so.
+ */
+function onHashComment(sql: string): boolean {
+  const { engine } = plantedSqlEngine({
+    edit: (planted) => withHashComment(planted.sqlText.grammar as Record<string, unknown>),
   });
   return entryIsDangerousQuery(sql, engine);
 }
@@ -1002,7 +1013,7 @@ describe("QuerySafetyDialog", () => {
       createStreamResponse({ chunks: [JSON.stringify(SAFE_PAYLOAD)] }),
     ) as unknown as typeof fetch;
 
-    for (const databaseType of ["postgres", "mysql"] as const) {
+    for (const databaseType of ["postgres", "oracle"] as const) {
       const split = render(
         <QuerySafetyDialog
           isOpen
@@ -1579,7 +1590,7 @@ describe("isDangerousQuery", () => {
    * accepted prefixes) or an integer literal of value 0, and so is a plain `EXPLAIN`. `0x1`, `0b1`, `0o1` and `0_1`
    * are the integer 1, so they execute.
    * CockroachDB is the postgres type-id and shares the grammar. A dialect that does not set
-   * `explainExecutesWithAnalyze` is unchanged: MySQL's `EXPLAIN ANALYZE` is outside this row.
+   * `explainExecutesWithAnalyze` is unchanged: Oracle's `EXPLAIN ANALYZE` is outside this row.
    */
   test.each<[string, string]>([
     ["a DELETE", "EXPLAIN ANALYZE DELETE FROM users"],
@@ -1697,7 +1708,7 @@ describe("isDangerousQuery", () => {
   });
 
   test("does not prompt for EXPLAIN ANALYZE on a dialect whose EXPLAIN does not execute", () => {
-    expect(isDangerousQuery("EXPLAIN ANALYZE DELETE FROM users", "mysql")).toBe(false);
+    expect(isDangerousQuery("EXPLAIN ANALYZE DELETE FROM users", "oracle")).toBe(false);
     expect(isDangerousQuery("EXPLAIN ANALYZE DELETE FROM users")).toBe(false);
   });
 
@@ -1831,7 +1842,7 @@ describe("isDangerousQuery", () => {
   test("prompts for a literal escaping its apostrophe with a backslash, under either dialect", () => {
     const everyday = "SELECT * FROM t WHERE name = 'it\\'s'";
 
-    expect(isDangerousQuery(everyday, "mysql")).toBe(true);
+    expect(isDangerousQuery(everyday, "oracle")).toBe(true);
     expect(isDangerousQuery(everyday, "postgres")).toBe(true);
   });
 
@@ -1914,7 +1925,7 @@ describe("isDangerousQuery", () => {
     const query = "WITH t AS (\n  #- drop the ) SELECT here\n  SELECT id FROM logs\n) DELETE FROM users";
 
     expect(isDangerousQuery(query)).toBe(false);
-    expect(isDangerousQuery(query, "mysql")).toBe(true);
+    expect(onHashComment(query)).toBe(true);
   });
 
   // The other direction, which is why the dialect and not a blanket "a hash is a
@@ -1924,13 +1935,13 @@ describe("isDangerousQuery", () => {
   test("reads a write written after a hash as the dialect reads it", () => {
     const query = "SELECT 1 # UPDATE t SET x = 1";
 
-    expect(isDangerousQuery(query, "mysql")).toBe(false);
+    expect(onHashComment(query)).toBe(false);
     expect(isDangerousQuery(query, "postgres")).toBe(true);
   });
 
   test("a dialect changes nothing for a statement carrying no hash", () => {
     expect(isDangerousQuery("DROP TABLE users", "postgres")).toBe(true);
-    expect(isDangerousQuery("SELECT * FROM users", "mysql")).toBe(false);
+    expect(onHashComment("SELECT * FROM users")).toBe(false);
   });
 
   // The bracket grammar reaches this predicate for the same reason (#295): under
@@ -1991,7 +2002,7 @@ describe("isDangerousQuery", () => {
     expect(onSlashComments("SELECT 1 // note; DROP TABLE users")).toBe(false);
   });
 
-  test.each<[string]>([["postgres"], ["mysql"]])(
+  test.each<[string]>([["postgres"], ["oracle"]])(
     "prompts on %s, where `//` is not a comment and the DROP is a statement",
     (type) => {
       expect(isDangerousQuery("SELECT 1 // note; DROP TABLE users", type as "postgres")).toBe(true);
@@ -2038,14 +2049,14 @@ describe("isDangerousQuery", () => {
   });
 
   // The answer a flat grammar requires, pinned rather than left to the
-  // implementation: MySQL closes the comment at the first `*/`, so `still` really
-  // is the word that follows it and `*/ DROP …` is text MySQL rejects outright.
+  // implementation: Oracle closes the comment at the first `*/`, so `still` really
+  // is the word that follows it and `*/ DROP …` is text the engine rejects outright.
   // Staying silent there is the dialect's own reading, not a missed prompt.
   test("stays silent under a flat grammar, where the same text is a syntax error", () => {
     const query = "/* outer /* inner */ still a note */ DROP TABLE users";
 
     expect(isDangerousQuery(query)).toBe(false);
-    expect(isDangerousQuery(query, "mysql")).toBe(false);
+    expect(isDangerousQuery(query, "oracle")).toBe(false);
   });
 
   // One opener too many: the comment never closes under a nesting grammar, so the
@@ -2057,7 +2068,7 @@ describe("isDangerousQuery", () => {
 
     expect(isDangerousQuery(query, "postgres")).toBe(true);
     // Flat, the comment closed and the DROP is the statement's own leading keyword.
-    expect(isDangerousQuery(query, "mysql")).toBe(true);
+    expect(isDangerousQuery(query, "oracle")).toBe(true);
   });
 
   /**
@@ -2076,7 +2087,7 @@ describe("isDangerousQuery", () => {
     ["a no-break space", " DROP TABLE users"],
     ["a line separator", "\u2028DROP TABLE users"],
   ])("still prompts for a destructive statement behind %s", (_label, query) => {
-    expect(isDangerousQuery(query, "mysql")).toBe(true);
+    expect(isDangerousQuery(query, "oracle")).toBe(true);
     expect(isDangerousQuery(query)).toBe(true);
   });
 
@@ -2188,7 +2199,8 @@ describe("isDangerousQuery", () => {
    * Measured on MySQL (container libredb-mysql): comments are flat, so the same text
    * really does drop the table - `information_schema.tables` for that schema went to
    * 0 - and the whole-text reading found no operative keyword at all, because the
-   * first code character there is the `;`. That is the silence this test closes.
+   * first code character there is the `;`. That is the silence this test closes, here
+   * under Oracle's grammar, whose block comments are flat as well.
    */
   test("the S1 attack: silent under PostgreSQL because nothing destructive runs", () => {
     const attack = "/* a /* b */ ; DROP TABLE users; -- */ SELECT 1";
@@ -2196,10 +2208,10 @@ describe("isDangerousQuery", () => {
     expect(isDangerousQuery(attack, "postgres")).toBe(false);
   });
 
-  test("the S1 attack: prompts under MySQL, where the DROP really is a statement", () => {
+  test("the S1 attack: prompts under a flat grammar, where the DROP really is a statement", () => {
     const attack = "/* a /* b */ ; DROP TABLE users; -- */ SELECT 1";
 
-    expect(isDangerousQuery(attack, "mysql")).toBe(true);
+    expect(isDangerousQuery(attack, "oracle")).toBe(true);
   });
 });
 
@@ -2649,7 +2661,7 @@ describe("the bundled dialects' verdicts on another engine's forms", () => {
 
   // A bundled engine's session can outlive the statement (a pooled Oracle session keeps it), so no bundled row exempts
   // ALTER SESSION (SF-030).
-  test.each(["postgres", "mysql", "oracle"] as const)("%s still asks for ALTER SESSION", (type) => {
+  test.each(["postgres", "oracle"] as const)("%s still asks for ALTER SESSION", (type) => {
     expect(isDangerousQuery("ALTER SESSION SET NLS_DATE_FORMAT = 'YYYY'", type)).toBe(true);
   });
 
@@ -2979,171 +2991,6 @@ describe("a PostgreSQL DO block asks", () => {
     "SELECT do FROM t WHERE do = 'x'",
   ])("does not ask for %j", (sql) => {
     expect(isDangerousQuery(sql, "postgres")).toBe(false);
-  });
-
-  test("MySQL's DO, which evaluates expressions, is not read as a block", () => {
-    expect(isDangerousQuery("DO SLEEP(1)", "mysql")).toBe(false);
-    expect(isDangerousQuery("DO 'x'", "mysql")).toBe(false);
-  });
-});
-
-// An INSERT-shaped statement whose text overwrites or deletes rows already there changes rows, so it asks as UPDATE and
-// DELETE do. The gate reads the statement, not the table: a plain INSERT and an INSERT ... SELECT do not ask, also where
-// the table's own definition turns them into a replace.
-describe("MySQL's statements that overwrite rows through an INSERT ask", () => {
-  // REPLACE deletes the row a new one collides with on a primary or unique key, with or without INTO; ON DUPLICATE KEY
-  // UPDATE updates it, after VALUES, SET or SELECT. Measured on MySQL 8.4.13: each ran from the editor with no dialog.
-  // INSERT OVERWRITE is StarRocks' and Apache Doris' (TABLE is Doris' spelling): it replaces every row of the table or
-  // of the partitions it names. The relatives on the mysql type id have no row of their own, so they get these answers.
-  test.each([
-    "REPLACE INTO t (id, v) VALUES (1, 'a')",
-    "REPLACE t (id, v) VALUES (1, 'a')",
-    "REPLACE LOW_PRIORITY INTO t VALUES (1, 'a')",
-    "REPLACE INTO t SET id = 1, v = 'a'",
-    "REPLACE INTO t SELECT id, v FROM u",
-    "replace into t values (1, 'a')",
-    "-- refresh\nREPLACE INTO t VALUES (1, 'a')",
-    "# refresh\nREPLACE INTO t VALUES (1, 'a')",
-    "INSERT INTO t (id, v) VALUES (1, 'a') ON DUPLICATE KEY UPDATE v = 'b'",
-    "INSERT INTO t SET id = 1, v = 'a' ON DUPLICATE KEY UPDATE v = 'b'",
-    "INSERT INTO t SELECT id, v FROM u ON DUPLICATE KEY UPDATE v = u.v",
-    "INSERT INTO t VALUES (1, 'a') AS n ON DUPLICATE KEY UPDATE v = n.v",
-    "insert into t values (1, 'a') on /* c */ duplicate key -- d\nupdate v = 'b'",
-    "SELECT 1; REPLACE INTO t VALUES (1, 'a')",
-    "SELECT 1; INSERT INTO t VALUES (1, 'a') ON DUPLICATE KEY UPDATE v = 'b'",
-    "INSERT OVERWRITE t SELECT id, v FROM u",
-    "INSERT OVERWRITE t PARTITION (p1) SELECT id, v FROM u",
-    "INSERT OVERWRITE t VALUES (1, 'a')",
-    "INSERT OVERWRITE TABLE t SELECT id, v FROM u",
-    "insert /* c */ overwrite t select id, v from u",
-    "SELECT 1; INSERT OVERWRITE t SELECT id, v FROM u",
-  ])("asks for %j", (sql) => {
-    expect(isDangerousQuery(sql, "mysql")).toBe(true);
-  });
-
-  test.each([
-    "INSERT INTO t (id, v) VALUES (1, 'a')",
-    "INSERT INTO t SELECT id, v FROM u",
-    "INSERT IGNORE INTO t VALUES (1, 'a')",
-    "INSERT INTO overwrite VALUES (1, 'a')",
-    "SELECT REPLACE(v, 'a', 'b') FROM t",
-    "SELECT 'REPLACE INTO t VALUES (1)' AS note",
-    "INSERT INTO t VALUES ('ON DUPLICATE KEY UPDATE')",
-    "INSERT INTO t VALUES (1, 'a') # ON DUPLICATE KEY UPDATE v = 'b'",
-    "CREATE TABLE t (id INT, ts TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP)",
-  ])("does not ask for %j", (sql) => {
-    expect(isDangerousQuery(sql, "mysql")).toBe(false);
-  });
-
-  test("a script led by BEGIN that only calls REPLACE() asks: inside a block every form counts anywhere in the code", () => {
-    // The accepted cost of reading a REPLACE without INTO as the statement: the gate reads a block's code for its
-    // forms, and a false prompt costs one click where silence costs an unconfirmed REPLACE.
-    expect(isDangerousQuery("BEGIN; SELECT REPLACE(v, 'a', 'b') FROM t; COMMIT;", "mysql")).toBe(true);
-  });
-
-  const REPLACED_WITHOUT_ROWS = [
-    "CREATE OR REPLACE VIEW v AS SELECT 1 AS x",
-    "CREATE OR REPLACE PROCEDURE p() SELECT 1",
-    "CREATE OR REPLACE FUNCTION f() RETURNS INT DETERMINISTIC RETURN 1",
-  ];
-
-  test.each(REPLACED_WITHOUT_ROWS)(
-    "a script led by BEGIN that holds %j asks: the same accepted false prompt",
-    (sql) => {
-      // The object holds no rows of its own, but inside a block led by BEGIN the gate reads every form anywhere in the
-      // code, so the REPLACE in CREATE OR REPLACE counts as the statement: one click, the fail-safe direction.
-      expect(isDangerousQuery(`BEGIN; ${sql}; COMMIT;`, "mysql")).toBe(true);
-    },
-  );
-
-  test.each(REPLACED_WITHOUT_ROWS.flatMap((sql) => [sql, `SELECT 1; ${sql}`, `START TRANSACTION; ${sql}; COMMIT;`]))(
-    "does not ask for %j outside a script led by BEGIN",
-    (sql) => {
-      expect(isDangerousQuery(sql, "mysql")).toBe(false);
-    },
-  );
-
-  test.each(["postgres", "oracle"] as const)("%s keeps its verdicts", (type) => {
-    expect(isDangerousQuery("SELECT REPLACE(v, 'a', 'b') FROM t", type)).toBe(false);
-    expect(isDangerousQuery("INSERT INTO t VALUES (1, 'a') ON DUPLICATE KEY UPDATE v = 'b'", type)).toBe(false);
-  });
-});
-
-describe("MySQL's LOAD DATA and LOAD XML that replace rows ask", () => {
-  // REPLACE before INTO TABLE deletes the row a loaded one collides with on a primary or unique key. Measured on MySQL
-  // 8.4.13: `LOAD DATA INFILE ... REPLACE INTO TABLE t` turned (1, 'a', 'keep-me') into (1, 'loaded', NULL) from the
-  // editor with no dialog, IGNORE kept the row, and a load with neither refused the duplicate with ERROR 1062. The words
-  // follow a file name, not the statement's keyword, so the form is read anywhere in the code.
-  test.each([
-    "LOAD DATA INFILE '/var/lib/mysql-files/rows.csv' REPLACE INTO TABLE t FIELDS TERMINATED BY ','",
-    "LOAD DATA LOCAL INFILE 'rows.csv' REPLACE INTO TABLE t",
-    "LOAD DATA LOW_PRIORITY LOCAL INFILE 'rows.csv' REPLACE INTO TABLE probe.t (id, v)",
-    "LOAD XML LOCAL INFILE 'rows.xml' REPLACE INTO TABLE t ROWS IDENTIFIED BY '<row>'",
-    "load data local infile 'rows.csv' replace into table t",
-    "LOAD DATA INFILE 'rows.csv' REPLACE /* c */ INTO -- d\nTABLE t",
-    "LOAD DATA INFILE 'rows.csv' REPLACE INTO TABLE `t`",
-    "SELECT 1; LOAD DATA INFILE 'rows.csv' REPLACE INTO TABLE t",
-  ])("asks for %j", (sql) => {
-    expect(isDangerousQuery(sql, "mysql")).toBe(true);
-  });
-
-  // What the code form could newly catch and must not: a load that keeps the rows there, the words in a literal or a
-  // comment, and a REPLACE() call, which a `(` follows rather than INTO.
-  test.each([
-    "LOAD DATA INFILE 'rows.csv' IGNORE INTO TABLE t",
-    "LOAD DATA INFILE 'rows.csv' INTO TABLE t",
-    "LOAD DATA INFILE 'replace into table.csv' INTO TABLE t",
-    "LOAD DATA INFILE 'rows.csv' INTO TABLE t # REPLACE INTO TABLE t",
-    "SELECT 'REPLACE INTO TABLE t' AS note",
-    "SELECT REPLACE(note, 'INTO', 'TABLE') FROM t",
-    "SELECT `replace` FROM t",
-    "CREATE TABLE u REPLACE SELECT id, v FROM t",
-  ])("does not ask for %j", (sql) => {
-    expect(isDangerousQuery(sql, "mysql")).toBe(false);
-  });
-
-  test("SingleStore's CREATE PIPELINE with a replacing load asks, the accepted false prompt of the form", () => {
-    // SingleStore connects through the mysql type id, and its pipeline definition writes the same words
-    // (`CREATE PIPELINE ... AS LOAD DATA ... REPLACE INTO TABLE t`, SingleStore reference "CREATE PIPELINE"). Creating a
-    // pipeline loads nothing, and the START PIPELINE that runs the replacing load does not ask: the definition is the
-    // only text that shows the REPLACE, so the prompt is kept there.
-    expect(isDangerousQuery("CREATE PIPELINE p AS LOAD DATA S3 'bucket/key' REPLACE INTO TABLE t", "mysql")).toBe(true);
-    expect(isDangerousQuery("START PIPELINE p", "mysql")).toBe(false);
-  });
-});
-
-describe("MariaDB's CREATE OR REPLACE TABLE asks on a mysql connection", () => {
-  // MariaDB connects through the mysql type id. Measured on MariaDB 11.8.9: CREATE OR REPLACE TABLE dropped t and its
-  // row with no dialog, and the AS SELECT form left only the selected row. MySQL refuses the TABLE form (8.4.13, ERROR
-  // 1064), so on MySQL it never runs.
-  test.each([
-    "CREATE OR REPLACE TABLE t (id INT PRIMARY KEY, v VARCHAR(32))",
-    "CREATE OR REPLACE TABLE t AS SELECT 2 AS id, 'other' AS v",
-    "CREATE OR REPLACE TABLE t LIKE u",
-    "create or replace table t (id int)",
-    "CREATE /* c */ OR -- d\nREPLACE TABLE t (id INT)",
-    "SELECT 1; CREATE OR REPLACE TABLE t (id INT)",
-    // A TEMPORARY table replaces the session's temporary table of that name and its rows: measured on MariaDB 11.8.9,
-    // a temporary table holding a row read none after it, and the AS SELECT form left only the selected row, while a
-    // base table of the same name kept its row. DROP TEMPORARY TABLE asks for the same rows. MySQL 8.4.13 refuses the
-    // statement with ERROR 1064.
-    "CREATE OR REPLACE TEMPORARY TABLE tt (id INT, v VARCHAR(32))",
-    "CREATE OR REPLACE TEMPORARY TABLE tt AS SELECT 9 AS id, 'other' AS v",
-    "create or replace temporary table tt (id int)",
-    "CREATE OR /* c */ REPLACE -- d\nTEMPORARY TABLE tt (id INT)",
-  ])("asks for %j", (sql) => {
-    expect(isDangerousQuery(sql, "mysql")).toBe(true);
-  });
-
-  // Each replaces an object that holds no rows of its own and kept t's row on MariaDB 11.8.9.
-  test.each([
-    "CREATE OR REPLACE VIEW v AS SELECT 1 AS x",
-    "CREATE OR REPLACE PROCEDURE p() SELECT 1",
-    "CREATE OR REPLACE FUNCTION f() RETURNS INT DETERMINISTIC RETURN 1",
-    "CREATE TABLE IF NOT EXISTS t (id INT)",
-    "CREATE TEMPORARY TABLE tt (id INT)",
-  ])("does not ask for %j", (sql) => {
-    expect(isDangerousQuery(sql, "mysql")).toBe(false);
   });
 });
 

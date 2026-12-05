@@ -19,14 +19,14 @@ connections:
     managed: true
     color: "#10B981"
 
-  - id: "test-mysql"
-    name: "Test MySQL"
-    type: mysql
-    host: mysql.internal
-    port: 3306
+  - id: "test-db2"
+    name: "Test Db2"
+    type: db2
+    host: db2.internal
+    port: 50000
     database: appdb
     user: "devuser"
-    password: "${TEST_MYSQL_PASSWORD}"
+    password: "${TEST_DB2_PASSWORD}"
     environment: staging
     group: "Backend"
     roles: ["*"]

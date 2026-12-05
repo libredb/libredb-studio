@@ -51,6 +51,9 @@
  * - `schemaRefreshPattern`: the source of the pattern its declaration's `editor.schemaRefresh` states, after which a
  *   statement re-reads the engine's object tree, null where it states none and for every legacy engine, whose
  *   provider answers its own;
+ * - `implicitCommit`: the statements its declaration's `editor.implicitCommit` states end an open transaction
+ *   implicitly and their exceptions, by reference, null where it states none and for every legacy engine, whose
+ *   provider answers its own;
  * - `sqlStatements`: the SQL statement facts its declaration states, its generator quoting, terminator, preview window,
  *   written-in words and row bound, by reference, null where it states none and for every legacy engine, whose provider answers
  *   its own capabilities and labels;
@@ -183,6 +186,7 @@ import type {
   CredentialWarning,
   EngineDeclaration,
   FieldName,
+  ImplicitCommit,
   ObjectModel,
   Presentation,
   ProviderManifest,
@@ -539,6 +543,14 @@ export interface EngineRecord {
    * `recordCapabilities` (./client-capabilities) answers it as `schemaRefreshPattern`.
    */
   readonly schemaRefreshPattern: string | null;
+  /**
+   * The statements that end the engine's open transaction implicitly and the sequences of them that do not, as upper-case
+   * word sequences: its declaration's `editor.implicitCommit`, the admitted declaration's frozen object by reference, and
+   * null where it states none and for every legacy record, whose provider answers its own lists. `recordCapabilities`
+   * (./client-capabilities) answers them as `implicitCommitStatements` and `implicitCommitExceptions`, which SANDBOX
+   * refuses by (`sandboxRefusal` in src/lib/editor/sandbox-refusal.ts).
+   */
+  readonly implicitCommit: ImplicitCommit | null;
   /**
    * The SQL statement facts the engine's declaration states (its `sqlStatements`): the quoting, terminator, preview
    * window and Generate Query row bound of the statements Studio writes for it and the words its statements are written

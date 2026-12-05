@@ -120,15 +120,15 @@ describe("the MCP readers of a grant", () => {
     expect(thrownBy(() => assertAgentCredentialWhereRequired(listed("postgres")))).toBeNull();
     expect(thrownBy(() => assertReadRootsWhereRequired(listed("postgres")))).toBeNull();
     expect(metadataReadAnnotations(new Set<DatabaseType>(["postgres"]))).toBe(MCP_READ_ONLY_ANNOTATIONS);
-    expect(mcpStatementEngines("sql").map((engine) => engine.id)).toEqual(expect.arrayContaining(["duckdb", "mysql"]));
-    expect(mcpStatementToolFor("mysql")).toBe("run_read_query");
-    expect(mcpWithholdsDatabase("mysql")).toBe(false);
+    expect(mcpStatementEngines("sql").map((engine) => engine.id)).toEqual(expect.arrayContaining(["duckdb", "db2"]));
+    expect(mcpStatementToolFor("db2")).toBe("run_read_query");
+    expect(mcpWithholdsDatabase("db2")).toBe(false);
 
     const catalog = craftedCatalog({
       postgres: { agentCredentialRequired: true, readRootsRequired: true, metadataReadChangesState: true },
       duckdb: { statementRead: false },
       oracle: { deniedFileAccessRefusal: `A refusal ${randomUUID()}.` },
-      mysql: { statementLanguage: null },
+      db2: { statementLanguage: null },
     });
     await withCatalog(catalog, () => {
       expect(mcpConnectionUnavailable(USER, userCopy("oracle"))).toBe(MCP_CONNECTION_UNAVAILABLE_TEXT);
@@ -137,10 +137,10 @@ describe("the MCP readers of a grant", () => {
       expect(metadataReadAnnotations(new Set<DatabaseType>(["postgres"]))).toEqual(STATE_CHANGING);
       const served: readonly string[] = mcpStatementEngines("sql").map((engine) => engine.id);
       expect(served).not.toContain("duckdb");
-      expect(served).not.toContain("mysql");
-      expect(mcpStatementToolFor("mysql")).toBeNull();
+      expect(served).not.toContain("db2");
+      expect(mcpStatementToolFor("db2")).toBeNull();
       // An engine granted no statement language has its database withheld, whatever its language's facet said.
-      expect(mcpWithholdsDatabase("mysql")).toBe(true);
+      expect(mcpWithholdsDatabase("db2")).toBe(true);
       // Vacuity: an engine the crafted catalog leaves as it is reads its own grant.
       expect(served).toContain("postgres");
       expect(mcpStatementToolFor("postgres")).toBe("run_read_query");

@@ -1985,8 +1985,8 @@ describe("POST /api/db/query: a declared console text bound", () => {
 
   test("an engine that declares no bound runs a 9 MiB statement as before", async () => {
     const sql = `SELECT 1 -- ${"x".repeat(9 * 1024 * 1024)}`;
-    // The stand-in is PostgreSQL's record, so the unbounded engine here is MySQL.
-    const { res } = await post({ connection: { ...validConnection, type: "mysql" }, sql });
+    // The stand-in is PostgreSQL's record, so the unbounded engine here is DuckDB.
+    const { res } = await post({ connection: { ...validConnection, type: "duckdb" }, sql });
     expect(res.status).toBe(200);
     expect((mockProvider.prepareQuery as ReturnType<typeof mock>).mock.calls[0][0]).toHaveLength(sql.length);
   });
@@ -2823,17 +2823,18 @@ describe("POST /api/db/query: the server's confirmation of a run", () => {
   });
 
   describe("server confirmation, a statement the client let through", () => {
-    const mysql = { ...validConnection, type: "mysql", port: 3306 };
+    const oracle = { ...validConnection, type: "oracle", port: 1521 };
+    const merge = "MERGE INTO t USING s ON (t.id = s.id) WHEN MATCHED THEN UPDATE SET a = 1";
 
-    test("required answers 428 for a MySQL REPLACE sent without the field, and runs nothing", async () => {
+    test("required answers 428 for an Oracle MERGE sent without the field, and runs nothing", async () => {
       process.env.LIBREDB_RUN_CONFIRMATION = "required";
-      const res = await run({ connection: mysql, sql: "REPLACE INTO t VALUES (1)" });
+      const res = await run({ connection: oracle, sql: merge });
       expect(res.status).toBe(428);
       nothingRan();
     });
 
     test("advisory runs it and marks the answer unconfirmed", async () => {
-      const res = await run({ connection: mysql, sql: "REPLACE INTO t VALUES (1)" });
+      const res = await run({ connection: oracle, sql: merge });
       expect(res.status).toBe(200);
       expect((await parseResponseJSON<{ confirmation?: string }>(res)).confirmation).toBe("unconfirmed");
     });

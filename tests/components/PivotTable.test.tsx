@@ -23,10 +23,13 @@ mock.module("@/components/ui/dropdown-menu", () => ({
 }));
 
 import { PivotTable, aggregate } from "@/components/PivotTable";
-import { sqlWritingFor, sqlWritingOf } from "@/lib/db/sql-writing";
-import { plantedSqlEngine, withPlantedSqlWriting } from "../helpers/planted-sql-engine";
+import { sqlWritingOf } from "@/lib/db/sql-writing";
+import { plantedSqlEngine, withBacktickSqlWriting, withPlantedSqlWriting } from "../helpers/planted-sql-engine";
 import { DEFAULT_MASKING_CONFIG, maskValueByPattern } from "@/lib/data-masking";
 import type { QueryResult } from "@/lib/types";
+
+/** The SQL writing of a planted package engine that quotes names in backticks and escapes a literal's backslash. */
+const backtickWriting = () => sqlWritingOf(plantedSqlEngine({ edit: withBacktickSqlWriting }).engine);
 
 const result: QueryResult = {
   rows: [
@@ -274,7 +277,7 @@ describe("PivotTable", () => {
       void sql;
     });
     const { container, queryByText } = render(
-      <PivotTable result={hostile} onLoadQuery={onLoadQuery} sqlWriting={sqlWritingFor("mysql")} />,
+      <PivotTable result={hostile} onLoadQuery={onLoadQuery} sqlWriting={backtickWriting()} />,
     );
     const colSelect = container.querySelectorAll("select")[1];
     fireEvent.change(colSelect!, { target: { value: "status" } });
@@ -315,14 +318,14 @@ describe("PivotTable", () => {
   });
 
   test("Generate SQL quotes identifiers the way the connected dialect spells them", () => {
-    // MySQL does not read `"name"` as an identifier at all: without ANSI_QUOTES it
-    // is a string literal, so a generated alias in that form is not just unsafe,
-    // it is wrong.
+    // An engine that quotes names in backticks may not read `"name"` as an identifier
+    // at all (MySQL without ANSI_QUOTES reads it as a string literal), so a generated
+    // alias in that form is not just unsafe, it is wrong.
     const onLoadQuery = mock((sql: string) => {
       void sql;
     });
     const { container, queryByText } = render(
-      <PivotTable result={result} onLoadQuery={onLoadQuery} sqlWriting={sqlWritingFor("mysql")} />,
+      <PivotTable result={result} onLoadQuery={onLoadQuery} sqlWriting={backtickWriting()} />,
     );
     const colSelect = container.querySelectorAll("select")[1];
     fireEvent.change(colSelect!, { target: { value: "status" } });

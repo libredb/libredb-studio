@@ -29,15 +29,6 @@
  * only one of them, and the record exists so a new engine without a census module fails by name
  * (tests/unit/engine-census-modules.test.ts) rather than as a missing row, which two records defeat
  * exactly.
- *
- * THE MARIADB LEVER, and it is measured rather than a worry. `createDatabaseProvider("mysql")`
- * is UNCONNECTED, and mysql is the one provider whose `objectKinds` is not a constant:
- * `objectKindsFor("mysql")` answers the MySQL six and structurally EXCLUDES MariaDB's
- * `package` and `sequence`. A census that never drove the MariaDB branch could certify that
- * nothing on mysql accepts an edit while the branch a real MariaDB server resolves declared one.
- * The branch is driven below the same way the Phase 2 census drives it, by writing the private
- * `measuredFlavour` field that `connect()` writes, which holds the flavour derived from the
- * server's version string rather than the string itself.
  */
 import { describe, expect, test } from "bun:test";
 import { createDatabaseProvider } from "@/lib/db/factory";
@@ -51,45 +42,11 @@ import {
 } from "../helpers/object-edit-expectation";
 import { censusConnection } from "../helpers/census-connection";
 
-/**
- * The flavour a MariaDB server is measured as, which is the derived fact the provider stores
- * once it has read `SELECT VERSION()`.
- *
- * THIRD OWNER, DISCLOSED RATHER THAN HOISTED, and the two others say the same about each other:
- * `tests/isolated/object-source-declarations.test.ts` and
- * `tests/isolated/monaco-language-ids.test.ts` both carry this constant and the same private
- * field write, for the same structural reason. Standing ruling 5h says to report a helper about
- * to be written again rather than hoist it while another implementer holds the checkout, and a
- * shared module would be a file this task does not own.
- *
- * No copy can drift in silence: a flavour the provider no longer knows is a type error at the
- * write below, and a write that lands on nothing leaves the MySQL default answering. Here that
- * is the named throw in the MariaDB test, which refuses to compare an editable set it never
- * reached the two extra kinds in.
- */
-const MARIADB_FLAVOUR = "mariadb";
-
 /** `<type-id>/<kind id>`, the shape both halves of the expectation are compared in. */
 const pair = (type: DatabaseType, kind: ObjectKindSpec): string => `${type}/${kind.id}`;
 
 /** The committed expectation, flattened to the same shape the measurement produces. */
 const EXPECTED_PAIRS: readonly string[] = EXPECTED_EDITABLE_KINDS.map(([type, kind]) => `${type}/${kind}`);
-
-/**
- * The mysql provider's kinds as a MariaDB server resolves them, which no unconnected read shows.
- *
- * The measured flavour is a PRIVATE field written by `connect()`. It is set directly rather than
- * through a stub of `getCapabilities`, because a stub would return a kind list this test typed,
- * and the whole point of a census is that the code produces the list. Writing the field drives
- * the real `objectKindsFor` branch. If the field is ever renamed, this write lands on nothing,
- * the MySQL default answers, and the named throw below fires rather than the test quietly
- * censusing six kinds and calling the MariaDB branch clean.
- */
-async function mariadbKinds(): Promise<readonly ObjectKindSpec[]> {
-  const provider = await createDatabaseProvider(censusConnection("mysql"));
-  (provider as unknown as { measuredFlavour: "mysql" | "mariadb" }).measuredFlavour = MARIADB_FLAVOUR;
-  return declaredKinds(provider.getCapabilities());
-}
 
 /**
  * Both edit methods, tested with `typeof` and never with `in`.
@@ -179,48 +136,18 @@ describe("the fleet census of object edit declarations", () => {
     // A kind with an edit declaration and no source declaration would have no tab to edit in, and
     // nothing else in this repository can see it: the row menu never offers View Source, the route
     // refuses the kind, and no other gate goes red.
-    //
-    // The population is the unconnected fleet PLUS the MariaDB branch, for the same reason the
-    // Phase 2 half-declaration guard grew its MariaDB half: a guard that cannot reach a branch
-    // does not cover it.
     const rows: { readonly type: DatabaseType; readonly kind: ObjectKindSpec }[] = [];
     for (const type of EDIT_CENSUS_TYPES) {
       const provider = await createDatabaseProvider(censusConnection(type));
       for (const kind of declaredKinds(provider.getCapabilities())) rows.push({ type, kind });
     }
-    for (const kind of await mariadbKinds()) rows.push({ type: "mysql", kind });
     if (rows.length === 0) {
       throw new Error("the half-declaration guard inspected 0 kinds, so it certifies nothing about the fleet");
-    }
-    for (const extra of ["package", "sequence"]) {
-      if (!rows.some((row) => row.type === "mysql" && row.kind.id === extra)) {
-        throw new Error(`the half-declaration guard never reached mysql/${extra}, so it misses the MariaDB branch`);
-      }
     }
 
     const halfDeclarations = rows
       .filter((row) => row.kind.acceptsSourceEdits === true && row.kind.hasSource !== true)
       .map((row) => pair(row.type, row.kind));
     expect(halfDeclarations).toEqual([]);
-  });
-
-  test("the MariaDB branch is censused separately, because an unconnected mysql provider answers the MySQL six", async () => {
-    // `objectKindsFor(undefined)` structurally excludes MariaDB's `package` and `sequence`, so a
-    // census that read only unconnected providers could not see them at all.
-    const unconnected = declaredKinds((await createDatabaseProvider(censusConnection("mysql"))).getCapabilities());
-    const mariadb = await mariadbKinds();
-    // The control: the branch really did resolve a different kind set, so the assertion below is
-    // a fact about MariaDB's own kinds and not a value the unconnected read would have given.
-    const extras = mariadb.filter((kind) => !unconnected.some((other) => other.id === kind.id)).map((kind) => kind.id);
-    if (extras.length === 0) {
-      throw new Error(
-        `the MariaDB branch resolved the same kinds as the unconnected provider, so the measured flavour ${MARIADB_FLAVOUR} ` +
-          "no longer reaches it and this test certifies nothing",
-      );
-    }
-    expect(extras.sort()).toEqual(["package", "sequence"]);
-
-    const mariadbEditableKinds = mariadb.filter((kind) => kind.acceptsSourceEdits === true).map((kind) => kind.id);
-    expect(mariadbEditableKinds).toEqual([]);
   });
 });

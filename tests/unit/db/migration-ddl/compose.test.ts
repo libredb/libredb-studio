@@ -35,7 +35,7 @@ import {
   standardPrimaryKey,
 } from "@/lib/db/migration-ddl/shared";
 import type { ColumnDiff, ForeignKeyDdl, IndexDdl } from "@/lib/db/migration-ddl/types";
-import { MYSQL_DROP_INDEX, MYSQL_MODIFY_COLUMN } from "@/lib/db/providers/sql/mysql-migration-ddl";
+import { DB2_DROP_INDEX, DB2_MODIFY_COLUMN } from "@/lib/db/providers/sql/db2/migration-ddl";
 import { ORACLE_DROP_TABLE } from "@/lib/db/providers/sql/oracle-migration-ddl";
 import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 import { plantedEngineId } from "../../../helpers/generator-engine";
@@ -156,7 +156,7 @@ describe("Studio's migration DDL, composed from the declarations", () => {
       }
     }
     // Every member of a written row, in the contract's order, and a wrapper as its two statements.
-    expect(Object.keys(MIGRATION_DDL.mysql)).toEqual([
+    expect(Object.keys(MIGRATION_DDL.duckdb)).toEqual([
       "tableDdl",
       "transactionWrapper",
       "createTable",
@@ -171,7 +171,7 @@ describe("Studio's migration DDL, composed from the declarations", () => {
       "dropTable",
       "reasons",
     ]);
-    expect(MIGRATION_DDL.mysql.transactionWrapper).toEqual({ begin: "BEGIN;", commit: "COMMIT;" });
+    expect(MIGRATION_DDL.duckdb.transactionWrapper).toEqual({ begin: "BEGIN;", commit: "COMMIT;" });
     expect(MIGRATION_DDL.oracle.transactionWrapper).toBeNull();
   });
 
@@ -217,11 +217,11 @@ describe("Studio's migration DDL, composed from the declarations", () => {
     // The building blocks and an engine's own function, each by identity.
     expect(postgres.createIndex).toBe(standardCreateIndex);
     expect(postgres.modifyColumn).toBe(standardModifyColumn);
-    const mysql = MIGRATION_DDL.mysql;
-    if (mysql.tableDdl !== "written") throw new Error("mysql's migration DDL writes no table DDL");
-    expect(mysql.dropIndex).toBe(MYSQL_DROP_INDEX);
-    expect(mysql.modifyColumn).toBe(MYSQL_MODIFY_COLUMN);
-    expect(mysql.addColumn).toBe(standardAddColumn);
+    const db2 = MIGRATION_DDL.db2;
+    if (db2.tableDdl !== "written") throw new Error("db2's migration DDL writes no table DDL");
+    expect(db2.dropIndex).toBe(DB2_DROP_INDEX);
+    expect(db2.modifyColumn).toBe(DB2_MODIFY_COLUMN);
+    expect(db2.addColumn).toBe(standardAddColumn);
     const oracle = MIGRATION_DDL.oracle;
     if (oracle.tableDdl !== "written") throw new Error("oracle's migration DDL writes no table DDL");
     expect(oracle.dropTable).toBe(ORACLE_DROP_TABLE);
@@ -234,17 +234,17 @@ describe("Studio's migration DDL, composed from the declarations", () => {
       expect({ id, frozen: frozenThrough(MIGRATION_DDL[id]) }).toEqual({ id, frozen: true });
     }
     // A composition answers a copy: the reasons and the wrapper are its own, not the entry's.
-    const entry = writtenEntry("mysql");
-    const composed = composeMigrationDdl("mysql", entry, MIGRATION_DDL_FUNCTIONS);
+    const entry = writtenEntry("duckdb");
+    const composed = composeMigrationDdl("duckdb", entry, MIGRATION_DDL_FUNCTIONS);
     expect(composed.reasons).not.toBe(entry.reasons);
     expect(composed.tableDdl === "written" && composed.transactionWrapper).not.toBe(entry.transactionWrapper);
     expect(frozenThrough(composed)).toBe(true);
   });
 
   test("a function name Studio holds none for is refused by name at its slot, a name it holds only at another slot included", () => {
-    const mysql = writtenEntry("mysql");
-    expect(() => composeMigrationDdl("mysql", { ...mysql, dropIndex: "createIndex" }, MIGRATION_DDL_FUNCTIONS)).toThrow(
-      'mysql names the function "createIndex", which Studio holds no function for.',
+    const db2 = writtenEntry("db2");
+    expect(() => composeMigrationDdl("db2", { ...db2, dropIndex: "createIndex" }, MIGRATION_DDL_FUNCTIONS)).toThrow(
+      'db2 names the function "createIndex", which Studio holds no function for.',
     );
     const postgres = writtenEntry("postgres");
     expect(() =>
@@ -263,17 +263,17 @@ describe("Studio's migration DDL, composed from the declarations", () => {
     ).toThrow('postgres names the function "createTableRefusal", which Studio holds no function for.');
     expect(() =>
       composeMigrationDdl(
-        "mysql",
+        "postgres",
         {
-          ...mysql,
+          ...postgres,
           createTable: { kind: "written", primaryKey: "createTablePrimaryKey", foreignKey: "createTableForeignKey" },
         },
         MIGRATION_DDL_FUNCTIONS,
       ),
-    ).toThrow('mysql names the function "createTablePrimaryKey", which Studio holds no function for.');
-    // A refused engine holds no function of its own at any slot: mysql's first own name, its index drop, is refused.
+    ).toThrow('postgres names the function "createTablePrimaryKey", which Studio holds no function for.');
+    // A refused engine holds no function of its own at any slot: db2's first own name, its index drop, is refused.
     expect(() =>
-      composeMigrationDdl(REFUSED.id, { ...mysql, reasons: REFUSED.entry.reasons }, MIGRATION_DDL_FUNCTIONS),
+      composeMigrationDdl(REFUSED.id, { ...db2, reasons: REFUSED.entry.reasons }, MIGRATION_DDL_FUNCTIONS),
     ).toThrow(`${REFUSED.id} names the function "dropIndex", which Studio holds no function for.`);
   });
 
@@ -318,7 +318,7 @@ describe("Studio's migration DDL, composed from the declarations", () => {
     expect(writing.length).toBeGreaterThan(0);
     expect(bindings.length).toBeGreaterThan(writing.length);
     expect([...new Set(bindings)].sort()).toEqual(writing.sort());
-    expect(MIGRATION_DDL_FUNCTIONS.dropIndexes.mysql?.dropIndex).toBe(MYSQL_DROP_INDEX);
+    expect(MIGRATION_DDL_FUNCTIONS.dropIndexes.db2?.dropIndex).toBe(DB2_DROP_INDEX);
     expect(MIGRATION_DDL_FUNCTIONS.dropTables.oracle?.dropTable).toBe(ORACLE_DROP_TABLE);
     // An engine naming only shared functions has no row: its row binds them by their vocabulary names.
     expect(Object.hasOwn(MIGRATION_DDL_FUNCTIONS.dropTables, "postgres")).toBe(false);

@@ -10,9 +10,9 @@ connections:
 
   - id: "user-only"
     name: "User Only DB"
-    type: mysql
-    host: user-mysql.internal
-    password: "${USER_MYSQL_PASS}"
+    type: db2
+    host: user-db2.internal
+    password: "${USER_DB2_PASS}"
     roles: ["user"]
 
   - id: "everyone"

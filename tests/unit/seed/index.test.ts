@@ -42,7 +42,7 @@ describe("seed/index orchestrator", () => {
     resetPlaintextWarnings();
     process.env.SEED_CONFIG_PATH = path.join(FIXTURES, "multi-role-config.yaml");
     process.env.ADMIN_PG_PASS = "admin-secret";
-    process.env.USER_MYSQL_PASS = "user-secret";
+    process.env.USER_DB2_PASS = "user-secret";
     process.env.SHARED_PG_PASS = "shared-secret";
     process.env.BOTH_PG_PASS = "both-secret";
   });
@@ -50,7 +50,7 @@ describe("seed/index orchestrator", () => {
   afterEach(() => {
     delete process.env.SEED_CONFIG_PATH;
     delete process.env.ADMIN_PG_PASS;
-    delete process.env.USER_MYSQL_PASS;
+    delete process.env.USER_DB2_PASS;
     delete process.env.SHARED_PG_PASS;
     delete process.env.BOTH_PG_PASS;
   });
@@ -144,7 +144,7 @@ describe("seed/index orchestrator", () => {
       ]);
 
       const unfiltered = await getSeedConnectionByIdUnfiltered("user-only");
-      expect(unfiltered?.password).toBe("${USER_MYSQL_PASS}");
+      expect(unfiltered?.password).toBe("${USER_DB2_PASS}");
       expect(unfiltered?.literal).toBe(true);
       expect(unfiltered?.[LITERAL_SEED_FILE]).toBe(true);
     } finally {
@@ -169,7 +169,7 @@ describe("seed/index with discovered connections", () => {
     resetPlaintextWarnings();
     process.env.SEED_CONFIG_PATH = path.join(FIXTURES, "multi-role-config.yaml");
     process.env.ADMIN_PG_PASS = "admin-secret";
-    process.env.USER_MYSQL_PASS = "user-secret";
+    process.env.USER_DB2_PASS = "user-secret";
     process.env.SHARED_PG_PASS = "shared-secret";
     process.env.BOTH_PG_PASS = "both-secret";
     scratch = mkdtempSync(path.join(tmpdir(), "libredb-seed-index-"));
@@ -187,7 +187,7 @@ describe("seed/index with discovered connections", () => {
   afterEach(() => {
     delete process.env.SEED_CONFIG_PATH;
     delete process.env.ADMIN_PG_PASS;
-    delete process.env.USER_MYSQL_PASS;
+    delete process.env.USER_DB2_PASS;
     delete process.env.SHARED_PG_PASS;
     delete process.env.BOTH_PG_PASS;
     delete process.env[PLANTED_SAMPLE_PATH];

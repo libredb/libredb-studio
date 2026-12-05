@@ -8,7 +8,7 @@ import type { DatabaseType } from "@/lib/types";
 
 // A value reaching SQL generation is arbitrary text — a pasted cell, an imported
 // result, a natural key read back from the table. Doubling the quote is only half
-// the escape: MySQL and the JSON-shaped dialects read a backslash as an escape
+// the escape: the dialects that read a backslash as an escape
 // inside a string literal, so `\'` there closes the literal early and the rest of
 // the value is parsed as statement text (issue #290). Binding the value is the
 // real fix; this quoting is what the dialects without a positional bind form get.
@@ -16,12 +16,10 @@ import type { DatabaseType } from "@/lib/types";
 describe("quoteLiteral", () => {
   test("wraps a value in single quotes", () => {
     expect(quoteLiteral("abc", "postgres")).toBe("'abc'");
-    expect(quoteLiteral("abc", "mysql")).toBe("'abc'");
   });
 
   test("doubles an embedded single quote where doubling is the escape", () => {
     expect(quoteLiteral("O'Brien", "postgres")).toBe("'O''Brien'");
-    expect(quoteLiteral("O'Brien", "mysql")).toBe("'O''Brien'");
     expect(quoteLiteral("O'Brien", "oracle")).toBe("'O''Brien'");
     // Measured on DuckDB v1.5.5: `SELECT 'it''s'` answers `it's`.
     expect(quoteLiteral("O'Brien", "duckdb")).toBe("'O''Brien'");
@@ -42,10 +40,6 @@ describe("quoteLiteral", () => {
     // Measured on v1.5.5: `SELECT 'a\\b', length('a\\b')` answers the three characters
     // `a\\b`, so doubling it would add a second one to the value.
     expect(quoteLiteral("a\\b", "duckdb")).toBe("'a\\b'");
-  });
-
-  test("doubles a backslash where the dialect reads it as an escape", () => {
-    expect(quoteLiteral("a\\b", "mysql")).toBe("'a\\\\b'");
   });
 
   test("leaves a backslash alone where it is data", () => {
@@ -72,21 +66,12 @@ describe("quoteLiteral", () => {
     expect(quoteLiteral("a\\b", undefined)).toBe("'a\\b'");
     expect(quoteLiteral("O'Brien", undefined)).toBe("'O''Brien'");
   });
-
-  test("the issue #290 payload cannot close the literal early on MySQL", () => {
-    // Read as MySQL: '  \\ -> one backslash, '' -> one quote, then the text, then
-    // the closing quote. Every character of the payload stays data, so the trailing
-    // `WHERE 1=1` is not the statement's predicate.
-    expect(quoteLiteral("\\' WHERE 1=1 -- ", "mysql")).toBe("'\\\\'' WHERE 1=1 -- '");
-  });
 });
 
 describe("positionalPlaceholder", () => {
   test("spells the placeholder the driver binds for each dialect", () => {
     expect(positionalPlaceholder("postgres", 1)).toBe("$1");
     expect(positionalPlaceholder("postgres", 2)).toBe("$2");
-    expect(positionalPlaceholder("mysql", 1)).toBe("?");
-    expect(positionalPlaceholder("mysql", 2)).toBe("?");
     expect(positionalPlaceholder("oracle", 1)).toBe(":1");
     expect(positionalPlaceholder("oracle", 2)).toBe(":2");
     // DuckDB binds both `?` and `$1` (measured); `?` is the form this repo pins,
@@ -108,7 +93,7 @@ describe("positionalPlaceholder", () => {
 
 // The inverse of `quoteLiteral`, and it lives here because the escape rules it undoes are
 // already measured in this module. A catalog that reports a default as the literal AS
-// WRITTEN, which MariaDB does and MySQL does not, is read back through this (issue #795).
+// WRITTEN is read back through this (issue #795).
 describe("unquoteLiteral", () => {
   test("decodes a literal in the doubling dialects", () => {
     expect(unquoteLiteral("'abc'", "postgres")).toBe("abc");
@@ -116,29 +101,6 @@ describe("unquoteLiteral", () => {
     expect(unquoteLiteral("''", "postgres")).toBe("");
     // A backslash is DATA here, so it survives untouched.
     expect(unquoteLiteral("'a\\b'", "postgres")).toBe("a\\b");
-  });
-
-  test("decodes the backslash escapes where the dialect reads a backslash as one", () => {
-    // Measured on MariaDB 12.3.2, 2026-09-20: a column whose default is the three
-    // characters a, backslash, b reports COLUMN_DEFAULT as 'a\\b', hex 27615C5C6227.
-    expect(unquoteLiteral("'a\\\\b'", "mysql")).toBe("a\\b");
-    expect(unquoteLiteral("'a\\\\'", "mysql")).toBe("a\\");
-    expect(unquoteLiteral("'a\\nb'", "mysql")).toBe("a\nb");
-    expect(unquoteLiteral("'a\\tb'", "mysql")).toBe("a\tb");
-    expect(unquoteLiteral("'a\\0b'", "mysql")).toBe("a\u0000b");
-    expect(unquoteLiteral("'a\\Zb'", "mysql")).toBe("a\u001ab");
-    expect(unquoteLiteral("'a\\rb'", "mysql")).toBe("a\rb");
-    expect(unquoteLiteral("'a\\bb'", "mysql")).toBe("a\bb");
-    expect(unquoteLiteral("'a\\\"b'", "mysql")).toBe('a"b');
-    expect(unquoteLiteral("'a\\'b'", "mysql")).toBe("a'b");
-    // MySQL DOCUMENTS these two as keeping both characters, for LIKE.
-    expect(unquoteLiteral("'a\\%b'", "mysql")).toBe("a\\%b");
-    expect(unquoteLiteral("'a\\_b'", "mysql")).toBe("a\\_b");
-    // Any other escaped character is itself.
-    expect(unquoteLiteral("'a\\qb'", "mysql")).toBe("aqb");
-    // Doubling works too, and MariaDB normalises a backslash-escaped quote INTO it:
-    // measured 2026-09-20, DEFAULT 'a\'b' reads back as 'a''b'.
-    expect(unquoteLiteral("'a''b'", "mysql")).toBe("a'b");
   });
 
   test("decodes the backslash-only grammar, where doubling is not an escape", () => {
@@ -151,18 +113,16 @@ describe("unquoteLiteral", () => {
   test("answers undefined for text that is not exactly one literal", () => {
     // What a catalog reports for an expression default or a number, which the caller
     // passes through as written rather than decoding.
-    expect(unquoteLiteral("42", "mysql")).toBeUndefined();
-    expect(unquoteLiteral("current_timestamp()", "mysql")).toBeUndefined();
-    expect(unquoteLiteral("concat('x','y')", "mysql")).toBeUndefined();
+    expect(unquoteLiteral("42", "postgres")).toBeUndefined();
+    expect(unquoteLiteral("current_timestamp()", "postgres")).toBeUndefined();
+    expect(unquoteLiteral("concat('x','y')", "postgres")).toBeUndefined();
     // The literal closes before the end, so stripping the outer quotes would corrupt it.
-    expect(unquoteLiteral("('a' = 'b')", "mysql")).toBeUndefined();
-    expect(unquoteLiteral("'a' = 'b'", "mysql")).toBeUndefined();
+    expect(unquoteLiteral("('a' = 'b')", "postgres")).toBeUndefined();
+    expect(unquoteLiteral("'a' = 'b'", "postgres")).toBeUndefined();
     // Never closed, and one lone quote.
-    expect(unquoteLiteral("'abc", "mysql")).toBeUndefined();
-    expect(unquoteLiteral("'", "mysql")).toBeUndefined();
-    expect(unquoteLiteral("", "mysql")).toBeUndefined();
-    // A trailing backslash escapes the closing quote, so the literal never closes.
-    expect(unquoteLiteral("'abc\\'", "mysql")).toBeUndefined();
+    expect(unquoteLiteral("'abc", "postgres")).toBeUndefined();
+    expect(unquoteLiteral("'", "postgres")).toBeUndefined();
+    expect(unquoteLiteral("", "postgres")).toBeUndefined();
   });
 
   test("an unknown dialect decodes the standard form, matching what quoteLiteral writes", () => {
@@ -174,7 +134,7 @@ describe("unquoteLiteral", () => {
   // third, half-right copy of the escape rules from being written somewhere else.
   test("round-trips every value quoteLiteral can produce, on every dialect", () => {
     const values = ["", "abc", "it's", "a''b", "a\\b", "a\\", "'", "\\", "a\nb", "a\tb", "a\u0000b", "O'Brien\\"];
-    const dialects: DatabaseType[] = ["postgres", "mysql", "duckdb"];
+    const dialects: DatabaseType[] = ["postgres", "duckdb"];
     for (const dialect of dialects) {
       for (const value of values) {
         expect(unquoteLiteral(quoteLiteral(value, dialect), dialect)).toBe(value);
@@ -207,7 +167,7 @@ describe("temporalLiteral", () => {
 
   test("every other dialect, and no dialect, keeps the quoted text it had", () => {
     expect(temporalLiteral("2026-01-27", "date", "postgres")).toBe("'2026-01-27'");
-    expect(temporalLiteral("2026-01-27 14:30:00", "timestamp", "mysql")).toBe("'2026-01-27 14:30:00'");
+    expect(temporalLiteral("2026-01-27 14:30:00", "timestamp", "duckdb")).toBe("'2026-01-27 14:30:00'");
     expect(temporalLiteral("2026-01-27", "date", undefined)).toBe("'2026-01-27'");
   });
 });

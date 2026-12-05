@@ -16,8 +16,8 @@
  *   word would be the overclaim the issue warns about.
  * - `caveats` are what the probe found broken or misleading, in the user's terms.
  *
- * Two consumers read this: the connection dialog (so a MariaDB user knows to pick
- * MySQL) and the compatibility table in `docs/providers/README.md`. Neither may
+ * Two consumers read this: the connection dialog (so a Citus user knows to pick
+ * PostgreSQL) and the compatibility table in `docs/providers/README.md`. Neither may
  * hold its own copy of the data. These rows are a bundled engine's relatives only: a
  * provider package's engine's relatives are the ones its manifest's `compatibility`
  * declares, which the dialog and the login line read from its record
@@ -153,7 +153,7 @@ export const CONNECTION_STRING_ACCEPTED: Readonly<Record<BundledEngineId, boolea
 export type CompatibilityTier = "full" | "partial" | "query-only";
 
 export interface WireCompatibleEngine {
-  /** The engine's name as a user would say it, e.g. "MariaDB". */
+  /** The engine's name as a user would say it, e.g. "Citus". */
   name: string;
   /** The shipped type-id whose driver serves it unchanged. */
   via: DatabaseType;
@@ -176,10 +176,9 @@ export interface WireCompatibleEngine {
  * VictoriaMetrics, the first relative of the `prometheus` driver, from a ninth on 2026-09-23.
  * Databend, probed in the eighth run, is no longer a relative: it ships as the `databend`
  * type-id over its own HTTP query API, and one product is never counted twice.
- * The nine MySQL-wire relatives of the day, Databend among them, were re-measured together on 2026-09-06 for issues
- * #573 and #574, at the wire and then in a browser against the built app, and the
- * outcome per engine is recorded in `docs/providers/mysql.md` section 5.5 for the
- * EXPLAIN grammar and section 8 for the SHOW STATUS reads.
+ * The MySQL-wire relatives among them (MariaDB, both Percona Server for MySQL, TiDB, StarRocks, Apache Doris, Vitess,
+ * OceanBase and SingleStore) are no rows here either: MySQL is served from its provider package, whose manifest's
+ * `compatibility` states them (packages/provider-mysql/libredb-provider.json).
  * Names still awaiting an instance are tracked in issue #424, never here: there
  * is no "pending" state on purpose, because a reader cannot tell a pending entry
  * from a probed one. A name that WAS probed and did not earn an entry has no
@@ -349,136 +348,6 @@ export const WIRE_COMPATIBLE_ENGINES: readonly WireCompatibleEngine[] = [
       "Behaves as PostgreSQL throughout: all fifteen surfaces answer, row counts and sizes are correct (2000 rows read as 2000, 131072 bytes as 131072), and a foreign key is read back with its indexes.",
       "The version panel names Percona, unlike the MySQL distribution below: version() answers PostgreSQL 18.6 - Percona Server for PostgreSQL 18.6.1, so there is nothing to mistake for stock PostgreSQL.",
       "Slow queries are empty until pg_stat_statements is enabled, which is stock PostgreSQL behaviour and not a Percona property.",
-    ],
-  },
-  {
-    name: "MariaDB",
-    via: "mysql",
-    tier: "full",
-    probedVersion: "12.3.2-MariaDB-ubu2404",
-    caveats: [
-      "The version shown is MariaDB's full build string, including its OS suffix, not a MySQL-style number.",
-      "performance_schema ships OFF (@@performance_schema = 0), so the cache-hit, queries-per-second and buffer-pool figures are absent and the slow-query list is empty until the server is started with performance_schema=ON. Everything the schema tree, sizes, sessions and EXPLAIN need comes from information_schema and is unaffected.",
-      "Verified on MariaDB 12.3 only; the 10.x information_schema surface was not probed.",
-    ],
-  },
-  {
-    name: "Percona Server for MySQL",
-    via: "mysql",
-    tier: "full",
-    probedVersion: "Percona Server for MySQL 8.4.11-11 (version() reports 8.4.11-11)",
-    caveats: [
-      "Behaves as MySQL throughout: all fifteen surfaces answer, row counts and sizes are correct (2000 rows read as 2000, 114688 bytes as 114688), indexes and a foreign key are read back, and Analyze, Optimize and Check all succeed.",
-      "version() answers a bare 8.4.11-11 and the product name lives only in @@version_comment (Percona Server (GPL), Release 11), so the overview reads that comment and names the server Percona Server 8.4.11-11 (#1444); before that it was indistinguishable from a stock MySQL 8.4.",
-    ],
-  },
-  {
-    name: "TiDB",
-    via: "mysql",
-    tier: "full",
-    probedVersion: "8.0.11-TiDB-v8.5.1",
-    caveats: [
-      "A freshly loaded table reads 0 rows and 0 B until TiDB's own background statistics collection catches up; the numbers correct themselves with no ANALYZE.",
-      "Max connections reads 0, because TiDB's max_connections defaults to 0 meaning unlimited, and the connection count beside it reads not published: TiDB answers SHOW STATUS with 13 rows and none of them is Threads_connected (wire, 2026-09-06).",
-      "The slow-query panel is always empty: TiDB keeps its slow log in information_schema.SLOW_QUERY, not in the performance_schema view the provider reads.",
-      "Storage stats list a phantom InnoDB entry at ibdata1:12M:autoextend, which is a MySQL default echoed back by a server that has no InnoDB.",
-      "The Explain panel renders TiDB's own operator tree rather than a MySQL JSON plan: TiDB rejects EXPLAIN FORMAT='json' outright, so the provider sends a plain EXPLAIN and the panel shows the operator tree with estRows as the row estimate (browser, 2026-09-06).",
-      "Of the maintenance actions only Analyze is offered: TiDB answers OPTIMIZE TABLE with 8200 OPTIMIZE TABLE is not supported and does not parse CHECK TABLE, and the provider asks at connect which of the three it has; measured on v8.5.8 on 2026-10-04 (#1387).",
-      "Probed on a standalone --store=unistore server only; a PD + TiKV deployment was not probed.",
-    ],
-  },
-  {
-    name: "StarRocks",
-    via: "mysql",
-    tier: "partial",
-    probedVersion: "StarRocks 3.3.22-753696f (version() reports 5.1.0)",
-    caveats: [
-      "The version shown is MySQL 5.1: version() returns a fictitious compatibility number, and the real build is only in current_version(), which the provider does not call.",
-      "The overview panel renders but publishes no uptime and no connection count: StarRocks answers a bare SHOW STATUS with zero rows and SHOW VARIABLES LIKE 'max_connections' with zero rows, so both read N/A, not published, where they used to read a fabricated 0/151 (browser, 2026-09-06).",
-      "The health request and the active-session panel are unavailable: StarRocks has no information_schema.PROCESSLIST, which is the engine's own, and the health read still failed on it when it was re-measured in the browser on 2026-09-06. Every other monitoring panel is read independently, so the missing table costs only those two: getMonitoringData() answered overview, performance, slowQueries, tables, indexes and storage through the provider on 2026-08-24.",
-      "A freshly loaded table's row count reads 0 until StarRocks' own background statistics collector catches up, not because the provider fails to read it: measured 2026-09-16, a 5-row table read 0 for 45s on StarRocks 4.1.4 and for roughly 4.5 minutes on 3.3.22 before both reported 5. Sizes used to read 0 regardless of that wait, for a different reason - StarRocks answers INDEX_LENGTH NULL for every BASE TABLE, never a real number the way Doris's 0 is, and DATA_LENGTH + INDEX_LENGTH in SQL is NULL-poisoned by that alone even once DATA_LENGTH itself is real. Fixed 2026-09-16 to DATA_LENGTH + COALESCE(INDEX_LENGTH, 0) everywhere this provider sums the two, so a table's size now tracks its row count on the same collector delay instead of staying absent.",
-      "No index information at all: StarRocks exposes no secondary-index catalog, so the object browser and the index panel show none.",
-      "A parameter cannot sit in the LIMIT position under the binary prepared protocol, and this engine says so in as many words: measured 2026-09-22 through mysql2, LIMIT ? answers 'using parameter(?) as limit or offset not supported' while the identical statement with the number written in succeeds. Same constraint as Doris, which it is a fork of, and it cost the object browser the same 500 on every folder read until the bulk read wrote its bound in. Verified through the provider afterwards against a seeded database: describeObjects() reads 2 objects with 3 columns on the first, and a bound of 1 reads 1 object and reports its own truncation.",
-      "The Explain panel renders StarRocks's own text plan: StarRocks does not parse EXPLAIN FORMAT='json', so the provider sends a plain EXPLAIN, which answered a 13-node tree for a constant SELECT (browser, 2026-09-06).",
-      "Inline row edit saves. StarRocks prepares SELECT ? but refuses to prepare an UPDATE, INSERT or DELETE with errno 1295 (This command is not supported in the prepared statement protocol yet), and nothing has run when it does, so such a statement is sent once more as text with its values written in; before that every Apply failed. Measured on 4.1.6 and 3.3.22 on 2026-10-09 (#1403).",
-    ],
-  },
-  {
-    // Placed next to StarRocks because StarRocks is a FORK of Doris, and this registry
-    // had been carrying the fork while missing the original. The neighbouring rows are
-    // the reason to read both: they share the fictitious version() and the empty index
-    // catalog, and they differ on the numbers, which is the half a reader acts on.
-    // Doris reported 2000 rows and 10187 bytes for a table holding exactly that, where
-    // StarRocks reports hard zeros - so a fork's row is a prior for the next probe and
-    // never an inheritance.
-    name: "Apache Doris",
-    via: "mysql",
-    tier: "full",
-    probedVersion: "Apache Doris 4.1.3-rc02-7126cf65d96 (version() reports 5.7.99)",
-    caveats: [
-      "The overview and health panels render since 2026-09-06, and the overview publishes no uptime and no connection count: Doris answers a bare SHOW STATUS with zero rows and SHOW VARIABLES LIKE 'max_connections' with zero rows, so uptime reads N/A and connections read N/A, not published (browser, 2026-09-06).",
-      "No index information at all: information_schema.statistics is empty on Doris, so the index panel and the object browser report none however many keys a table declares.",
-      "A declared foreign key is invisible and unenforced: Doris accepts ADD CONSTRAINT ... FOREIGN KEY and lists it in SHOW CONSTRAINTS, but information_schema.KEY_COLUMN_USAGE is empty, so the ER diagram draws no relationship - and an orphan row inserts successfully, because the constraint is a planner hint there.",
-      "Optimize and Check are unavailable: neither statement exists in the Doris grammar. Analyze works.",
-      "A parameter cannot sit in the LIMIT position under the binary prepared protocol: measured 2026-09-22 through mysql2, the identical statement answers with a literal LIMIT and fails with LIMIT ? on 'mismatched input LIMIT expecting {<EOF>, ;}', while the text protocol takes either. It cost the object browser a 500 on every folder read until the bulk read wrote its bound into the statement instead of binding it. Stock MySQL 8 binds it happily, so this is the relative's constraint and the same one StarRocks states outright.",
-      "Row counts and sizes are correct but late: a table read 0 rows and 0 B immediately after a 2000-row insert and the true 2000 rows / 10187 bytes about a minute later, with an ANALYZE in between changing nothing. The lag is self-correcting, so a freshly loaded table looks empty for a while.",
-      "A UNIQUE KEY table declares no primary key to the product: information_schema reports COLUMN_KEY as UNI rather than PRI, so the object browser marks no column primary.",
-    ],
-  },
-  {
-    name: "Vitess",
-    via: "mysql",
-    tier: "full",
-    probedVersion: "8.0.43-Vitess (Vitess 24.0.2)",
-    caveats: [
-      "Cancelling a running query does nothing: vtgate refuses KILL QUERY with VT07001 and the statement runs to completion, so a 5 second SLEEP still took its full 5003 ms after the cancel.",
-      "Table and index statistics name the physical shard database (vt_probe_0), not the keyspace the connection points at.",
-      "Per-index sizes always read 0 bytes: the size query matches information_schema.INNODB_TABLES.NAME against '<database>/%', and Vitess names the InnoDB table after the shard database, so on a keyspace called probe nothing matches.",
-      "Setting a session variable can fail where reading it works: SET @@cte_max_recursion_depth is rejected with VT05006 unknown system variable, while SELECT @@cte_max_recursion_depth answers 1000.",
-      "Check Table is not offered: vtgate does not parse CHECK TABLE (syntax error at position 6 near 'CHECK'), and the provider asks at connect which of the three maintenance verbs it has, so Analyze and Optimize are drawn; measured on 24.0.4 on 2026-10-04 (#1387).",
-      "Probed on an unsharded single-shard keyspace only (show vitess_shards returns probe/0); nothing here is measured about a sharded keyspace.",
-      "No permission-error class could be measured, and the reason is the test image rather than Vitess: vttestserver accepts any username with any password and grants it full rights, and CREATE USER is a vtgate parse error, so no restricted role could be created to test with.",
-    ],
-  },
-  {
-    name: "OceanBase",
-    via: "mysql",
-    tier: "partial",
-    probedVersion: "5.7.25-OceanBase_CE-v4.4.2.1",
-    caveats: [
-      "Fourteen of the fifteen surfaces return without throwing, but only twelve of them do their job, which is what makes this partial rather than full.",
-      "Health is the one hard failure: the tenant has no performance_schema database at all (ERROR 1049 Unknown database 'performance_schema'). Health passes on the MySQL 26.7.0 baseline probed in the same pass, so this is the engine's.",
-      "Performance metrics and storage stats are answered but useless, and the overview, table statistics and index statistics carry useless zeros in their size fields while their row and structure data is real.",
-      "Every size reads 0 B - table, index, database and storage - because OceanBase reports DATA_LENGTH 0 and INDEX_LENGTH 0 in information_schema.TABLES.",
-      "Storage stats list a phantom InnoDB row at ibdata1:12M:autoextend whose size reads N/A: OceanBase fakes innodb_data_file_path for compatibility and there is no such file.",
-      "The slow-query panel reads 0 rows, which is an honest empty rather than a fabricated number.",
-      "The header badge reads Slow rather than Online, and it does not mean latency: the badge is set from whether the health request succeeded, and health is the one surface this engine refuses.",
-      "Row counts are correct once ANALYZE TABLE has run - 2000 reported for 2000 real - and it must be the MySQL-mode statement: the Oracle-mode ANALYZE TABLE t COMPUTE STATISTICS is rejected with ERROR 1235.",
-      "The object browser is clean, 2 objects for 2 user tables: the schema query scopes to TABLE_SCHEMA and to TABLE_TYPE = 'BASE TABLE', and OceanBase's own 860 + 70 + 18 catalog objects are all SYSTEM TABLE or SYSTEM VIEW, so neither filter admits them.",
-      "A foreign key is both read back and enforced (an orphan insert is refused with ERROR 1452), but OceanBase creates no backing index for one, so index counts will not match an equivalent MySQL schema.",
-      "Cancelling a running query genuinely cancels it, and the Explain panel genuinely describes without executing: an 11-row ASCII plan with an EST.ROWS column.",
-      "Sign in to the BUSINESS tenant rather than sys: MODE=mini creates a user tenant named test, so the login is root@test, and the sys tenant exposes nine databases including Oracle-mode artifacts (LBACSYS, ORAAUDITOR, SYS, ocs, sys_external_tbs) that the user tenant does not have.",
-      "Probed on the oceanbase/oceanbase-ce:4.4.2-lts image with MODE=mini only.",
-    ],
-  },
-  {
-    name: "SingleStore",
-    via: "mysql",
-    tier: "partial",
-    probedVersion: "SingleStoreDB 9.1.1 (advertises MySQL 5.7.32)",
-    caveats: [
-      "Ten of the fifteen surfaces answered when this engine was first probed. Four of those failures were ours rather than SingleStore's and are fixed: Test Connection, health, the overview and the monitoring dashboard all failed with one engine message, \"This command is not supported in the prepared statement protocol yet\", until every parameterless statement moved to MySQL's text protocol on 2026-08-24, and all four answer since (browser, 2026-09-06).",
-      "The Explain panel renders SingleStore's own text plan: EXPLAIN FORMAT=JSON is still a parse error here, so the provider no longer sends it and asks for a plain EXPLAIN instead (browser, 2026-09-06).",
-      "The version shown is MySQL 5.7.32: now that the overview renders, it displays the wire version SingleStore advertises rather than SingleStoreDB 9.1.1 (browser, 2026-08-24).",
-      "Row counts and sizes are missing rather than wrong: a 2000-row table reads rowCount 0 and 0 B in the object browser, the table statistics and the storage panel, against a ground truth of 2000 rows and 77046 bytes measured four independent ways.",
-      "SingleStore leaves information_schema.TABLES zeroed and keeps the real numbers elsewhere - SHOW TABLE STATUS, information_schema.OPTIMIZER_STATISTICS.ROW_COUNT and the EXPLAIN plan's est_table_rows - and running ANALYZE does not change what the panels read.",
-      "The index panel lists 4 rows for 2 tables against the MySQL baseline's 2: SingleStore auto-creates a shard key on every table and reports it as an index named __SHARDKEY with indexType SHARD, beside PRIMARY.",
-      "Foreign keys do not exist: ALTER TABLE ... ADD FOREIGN KEY fails with ERROR 2752, and with SET GLOBAL ignore_foreign_keys = ON a CREATE TABLE carrying an inline foreign key is accepted and the constraint silently stripped, which is the one shape where a user could believe they have a key they do not.",
-      "Of the maintenance actions, Analyze works; Optimize and Check fail with the same prepared-statement error.",
-      "The header badge reads Slow rather than Online, and it does not mean latency: the badge is set from whether the health request succeeded, and health is one of the surfaces refused over the prepared-statement protocol.",
-      "Permission errors are identical to MySQL and surface with the server's own text intact, and under a SELECT-only role the table list correctly showed only the granted table.",
-      "The dev image needs no licence key: it self-licenses with ROOT_PASSWORD as the only variable set, its log recording an unlimited expiration and the Developer Image edition.",
-      "Probed on the ghcr.io/singlestore-labs/singlestoredb-dev:0.2.82 image only.",
     ],
   },
 ];

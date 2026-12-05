@@ -353,22 +353,27 @@ describe("mapToSeedConnection (spec section 9.4)", () => {
     ["mariadb:11", "MariaDB"],
     ["percona:8.0", "Percona"],
     ["img-captain-db1:3", "MySQL-compatible"],
-  ])("maps %s as root on the mysql schema", (image, label) => {
+  ])("maps %s as root on the mysql schema, by the MySQL provider package's seed schema", (image, label) => {
     const svc = service(image, { MYSQL_ROOT_PASSWORD: "rootpw" });
-    expect(mapToSeedConnection(svc, matchOf(svc))).toEqual({
-      ok: true,
-      connection: {
-        id: "caprover-app1",
-        name: `app1 (${label})`,
-        type: "mysql",
-        host: "srv-captain--app1",
-        port: 3306,
-        user: "root",
-        password: "rootpw",
-        database: "mysql",
-        ...forced,
-      },
-    });
+    installServerCatalog(servingCommittedPackages("provider-mysql"));
+    try {
+      expect(mapToSeedConnection(svc, matchOf(svc))).toEqual({
+        ok: true,
+        connection: {
+          id: "caprover-app1",
+          name: `app1 (${label})`,
+          type: "mysql",
+          host: "srv-captain--app1",
+          port: 3306,
+          user: "root",
+          password: "rootpw",
+          database: "mysql",
+          ...forced,
+        },
+      });
+    } finally {
+      forgetServerCatalog();
+    }
   });
 
   it("skips MySQL without MYSQL_ROOT_PASSWORD", () => {
@@ -767,16 +772,21 @@ describe("mapToSeedConnection: forced fields", () => {
     expect("literal" in conn).toBe(false);
   });
 
-  it("forces the same fields on every engine", () => {
+  it("forces the same fields on every engine, a bundled one and one a provider package serves", () => {
     const services = [
       service("postgres:16", { POSTGRES_PASSWORD: "pw" }),
       service("mariadb:11", { MYSQL_ROOT_PASSWORD: "pw" }),
     ];
-    for (const svc of services) {
-      const result = mapToSeedConnection(svc, matchOf(svc));
-      if (!result.ok) throw new Error(result.reason);
-      expect(result.connection).toMatchObject({ managed: true, roles: ["admin"], ssl: { mode: "disable" } });
-      expect("mcp" in result.connection).toBe(false);
+    installServerCatalog(servingCommittedPackages("provider-mysql"));
+    try {
+      for (const svc of services) {
+        const result = mapToSeedConnection(svc, matchOf(svc));
+        if (!result.ok) throw new Error(result.reason);
+        expect(result.connection).toMatchObject({ managed: true, roles: ["admin"], ssl: { mode: "disable" } });
+        expect("mcp" in result.connection).toBe(false);
+      }
+    } finally {
+      forgetServerCatalog();
     }
   });
 });

@@ -12,6 +12,7 @@ mock.module("@/lib/logger", () => ({
   logger: { debug, info, warn, error },
 }));
 
+import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
 import { resetCache } from "@/lib/seed";
 import type { DiscoveredService, DiscoveryExport } from "@/lib/seed/discovery-export";
 import {
@@ -22,6 +23,7 @@ import {
   type DiscoveryStatus,
 } from "@/lib/seed/discovery-loader";
 import { defaultProbe } from "@/lib/seed/discovery-probe";
+import { servingCommittedPackages } from "../../helpers/committed-package-catalog";
 import { postgresService, writeDiscoveryExport, type DiscoveryExportFixture } from "../../helpers/discovery-fixture";
 
 const T0 = Date.parse("2026-10-04T12:00:00.000Z");
@@ -109,8 +111,11 @@ function countingRead(): { reads: string[]; readFile: (target: string) => Promis
   };
 }
 
+// MARIADB maps to the mysql engine, which the MySQL provider package serves, so each case runs with that package
+// admitted, as boot admits a bundled package.
 describe("discovery-loader", () => {
   beforeEach(() => {
+    installServerCatalog(servingCommittedPackages("provider-mysql"));
     resetDiscoveryCache();
     resetCache();
     for (const logger of [debug, info, warn, error]) logger.mockClear();
@@ -123,6 +128,7 @@ describe("discovery-loader", () => {
   });
 
   afterEach(() => {
+    forgetServerCatalog();
     rmSync(dir, { recursive: true, force: true });
     delete process.env.SEED_DISCOVERY_PATH;
     delete process.env.SEED_DISCOVERY_MAX_AGE_MS;

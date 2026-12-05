@@ -41,13 +41,13 @@ function caps(overrides: Partial<ProviderCapabilities> = {}): ProviderCapabiliti
 /** Ports that are no engine's own, the PostgreSQL port among them: none of them may choose a row. */
 const OTHER_PORTS: readonly (number | null)[] = [null, 5432, 3307, 1];
 
-/** The ports the four rows were once keyed by: none of them may choose a row either. */
+/** The ports the SQL engine rows were once keyed by: none of them may choose a row either. */
 const ROW_PORTS: readonly number[] = [3306, 1433, 1521, 8888];
 
 const ID: ColumnSchema = { name: "id", type: "NUMBER", nullable: false, isPrimary: true };
 
 describe("sqlFormsOf", () => {
-  test.each(["mysql", "oracle"] as const)("answers the %s row its entry states, once", (type) => {
+  test.each(["oracle"] as const)("answers the %s row its entry states, once", (type) => {
     const row = sqlFormsOf(generatorEngine(type));
     expect(row).toBeDefined();
     expect(sqlFormsOf(generatorEngine(type))).toBe(row as NonNullable<typeof row>);
@@ -63,10 +63,7 @@ describe("sqlFormsOf", () => {
 });
 
 describe("the SQL engine rows follow the engine's entry, never the port", () => {
-  const ROWS: readonly (readonly [DatabaseType, string, string])[] = [
-    ["mysql", "Order Items", "`Order Items`"],
-    ["oracle", "orders", '"orders"'],
-  ];
+  const ROWS: readonly (readonly [DatabaseType, string, string])[] = [["oracle", "orders", '"orders"']];
 
   test.each(ROWS)("%s quotes with its own row whatever port its declaration names", (type, name, quoted) => {
     for (const port of OTHER_PORTS) {
@@ -91,8 +88,8 @@ describe("the SQL engine rows follow the engine's entry, never the port", () => 
   test("the count and the select forms come from the engine's row", () => {
     for (const port of OTHER_PORTS) {
       const declaration = caps({ defaultPort: port });
-      expect(generateCountQuery(["dbo", "t"], generatorEngine("mysql"), declaration)).toBe(
-        "SELECT COUNT(*) AS row_count\nFROM dbo.t;",
+      expect(generateCountQuery(["dbo", "t"], generatorEngine("oracle"), declaration)).toBe(
+        'SELECT COUNT(*) AS row_count\nFROM "dbo"."t";',
       );
       expect(generateSelectQuery(["APP", "T"], [ID], generatorEngine("oracle"), declaration)).toBe(
         'SELECT\n  "id"\nFROM APP.T\nWHERE 1=1\nFETCH FIRST 100 ROWS ONLY;',
@@ -103,16 +100,16 @@ describe("the SQL engine rows follow the engine's entry, never the port", () => 
   test("quoteTypedName, quoteObjectPath and containerSpellingOf follow the same row", () => {
     for (const port of OTHER_PORTS) {
       const declaration = caps({ defaultPort: port });
-      expect(quoteTypedName("Order Items", generatorEngine("mysql"), declaration)).toBe("`Order Items`");
+      expect(quoteTypedName("Order Items", generatorEngine("oracle"), declaration)).toBe('"Order Items"');
       expect(quoteTypedName("Order Items", generatorEngine("postgres"), declaration)).toBe('"Order Items"');
-      expect(quoteObjectPath(["app db", "Order Items"], generatorEngine("mysql"), declaration)).toBe(
-        "`app db`.`Order Items`",
+      expect(quoteObjectPath(["app db", "Order Items"], generatorEngine("oracle"), declaration)).toBe(
+        '"app db"."Order Items"',
       );
       expect(quoteObjectPath(["app db", "Order Items"], undefined, declaration)).toBe('"app db"."Order Items"');
       // An engine-spelled container needs a declared quoting, which answers before any row, so the spelling's
       // addresses are the ones `quoteObjectPath` writes for the same engine and declaration.
       const spelled = caps({ defaultPort: port, containerNameSpelling: "engine", identifierQuoting: "backtick" });
-      for (const type of ["mysql", "postgres"] as const) {
+      for (const type of ["oracle", "postgres"] as const) {
         expect(containerSpellingOf(generatorEngine(type), spelled)?.quotePath(["app db", "Order Items"])).toBe(
           quoteObjectPath(["app db", "Order Items"], generatorEngine(type), spelled),
         );

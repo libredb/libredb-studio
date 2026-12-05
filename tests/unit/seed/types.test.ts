@@ -256,7 +256,7 @@ describe("SeedConnectionSchema", () => {
   });
 
   it("accepts every valid database type", () => {
-    const allTypes = ["postgres", "mysql", "oracle", "db2", "libredb"];
+    const allTypes = ["postgres", "oracle", "db2", "libredb"];
     for (const type of allTypes) {
       const result = SeedConnectionSchema.safeParse({ ...validConn, type });
       expect(result.success).toBe(true);
@@ -306,7 +306,7 @@ describe("SeedConfigSchema", () => {
       version: "1",
       connections: [
         { id: "dup", name: "A", type: "postgres", host: "h", roles: ["*"] },
-        { id: "dup", name: "B", type: "mysql", host: "h", roles: ["*"] },
+        { id: "dup", name: "B", type: "db2", host: "h", roles: ["*"] },
       ],
     });
     expect(result.success).toBe(false);
@@ -317,10 +317,10 @@ describe("SeedConfigSchema", () => {
       version: "1",
       connections: [
         { id: "pg", name: "A", type: "postgres", host: "h", roles: ["*"] },
-        { id: "other", name: "B", type: "mysql", host: "h", roles: ["*"] },
+        { id: "other", name: "B", type: "db2", host: "h", roles: ["*"] },
         { id: "pg", name: "C", type: "postgres", host: "h", roles: ["*"] },
         { id: "pg", name: "D", type: "postgres", host: "h", roles: ["*"] },
-        { id: "other", name: "E", type: "mysql", host: "h", roles: ["*"] },
+        { id: "other", name: "E", type: "db2", host: "h", roles: ["*"] },
       ],
     });
     if (result.success) throw new Error("the premise: repeated ids are refused");
@@ -436,8 +436,8 @@ describe("SeedConnectionSchema: an engine's API key pair", () => {
       SeedConnectionSchema.safeParse({
         id: "logs",
         name: "Logs",
-        type: "mysql",
-        host: "mysql.internal",
+        type: "postgres",
+        host: "postgres.internal",
         port: 3306,
         ...keyPair(),
         roles: ["*"],
@@ -662,7 +662,7 @@ describe("SeedConfigSchema: a field a legacy engine declares for itself", () => 
     expect(number.success).toBe(false);
     expect(number.error?.issues.map((issue) => issue.path.join("."))).toEqual(["connections.0.brokerLane"]);
     // Another legacy engine, which declares no such field, strips it as any key its schema does not name.
-    const other = parsed(entry("mysql", { brokerLane: lane }));
+    const other = parsed(entry("db2", { brokerLane: lane }));
     expect(other.success).toBe(true);
     expect(Object.hasOwn(other.data?.connections[0] ?? {}, "brokerLane")).toBe(false);
     const [otherListed] = filterByRoles(other.data?.connections ?? [], ["admin"]);
@@ -1637,10 +1637,10 @@ describe("SeedConnectionSchema: an agent credential", () => {
     expect(installedWhile(tokenFormPostgres([jwt]), () => issues("postgres", { agentPassword: token }))).toEqual([]);
   });
 
-  // Held on MySQL's record crafted so its agent credential grant names the API key pair as fields its provider signs in
+  // Held on PostgreSQL's record crafted so its agent credential grant names the API key pair as fields its provider signs in
   // with in preference to a user and password, as Elasticsearch's package states for its own.
   it("refuses an agent credential beside a field the provider signs in with in preference, and not without it", () => {
-    const superseding = withEngineRecord(composeServerCatalog([], [], STUDIO_GRANT_REGISTER), "mysql", (engine) => ({
+    const superseding = withEngineRecord(composeServerCatalog([], [], STUDIO_GRANT_REGISTER), "postgres", (engine) => ({
       ...engine,
       grants: Object.freeze({
         ...engine.grants,
@@ -1652,16 +1652,16 @@ describe("SeedConnectionSchema: an agent credential", () => {
     })) as ServerCatalog;
     const pair = { agentUser: "agent", agentPassword: "${MYSQL_AGENT_PASSWORD}" };
     installedWhile(superseding, () => {
-      expect(issues("mysql", { ...pair, apiKeyId: "${MYSQL_API_KEY_ID}" })).toEqual([
+      expect(issues("postgres", { ...pair, apiKeyId: "${PG_API_KEY_ID}" })).toEqual([
         [
           "agentUser",
-          'Seed connection "store" sets an agent credential beside apiKeyId, which the mysql provider signs in with in preference to a user and password, so the agent and MCP would run under the connection\'s own credential. Remove apiKeyId or the agent credential.',
+          'Seed connection "store" sets an agent credential beside apiKeyId, which the postgres provider signs in with in preference to a user and password, so the agent and MCP would run under the connection\'s own credential. Remove apiKeyId or the agent credential.',
         ],
       ]);
-      expect(issues("mysql", { ...pair, apiKeySecret: "${MYSQL_API_KEY_SECRET}" })[0]?.[1]).toContain(
+      expect(issues("postgres", { ...pair, apiKeySecret: "${PG_API_KEY_SECRET}" })[0]?.[1]).toContain(
         "beside apiKeySecret,",
       );
-      expect(issues("mysql", pair)).toEqual([]);
+      expect(issues("postgres", pair)).toEqual([]);
     });
   });
 
@@ -2010,7 +2010,7 @@ describe("SeedConnectionSchema: the grants it reads", () => {
   };
   const agentPassword = `\${AGENT_${randomUUID().replaceAll("-", "_").toUpperCase()}}`;
   const pg = { id: "store", name: "Store", type: "postgres", host: "db.internal", roles: ["*"] };
-  const mysql = { ...pg, type: "mysql" };
+  const db2 = { ...pg, type: "db2" };
   const pair = { agentUser: "agent", agentPassword };
 
   it("the seed schema reads each refusal's grant from the engine record its type names, not Studio's table", () => {
@@ -2018,7 +2018,7 @@ describe("SeedConnectionSchema: the grants it reads", () => {
     expect(SeedConnectionSchema.safeParse({ ...pg, mcp: true }).success).toBe(true);
     expect(SeedConnectionSchema.safeParse({ ...pg, password: "${PG_SECRET}", readOnly: true }).success).toBe(false);
     expect(SeedConnectionSchema.safeParse({ ...pg, ...pair }).success).toBe(true);
-    expect(SeedConnectionSchema.safeParse({ ...mysql, password: "${MYSQL_SECRET}", ...pair }).success).toBe(true);
+    expect(SeedConnectionSchema.safeParse({ ...db2, password: "${DB2_SECRET}", ...pair }).success).toBe(true);
 
     expect(issuesUnder(craftedCatalog({ postgres: { exposable: false } }), { ...pg, mcp: true })).toEqual([
       [
@@ -2040,12 +2040,12 @@ describe("SeedConnectionSchema: the grants it reads", () => {
       ]),
     );
     const superseded = craftedCatalog({
-      mysql: { agentCredential: Object.freeze({ form: "pair", supersededBy: Object.freeze(["password"] as const) }) },
+      db2: { agentCredential: Object.freeze({ form: "pair", supersededBy: Object.freeze(["password"] as const) }) },
     });
-    expect(issuesUnder(superseded, { ...mysql, password: "${MYSQL_SECRET}", ...pair })).toEqual([
+    expect(issuesUnder(superseded, { ...db2, password: "${DB2_SECRET}", ...pair })).toEqual([
       [
         "agentUser",
-        'Seed connection "store" sets an agent credential beside password, which the mysql provider signs in with in preference to a user and password, so the agent and MCP would run under the connection\'s own credential. Remove password or the agent credential.',
+        'Seed connection "store" sets an agent credential beside password, which the db2 provider signs in with in preference to a user and password, so the agent and MCP would run under the connection\'s own credential. Remove password or the agent credential.',
       ],
     ]);
     expect(issuesUnder(craftedCatalog({ postgres: { agentCredentialRequired: true } }), { ...pg, mcp: true })).toEqual([

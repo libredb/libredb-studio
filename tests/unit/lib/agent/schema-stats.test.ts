@@ -602,7 +602,7 @@ describe("the statistics read's own time limit", () => {
 
 describe("readSchemaStatistics — what it will not do", () => {
   test("an engine with no verified statistics composition is refused, and no statement is sent", async () => {
-    const h = harness("mysql", async () => result([]));
+    const h = harness("libredb", async () => result([]));
 
     expect(await readOf(h)).toEqual({ kind: "unavailable", reasonCode: "DIALECT_HAS_NO_STATISTICS" });
     expect(h.statements()).toHaveLength(0);
@@ -890,7 +890,7 @@ describe("packSchemaStatistics", () => {
   test("with no statistics at all, a prose reader is not told what not to rest a STATEMENT on", async () => {
     // The same #350 shape: a rule about an artifact the run cannot produce is a rule it
     // has to guess at. This workflow writes no statement.
-    const statistics = await statisticsOf(harness("mysql", async () => result([])));
+    const statistics = await statisticsOf(harness("libredb", async () => result([])));
 
     expect(packSchemaStatistics(TABLES, statistics, { detail: "rows" })).toContain(
       "rest nothing on how large a table is",

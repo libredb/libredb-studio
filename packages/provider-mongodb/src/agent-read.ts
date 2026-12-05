@@ -76,7 +76,7 @@ export const AGENT_COMMAND_COMMENT = "libredb-studio-agent";
 /**
  * How long past the server's own deadline the provider's timer fires: the server's `maxTimeMS` ends a punctual read
  * first, so the two never race a correct refusal, and the timer is for a server that did not end it. MySQL's profile
- * keeps the same second (`AGENT_DEADLINE_BACKSTOP_MS` in Studio's src/lib/db/providers/sql/mysql.ts).
+ * keeps the same second (`AGENT_DEADLINE_BACKSTOP_MS` in packages/provider-mysql/src/session.ts).
  */
 export const AGENT_DEADLINE_BACKSTOP_MS = 1_000;
 

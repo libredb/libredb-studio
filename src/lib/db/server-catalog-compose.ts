@@ -969,6 +969,8 @@ export function composeServerCatalog(
         readQueryForms,
         // The pattern a statement re-reads the engine's object tree by, tested in any case (clause M-96).
         schemaRefreshPattern: engine.editor.schemaRefresh?.source ?? null,
+        // The statements that end an open transaction implicitly and their exceptions, by reference: SANDBOX refuses them.
+        implicitCommit: engine.editor.implicitCommit ?? null,
         // The SQL statement facts as declared, by reference: their readers compose them (`recordCapabilities`,
         // `agentEngineDeclarations`).
         sqlStatements: engine.sqlStatements ?? null,

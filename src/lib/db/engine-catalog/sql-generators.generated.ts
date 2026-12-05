@@ -8,13 +8,6 @@ export const BUNDLED_SQL_GENERATORS: Readonly<Record<BundledEngineId, SqlGenerat
   db2: null,
   duckdb: null,
   libredb: null,
-  mysql: Object.freeze({
-    quote: "generatorQuote",
-    table: null,
-    select: null,
-    selectList: null,
-    countExpression: "COUNT(*)",
-  }),
   oracle: Object.freeze({
     quote: "generatorQuote",
     table: null,

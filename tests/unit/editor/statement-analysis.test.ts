@@ -47,7 +47,7 @@ import { grammarFromFacts } from "@/lib/db/sql-grammar";
 import { censusConnection } from "../../helpers/census-connection";
 import { PLANTED_GATE_IDS, plantedGateCatalog } from "../../helpers/planted-gate-catalog";
 import { admittedManifest } from "../../helpers/package-catalog";
-import { TRIGGER_BODY_SCRIPT, withBatchScript } from "../../helpers/planted-sql-grammar";
+import { TRIGGER_BODY_SCRIPT, withBatchScript, withHashComment } from "../../helpers/planted-sql-grammar";
 import { plantedSqlEngine, type PlantedSqlEngineOptions } from "../../helpers/planted-sql-engine";
 import { confirmationCatalog, DROP_CONFIRMATION, namingDrop } from "../../helpers/planted-confirmation-readers";
 import { answering } from "../../helpers/planted-redaction-readers";
@@ -187,28 +187,6 @@ const CASES: readonly Case[] = [
     ...selected(0, 19),
     expected: run("SELECT 1 FROM dual", 0, 19),
   },
-  {
-    id: "RT21",
-    type: "mysql",
-    text: "DELIMITER //\nCREATE PROCEDURE p() BEGIN DELETE FROM t; END //\nDELIMITER ;\nCALL p();",
-    ...at(79),
-    expected: run("CALL p()", 74, 82),
-  },
-  {
-    id: "RT22",
-    type: "mysql",
-    text: "DELIMITER //\nCREATE PROCEDURE p() BEGIN DELETE FROM t; END //\nDELIMITER ;",
-    ...selected(0, 73),
-    expected: run("DELIMITER //\nCREATE PROCEDURE p() BEGIN DELETE FROM t; END //\nDELIMITER ;", 0, 73, "multi-query"),
-  },
-  { id: "RT23", type: "mysql", text: NESTED, ...at(46), expected: NOTHING },
-  {
-    id: "RT24",
-    type: "mysql",
-    text: NESTED,
-    ...selected(0, 47),
-    expected: confirm(NESTED, 0, 47, { route: "multi-query" }),
-  },
   { id: "RT25", type: "postgres", text: NESTED, ...at(46), expected: run(NESTED, 0, 47) },
 
   // 5.2 Nothing to run.
@@ -305,13 +283,6 @@ const CASES: readonly Case[] = [
     ...selected(0, 22),
     expected: confirm("SELECT 1; DROP TABLE x", 0, 22, { route: "multi-query" }),
   },
-  {
-    id: "W14",
-    type: "mysql",
-    text: "SELECT 1 # DELETE FROM t\n",
-    ...at(25),
-    expected: run("SELECT 1 # DELETE FROM t", 0, 24),
-  },
 
   // 5.4 Engines whose text is not SQL.
   {
@@ -378,9 +349,10 @@ const ALL_CASES: readonly Case[] = [...CASES, ...MORE_CASES, ...STAND_IN_CASES];
 /**
  * The cases whose target holds no code: the web editor sends it, where `analyzeStatement` answers nothing to run, the
  * divergence backlog U200 records. Where the target is an unclosed comment (M2, M3), the web asks first,
- * with the notice that part of it could not be read.
+ * with the notice that part of it could not be read. RT23, whose target is the rest of a flat block comment, runs on a
+ * planted package engine (`HASH_COMMENT_CASES`), outside this comparison.
  */
-const NO_CODE_TARGETS: readonly string[] = ["RT23", "N1", "N2", "N3", "N4", "N5", "M2", "M3"];
+const NO_CODE_TARGETS: readonly string[] = ["N1", "N2", "N3", "N4", "N5", "M2", "M3"];
 
 /**
  * The case the two answer in different words: a name-typed confirmation on a connection whose name is empty.
@@ -466,14 +438,54 @@ const BATCH_CASES: readonly Omit<Case, "type">[] = [
   },
 ];
 
+/**
+ * The cases of section 5 that read a `#` comment, a flat block comment or a `DELIMITER` script, each run on a planted
+ * package engine whose grammar reads `#` as a comment and ends a block comment at its first closer (the describe
+ * "analyzeStatement of a package engine's reading"): no engine Studio bundles reads them so since MySQL moved into its
+ * provider package.
+ */
+const HASH_COMMENT_CASES: readonly Omit<Case, "type">[] = [
+  {
+    id: "RT21",
+    text: "DELIMITER //\nCREATE PROCEDURE p() BEGIN DELETE FROM t; END //\nDELIMITER ;\nCALL p();",
+    ...at(79),
+    expected: run("CALL p()", 74, 82),
+  },
+  {
+    id: "RT22",
+    text: "DELIMITER //\nCREATE PROCEDURE p() BEGIN DELETE FROM t; END //\nDELIMITER ;",
+    ...selected(0, 73),
+    expected: run("DELIMITER //\nCREATE PROCEDURE p() BEGIN DELETE FROM t; END //\nDELIMITER ;", 0, 73, "multi-query"),
+  },
+  { id: "RT23", text: NESTED, ...at(46), expected: NOTHING },
+  {
+    id: "RT24",
+    text: NESTED,
+    ...selected(0, 47),
+    expected: confirm(NESTED, 0, 47, { route: "multi-query" }),
+  },
+  {
+    id: "W14",
+    text: "SELECT 1 # DELETE FROM t\n",
+    ...at(25),
+    expected: run("SELECT 1 # DELETE FROM t", 0, 24),
+  },
+];
+
 describe("analyzeStatement", () => {
   test("the table holds the 47 cases of section 5 that are not about HTTP and not one engine's own, each id once", () => {
-    // W15, a trigger body, and the batch cases (`BATCH_CASES`) run on a package engine whose grammar reads one (the
+    // W15, a trigger body, the batch cases (`BATCH_CASES`) and the `#` comment cases (`HASH_COMMENT_CASES`) run on a
+    // package engine whose grammar reads one (the
     // describe "analyzeStatement of a package engine's reading"). The thirteen cases that are one engine's own (N7, C1 to C5, and C8 to C14) run in that
     // engine's own statement-analysis test under tests/unit/db/, which its switch removes with it; the rules C8 to C14
     // stated are held here on the stand-in row (S1 to S3). C6 and C7, MongoDB's commands, left with MongoDB's move into
     // its provider package, whose confirmation tests hold its verdicts.
-    const ids = [...CASES.map((c) => c.id), ...BATCH_CASES.map((c) => c.id), "W15"];
+    const ids = [
+      ...CASES.map((c) => c.id),
+      ...BATCH_CASES.map((c) => c.id),
+      ...HASH_COMMENT_CASES.map((c) => c.id),
+      "W15",
+    ];
     expect(ids.length).toBe(47);
     expect(new Set(ids).size).toBe(47);
   });
@@ -933,6 +945,23 @@ describe("analyzeStatement of a package engine's reading", () => {
   test.each(BATCH_CASES.map((c) => [c.id, c] as const))("%s: under a batch script grammar", (_id, c) => {
     const { engine, capabilities } = plantedSqlEngine({
       edit: (planted) => withBatchScript(planted.sqlText.grammar as Record<string, unknown>),
+    });
+    expect(
+      analyzeStatement({
+        text: c.text,
+        selection: c.selection,
+        cursor: c.cursor,
+        reading: readingOfEngine(engine),
+        capabilities,
+        editorLanguage: editorLanguageOf(capabilities),
+        connectionName: c.name ?? "census",
+      }),
+    ).toStrictEqual(c.expected);
+  });
+
+  test.each(HASH_COMMENT_CASES.map((c) => [c.id, c] as const))("%s: under a `#` comment grammar", (_id, c) => {
+    const { engine, capabilities } = plantedSqlEngine({
+      edit: (planted) => withHashComment(planted.sqlText.grammar as Record<string, unknown>),
     });
     expect(
       analyzeStatement({

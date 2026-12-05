@@ -772,13 +772,12 @@ describe("POST /api/db/multi-query", () => {
       expect(data.statements[0].sql).toBe(attack);
     });
 
-    test("a MySQL connection reads the same text flat, which is that engine's own answer", async () => {
-      // Measured on MySQL (container libredb-mysql): the DROP really does run there -
-      // the schema's table count went to 0 - so three fragments is the honest split and
-      // the confirmation gate is what must ask about it, not this route.
+    test("an Oracle connection reads the same text flat, which is that engine's own answer", async () => {
+      // Oracle's grammar ends a block comment at its first closer, so the DROP is a statement of its own there, three
+      // fragments is the honest split and the confirmation gate is what must ask about it, not this route.
       const req = createMockRequest("/api/db/multi-query", {
         method: "POST",
-        body: { connection: { ...validConnection, type: "mysql", port: 3306 }, sql: attack },
+        body: { connection: { ...validConnection, type: "oracle", port: 1521 }, sql: attack },
       });
 
       const res = await POST(req as never);
@@ -793,10 +792,10 @@ describe("POST /api/db/multi-query", () => {
     const executed = () => (mockProvider.query as ReturnType<typeof mock>).mock.calls.map((call) => call[0]);
 
     // No engine Studio bundles states a batch script since SQL Server moved into its provider package, so the batch
-    // cases read MySQL's record with its statement grammar planted to run in batches between GO lines.
-    beforeAll(() => installServerCatalog(craftedCatalog({}, { mysql: batchScriptGrammar() })));
+    // cases read Db2's record with its statement grammar planted to run in batches between GO lines.
+    beforeAll(() => installServerCatalog(craftedCatalog({}, { db2: batchScriptGrammar() })));
     afterAll(forgetServerCatalog);
-    const batches = { ...validConnection, type: "mysql", port: 3306 };
+    const batches = { ...validConnection, type: "db2", port: 50000 };
 
     test("a batch is ONE provider call, sent whole and unbounded", async () => {
       const sql = "DECLARE @x INT = 5; SELECT @x * 2 AS doubled;\nGO\nSELECT 3 AS c";
@@ -1064,17 +1063,18 @@ describe("POST /api/db/multi-query", () => {
 
     // The route resolves its connection before it asks the classifier, so it asks
     // under THAT connection's dialect (#292). Without the dialect this statement
-    // types `SELECT` - the `#-` reads as a PostgreSQL jsonb operator, so the `)`
-    // inside the comment closes the CTE body early - and the route would hand a
-    // `DELETE` to `prepareQuery`. Pinned here because this is the one caller layer
-    // where the route, not the provider, decides whether the statement is a read.
+    // types `SELECT` - the block comment ends at its first closer, so the `)` inside
+    // it closes the CTE body early - and the route would hand a `DELETE` to
+    // `prepareQuery`. PostgreSQL nests block comments, so the whole comment is one.
+    // Pinned here because this is the one caller layer where the route, not the
+    // provider, decides whether the statement is a read.
     test("the final statement is classified under the connection's own dialect", async () => {
-      const finalStatement = "WITH t AS (\n  #- drop the ) SELECT here\n  SELECT id FROM logs\n) DELETE FROM users";
+      const finalStatement = "WITH t AS (\n  /* a /* b */ ) SELECT here */\n  SELECT id FROM logs\n) DELETE FROM users";
 
       const req = createMockRequest("/api/db/multi-query", {
         method: "POST",
         body: {
-          connection: { ...validConnection, type: "mysql" },
+          connection: validConnection,
           sql: `SELECT 1;\n${finalStatement}`,
         },
       });
@@ -1535,11 +1535,11 @@ describe("POST /api/db/multi-query: a type that declares a console text bound", 
   });
 
   test("a type that declares no bound is split and run as before", async () => {
-    // The stand-in is PostgreSQL's record, so the unbounded type here is MySQL.
+    // The stand-in is PostgreSQL's record, so the unbounded type here is DuckDB.
     const res = await POST(
       createMockRequest("/api/db/multi-query", {
         method: "POST",
-        body: { connection: { ...validConnection, type: "mysql" }, sql: "SELECT 1; SELECT 2" },
+        body: { connection: { ...validConnection, type: "duckdb" }, sql: "SELECT 1; SELECT 2" },
       }) as never,
     );
     expect(res.status).toBe(200);

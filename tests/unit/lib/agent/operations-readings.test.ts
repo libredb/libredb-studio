@@ -113,10 +113,10 @@ describe("the inspect_operations definition a run is offered", () => {
     expect(Object.isFrozen(inspectOperationsOf(operationsRun("duckdb")))).toBe(true);
     expect(selectAgentTools(operationsRun("postgres"))).not.toBe(first);
     // Two engines with one list are handed one set: the tools depend on the readings alone, never on the type id.
-    // MySQL's record, crafted to offer DuckDB's readings.
+    // Oracle's record, crafted to offer DuckDB's readings.
     const readings = legacyEngineGrants("duckdb").agentReadings;
-    await withCatalog(craftedCatalog({ mysql: { agentReadings: readings } }), () => {
-      expect(selectAgentTools(operationsRun("mysql"))).toBe(selectAgentTools(operationsRun("duckdb")));
+    await withCatalog(craftedCatalog({ oracle: { agentReadings: readings } }), () => {
+      expect(selectAgentTools(operationsRun("oracle"))).toBe(selectAgentTools(operationsRun("duckdb")));
     });
   });
 

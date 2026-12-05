@@ -8,7 +8,6 @@ export const BUNDLED_STATEMENT_LANGUAGE_DATA = Object.freeze<Record<BundledEngin
   db2: null,
   duckdb: null,
   libredb: null,
-  mysql: null,
   oracle: null,
   postgres: null,
 });

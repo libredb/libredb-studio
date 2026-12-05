@@ -147,6 +147,11 @@ const NOT_OFFERED = Object.freeze({
  *   capability: the agent reads them as a label (`agentEngineDeclarations` in src/lib/agent/engine-view.ts).
  * - `schemaRefreshPattern`: the record's declared pattern (`EngineRecord.schemaRefreshPattern`, clause M-96), or
  *   `NO_SCHEMA_REFRESH_PATTERN` where it states none, so no tree is refreshed on a statement.
+ * - `implicitCommitStatements` and `implicitCommitExceptions`: the word sequences the record states end an open
+ *   transaction implicitly and the ones of them that do not (`EngineRecord.implicitCommit`), by reference, both absent
+ *   where it states none, which SANDBOX reads as no statement beyond COMMIT, ROLLBACK and ABORT ending its
+ *   transaction (`sandboxRefusal` in src/lib/editor/sandbox-refusal.ts). A legacy record states none: provider-meta
+ *   answers a legacy engine its provider's own lists.
  * - `supportsResultPagination`: true where the record states the paging Studio writes by the `limit-offset` clause
  *   (`EngineRecord.paging`, docs/providers/CONTRACT.md, clause S-25), so the grid offers Load More for a page Studio
  *   bounded, absent under the `limit` clause, which writes no page past offset 0, and, where the record states no
@@ -160,8 +165,7 @@ const NOT_OFFERED = Object.freeze({
  *   legacy record offers it, so the member is absent; provider-meta answers a legacy engine its provider's own.
  * - `NOT_OFFERED`'s members at its values.
  * - Every other member absent, which its reader reads as not offered: no blocking claim (an opened session's own is
- *   `sessionRunControls`'), implicit commit,
- *   metadata-only reading, agent reading or catalog session. The record's grants, not this answer, are read for its write reach, file access posture, single writer and agent credential, a connection's billed compute is answered by `recordResumesBilledCompute`, which reads the connection,
+ *   `sessionRunControls`'), metadata-only reading, agent reading or catalog session. The record's grants, not this answer, are read for its write reach, file access posture, single writer, agent credential and billed compute,
  *   and none of an engine's SQL writing facts is stated here: the browser reads them from its catalog entry
  *   (`sqlWritingOf` in src/lib/db/sql-writing/index.ts).
  *
@@ -191,6 +195,7 @@ export function recordCapabilities(
     ...NOT_OFFERED,
     ...(engine.offers.columnProfile ? {} : { supportsColumnProfiling: false as const }),
     schemaRefreshPattern: engine.schemaRefreshPattern ?? NO_SCHEMA_REFRESH_PATTERN,
+    ...implicitCommitMembers(engine.implicitCommit),
     ...writingFormMembers(engine, engine.client.sqlWriting?.forms),
     ...sqlStatementMembers(engine.sqlStatements),
     ...(queryLanguage === "sql" && !servesSqlText(engine) ? { supportsSqlFormat: false } : {}),
@@ -227,6 +232,20 @@ export function recordResumesBilledCompute(engine: EngineRecord, connection: Eng
   if (typeof host !== "string") return false;
   const name = host.toLowerCase().replace(/\.$/, "");
   return billed.hostDomains.some((domain) => name.endsWith(domain));
+}
+
+/**
+ * The implicit commit members of a record's stated `implicitCommit`, the two lists by reference, and none where it
+ * states none; see `recordCapabilities`.
+ */
+function implicitCommitMembers(
+  implicitCommit: EngineRecord["implicitCommit"],
+): Pick<ProviderCapabilities, "implicitCommitStatements" | "implicitCommitExceptions"> {
+  if (implicitCommit === null) return {};
+  return {
+    implicitCommitStatements: implicitCommit.statements,
+    implicitCommitExceptions: implicitCommit.exceptions,
+  };
 }
 
 /**

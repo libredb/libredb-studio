@@ -48,8 +48,8 @@ describe("seed pipeline with Vault references", () => {
     const conns = await getManagedConnections(["admin"]);
 
     expect(conns).toHaveLength(3);
-    const unmanaged = conns.find((c) => c.seedId === "vault-mysql");
-    expect(unmanaged?.password).toBe("${vault:secret/data/prod/mysql#password}");
+    const unmanaged = conns.find((c) => c.seedId === "vault-db2");
+    expect(unmanaged?.password).toBe("${vault:secret/data/prod/db2#password}");
     expect(conns.find((c) => c.seedId === "env-postgres")?.password).toBe("env-secret");
     expect(vaultCalls).toHaveLength(0);
   });

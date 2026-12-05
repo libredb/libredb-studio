@@ -94,16 +94,18 @@ describe("engine-icons", () => {
     assert.ok(existsSync(join(out, "postgres.light.svg")));
     assert.equal(index.postgres.label, DB_UI_CONFIG.postgres.label);
     assert.equal(index.oracle.label, DB_UI_CONFIG.oracle.label);
-    assert.equal(index.mysql.label, DB_UI_CONFIG.mysql.label);
-    assert.equal(index.oracle.label, DB_UI_CONFIG.oracle.label);
-    assert.deepEqual([index.postgres.label, index.oracle.label, index.mysql.label], ["PostgreSQL", "Oracle", "MySQL"]);
+    assert.equal(index.duckdb.label, DB_UI_CONFIG.duckdb.label);
+    assert.deepEqual(
+      [index.postgres.label, index.oracle.label, index.duckdb.label],
+      ["PostgreSQL", "Oracle", "DuckDB"],
+    );
   });
 
   it("writes the labels the host reads", () => {
     const dir = extensionRootWith([]);
     writeShippedEngineIcons(dir);
     const index = readEngineIndex(readFileSync(join(dir, "media", "engines", "index.json"), "utf8"));
-    assert.equal(new EngineIcons(Uri.file(dir), index, { current: () => undefined }).label("mysql"), "MySQL");
+    assert.equal(new EngineIcons(Uri.file(dir), index, { current: () => undefined }).label("duckdb"), "DuckDB");
   });
 
   it("a bundled package's declared icon is written as its tree logo", () => {

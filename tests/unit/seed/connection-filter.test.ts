@@ -214,10 +214,18 @@ describe("filterByRoles: engine-specific fields", () => {
     await withCatalog(catalog, () => {
       expect(() =>
         filterByRoles(
-          [{ ...baseConn, type: "mysql", port: 3306, apiKeyId: `key-id-${randomUUID()}`, apiKeySecret: randomUUID() }],
+          [
+            {
+              ...baseConn,
+              type: "postgres",
+              port: 5432,
+              apiKeyId: `key-id-${randomUUID()}`,
+              apiKeySecret: randomUUID(),
+            },
+          ],
           ["user"],
         ),
-      ).toThrow('Seed connection "test" of type "mysql" carries an Acme Key API key pair.');
+      ).toThrow('Seed connection "test" of type "postgres" carries an Acme Key API key pair.');
     });
   });
   it("carries a connection's schema through to the managed connection", () => {
@@ -492,11 +500,11 @@ describe("projectSeedConnection: the agent credential grant it reads", () => {
   const pair = { agentUser: "agent_reader", agentPassword: "${AGENT_PASSWORD}" };
 
   it("the projection reads the superseding fields from the engine record its type names", () => {
-    const mysql = { ...baseConn, type: "mysql" as const, password: randomUUID(), ...pair };
-    // Studio's grant, read with nothing installed: mysql's legacy row names no superseding field.
-    expect(projectSeedConnection(mysql, ["admin"]).agentUser).toBe("agent_reader");
+    const db2 = { ...baseConn, type: "db2" as const, password: randomUUID(), ...pair };
+    // Studio's grant, read with nothing installed: db2's legacy row names no superseding field.
+    expect(projectSeedConnection(db2, ["admin"]).agentUser).toBe("agent_reader");
 
-    const catalog = withEngineRecord(composeServerCatalog([], [], STUDIO_GRANT_REGISTER), "mysql", (engine) => ({
+    const catalog = withEngineRecord(composeServerCatalog([], [], STUDIO_GRANT_REGISTER), "db2", (engine) => ({
       ...engine,
       grants: Object.freeze({
         ...engine.grants,
@@ -505,8 +513,8 @@ describe("projectSeedConnection: the agent credential grant it reads", () => {
     }));
     installServerCatalog(catalog);
     try {
-      expect(() => projectSeedConnection(mysql, ["admin"])).toThrow(
-        'Seed connection "test" carries an agent credential beside password, which the mysql provider signs in with in preference to a user and password.',
+      expect(() => projectSeedConnection(db2, ["admin"])).toThrow(
+        'Seed connection "test" carries an agent credential beside password, which the db2 provider signs in with in preference to a user and password.',
       );
     } finally {
       forgetServerCatalog();
@@ -607,8 +615,8 @@ describe("projectSeedConnection", () => {
     );
     try {
       expect(() =>
-        projectSeedConnection({ ...baseConn, type: "mysql", apiKeyId: `key-id-${randomUUID()}` }, ["admin"]),
-      ).toThrow('Seed connection "test" of type "mysql" carries an Acme Key API key pair.');
+        projectSeedConnection({ ...baseConn, type: "postgres", apiKeyId: `key-id-${randomUUID()}` }, ["admin"]),
+      ).toThrow('Seed connection "test" of type "postgres" carries an Acme Key API key pair.');
     } finally {
       forgetServerCatalog();
     }

@@ -65,7 +65,7 @@ function rowDecides(type?: DatabaseType): boolean {
 describe("a code row's named operations (rowNamesAsked)", () => {
   // ── The table decides which types this reader answers about ───────────────
 
-  test.each<["postgres" | "mysql"]>([["postgres"], ["mysql"]])(
+  test.each<["postgres" | "oracle"]>([["postgres"], ["oracle"]])(
     "answers false for %s, whose text a SQL reader reads",
     (type) => {
       // Not "safe": these types have no row in the table, because their statements are

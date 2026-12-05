@@ -734,11 +734,10 @@ describe("captureContextSnapshot — when no honest inventory can be built", () 
     since its fake provider carries `queryReadOnly` and nothing else.
 
     What the rewrite keeps is the property that did not change: no catalog STATEMENT
-    is guessed at for an unserved dialect. Nothing here composes SQL for mysql, then
-    or now.
+    is guessed at for an unserved dialect, then or now.
   */
   test("a dialect with no verified catalog composition composes no statement for it", async () => {
-    const h = harness("mysql");
+    const h = harness("oracle");
 
     const capture = await captureContextSnapshot(h.context);
 
@@ -1156,9 +1155,9 @@ describe("captureContextSnapshot — what the reading charged", () => {
   });
 
   test("the provider path reports its own charge, whatever the reading came to", async () => {
-    // `mysql` composes no catalog, so this is the provider reading — and the harness's
-    // fake provider cannot describe itself, which is the refusal it answers with.
-    const h = harness("mysql");
+    // The harness's fake provider answers no reading and cannot describe itself, which is
+    // the refusal it answers with.
+    const h = harness("oracle");
 
     const capture = await captureContextSnapshot(h.context);
 
@@ -1563,18 +1562,18 @@ describe("packContextForTask", () => {
   }
 
   test("the task inventory is fenced naming the provider that relayed it", () => {
-    const packed = packContextForTask(wideSnapshot(2, 2), "orders", providerAuthor("mysql"));
+    const packed = packContextForTask(wideSnapshot(2, 2), "orders", providerAuthor("oracle"));
 
     expect(packed.split("\n")[0]).toBe(
-      `[UNTRUSTED DATABASE CONTENT: schema inventory; relayed by the MySQL provider, bundled with Studio; operation agent/context-snapshot; reference ${wideSnapshot(2, 2).fingerprint}]`,
+      `[UNTRUSTED DATABASE CONTENT: schema inventory; relayed by the Oracle provider, bundled with Studio; operation agent/context-snapshot; reference ${wideSnapshot(2, 2).fingerprint}]`,
     );
   });
 
   test("the operations inventory likewise", () => {
-    const packed = packOperationsInventory(wideSnapshot(2, 2), providerAuthor("mysql"));
+    const packed = packOperationsInventory(wideSnapshot(2, 2), providerAuthor("oracle"));
 
     expect(packed.split("\n")[0]).toBe(
-      `[UNTRUSTED DATABASE CONTENT: schema inventory: names and indexes; relayed by the MySQL provider, bundled with Studio; operation agent/context-snapshot; reference ${wideSnapshot(2, 2).fingerprint}]`,
+      `[UNTRUSTED DATABASE CONTENT: schema inventory: names and indexes; relayed by the Oracle provider, bundled with Studio; operation agent/context-snapshot; reference ${wideSnapshot(2, 2).fingerprint}]`,
     );
   });
 

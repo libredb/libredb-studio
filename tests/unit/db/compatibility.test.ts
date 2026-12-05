@@ -85,82 +85,15 @@ describe("wire-compatibility registry", () => {
     expect(SHIPPED_DATABASE_TYPES.length).toBe(new Set(SHIPPED_DATABASE_TYPES).size);
   });
 
-  test("Apache Doris is recorded as a full MySQL relative, on what the 2026-09-06 re-measurement found", () => {
-    // Probed 2026-08-26 against `apache/doris:all-in-one-4.1.3` (#424 Phase 0). The entry
-    // exists because StarRocks - already registered here - is a FORK of Doris, and this
-    // registry had been carrying the fork while missing the original. It is not a copy of
-    // that row: every one of the fifteen surfaces answers where StarRocks still loses health and
-    // the session panel to its missing information_schema.PROCESSLIST,
-    // and the numbers are the sharp difference. StarRocks reports hard zeros; Doris reports
-    // 2000 rows and 10187 bytes for a table holding exactly that, so the object browser and
-    // the table-statistics panel are trustworthy here.
-    //
-    // The tier was `partial` for exactly two surfaces, the overview and health panels, and
-    // for one cause that was ours rather than the engine's: `SHOW STATUS LIKE '...'` is a
-    // parse error in the Doris grammar while a bare `SHOW STATUS` is accepted. Both panels
-    // render since that read was fixed (#573), and the Explain panel renders Doris's own
-    // text plan since the provider stopped sending `EXPLAIN FORMAT=JSON` (#574), so the
-    // tier is `full`. Verified in a browser against the built app on 2026-09-06.
-    const relatives = compatibleEnginesFor("mysql");
-    const doris = relatives.find((engine) => engine.name === "Apache Doris");
-    expect(doris).toBeDefined();
-    expect(doris?.via).toBe("mysql");
-    expect(doris?.tier).toBe("full");
-    expect(doris?.probedVersion).toBe("Apache Doris 4.1.3-rc02-7126cf65d96 (version() reports 5.7.99)");
-    // The caveat set has to name the traps that remain, because each one is a thing a reader
-    // would otherwise believe works: the invisible foreign key and the absent indexes. It
-    // also has to say what the overview publishes now that it renders, which is an absence
-    // rather than a number, because Doris answers `SHOW STATUS` and
-    // `SHOW VARIABLES LIKE 'max_connections'` with zero rows each. The fictitious version()
-    // number is deliberately absent from this list: the overview reads @@version_comment
-    // instead and shows the real build, so it is no longer something a reader would be
-    // misled by.
-    const caveats = doris?.caveats.join(" ") ?? "";
-    expect(caveats).toContain("N/A, not published");
-    expect(caveats).toContain("KEY_COLUMN_USAGE");
-    expect(caveats).toContain("information_schema.statistics");
-    // The two resolved claims must not come back: neither panel is unavailable any more.
-    expect(doris?.caveats.some((caveat) => caveat.includes("The Explain panel does not work"))).toBe(false);
-    expect(doris?.caveats.some((caveat) => caveat.includes("panels are unavailable"))).toBe(false);
-  });
-
-  test("the Doris row is not the StarRocks row, and says so where it matters", () => {
-    // A fork's measurements are a PRIOR, never an inheritance. This test pins the one
-    // difference that would be tempting to copy across and would be wrong: StarRocks'
-    // caveats say a freshly loaded table's row count and size both wait on its own
-    // background statistics collector, and Doris's must not, because the probe read the
-    // true numbers there immediately.
-    const byName = new Map(WIRE_COMPATIBLE_ENGINES.map((engine) => [engine.name, engine]));
-    const starrocks = byName.get("StarRocks");
-    const doris = byName.get("Apache Doris");
-    expect(starrocks?.caveats.some((caveat) => caveat.includes("background statistics collector catches up"))).toBe(
-      true,
-    );
-    expect(doris?.caveats.some((caveat) => caveat.includes("background statistics collector"))).toBe(false);
-    expect(doris?.caveats.some((caveat) => caveat.includes("2000 rows"))).toBe(true);
-  });
-
-  test("both Percona distributions are full relatives, and they differ in one thing only", () => {
-    // Probed 2026-08-26 (#424 Phase 0) against `percona/percona-server:8.4` and
-    // `percona/percona-distribution-postgresql:18.6`. Both answer all fifteen surfaces with
-    // the correct numbers, which is the expected result for a drop-in build and the reason
-    // these two were the cheapest names left on the list.
-    //
-    // The one difference is worth a test rather than a sentence, because it is the same
-    // trap Garnet's row records and it lands on only one of the pair: Percona for
-    // PostgreSQL puts its own name in `version()` ("PostgreSQL 18.6 - Percona Server for
-    // PostgreSQL 18.6.1"), so the product displays it, while Percona Server for MySQL
-    // answers a bare `8.4.11-11` and keeps its identity in `@@version_comment` - which the
-    // overview reads since #1444, the only way to tell it from stock MySQL on screen.
-    const mysqlSide = compatibleEnginesFor("mysql").find((e) => e.name === "Percona Server for MySQL");
+  test("Percona Distribution for PostgreSQL is a full relative that names itself in version()", () => {
+    // Probed 2026-08-26 (#424 Phase 0) against `percona/percona-distribution-postgresql:18.6`: it answers all fifteen
+    // surfaces with the correct numbers, which is the expected result for a drop-in build. It puts its own name in
+    // `version()` ("PostgreSQL 18.6 - Percona Server for PostgreSQL 18.6.1"), so the product displays it, and it carries
+    // no `@@version_comment` caveat: it does not have the problem, and a copied caveat is how a row stops describing
+    // its own measurement.
     const pgSide = compatibleEnginesFor("postgres").find((e) => e.name === "Percona Distribution for PostgreSQL");
-    expect(mysqlSide?.tier).toBe("full");
     expect(pgSide?.tier).toBe("full");
-    expect(mysqlSide?.probedVersion).toBe("Percona Server for MySQL 8.4.11-11 (version() reports 8.4.11-11)");
     expect(pgSide?.probedVersion).toBe("Percona Server for PostgreSQL 18.6.1 on PostgreSQL 18.6");
-    expect(mysqlSide?.caveats.some((c) => c.includes("@@version_comment"))).toBe(true);
-    // The PostgreSQL side must NOT carry that caveat - it does not have the problem, and a
-    // copied caveat is how a pair of rows stops describing two different measurements.
     expect(pgSide?.caveats.some((c) => c.includes("@@version_comment"))).toBe(false);
   });
 

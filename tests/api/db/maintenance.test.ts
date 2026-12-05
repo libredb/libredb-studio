@@ -699,7 +699,7 @@ describe("POST /api/db/maintenance", () => {
     const res = await POST(
       createMockRequest("/api/db/maintenance", {
         method: "POST",
-        body: { type: "vacuum", target: "users", connection: { ...validConnection, type: "mysql", port: 3306 } },
+        body: { type: "vacuum", target: "users", connection: { ...validConnection, type: "oracle", port: 1521 } },
       }) as never,
     );
     const data = await parseResponseJSON<{ error: string; code: string }>(res);
@@ -707,7 +707,7 @@ describe("POST /api/db/maintenance", () => {
     expect(res.status).toBe(400);
     expect(data.code).toBe("FACET_NOT_OFFERED");
     expect(data.error).toBe(
-      '"vacuum" is not a maintenance operation LibreDB Studio offers on MySQL, which offers analyze, optimize, check, kill; no connection was opened and nothing was run.',
+      '"vacuum" is not a maintenance operation LibreDB Studio offers on Oracle, which offers analyze, optimize, kill; no connection was opened and nothing was run.',
     );
     expect(mockGetOrCreateProvider).not.toHaveBeenCalled();
     expect(mockProvider.runMaintenance).not.toHaveBeenCalled();

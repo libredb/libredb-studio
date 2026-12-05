@@ -132,10 +132,10 @@ export function QueriesTab({ data, loading, labels }: QueriesTabProps) {
   // than it measured, and the paragraph above did not cover it (#515): `slowQueryLimit`
   // defaults to 10 in src/lib/db/base-provider.ts, MonitoringDashboard overrides nothing,
   // and every provider that fills the list applies that ceiling - `LIMIT` in postgres.ts
-  // and mysql.ts, `SELECT TOP` in packages/provider-mssql/src/session.ts, `ROWNUM <=` in oracle/index.ts, `.limit()` in
+  // and packages/provider-mysql/src/session.ts, `SELECT TOP` in packages/provider-mssql/src/session.ts, `ROWNUM <=` in oracle/index.ts, `.limit()` in
   // MongoDB's provider package, and a provider whose slow log is a command passes the limit to it. So the
   // length of a populated list is the ceiling, not a count: measured 2026-08-27 on MySQL
-  // 26.7.0, the same server as HEALTH_SLOW_QUERY_LIMIT in providers/sql/mysql.ts, the digest
+  // 26.7.0, the same server as HEALTH_SLOW_QUERY_LIMIT in packages/provider-mysql/src/session.ts, the digest
   // table held 59 rows for one connected schema and the panel was handed ten of them.
   //
   // A card labelled "Queries" therefore used to publish `sum(calls)` over ten digests as

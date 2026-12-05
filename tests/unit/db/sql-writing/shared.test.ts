@@ -58,10 +58,10 @@ import { plantedSqlEngine } from "../../../helpers/planted-sql-engine";
  */
 const LITERALS: ReadonlyArray<
   readonly [DatabaseType, (text: string) => string, (literal: string) => string | undefined]
-> = [
-  ["postgres", literalStandard, unquoteStandard],
-  ["mysql", literalDoubleAndBackslash, unquoteDoubleAndBackslash],
-];
+> = [["postgres", literalStandard, unquoteStandard]];
+
+// literalDoubleAndBackslash and unquoteDoubleAndBackslash have no bundled engine since MySQL's move to its provider
+// package, which states them as data; the provider SDK's own tests (packages/provider-sdk/tests/sql) hold their answers.
 
 // literalBackslash, unquoteBackslash and binaryTextBackslash have no bundled engine since Couchbase's and BigQuery's
 // moves to their provider packages, which state them as data; the provider SDK's own tests (packages/provider-sdk/tests/sql)
@@ -71,12 +71,14 @@ const LITERALS: ReadonlyArray<
 // data; the provider SDK's own tests (packages/provider-sdk/tests/sql) hold its answers.
 const IDENTIFIERS: ReadonlyArray<readonly [DatabaseType, (name: string) => string]> = [
   ["postgres", identifierDoubleQuoted],
-  ["mysql", identifierBacktickDoubled],
 ];
+
+// identifierBacktickDoubled has no bundled engine since MySQL's move to its provider package, which states it as data;
+// the provider SDK's own tests (packages/provider-sdk/tests/sql) hold its answers.
 
 const PLACEHOLDERS: ReadonlyArray<readonly [DatabaseType, (position: number) => string]> = [
   ["postgres", placeholderDollar],
-  ["mysql", placeholderQuestion],
+  ["db2", placeholderQuestion],
   ["oracle", placeholderColon],
 ];
 
@@ -202,7 +204,7 @@ const BINARY_FORMS: ReadonlyArray<
   [bundled("db2"), binaryBinaryHex, "BX'0102deadbeef'", "BX''"],
   [bundled("oracle"), binaryHexToRaw, "HEXTORAW('0102deadbeef')", "HEXTORAW('')"],
   [stating("binaryUnhex"), binaryUnhex, "unhex('0102deadbeef')", "unhex('')"],
-  [bundled("mysql"), binaryStandardHex, "X'0102deadbeef'", "X''"],
+  [stating("binaryStandardHex"), binaryStandardHex, "X'0102deadbeef'", "X''"],
 ];
 
 /** The literal today's INSERT export writes for a one-cell binary row on `engine`. */

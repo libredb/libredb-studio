@@ -574,7 +574,11 @@ describe("CommandPalette", () => {
 
   test("DB icon is rendered for each connection", () => {
     const props = createDefaultProps({
-      connections: [mockPostgresConnection, mockMySQLConnection, mockOracleConnection],
+      connections: [
+        mockPostgresConnection,
+        { ...mockPostgresConnection, id: "test-duckdb-1", name: "Test DuckDB", type: "duckdb" },
+        mockOracleConnection,
+      ],
     });
     const { getByTestId } = render(<CommandPalette {...props} />);
 

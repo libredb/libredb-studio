@@ -226,6 +226,7 @@ function installBundledPackages(): void {
     "libsql",
     "modbus",
     "mqtt",
+    "mysql",
     "netconf",
     "opcua",
     "oxia",
@@ -1137,7 +1138,32 @@ describe("the stored-record corpus of the base", () => {
     // A seed file is read once boot admission has installed the catalog, so NETCONF's package is served here, and
     // OPC UA's and Elasticsearch's packages state the seed-only fields two of these seeds carry on another engine.
     installBundledPackages();
-    expectSeedCopiesOfTheBase(["router-literal", "router-reference", "router-none", "pg-pin", "mysql-pin-mode-key"]);
+    expectSeedCopiesOfTheBase(["router-literal", "router-reference", "router-none", "pg-pin"]);
+  });
+
+  test("the MySQL seed carrying a pin, an OPC UA mode and an API key id is refused at the base's paths, in its provider package's words", () => {
+    // MySQL's package serves the seed now, and a package engine's seed refuses a field its manifest does not declare
+    // with the package's sentence, where the base's legacy engine refused it with each field's seed-only sentence.
+    installBundledPackages();
+    const id = "mysql-pin-mode-key";
+    const [copy] = CORPUS.seedCopies.filter(({ entry }) => entry.id === id);
+    if (copy === undefined) throw new Error(`the corpus holds no seed ${id}`);
+    const fields = ["hostKeyFingerprint", "securityMode", "apiKeyId"];
+    expect(copy.issues?.map(({ path }) => path)).toEqual(fields.map((field) => `connections.0.${field}`));
+    process.env[PIN_VARIABLE] = PIN_VALUE;
+    process.env[MODE_VARIABLE] = MODE_VALUE;
+    try {
+      const parsed = SeedConfigSchema.safeParse({ version: "1", connections: [copy.entry] });
+      expect(parsed.error?.issues.map((issue) => ({ path: issue.path.join("."), message: issue.message }))).toEqual(
+        fields.map((field) => ({
+          path: `connections.0.${field}`,
+          message: `Seed connection "${id}": ${field} is refused: the mysql engine's provider package declares no such connection field, so its provider would never read it. Remove ${field} from this connection.`,
+        })),
+      );
+    } finally {
+      delete process.env[PIN_VARIABLE];
+      delete process.env[MODE_VARIABLE];
+    }
   });
 
   test("a RabbitMQ seed that names no user and no password loads beside a set agent credential pair, and is refused without one", () => {

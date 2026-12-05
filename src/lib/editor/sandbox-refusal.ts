@@ -55,7 +55,9 @@ function startsWith(words: readonly string[], entry: string): boolean {
  *
  * - `COMMIT`, `ROLLBACK` and `ABORT`, on every engine (`TRANSACTION_CONTROL`).
  * - The statements the connection's provider declares in `implicitCommitStatements`, less
- *   the ones it declares in `implicitCommitExceptions`. That is the engine's own rule: MySQL
+ *   the ones it declares in `implicitCommitExceptions`; a provider package states both as its
+ *   manifest's `editor.implicitCommit`, which `recordCapabilities` answers as those two
+ *   capabilities. That is the engine's own rule: MySQL
  *   and Oracle commit around DDL, PostgreSQL has `END` and `PREPARE TRANSACTION`. Measured
  *   2026-10-04 on MySQL 26.7.0: a SANDBOX `CREATE TABLE` left the table behind under the
  *   toast "Changes auto-rolled back. No data was modified."

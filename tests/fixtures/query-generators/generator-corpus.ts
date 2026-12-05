@@ -113,7 +113,6 @@ const TYPE_OF_PORT: ReadonlyMap<number | null, DatabaseType | undefined> = new M
 >([
   [null, undefined],
   [5432, "postgres"],
-  [3306, "mysql"],
   [1521, "oracle"],
 ]);
 

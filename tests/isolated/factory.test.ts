@@ -237,24 +237,6 @@ mock.module("pg", () => ({
   types: realPgTypes,
 }));
 
-const mockMysqlPool = {
-  getConnection: async () => ({
-    threadId: 42,
-    execute: async () => [[], []],
-    release: () => {},
-    beginTransaction: async () => {},
-    commit: async () => {},
-    rollback: async () => {},
-  }),
-  end: async () => {},
-  execute: async () => [[], []],
-};
-
-mock.module("mysql2/promise", () => ({
-  default: { createPool: () => mockMysqlPool },
-  createPool: () => mockMysqlPool,
-}));
-
 mock.module("oracledb", () => ({
   default: {
     THIN: 0,
@@ -424,13 +406,6 @@ describe("createDatabaseProvider", () => {
     expect(provider.type).toBe("postgres");
   });
 
-  test('creates provider for type "mysql"', async () => {
-    const conn = makeConnection("mysql");
-    const provider = await createDatabaseProvider(conn);
-    expect(provider).toBeDefined();
-    expect(provider.type).toBe("mysql");
-  });
-
   test('creates provider for type "duckdb"', async () => {
     // `:memory:` rather than a path, so the case is exercised without the engine taking
     // an exclusive lock on a file in the working tree.
@@ -560,13 +535,14 @@ describe("createDatabaseProvider", () => {
       }
     }
 
-    // MySQL and Oracle commit around DDL; PostgreSQL declares its own COMMIT synonyms; Db2 a
-    // compound block and CALL, which can run COMMIT.
-    expect(implicitCommitTypes.sort()).toEqual(["db2", "mysql", "oracle", "postgres"]);
+    // Oracle commits around DDL; PostgreSQL declares its own COMMIT synonyms; Db2 a compound
+    // block and CALL, which can run COMMIT. MySQL's provider package states its own
+    // (`editor.implicitCommit`).
+    expect(implicitCommitTypes.sort()).toEqual(["db2", "oracle", "postgres"]);
 
-    // The positive half, pinned by name: exactly four providers hold a transaction
-    // session, so a fifth (or a lost one) fails here and not only in the loop above.
-    expect(declaringTypes.sort()).toEqual(["db2", "mysql", "oracle", "postgres"]);
+    // The positive half, pinned by name: exactly three legacy providers hold a transaction
+    // session, so a fourth (or a lost one) fails here and not only in the loop above.
+    expect(declaringTypes.sort()).toEqual(["db2", "oracle", "postgres"]);
   });
 
   // ─── supportsQueryCancel, by name (#1364) ───
@@ -3538,7 +3514,7 @@ describe("acquireExecutionProfileProvider", () => {
 
   /**
    * The agent credential forms past the user-and-password pair and the token (PR 0.7): `"none"`, which libredb
-   * declares, `"service-account-key"` on a crafted record of the file's MySQL stand-in (no engine Studio bundles
+   * declares, `"service-account-key"` on a crafted record of the file's Oracle stand-in (no engine Studio bundles
    * declares it; BigQuery's provider package does), the token form on a crafted record, and
    * `"dedicated-user"` on a crafted record. The factory reads each form from Studio's grant of
    * `policy.agentCredentialForm`, never from the provider it builds. Every refusal lands before the provider connects, which each test holds by
@@ -3567,14 +3543,14 @@ describe("acquireExecutionProfileProvider", () => {
     const libredbConn = (overrides: Partial<DatabaseConnection> = {}) =>
       makeConnection("libredb", { id: "libredb-agent", database: CENSUS_LIBREDB_FILE, ...overrides });
 
-    /** The token form on PostgreSQL and the service-account-key form on MySQL, each granted by the crafted record. */
+    /** The token form on PostgreSQL and the service-account-key form on Oracle, each granted by the crafted record. */
     const AGENT_FORMS = craftedCatalog({
       postgres: { agentCredentialForm: "token" },
-      mysql: { agentCredentialForm: "service-account-key" },
+      oracle: { agentCredentialForm: "service-account-key" },
     });
 
     const keyConn = (overrides: Partial<DatabaseConnection> = {}) =>
-      makeConnection("mysql", {
+      makeConnection("oracle", {
         id: "key-agent",
         user: undefined,
         database: "project",
@@ -5550,8 +5526,8 @@ describe("a connection whose type names no provider (FND-1)", () => {
  * dialled tunnel, so the SSH client and its loopback listener stayed open, pooled under a connection id no cache entry
  * held. The idle sweep never reached them; only a disconnect of the connection (`removeProvider`) or the eviction of
  * another entry of the same id closed them, and a `seed:` connection's disconnect removes nothing without governance.
- * MySQL without a database and Apache Cassandra without a local data centre are two such refusals; each entry point is
- * tested with both.
+ * Db2 without a database is such a refusal (MySQL's and Apache Cassandra's were too, before MySQL moved into its
+ * provider package and core refused Cassandra's tunnel before any dial); each entry point is tested with it.
  */
 describe("a tunnelled connection its provider refuses to build", () => {
   const bastion: SSHTunnelConfig = {
@@ -5563,13 +5539,12 @@ describe("a tunnelled connection its provider refuses to build", () => {
     password: "pw",
   };
 
-  // MySQL alone: Apache Cassandra without a local data centre was the second record until core refused Cassandra's
-  // tunnel before any dial (FND-2 slice 5), and one constructor refusal drives every release path below.
+  // Db2 alone: one constructor refusal drives every release path below.
   const refusedRecords = [
     {
-      label: "MySQL without a database",
-      connection: makeConnection("mysql", { id: "refused-mysql", port: 3306, database: undefined, sshTunnel: bastion }),
-      sentence: "Database name is required for MySQL",
+      label: "Db2 without a database",
+      connection: makeConnection("db2", { id: "refused-db2", port: 50000, database: undefined, sshTunnel: bastion }),
+      sentence: "Database name is required for Db2",
     },
   ];
 
@@ -5649,11 +5624,11 @@ describe("a tunnelled connection its provider refuses to build", () => {
       expect(warn.mock.calls).toEqual([
         [
           "[DB] Error closing the SSH tunnel of a provider that did not open",
-          { connectionId: "refused-mysql", error: "Error: tunnel close failed" },
+          { connectionId: "refused-db2", error: "Error: tunnel close failed" },
         ],
         [
           "[DB] Error closing the SSH tunnel of a provider that did not open",
-          { connectionId: "refused-mysql", error: "Error: tunnel close failed" },
+          { connectionId: "refused-db2", error: "Error: tunnel close failed" },
         ],
       ]);
     } finally {
@@ -5684,7 +5659,7 @@ describe("a tunnelled connection its provider refuses to build", () => {
       expect((profiled as Error).message).toBe(sentence);
       const line: [string, { connectionId: string; error: string }] = [
         "[DB] Error closing the SSH tunnel of a provider that did not open",
-        { connectionId: "refused-mysql", error: withheldLine("Error") },
+        { connectionId: "refused-db2", error: withheldLine("Error") },
       ];
       expect(warn.mock.calls).toEqual([line, line]);
       expect(JSON.stringify(warn.mock.calls)).not.toContain(password);
@@ -6614,9 +6589,9 @@ describe("every refusal raised while a provider is built answers outcome not-sen
       says: 'No provider for the connection type "not-an-engine"',
     },
     "a type LIBREDB_ENABLED_PROVIDERS leaves out": {
-      connection: () => makeConnection("mysql"),
+      connection: () => makeConnection("oracle"),
       declarations: true,
-      says: "The mysql provider is not available",
+      says: "The oracle provider is not available",
     },
     "a readOnly the engine cannot honour": {
       connection: () => makeConnection("db2", { readOnly: true }),
@@ -6656,7 +6631,7 @@ describe("every refusal raised while a provider is built answers outcome not-sen
   };
   const enabledBefore = process.env.LIBREDB_ENABLED_PROVIDERS;
   beforeEach(() => {
-    process.env.LIBREDB_ENABLED_PROVIDERS = SHIPPED_DATABASE_TYPES.filter((type) => type !== "mysql").join(",");
+    process.env.LIBREDB_ENABLED_PROVIDERS = SHIPPED_DATABASE_TYPES.filter((type) => type !== "oracle").join(",");
   });
   afterEach(() => {
     if (enabledBefore === undefined) delete process.env.LIBREDB_ENABLED_PROVIDERS;

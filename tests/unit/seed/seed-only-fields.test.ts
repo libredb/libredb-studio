@@ -52,7 +52,7 @@ describe("seed-only fields at load", () => {
 
   test("one half of a package engine's seed-only pair alone on another engine is refused once at its path", () => {
     installKeyPair("acmekeypair");
-    const issues = seedIssues({ ...seedBase("mysql"), apiKeySecret: "s" });
+    const issues = seedIssues({ ...seedBase("postgres"), apiKeySecret: "s" });
     expect(issues).toEqual([{ path: ["apiKeySecret"], message: API_KEY_PAIR_REFUSAL }]);
   });
 });
@@ -117,7 +117,7 @@ describe("a provider package engine's seed-only fields on another engine's seed"
       }),
     );
 
-  test("on mysql a package engine's seed-only issue comes before a set row's issue", () => {
+  test("on postgres a package engine's seed-only issue comes before a set row's issue", () => {
     // The "each" rows are refused before the "set" rows, so a package engine's field keeps its place before the
     // planted key pair engine's set row, whatever order the entry lists them in and whatever the engines' ids.
     const each = eachPackage("acmeseedonly", "plantedTag");
@@ -127,7 +127,7 @@ describe("a provider package engine's seed-only fields on another engine's seed"
       packageRow(pair, "acmekeypair"),
     ]);
     installServerCatalog(composeServerCatalog([pair, each], [], register));
-    const issues = seedFileIssues({ ...seedBase("mysql"), apiKeyId: "k", plantedTag: `tag-${randomUUID()}` });
+    const issues = seedFileIssues({ ...seedBase("postgres"), apiKeyId: "k", plantedTag: `tag-${randomUUID()}` });
     expect(issues.map((i) => i.path)).toEqual([["plantedTag"], ["apiKeyId"]]);
     expect(issues.map((i) => i.message)).toEqual([ACME_SENTENCE("plantedTag"), API_KEY_PAIR_REFUSAL]);
   });
@@ -178,7 +178,7 @@ describe("a provider package engine's seed-only fields on another engine's seed"
     const policy = `policy-${randomUUID()}`;
     expect(fileIssues({ ...seedBase(LEGACY_STAND_IN.type), [shared]: policy })).toEqual([]);
     // A seed of an engine that reads no such field is refused for it, by both rows.
-    expect(fileIssues({ ...seedBase("mysql"), [shared]: policy }).map(([path]) => path)).toEqual([
+    expect(fileIssues({ ...seedBase("db2"), [shared]: policy }).map(([path]) => path)).toEqual([
       `connections.0.${shared}`,
       `connections.0.${shared}`,
     ]);
@@ -242,7 +242,7 @@ describe("a provider package engine's seed-only fields on another engine's seed"
 
 describe("seed-only fields at projection", () => {
   const inMemory = (extra: Partial<SeedConnection>): SeedConnection =>
-    ({ id: "x", name: "X", type: "mysql", host: "h", port: 3306, roles: ["*"], ...extra }) as SeedConnection;
+    ({ id: "x", name: "X", type: "postgres", host: "h", port: 5432, roles: ["*"], ...extra }) as SeedConnection;
 
   afterEach(() => {
     forgetServerCatalog();
@@ -251,7 +251,7 @@ describe("seed-only fields at projection", () => {
   test("an in-memory seed of another engine with a package engine's seed-only field is refused in its projection words", () => {
     installKeyPair("acmekeypair");
     expect(() => filterByRoles([inMemory({ apiKeyId: "k" })], ["admin"])).toThrow(
-      'Seed connection "x" of type "mysql" carries an Acme Key API key pair.',
+      'Seed connection "x" of type "postgres" carries an Acme Key API key pair.',
     );
   });
 

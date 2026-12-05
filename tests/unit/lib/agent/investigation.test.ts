@@ -24,7 +24,7 @@ import { ExecutionArtifactStore } from "@/lib/db/operations/artifacts";
 import { ExecutionBudgetTracker } from "@/lib/db/operations/budgets";
 import { createCanonicalOperationRegistry } from "@/lib/db/operations/descriptors";
 import { createTargetScope } from "@/lib/db/operations/policy";
-import { MySQLProvider } from "@/lib/db/providers/sql/mysql";
+import { LibreDBProvider } from "@/lib/db/providers/embedded/libredb";
 import type { DatabaseProvider, ProviderCapabilities, ProviderLabels } from "@/lib/db/types";
 import { QUERY_LANGUAGE_TAB_TYPES } from "@/lib/db/engine-catalog/projection";
 import { editorLanguageForTabType } from "@/lib/editor/tab-language";
@@ -525,17 +525,15 @@ describe("the database tool dispatch", () => {
 describe("a plan run's statistics follow the profile it grounds under", () => {
   test("a second plan run grounded on the held inventory reuses it and never asks for the read-only profile", async () => {
     // No engine Studio bundles reads its statistics under the operations profile since SQL Server moved into its
-    // provider package, so the run is MySQL's, whose inventory comes from its provider and which holds no statistics.
+    // provider package, so the run is the embedded LibreDB engine's, whose inventory comes from its provider and which
+    // holds no statistics.
     const connection: DatabaseConnection = {
-      id: "conn_mysql_reused",
-      name: "MySQL",
-      type: "mysql",
-      host: "127.0.0.1",
-      port: 3306,
-      database: "app",
+      id: "conn_libredb_reused",
+      name: "LibreDB",
+      type: "libredb",
       createdAt: new Date(0),
     };
-    const engine = new MySQLProvider(connection);
+    const engine = new LibreDBProvider(connection);
     const declared = { capabilities: engine.getCapabilities(), labels: engine.getLabels() };
 
     const fresh = await planDriveRefusingReadOnly(connection, declared, []);
@@ -551,15 +549,12 @@ describe("a plan run's statistics follow the profile it grounds under", () => {
 
   test("an engine whose inventory comes from its provider and that holds no statistics is grounded the same way", async () => {
     const connection: DatabaseConnection = {
-      id: "conn_mysql",
-      name: "MySQL",
-      type: "mysql",
-      host: "127.0.0.1",
-      port: 3306,
-      database: "app",
+      id: "conn_libredb",
+      name: "LibreDB",
+      type: "libredb",
       createdAt: new Date(0),
     };
-    const engine = new MySQLProvider(connection);
+    const engine = new LibreDBProvider(connection);
 
     const drive = await planDriveRefusingReadOnly(
       connection,

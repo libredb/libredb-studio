@@ -180,7 +180,7 @@ describe("the paste order", () => {
 
 describe("each fixture text is claimed by exactly one row", () => {
   test("the fixtures were read", () => {
-    expect(PARSE_FIXTURES.length).toBeGreaterThan(60);
+    expect(PARSE_FIXTURES.length).toBeGreaterThan(50);
     expect(DETECT_FIXTURES.length).toBeGreaterThan(10);
   });
 
@@ -388,13 +388,13 @@ describe("the parser names no engine", () => {
   test("the scan finds a type id, a scheme, a template scheme and a registry row read by name, and skips module specifiers", () => {
     const planted = [
       'import { x } from "@/lib/db/providers/sql/postgres-connection-string";',
-      'const a = "mysql";',
+      'const a = "postgres";',
       'if (text.startsWith("rediss://")) return null;',
       "const b = `jdbc:sc://${host}`;",
       'const c = "keypair";',
       "if (CONNECTION_STRING.postgres.paste.claims(text)) return null;",
       "const { db2 } = CONNECTION_STRING;",
     ].join("\n");
-    expect(engineLiterals("planted.ts", planted)).toEqual(["mysql", "rediss://", "jdbc:sc://", "postgres", "db2"]);
+    expect(engineLiterals("planted.ts", planted)).toEqual(["postgres", "rediss://", "jdbc:sc://", "postgres", "db2"]);
   });
 });

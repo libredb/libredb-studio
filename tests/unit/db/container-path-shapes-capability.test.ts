@@ -89,7 +89,7 @@ describe("the declaration follows the check (#1147)", () => {
     expect(
       unknownTypeIds([
         path.join(providers, "sql/duckdb/objects.ts"),
-        path.join(providers, "sql/mysql.ts"),
+        path.join(providers, "sql/postgres.ts"),
         path.join(providers, "sql/helpers.ts"),
         path.join(providers, "sql/duckdb/statements.ts"),
       ]),

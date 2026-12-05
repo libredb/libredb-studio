@@ -17,12 +17,6 @@ export const LEGACY_CLIENT_OVERLAYS = Object.freeze({
     }),
   }),
   libredb: Object.freeze({ family: "libredbkv", overlay: Object.freeze({}) }),
-  mysql: Object.freeze({
-    family: "sql",
-    overlay: Object.freeze({
-      dialect: Object.freeze({ catalogRead: "supported", planEstimate: "supported", catalogCapture: "unsupported" }),
-    }),
-  }),
   oracle: Object.freeze({
     family: "sql",
     overlay: Object.freeze({

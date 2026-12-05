@@ -157,11 +157,6 @@ describe("SQLBaseProvider", () => {
       expect(p.callEscapeIdentifier("users")).toBe('"users"');
     });
 
-    test("mysql wraps in backticks", () => {
-      const p = new TestSQLProvider(makeConfig("mysql"));
-      expect(p.callEscapeIdentifier("users")).toBe("`users`");
-    });
-
     test("an engine with no dialect branch wraps in double quotes", () => {
       const p = new TestSQLProvider(makeConfig(plantedEngineId() as DatabaseConnection["type"]));
       expect(p.callEscapeIdentifier("users")).toBe('"users"');
@@ -170,11 +165,6 @@ describe("SQLBaseProvider", () => {
     test("postgres escapes embedded double quotes", () => {
       const p = new TestSQLProvider(makeConfig("postgres"));
       expect(p.callEscapeIdentifier('my"table')).toBe('"my""table"');
-    });
-
-    test("mysql escapes embedded backticks", () => {
-      const p = new TestSQLProvider(makeConfig("mysql"));
-      expect(p.callEscapeIdentifier("my`table")).toBe("`my``table`");
     });
   });
 
@@ -245,7 +235,7 @@ describe("SQLBaseProvider", () => {
     });
 
     test("returns true for planetscale host", () => {
-      const p = new TestSQLProvider(makeConfig("mysql", { host: "mydb.planetscale.host" }));
+      const p = new TestSQLProvider(makeConfig("postgres", { host: "mydb.planetscale.host" }));
       expect(p.callShouldEnableSSL()).toBe(true);
     });
 
@@ -279,11 +269,6 @@ describe("SQLBaseProvider", () => {
     test("postgres returns public", () => {
       const p = new TestSQLProvider(makeConfig("postgres"));
       expect(p.callGetDefaultSchema()).toBe("public");
-    });
-
-    test("mysql returns database name", () => {
-      const p = new TestSQLProvider(makeConfig("mysql", { database: "mydb" }));
-      expect(p.callGetDefaultSchema()).toBe("mydb");
     });
 
     test("oracle returns uppercased user", () => {

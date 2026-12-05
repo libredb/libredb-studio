@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "cbbfc95eb3cee3e9e52262254db0d10d8d8de635cc70fbcfec713210c6f534ab";
+export const MANIFEST_SCHEMA_SHA256 = "85f2d4d6ae34de879405130c27f3f359a7dce256dab56d5a2e20b3280876fd3c";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -1468,6 +1468,7 @@ export interface Editor {
   readonly schemaRefresh?: SchemaRefreshPattern;
   /** Present where the engine withholds Studio's column profile from its SQL tables, because a profile's full-column scans cost what a click should not; absent where its query language's rule decides. */
   readonly withholdsColumnProfile?: true;
+  readonly implicitCommit?: ImplicitCommit;
 }
 
 /** The chip and the sentence the agent's consent card shows for an engine whose long read ends differently from the others, or null where the engine has none. chip: the label in the card's bounds row. sentence: the paragraph under the card's box. */
@@ -2211,6 +2212,15 @@ export interface SchemaRefreshPattern {
   /** i, so a statement's words match in any case. */
   readonly flags: "i";
 }
+
+/** The statements that end the engine's open transaction implicitly, which SANDBOX refuses before anything is sent, since it runs a text inside a transaction it rolls back and a statement that commits on its own would leave the change behind. Each entry is a word sequence SANDBOX compares with a statement's leading words, read from its operative keyword. statements: the sequences that end the transaction. exceptions: the sequences a statements entry matches that do not end it. An engine that leaves the member out has SANDBOX refuse only COMMIT, ROLLBACK and ABORT. */
+export interface ImplicitCommit {
+  readonly statements: readonly ImplicitCommitWords[];
+  readonly exceptions: readonly ImplicitCommitWords[];
+}
+
+/** One to three upper-case words separated by one space, each an upper-case letter, then up to 63 upper-case letters, digits or underscores: the words a statement opens with, upper-cased as SANDBOX reads them, which reads three words at most. */
+export type ImplicitCommitWords = string;
 
 /** One SQL type as a CREATE TABLE writes it, verbatim, up to 64 characters: words separated by one space, the first opening with a letter, each of letters, digits or underscores, then at most one parenthesized argument list with its commas inside it, each argument such words, then words, so it fills one column's type, never adds a column and never ends its line or its statement. A type nested two deep is not admitted yet. */
 export type SqlTypeSpelling = string;

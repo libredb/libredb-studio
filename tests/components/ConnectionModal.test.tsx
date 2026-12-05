@@ -1954,9 +1954,9 @@ describe("ConnectionModal", () => {
       const planted = "plantedRegion";
       const plantedTable: FieldTable = {
         ...CONNECTION_FIELDS,
-        mysql: [...CONNECTION_FIELDS.mysql, planted],
+        duckdb: [...CONNECTION_FIELDS.duckdb, planted],
       };
-      const plantedDeclared: DeclaredTable = { ...BUNDLED_DECLARED_FIELDS, mysql: [{ name: planted }] };
+      const plantedDeclared: DeclaredTable = { ...BUNDLED_DECLARED_FIELDS, duckdb: [{ name: planted }] };
       expect(undeclaredFieldsOf(plantedTable, plantedDeclared)).not.toContain(planted);
       expect(engineFieldsOf(plantedTable)).toContain(planted);
       expect(undeclaredFieldsOf(plantedTable, BUNDLED_DECLARED_FIELDS)).toContain(planted);

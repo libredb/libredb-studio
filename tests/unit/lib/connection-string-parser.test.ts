@@ -140,39 +140,6 @@ describe("parseConnectionString", () => {
     });
   });
 
-  // ── MySQL ───────────────────────────────────────────────────────────────
-
-  describe("mysql:// URLs", () => {
-    test("parses full mysql URL", () => {
-      const result = parseConnectionString("mysql://root:password@127.0.0.1:3306/testdb");
-      expect(result).not.toBeNull();
-      expect(result!.type).toBe("mysql");
-      expect(result!.host).toBe("127.0.0.1");
-      expect(result!.port).toBe("3306");
-      expect(result!.user).toBe("root");
-      expect(result!.database).toBe("testdb");
-    });
-
-    test("uses default port 3306 when port is omitted", () => {
-      const result = parseConnectionString("mysql://root:pass@host/db");
-      expect(result!.port).toBe("3306");
-    });
-
-    test("handles mysql URL without credentials", () => {
-      const result = parseConnectionString("mysql://host:3307/db");
-      expect(result!.user).toBeUndefined();
-      expect(result!.password).toBeUndefined();
-      expect(result!.port).toBe("3307");
-    });
-
-    test("percent-decodes a non-ASCII database name", () => {
-      const result = parseConnectionString("mysql://u:pw@h:3306/caf%C3%A9");
-      expect(result!.database).toBe("café");
-    });
-  });
-
-  // ── Oracle ──────────────────────────────────────────────────────────────
-
   describe("oracle:// URLs", () => {
     test("parses oracle URL", () => {
       const result = parseConnectionString("oracle://sys:oracle@dbhost:1521/orcl");
@@ -320,7 +287,7 @@ describe("parseConnectionString", () => {
     });
 
     test("handles URL with special characters in password", () => {
-      const result = parseConnectionString("mysql://root:%23pass%25word@host/db");
+      const result = parseConnectionString("postgres://root:%23pass%25word@host/db");
       expect(result!.password).toBe("#pass%word");
     });
   });
@@ -341,10 +308,6 @@ describe("detectConnectionStringType", () => {
     expect(detectConnectionStringType("postgresql://host")).toBe("postgres");
   });
 
-  test("detects mysql://", () => {
-    expect(detectConnectionStringType("mysql://host")).toBe("mysql");
-  });
-
   test("detects oracle://", () => {
     expect(detectConnectionStringType("oracle://host")).toBe("oracle");
   });
@@ -359,7 +322,7 @@ describe("detectConnectionStringType", () => {
 
   test("is case insensitive", () => {
     expect(detectConnectionStringType("POSTGRES://host")).toBe("postgres");
-    expect(detectConnectionStringType("MySQL://host")).toBe("mysql");
+    expect(detectConnectionStringType("Oracle://host")).toBe("oracle");
   });
 
   test("trims whitespace before detecting", () => {
@@ -383,16 +346,12 @@ describe("parseConnectionString: generic URL edge cases", () => {
 
 // ─── TLS carried in the query string ────────────────────────────────────────
 
-// Measured 2026-08-25 against the live engines, and the two measurements are why the
-// opportunistic values below are refused rather than mapped:
+// Measured 2026-08-25 against the live engine, and the measurement is why the
+// opportunistic value below is refused rather than mapped:
 //   postgres 18, no server certificate:
 //     ?sslmode=prefer  -> connects, pg_stat_ssl.ssl = f  (plaintext, and it works)
 //     ?sslmode=require -> "server does not support SSL, but SSL was required"
-//   mysql over TCP, default self-signed certificate:
-//     --ssl-mode=PREFERRED -> Ssl_cipher TLS_AES_128_GCM_SHA256 (encrypted)
-//     --ssl-mode=DISABLED  -> Ssl_cipher empty (plaintext)
-// So "prefer" onto `require` breaks a working Postgres connection, and "PREFERRED"
-// onto `disable` silently downgrades a MySQL connection that was encrypted.
+// So "prefer" onto `require` breaks a working Postgres connection.
 
 describe("parseConnectionString: TLS parameters", () => {
   describe("postgres sslmode", () => {
@@ -488,76 +447,6 @@ describe("parseConnectionString: TLS parameters", () => {
       expect(result!.unmappedTLSParam).toBeUndefined();
     });
   });
-
-  describe("mysql ssl-mode", () => {
-    const mapped: Array<[string, SSLMode]> = [
-      ["DISABLED", "disable"],
-      ["REQUIRED", "require"],
-      ["VERIFY_CA", "verify-ca"],
-      ["VERIFY_IDENTITY", "verify-full"],
-      ["required", "require"],
-    ];
-    for (const [value, expected] of mapped) {
-      test(`maps ssl-mode=${value} to ${expected}`, () => {
-        const result = parseConnectionString(`mysql://root:pw@host:3306/app?ssl-mode=${value}`);
-        expect(result!.sslMode).toBe(expected);
-      });
-    }
-
-    test("accepts the sslmode spelling too", () => {
-      expect(parseConnectionString("mysql://root:pw@host/app?sslmode=REQUIRED")!.sslMode).toBe("require");
-    });
-
-    test("refuses to map ssl-mode=PREFERRED", () => {
-      const result = parseConnectionString("mysql://root:pw@host/app?ssl-mode=PREFERRED");
-      expect(result!.sslMode).toBeUndefined();
-      expect(result!.unmappedTLSParam).toBe("ssl-mode=PREFERRED");
-    });
-
-    test("an unrecognised ssl-mode does not become disable", () => {
-      const result = parseConnectionString("mysql://root:pw@host/app?ssl-mode=SOMETHING");
-      expect(result!.sslMode).toBeUndefined();
-      expect(result!.unmappedTLSParam).toBe("ssl-mode=SOMETHING");
-    });
-
-    // `ssl` and `useSSL` are the boolean spellings the JDBC connector and several ORMs
-    // write. Reading only ssl-mode dropped them with no mode AND no banner, which is the
-    // silent-downgrade defect this whole parameter exists to prevent.
-    test("maps the boolean ssl=true / useSSL=true forms to verify-system", () => {
-      expect(parseConnectionString("mysql://u:p@host/db?ssl=true")!.sslMode).toBe("verify-system");
-      expect(parseConnectionString("mysql://u:p@host/db?ssl=1")!.sslMode).toBe("verify-system");
-      expect(parseConnectionString("mysql://u:p@host/db?useSSL=true")!.sslMode).toBe("verify-system");
-      expect(parseConnectionString("mysql://u:p@host/db?useSSL=TRUE")!.sslMode).toBe("verify-system");
-    });
-
-    test("maps the boolean ssl=false / useSSL=false forms to disable", () => {
-      expect(parseConnectionString("mysql://u:p@host/db?ssl=false")!.sslMode).toBe("disable");
-      expect(parseConnectionString("mysql://u:p@host/db?ssl=0")!.sslMode).toBe("disable");
-      expect(parseConnectionString("mysql://u:p@host/db?useSSL=false")!.sslMode).toBe("disable");
-    });
-
-    test("the form's own verify-system is not a MySQL ssl-mode", () => {
-      const result = parseConnectionString("mysql://u:p@host/db?ssl-mode=verify-system");
-      expect(result!.sslMode).toBeUndefined();
-      expect(result!.unmappedTLSParam).toBe("ssl-mode=verify-system");
-    });
-
-    test("an unrecognised boolean value is reported verbatim, in the spelling that was pasted", () => {
-      const result = parseConnectionString("mysql://u:p@host/db?useSSL=maybe");
-      expect(result!.sslMode).toBeUndefined();
-      expect(result!.unmappedTLSParam).toBe("useSSL=maybe");
-    });
-
-    test("ssl-mode wins over the boolean spellings when both are present", () => {
-      expect(parseConnectionString("mysql://u:p@host/db?ssl=false&ssl-mode=REQUIRED")!.sslMode).toBe("require");
-    });
-
-    test("mysql2's object form of ssl is reported rather than read as a boolean", () => {
-      const result = parseConnectionString('mysql://u:p@host/db?ssl={"rejectUnauthorized":true}');
-      expect(result!.sslMode).toBeUndefined();
-      expect(result!.unmappedTLSParam).toBe('ssl={"rejectUnauthorized":true}');
-    });
-  });
 });
 
 // ─── case-insensitive schemes (#1916) ───────────────────────────────────────
@@ -567,7 +456,6 @@ describe("parseConnectionString: case-insensitive schemes (#1916)", () => {
     ["POSTGRES", "postgres", "5432"],
     ["Postgres", "postgres", "5432"],
     ["POSTGRESQL", "postgres", "5432"],
-    ["MYSQL", "mysql", "3306"],
     ["ORACLE", "oracle", "1521"],
     ["DB2", "db2", "50000"],
   ] as const)("parses %s:// URLs without regard to scheme case", (scheme, type, port) => {

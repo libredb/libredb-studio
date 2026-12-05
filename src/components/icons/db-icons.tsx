@@ -24,29 +24,6 @@ export const PostgreSQLIcon: React.FC<IconProps> = ({ className, ...props }) => 
   </svg>
 );
 
-/** MySQL dolphin logo (simplified) */
-export const MySQLIcon: React.FC<IconProps> = ({ className, ...props }) => (
-  <svg
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="1.5"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    className={className}
-    {...props}
-  >
-    <path d="M4.5 16c1-2 3-3 5.5-3s4.5 1 5.5 3" />
-    <path d="M19 8c-1-3-4-5-7-5S5.5 5 5 8c-.3 1.5.5 3 2 4s3.5 1.5 5 1.5 3.5-.5 5-1.5 2.3-2.5 2-4z" />
-    <path d="M16 6c1.5-.5 3.5 0 4 2s-.5 3.5-1.5 4" />
-    <path d="M12 8v3" />
-    <circle cx="9.5" cy="9" r="0.75" fill="currentColor" stroke="none" />
-    <path d="M8 19l-2 3" />
-    <path d="M16 19l2 3" />
-    <path d="M12 19v3" />
-  </svg>
-);
-
 /** Oracle arch/pillar logo (simplified) */
 export const OracleIcon: React.FC<IconProps> = ({ className, ...props }) => (
   <svg

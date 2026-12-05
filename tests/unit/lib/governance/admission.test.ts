@@ -71,7 +71,7 @@ const KEYRING: Keyring = new Map([[KEY.kid, x25519PrivateKey(KEY.raw)]]);
 const opened: SecretBinding[] = [];
 
 const OPTIONS: AdmissionOptions = {
-  allowedEngines: ["postgres", "mysql", "oracle"],
+  allowedEngines: ["postgres", "oracle"],
   openSecret: (envelope, binding) => {
     opened.push(binding);
     return openSealedSecret(KEYRING, envelope, binding);
@@ -272,11 +272,11 @@ describe("admitConnectionRows", () => {
     expect(opened).toEqual([]);
 
     // An engine whose provider opens no server-level sessions takes a definition without a database.
-    const mysql = admit([
-      connectionRow({ engine: "mysql", definition: { host: "orders.example.internal", port: 3306 } }),
+    const oracle = admit([
+      connectionRow({ engine: "oracle", definition: { host: "orders.example.internal", port: 1521 } }),
     ]);
-    expect(itemsOf(mysql)).toEqual([]);
-    expect(mysql.admitted.map((connection) => connection.read.type)).toEqual(["mysql"]);
+    expect(itemsOf(oracle)).toEqual([]);
+    expect(oracle.admitted.map((connection) => connection.read.type)).toEqual(["oracle"]);
   });
 
   test("a legacy engine whose record opens a local file is ENGINE_UNSUPPORTED and db2 outside the allowlist is ENGINE_NOT_ALLOWED", () => {
@@ -455,7 +455,7 @@ describe("admitConnectionRows", () => {
   });
 
   test("admission accepts exactly the keys and value domains of the manifest's definition allowlist and skips anything else as DEFINITION_INVALID", () => {
-    // MySQL, whose provider opens no server-level session, so every probe of `database` is judged by its domain alone.
+    // Oracle, whose provider opens no server-level session, so every probe of `database` is judged by its domain alone.
     const base = { host: "db.example.internal", database: "orders" };
     const probes: readonly unknown[] = [
       null,
@@ -480,11 +480,11 @@ describe("admitConnectionRows", () => {
         opened.length = 0;
         const definition = withField(base, field, probe);
         if (inDomain.safeParse(probe).success) {
-          const result = admit([connectionRow({ engine: "mysql", definition })]);
+          const result = admit([connectionRow({ engine: "oracle", definition })]);
           expect([field, probe, itemsOf(result)]).toEqual([field, probe, []]);
           expect([field, probe, valueAt(result.admitted[0].read, field)]).toEqual([field, probe, probe]);
         } else {
-          const result = admit([connectionRow({ engine: "mysql", definition, columns: { read_secret: UNOPENED } })]);
+          const result = admit([connectionRow({ engine: "oracle", definition, columns: { read_secret: UNOPENED } })]);
           expect([field, probe, itemsOf(result)]).toEqual([
             field,
             probe,
@@ -508,7 +508,7 @@ describe("admitConnectionRows", () => {
       ssl: { mode: "verify-full", rejectUnauthorized: true, caCert: "ca-certificate-text" },
     };
     expect(MANIFEST.definitionAllowlist.map((entry) => valueAt(full, entry.path) !== undefined)).not.toContain(false);
-    const all = admit([connectionRow({ engine: "mysql", definition: full })]);
+    const all = admit([connectionRow({ engine: "oracle", definition: full })]);
     expect(itemsOf(all)).toEqual([]);
     expect(all.admitted[0].read).toMatchObject(full);
     // An empty ssl object holds no key outside the allowlist.
@@ -692,13 +692,13 @@ describe("admitConnectionRows", () => {
   });
 
   test("a row is skipped as its engine record's grants say: a local file, and a server-level definition", () => {
-    const serverLevel = { host: "db.example.internal", port: 3306 };
-    const mysql = connectionRow({ engine: "mysql", definition: serverLevel });
-    const mysqlWithDatabase = connectionRow({ engine: "mysql", definition: { ...serverLevel, database: "orders" } });
+    const serverLevel = { host: "db.example.internal", port: 1521 };
+    const oracle = connectionRow({ engine: "oracle", definition: serverLevel });
+    const oracleWithDatabase = connectionRow({ engine: "oracle", definition: { ...serverLevel, database: "orders" } });
     const postgresServerLevel = connectionRow({ definition: { host: "db.example.internal", port: 5432 } });
     // Studio's grants, read with nothing installed: what each crafted grant below differs from.
     expect(itemsOf(admit([connectionRow()]))).toEqual([]);
-    expect(itemsOf(admit([mysql]))).toEqual([]);
+    expect(itemsOf(admit([oracle]))).toEqual([]);
     expect(itemsOf(admit([postgresServerLevel]))).toEqual([
       skipItem(ID, "SERVER_LEVEL_NOT_ALLOWED", { path: "database" }),
     ]);
@@ -706,12 +706,12 @@ describe("admitConnectionRows", () => {
     expect(itemsOf(underCatalog({ postgres: { opensLocalFile: true } }, () => admit([connectionRow()])))).toEqual([
       skipItem(ID, "ENGINE_UNSUPPORTED"),
     ]);
-    const mysqlServerLevel = { mysql: { serverLevelAtAdmission: true } };
-    expect(itemsOf(underCatalog(mysqlServerLevel, () => admit([mysql])))).toEqual([
+    const oracleServerLevel = { oracle: { serverLevelAtAdmission: true } };
+    expect(itemsOf(underCatalog(oracleServerLevel, () => admit([oracle])))).toEqual([
       skipItem(ID, "SERVER_LEVEL_NOT_ALLOWED", { path: "database" }),
     ]);
-    const admitted = underCatalog(mysqlServerLevel, () => admit([mysqlWithDatabase]));
-    expect([itemsOf(admitted), admitted.admitted.map((connection) => connection.read.type)]).toEqual([[], ["mysql"]]);
+    const admitted = underCatalog(oracleServerLevel, () => admit([oracleWithDatabase]));
+    expect([itemsOf(admitted), admitted.admitted.map((connection) => connection.read.type)]).toEqual([[], ["oracle"]]);
     const postgres = underCatalog({ postgres: { serverLevelAtAdmission: false } }, () => admit([postgresServerLevel]));
     expect([itemsOf(postgres), postgres.admitted.map((connection) => connection.read.type)]).toEqual([
       [],

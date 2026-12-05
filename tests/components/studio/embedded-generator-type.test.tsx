@@ -88,11 +88,12 @@ async function clickOrderItems(type: DatabaseType, defaultPort: number | null): 
  * A tree click writes the SQL forms of the connection's TYPE, never of the port its host's declaration names (FND-1).
  * Measured before the change through this same mount: a MySQL connection declared with 3307 or `null` ran
  * `app."Order Items"`, which MySQL reads as a string literal, and a PostgreSQL one declared with 3306 or 1433 ran
- * backticks or brackets.
+ * backticks or brackets. Oracle quotes the lower-case schema it would fold to upper case, which PostgreSQL leaves bare,
+ * so it tells the two rows apart here.
  */
 describe("the embedded workspace writes the SQL forms of the connection's type", () => {
-  test.each([3307, null])("a MySQL connection whose host declares %p runs MySQL's quoting", async (port) => {
-    expect(await clickOrderItems("mysql", port)).toEqual(["SELECT * FROM app.`Order Items`;"]);
+  test.each([5432, null])("an Oracle connection whose host declares %p runs Oracle's quoting", async (port) => {
+    expect(await clickOrderItems("oracle", port)).toEqual(['SELECT * FROM "app"."Order Items";']);
   });
 
   test.each([3306, 1433])("a PostgreSQL connection whose host declares %p runs PostgreSQL's", async (port) => {
@@ -100,6 +101,6 @@ describe("the embedded workspace writes the SQL forms of the connection's type",
   });
 
   test("a declaration on the engine's own port runs as before", async () => {
-    expect(await clickOrderItems("mysql", 3306)).toEqual(["SELECT * FROM app.`Order Items`;"]);
+    expect(await clickOrderItems("oracle", 1521)).toEqual(['SELECT * FROM "app"."Order Items";']);
   });
 });

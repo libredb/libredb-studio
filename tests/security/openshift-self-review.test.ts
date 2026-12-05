@@ -84,7 +84,7 @@ let extraRows: ManagedConnection[] = [];
 const ENV: Readonly<Record<string, string>> = {
   SEED_CONFIG_PATH: path.join(FIXTURES, "multi-role-config.yaml"),
   ADMIN_PG_PASS: "admin-secret",
-  USER_MYSQL_PASS: "user-secret",
+  USER_DB2_PASS: "user-secret",
   SHARED_PG_PASS: "shared-secret",
   BOTH_PG_PASS: "both-secret",
   JWT_SECRET: "a-test-secret-that-is-32-chars!!",

@@ -27,11 +27,14 @@ const PASSWORDS = [
   "example-only-pw-uri",
 ];
 
-/** Statements that write a password, each on the engine that reads it so. */
+/**
+ * Statements that write a password, each on the engine that reads it so, or on PostgreSQL where that engine moved into
+ * its provider package.
+ */
 const STATEMENTS: readonly { readonly engine: DatabaseType; readonly statement: string }[] = [
   { engine: "postgres", statement: `CREATE USER audit_probe PASSWORD '${PASSWORDS[0]}'` },
   { engine: "oracle", statement: `ALTER USER audit_probe IDENTIFIED BY ${PASSWORDS[1]}` },
-  { engine: "mysql", statement: `SET PASSWORD FOR 'ann'@'%' = '${PASSWORDS[2]}'` },
+  { engine: "postgres", statement: `SET PASSWORD FOR 'ann'@'%' = '${PASSWORDS[2]}'` },
   { engine: "postgres", statement: `ALTER LOGIN audit_probe WITH PASSWORD = N'${PASSWORDS[3]}'` },
   { engine: "postgres", statement: `SELECT dblink_connect('postgresql://app:${PASSWORDS[4]}@orders.internal/db')` },
   { engine: "postgres", statement: "SELECT id, card FROM payments WHERE customer_id = $1" },

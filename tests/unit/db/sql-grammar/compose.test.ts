@@ -140,9 +140,13 @@ describe("Studio's SQL grammar, composed from the declarations", () => {
       ...stated,
     });
     // The facts in the declaration's member order: a declaration stating them in another order composes in that order.
-    const reordered = Object.fromEntries(Object.entries(BUNDLED_SQL_TEXT.mysql.grammar).reverse()) as GrammarFacts;
-    const mysql = composeSqlGrammar("mysql", { ...BUNDLED_SQL_TEXT.mysql, grammar: reordered }, SQL_GRAMMAR_FUNCTIONS);
-    expect(Object.keys(mysql.grammar)).toEqual([...Object.keys(SQL_GRAMMAR.mysql.grammar)].reverse());
+    const reordered = Object.fromEntries(Object.entries(BUNDLED_SQL_TEXT.duckdb.grammar).reverse()) as GrammarFacts;
+    const duckdb = composeSqlGrammar(
+      "duckdb",
+      { ...BUNDLED_SQL_TEXT.duckdb, grammar: reordered },
+      SQL_GRAMMAR_FUNCTIONS,
+    );
+    expect(Object.keys(duckdb.grammar)).toEqual([...Object.keys(SQL_GRAMMAR.duckdb.grammar)].reverse());
   });
 
   test("a fact at the reading its absence has is left out whatever order its members are stated in", () => {
@@ -197,14 +201,14 @@ describe("Studio's SQL grammar, composed from the declarations", () => {
   });
 
   test("a function name Studio holds none for is refused by name at its slot, a name it holds only at another slot included", () => {
-    const mysql = BUNDLED_SQL_TEXT.mysql;
+    const oracle = BUNDLED_SQL_TEXT.oracle;
     expect(() =>
       composeSqlGrammar(
-        "mysql",
-        { ...mysql, completion: { ...mysql.completion, formatSegment: "formatSegment" } },
+        "oracle",
+        { ...oracle, completion: { ...oracle.completion, formatSegment: "formatSegment" } },
         SQL_GRAMMAR_FUNCTIONS,
       ),
-    ).toThrow('mysql names the function "formatSegment", which Studio holds no function for.');
+    ).toThrow('oracle names the function "formatSegment", which Studio holds no function for.');
     const postgres = BUNDLED_SQL_TEXT.postgres;
     expect(() =>
       composeSqlGrammar(

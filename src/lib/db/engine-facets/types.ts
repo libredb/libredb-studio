@@ -60,8 +60,8 @@ export interface EngineFacets {
   /**
    * The maintenance operations the engine offers before Studio connects, in the provider's declaration order, which the
    * engine's record copies (`EngineRecord.maintenance`): `POST /api/db/maintenance` and its preview refuse any other
-   * operation by name before a session opens. A connected server may accept fewer (PostgreSQL and MySQL, through
-   * `narrowMaintenance`), never more.
+   * operation by name before a session opens. A connected server may accept fewer (PostgreSQL, through
+   * `narrowMaintenance`, and MySQL's provider package, through its open's refinement), never more.
    */
   readonly maintenance: readonly MaintenanceOperation[];
   /**

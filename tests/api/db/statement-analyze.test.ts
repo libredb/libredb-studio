@@ -158,7 +158,7 @@ const TOUCHED_ENV = [
   "KUBERNETES_ACCESS_REVIEW",
   "SEED_CONFIG_PATH",
   "ADMIN_PG_PASS",
-  "USER_MYSQL_PASS",
+  "USER_DB2_PASS",
   "SHARED_PG_PASS",
   "BOTH_PG_PASS",
   "LIBREDB_ENABLED_PROVIDERS",
@@ -398,7 +398,7 @@ describe("POST /api/db/statement/analyze under governance, on the connections gr
 
   // H8.
   test("a type LIBREDB_ENABLED_PROVIDERS leaves out answers 400 CONFIG_ERROR", async () => {
-    process.env.LIBREDB_ENABLED_PROVIDERS = "mysql";
+    process.env.LIBREDB_ENABLED_PROVIDERS = "oracle";
 
     expect(await analyze({ connectionId: "seed:orders-pg", text: TWO, ...at(19) })).toEqual({
       status: 400,
@@ -633,7 +633,7 @@ describe("POST /api/db/statement/analyze without governance", () => {
       KUBERNETES_ACCESS_REVIEW: "on",
       SEED_CONFIG_PATH: path.resolve(import.meta.dir, "../../fixtures/seed-connections/multi-role-config.yaml"),
       ADMIN_PG_PASS: "admin-secret",
-      USER_MYSQL_PASS: "user-secret",
+      USER_DB2_PASS: "user-secret",
       SHARED_PG_PASS: "shared-secret",
       BOTH_PG_PASS: "both-secret",
     });

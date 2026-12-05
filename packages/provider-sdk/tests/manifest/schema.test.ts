@@ -245,7 +245,7 @@ describe("the manifest schema", () => {
 
     expect(optional("sqlWriting")).toEqual(["forms"]);
     expect(optional("exportFacts")).toEqual(["compositeLiterals"]);
-    expect(optional("editor")).toEqual(["schemaRefresh", "withholdsColumnProfile"]);
+    expect(optional("editor")).toEqual(["implicitCommit", "schemaRefresh", "withholdsColumnProfile"]);
     expect(optional("editorLanguageFacts")).toEqual(["completionData", "consoleData", "tokenizerData"]);
     expect(optional("editorCompletion")).toEqual(["commandLine", "positions"]);
     expect(optional("editorCompletionWordList")).toEqual(["detail"]);

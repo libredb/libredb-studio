@@ -85,7 +85,10 @@ const FERRETDB_IMAGE =
 const FERRETDB_BACKEND_IMAGE =
   "ghcr.io/ferretdb/postgres-documentdb:17-0.107.0-ferretdb-2.7.0@sha256:2386795ec2aa7ae559304361979f1dc5708d383ee9020ae63dadc2940dfe58f7";
 
-/** The process growth one read may cost: the ceiling tests/live/mysql-agent-profile.ts holds its reads to. */
+/**
+ * The process growth one read may cost: the ceiling packages/provider-mysql/tests/live/mysql-agent-profile.ts holds its
+ * reads to.
+ */
 const RSS_CEILING_BYTES = 64 * 1024 * 1024;
 
 /**

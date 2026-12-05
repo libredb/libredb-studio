@@ -11,12 +11,28 @@ import {
   isRowBound,
   isSelectQuery,
   type ParsedQueryInfo,
+  type QueryLimitOptions,
 } from "@/lib/db/utils/query-limiter";
 import { QueryError } from "@/lib/db/errors";
 import { SQL_GRAMMAR } from "@/lib/db/sql-grammar";
 import { resolveSqlGrammar } from "@/lib/sql/grammar";
 import type { DatabaseType } from "@/lib/types";
 import { plantedSqlGrammar } from "../../helpers/planted-sql-grammar";
+import { publishedServerCatalog } from "../../helpers/planted-client-catalog";
+
+/**
+ * The grammar of MySQL's served record, composed from its provider package's committed manifest as the server composes
+ * it: the locking tails and the `#` comment the MySQL cases read are the package's declaration, and the limiter that
+ * reads them is Studio's (the host's page writer, src/lib/db/host-paging.ts).
+ */
+const MYSQL_GRAMMAR = (() => {
+  const grammar = publishedServerCatalog().engines.get("mysql")?.statementGrammar;
+  if (grammar === null || grammar === undefined) throw new Error("the published catalog serves no MySQL grammar");
+  return grammar;
+})();
+const limitMysql = (sql: string, limit: number, offset = 0, options: Partial<QueryLimitOptions> = {}) =>
+  applyLimitUnderGrammar(sql, limit, offset, MYSQL_GRAMMAR, options);
+const analyzeMysql = (sql: string) => analyzeUnderGrammar(sql, MYSQL_GRAMMAR);
 
 // ─── analyzeQuery ───────────────────────────────────────────────────────────
 
@@ -1387,9 +1403,9 @@ describe("a named dialect changes the reading; naming none does not", () => {
   });
 
   test("under MySQL's grammar it is typed as the DELETE it operates and gets no bound", () => {
-    expect(analyzeQuery(HIDDEN_DELETE, "mysql").type).toBe("DELETE");
+    expect(analyzeMysql(HIDDEN_DELETE).type).toBe("DELETE");
 
-    const result = applyQueryLimit(HIDDEN_DELETE, 500, 0, {}, "mysql");
+    const result = limitMysql(HIDDEN_DELETE, 500, 0, {});
     expect(result.sql).toBe(HIDDEN_DELETE);
     expect(result.wasLimited).toBe(false);
   });
@@ -1404,8 +1420,8 @@ describe("a named dialect changes the reading; naming none does not", () => {
     expect(analyzeQuery(sql).hasLimit).toBe(true);
     expect(applyQueryLimit(sql, 500).sql).toBe(sql);
 
-    expect(analyzeQuery(sql, "mysql").hasLimit).toBe(false);
-    expect(applyQueryLimit(sql, 500, 0, {}, "mysql")).toMatchObject({
+    expect(analyzeMysql(sql).hasLimit).toBe(false);
+    expect(limitMysql(sql, 500, 0, {})).toMatchObject({
       sql: "SELECT * FROM t LIMIT 500 # LIMIT 10",
       wasLimited: true,
     });
@@ -1434,8 +1450,11 @@ describe("a named dialect changes the reading; naming none does not", () => {
   // unit - a hash INSIDE a quoted name, and a dollar-quoted body carrying both a
   // hash and a close paren. The emitted text is asserted whole, because "a bound
   // was added" would pass while the bound sat inside the name.
-  test.each<[string, string, "mysql" | "postgres" | "db2", string]>([
-    ["a backtick name carrying a hash", "SELECT `a#b` FROM t", "mysql", "SELECT `a#b` FROM t LIMIT 500"],
+  test("a backtick name carrying a hash, under the served MySQL grammar", () => {
+    expect(limitMysql("SELECT `a#b` FROM t", 500).sql).toBe("SELECT `a#b` FROM t LIMIT 500");
+  });
+
+  test.each<[string, string, "postgres" | "db2", string]>([
     [
       "a bracket name carrying a hash, from a temp table",
       "SELECT [a#b] FROM #tmp",
@@ -1485,8 +1504,10 @@ describe("a named dialect changes the reading; naming none does not", () => {
   });
 
   test("isSelectQuery takes the dialect too, so the multi-statement route agrees with the provider", () => {
-    expect(isSelectQuery(HIDDEN_DELETE)).toBe(true);
-    expect(isSelectQuery(HIDDEN_DELETE, "mysql")).toBe(false);
+    const nested =
+      "WITH recent AS (\n  /* outer /* inner */ ) SELECT 1 */\n  SELECT id FROM logs\n)\nDELETE FROM users";
+    expect(isSelectQuery(nested)).toBe(true);
+    expect(isSelectQuery(nested, "postgres")).toBe(false);
   });
 
   // A dialect with no established `#` rule keeps the default reading, and that is
@@ -1523,7 +1544,7 @@ describe("a nested block comment under the dialect that reads it", () => {
     // Today's answer without the dialect, kept: the flat reading really is what
     // MySQL does, and the statement is a syntax error there.
     expect(analyzeQuery(sql).type).toBe("SELECT");
-    expect(analyzeQuery(sql, "mysql").type).toBe("SELECT");
+    expect(analyzeMysql(sql).type).toBe("SELECT");
 
     expect(analyzeQuery(sql, "postgres").type).toBe(type);
 
@@ -1734,7 +1755,7 @@ describe("analyzeQuery: a mention in a comment or a literal is not the statement
     const commented = "SELECT * FROM t WHERE a = 1 # ROWNUM <= 10\nAND b = 2";
 
     expect(analyzeQuery(sql, "postgres").hasLimit).toBe(true);
-    expect(analyzeQuery(commented, "mysql").hasLimit).toBe(false);
+    expect(analyzeMysql(commented).hasLimit).toBe(false);
     expect(analyzeQuery(commented, "postgres").hasLimit).toBe(true);
   });
 });
@@ -1849,7 +1870,7 @@ describe("a declared trailing clause keeps its place after the bound (#1398)", (
     // The same BYPASS CACHE words under MySQL's grammar: no trailing clause is
     // declared there, so the statement is treated as ending with a column named
     // CACHE and the bound is appended, which the engine refuses either way.
-    const result = applyQueryLimit("SELECT * FROM shop.e2e_t BYPASS CACHE", 500, 0, {}, "mysql");
+    const result = limitMysql("SELECT * FROM shop.e2e_t BYPASS CACHE", 500, 0, {});
     expect(result.sql).toBe("SELECT * FROM shop.e2e_t BYPASS CACHE LIMIT 500");
   });
 });
@@ -2036,7 +2057,7 @@ describe("a dialect's declared non-numeric LIMIT and OFFSET values are bounds (S
   });
 
   test("every other dialect reads these forms exactly as before: a LIMIT is appended", () => {
-    for (const type of ["postgres", "mysql", "duckdb"] as const) {
+    for (const type of ["postgres", "duckdb"] as const) {
       for (const tail of ["LIMIT NULL", "LIMIT ''", "LIMIT 2 OFFSET NULL", "OFFSET NULL", "OFFSET $$$$"]) {
         const result = applyQueryLimit(`${read} ${tail}`, 501, 0, {}, type);
         expect(result.sql).toBe(`${read} ${tail} LIMIT 501`);
@@ -2095,7 +2116,7 @@ describe("PostgreSQL's LIMIT ALL is the statement's own unlimited bound (#1926)"
   });
 
   test("every other dialect keeps reading LIMIT ALL as before: a LIMIT is appended", () => {
-    for (const type of ["mysql", "duckdb"] as const) {
+    for (const type of ["duckdb"] as const) {
       const result = applyQueryLimit(`${read} LIMIT ALL`, 501, 0, {}, type);
       expect(result.sql).toBe(`${read} LIMIT ALL LIMIT 501`);
       expect(analyzeQuery(`${read} LIMIT ALL`, type).hasLimit).toBe(false);
@@ -2229,13 +2250,13 @@ describe("MySQL and MariaDB locking clauses follow the row bound (#1981)", () =>
     ["FOR UPDATE WAIT 10", "SELECT * FROM t LIMIT 500 FOR UPDATE WAIT 10"],
     ["FOR SHARE OF t, u NOWAIT", "SELECT * FROM t LIMIT 500 FOR SHARE OF t, u NOWAIT"],
   ])("the bound is written before the %s tail", (tail, expected) => {
-    const result = applyQueryLimit(locked(tail), 500, 0, {}, "mysql");
+    const result = limitMysql(locked(tail), 500, 0, {});
     expect(result.sql).toBe(expected);
     expect(result.wasLimited).toBe(true);
   });
 
   test("the tail keeps its place when an offset is applied", () => {
-    const result = applyQueryLimit(`${read} FOR UPDATE`, 20, 10, {}, "mysql");
+    const result = limitMysql(`${read} FOR UPDATE`, 20, 10, {});
     expect(result.sql).toBe("SELECT * FROM t LIMIT 20 OFFSET 10 FOR UPDATE");
   });
 
@@ -2246,26 +2267,26 @@ describe("MySQL and MariaDB locking clauses follow the row bound (#1981)", () =>
     ["LIMIT 2, 10", "SELECT * FROM t LIMIT 2, 10 FOR UPDATE"],
     ["LIMIT 10 OFFSET 2", "SELECT * FROM t LIMIT 10 OFFSET 2 FOR UPDATE"],
   ])("an existing bound before the %s tail is left alone", (form, sql) => {
-    expect(analyzeQuery(sql, "mysql").hasLimit).toBe(true);
-    const result = applyQueryLimit(sql, 500, 0, {}, "mysql");
+    expect(analyzeMysql(sql).hasLimit).toBe(true);
+    const result = limitMysql(sql, 500, 0, {});
     expect(result.wasLimited).toBe(false);
     expect(result.sql).toBe(sql);
   });
 
   test("forceLimit replaces the bound before the tail exactly once", () => {
-    const result = applyQueryLimit(`${read} LIMIT 10 FOR UPDATE SKIP LOCKED`, 20, 5, { forceLimit: true }, "mysql");
+    const result = limitMysql(`${read} LIMIT 10 FOR UPDATE SKIP LOCKED`, 20, 5, { forceLimit: true });
     expect(result.sql).toBe("SELECT * FROM t LIMIT 20 OFFSET 5 FOR UPDATE SKIP LOCKED");
   });
 
   test("each locking clause in a chain keeps the order it was written in", () => {
     const sql = "SELECT * FROM t1, t2 FOR SHARE OF t1 FOR UPDATE OF t2 SKIP LOCKED";
-    const result = applyQueryLimit(sql, 500, 0, {}, "mysql");
+    const result = limitMysql(sql, 500, 0, {});
     expect(result.sql).toBe("SELECT * FROM t1, t2 LIMIT 500 FOR SHARE OF t1 FOR UPDATE OF t2 SKIP LOCKED");
   });
 
   test("a chain of three locking clauses is bounded before the first one", () => {
     const sql = "SELECT * FROM t1, t2, t3 FOR SHARE OF t1 FOR UPDATE OF t2 FOR SHARE OF t3 SKIP LOCKED";
-    const result = applyQueryLimit(sql, 500, 0, {}, "mysql");
+    const result = limitMysql(sql, 500, 0, {});
     expect(result.sql).toBe(
       "SELECT * FROM t1, t2, t3 LIMIT 500 FOR SHARE OF t1 FOR UPDATE OF t2 FOR SHARE OF t3 SKIP LOCKED",
     );
@@ -2273,18 +2294,18 @@ describe("MySQL and MariaDB locking clauses follow the row bound (#1981)", () =>
 
   test("an existing bound before a chain of three is recognised as the statement's own", () => {
     const sql = "SELECT * FROM t1, t2, t3 LIMIT 10 FOR SHARE OF t1 FOR UPDATE OF t2 FOR SHARE OF t3";
-    expect(analyzeQuery(sql, "mysql").hasLimit).toBe(true);
-    expect(applyQueryLimit(sql, 500, 0, {}, "mysql").wasLimited).toBe(false);
+    expect(analyzeMysql(sql).hasLimit).toBe(true);
+    expect(limitMysql(sql, 500, 0, {}).wasLimited).toBe(false);
   });
 
   test("a comment between two locking clauses travels with the run", () => {
     const sql = "SELECT * FROM t1, t2 FOR SHARE OF t1 /* gap */ FOR UPDATE OF t2";
-    const result = applyQueryLimit(sql, 500, 0, {}, "mysql");
+    const result = limitMysql(sql, 500, 0, {});
     expect(result.sql).toBe("SELECT * FROM t1, t2 LIMIT 500 FOR SHARE OF t1 /* gap */ FOR UPDATE OF t2");
   });
 
   test("a line comment before the locking clause keeps the bound in code", () => {
-    const result = applyQueryLimit("SELECT * FROM t -- note\nFOR UPDATE", 500, 0, {}, "mysql");
+    const result = limitMysql("SELECT * FROM t -- note\nFOR UPDATE", 500, 0, {});
     expect(result.sql).toBe("SELECT * FROM t LIMIT 500 -- note\nFOR UPDATE");
     expect(result.wasLimited).toBe(true);
   });
@@ -2296,7 +2317,7 @@ describe("MySQL and MariaDB locking clauses follow the row bound (#1981)", () =>
       'FOR SHARE OF "order items" SKIP LOCKED',
       "FOR UPDATE OF `order items`, plain SKIP LOCKED",
     ]) {
-      const result = applyQueryLimit(`${read} ${tail}`, 500, 0, {}, "mysql");
+      const result = limitMysql(`${read} ${tail}`, 500, 0, {});
       expect(result.sql).toBe(`${read} LIMIT 500 ${tail}`);
     }
   });
@@ -2306,43 +2327,43 @@ describe("MySQL and MariaDB locking clauses follow the row bound (#1981)", () =>
     // t`; the closing quote cannot ride on the OF list's name, so the tail is
     // not stripped and the bound keeps its place at the end of the statement.
     const sql = 'SELECT * FROM t WHERE note = "x FOR UPDATE OF t"';
-    const result = applyQueryLimit(sql, 500, 0, {}, "mysql");
+    const result = limitMysql(sql, 500, 0, {});
     expect(result.sql).toBe(`${sql} LIMIT 500`);
     expect(result.wasLimited).toBe(true);
 
     const backticked = "SELECT * FROM t ORDER BY `x FOR UPDATE OF t`";
-    expect(applyQueryLimit(backticked, 500, 0, {}, "mysql").sql).toBe(`${backticked} LIMIT 500`);
+    expect(limitMysql(backticked, 500, 0, {}).sql).toBe(`${backticked} LIMIT 500`);
   });
 
   test("a column reached by a qualifier named like a locking word is not a tail", () => {
     // `update` and `for` are reserved words in MySQL, so a name carrying them
     // needs a qualifier or a quote; both keep the words off the statement's end.
     const sql = "SELECT * FROM t ORDER BY t.update";
-    const result = applyQueryLimit(sql, 500, 0, {}, "mysql");
+    const result = limitMysql(sql, 500, 0, {});
     expect(result.sql).toBe(`${sql} LIMIT 500`);
   });
 
   test("a locking clause inside a subquery is not the statement's tail", () => {
     const sql = "SELECT * FROM (SELECT * FROM u FOR UPDATE) t";
-    const result = applyQueryLimit(sql, 500, 0, {}, "mysql");
+    const result = limitMysql(sql, 500, 0, {});
     expect(result.sql).toBe("SELECT * FROM (SELECT * FROM u FOR UPDATE) t LIMIT 500");
   });
 
   test("the locking words inside a literal are not a tail", () => {
     const sql = "SELECT * FROM t WHERE note = 'FOR UPDATE'";
-    const result = applyQueryLimit(sql, 500, 0, {}, "mysql");
+    const result = limitMysql(sql, 500, 0, {});
     expect(result.sql).toBe("SELECT * FROM t WHERE note = 'FOR UPDATE' LIMIT 500");
   });
 
   test("an alias or column spelled like a locking word is not a tail", () => {
     const sql = "SELECT for, update FROM t";
-    const result = applyQueryLimit(sql, 500, 0, {}, "mysql");
+    const result = limitMysql(sql, 500, 0, {});
     expect(result.sql).toBe("SELECT for, update FROM t LIMIT 500");
   });
 
   test("a trailing comment is re-attached after the locking tail", () => {
     const sql = "SELECT * FROM t FOR UPDATE; -- note";
-    const result = applyQueryLimit(sql, 500, 0, {}, "mysql");
+    const result = limitMysql(sql, 500, 0, {});
     expect(result.sql).toBe("SELECT * FROM t LIMIT 500 FOR UPDATE; -- note");
   });
 
@@ -2518,7 +2539,7 @@ describe("PostgreSQL locking clauses take the row bound before them (#1964)", ()
 
     // The MySQL declaration is refused the same way: the guard lives in the
     // shared strip, not in this dialect's pattern.
-    const mysql = applyQueryLimit("SELECT * FROM t /* FOR UPDATE OF t*/ NOWAIT", 500, 0, {}, "mysql");
+    const mysql = limitMysql("SELECT * FROM t /* FOR UPDATE OF t*/ NOWAIT", 500, 0, {});
     expect(mysql.sql).toBe("SELECT * FROM t /* FOR UPDATE OF t*/ NOWAIT LIMIT 500");
   });
 
@@ -2573,11 +2594,7 @@ describe("the trailing-clause strip stays linear in the statement's length", () 
     }
   });
 
-  test.each([
-    ["postgres", "AS"],
-    ["mysql", "FOR"],
-    ["mysql", "LOCK"],
-  ] as const)(
+  test.each([["postgres", "AS"]] as const)(
     "%s: a long whitespace run before the word %s is read once",
     (type, word) => {
       const sql = `SELECT${run}1 ${word}`;
@@ -2588,21 +2605,32 @@ describe("the trailing-clause strip stays linear in the statement's length", () 
     1000,
   );
 
+  test.each(["FOR", "LOCK"] as const)(
+    "the served MySQL grammar: a long whitespace run before the word %s is read once",
+    (word) => {
+      const sql = `SELECT${run}1 ${word}`;
+      const result = limitMysql(sql, 500);
+      expect(result.sql).toBe(`${sql} LIMIT 500`);
+      expect(analyzeMysql(sql).hasLimit).toBe(false);
+    },
+    1000,
+  );
+
   test("a clause pattern still matches after a long whitespace run", () => {
-    const result = applyQueryLimit(`SELECT * FROM t${run}FOR UPDATE`, 500, 0, {}, "mysql");
+    const result = limitMysql(`SELECT * FROM t${run}FOR UPDATE`, 500, 0, {});
     expect(result.sql).toBe(`SELECT * FROM t LIMIT 500${run}FOR UPDATE`);
   });
 
   test("a chain of 64 clauses is still bounded before the first one", () => {
     const chain = " FOR SHARE OF a".repeat(64);
-    const result = applyQueryLimit(`SELECT * FROM t${chain}`, 500, 0, {}, "mysql");
+    const result = limitMysql(`SELECT * FROM t${chain}`, 500, 0, {});
     expect(result.sql).toBe(`SELECT * FROM t LIMIT 500${chain}`);
   });
 
   test("a chain of 65 clauses is refused rather than bounded inside it", () => {
     const sql = `SELECT * FROM t${" FOR SHARE OF a".repeat(65)}`;
-    expect(() => applyQueryLimit(sql, 500, 0, {}, "mysql")).toThrow(QueryError);
-    expect(() => applyQueryLimit(sql, 500, 0, {}, "mysql")).toThrow(
+    expect(() => limitMysql(sql, 500, 0, {})).toThrow(QueryError);
+    expect(() => limitMysql(sql, 500, 0, {})).toThrow(
       "The statement ends in more than 64 clauses that must follow the row limit",
     );
   });
@@ -2613,10 +2641,10 @@ describe("the trailing-clause strip stays linear in the statement's length", () 
     const readAndRefuse = (clauses: number): number => {
       const sql = `SELECT * FROM t${" FOR SHARE OF a".repeat(clauses)}`;
       const started = performance.now();
-      const info = analyzeQuery(sql, "mysql");
+      const info = analyzeMysql(sql);
       expect(info.type).toBe("SELECT");
       expect(info.hasLimit).toBe(false);
-      expect(() => applyQueryLimit(sql, 500, 0, {}, "mysql")).toThrow(QueryError);
+      expect(() => limitMysql(sql, 500, 0, {})).toThrow(QueryError);
       return performance.now() - started;
     };
 

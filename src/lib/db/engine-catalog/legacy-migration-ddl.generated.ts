@@ -7,11 +7,6 @@ import {
   DUCKDB_DROP_FOREIGN_KEY,
 } from "@/lib/db/providers/sql/duckdb/migration-ddl";
 import {
-  MYSQL_DROP_FOREIGN_KEY,
-  MYSQL_DROP_INDEX,
-  MYSQL_MODIFY_COLUMN,
-} from "@/lib/db/providers/sql/mysql-migration-ddl";
-import {
   ORACLE_ADD_COLUMN,
   ORACLE_COLUMN_DEF,
   ORACLE_DROP_FOREIGN_KEY,
@@ -33,7 +28,6 @@ export const LEGACY_MIGRATION_DDL_FUNCTIONS = Object.freeze({
   createIndex: Object.freeze({}),
   dropIndex: Object.freeze({
     db2: DB2_DROP_INDEX,
-    mysql: MYSQL_DROP_INDEX,
     oracle: ORACLE_DROP_INDEX,
   }),
   addForeignKey: Object.freeze({
@@ -42,7 +36,6 @@ export const LEGACY_MIGRATION_DDL_FUNCTIONS = Object.freeze({
   dropForeignKey: Object.freeze({
     db2: DB2_DROP_FOREIGN_KEY,
     duckdb: DUCKDB_DROP_FOREIGN_KEY,
-    mysql: MYSQL_DROP_FOREIGN_KEY,
     oracle: ORACLE_DROP_FOREIGN_KEY,
   }),
   addColumn: Object.freeze({
@@ -51,7 +44,6 @@ export const LEGACY_MIGRATION_DDL_FUNCTIONS = Object.freeze({
   dropColumn: Object.freeze({}),
   modifyColumn: Object.freeze({
     db2: DB2_MODIFY_COLUMN,
-    mysql: MYSQL_MODIFY_COLUMN,
     oracle: ORACLE_MODIFY_COLUMN,
   }),
   dropTable: Object.freeze({

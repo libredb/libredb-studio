@@ -738,11 +738,11 @@ describe("StudioWorkspace", () => {
   });
 
   // Same file, same hazard as the standalone export: the values are data the table
-  // held, and the file is run later, usually unattended. On a dialect that escapes
-  // with a backslash, a value ending in one would close its literal and have the
-  // rest of the file read as statements (#290).
+  // held, and the file is run later, usually unattended. A value carrying the
+  // literal's quote would close its literal and have the rest of the file read as
+  // statements (#290). Oracle reads a backslash as text, so only the quote is doubled.
   test("exportResults sql-insert quotes a value for the connected dialect", async () => {
-    connAdapterOverride = { activeConnection: { ...dbConn, type: "mysql" as const } };
+    connAdapterOverride = { activeConnection: { ...dbConn, type: "oracle" as const } };
     tabMgrOverride = {
       currentTab: {
         ...baseTab,
@@ -762,7 +762,7 @@ describe("StudioWorkspace", () => {
     // The column names are quoted the way the connected dialect spells an
     // identifier, so an aliased column cannot end the list it sits in either.
     expect(await blob.text()).toBe(
-      "INSERT INTO users (`id`, `path`) VALUES (1, 'C:\\\\Users\\\\''); DROP TABLE users; --');",
+      `INSERT INTO users ("id", "path") VALUES (1, 'C:\\Users\\''); DROP TABLE users; --');`,
     );
   });
 
@@ -1233,10 +1233,10 @@ describe("StudioWorkspace", () => {
   });
 
   test("hands the active connection's type to the import dialog", () => {
-    connAdapterOverride = { activeConnection: { ...dbConn, type: "mysql" as const } };
+    connAdapterOverride = { activeConnection: { ...dbConn, type: "oracle" as const } };
     renderWorkspace();
     act(() => (capturedQueryToolbarProps.onImport as () => void)());
-    expect(capturedDataImportModalProps.databaseType).toBe("mysql");
+    expect(capturedDataImportModalProps.databaseType).toBe("oracle");
   });
 
   test("toolbar onImport opens the import modal which delegates and closes", async () => {

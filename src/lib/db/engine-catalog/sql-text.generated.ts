@@ -131,66 +131,6 @@ export const BUNDLED_SQL_TEXT: Readonly<Record<BundledEngineId, SqlTextEntry>> =
     }),
     completion: Object.freeze({ formatSegment: null, readQuotedQualifier: null }),
   }),
-  mysql: Object.freeze({
-    readsSqlText: true,
-    grammar: Object.freeze({
-      hash: "comment",
-      bracket: "quoted-identifier",
-      blockComment: "flat",
-      alternateQuoting: false,
-      doubleSlashComment: false,
-      backslashAlwaysEscapes: false,
-      tripleQuotedStrings: false,
-      backtickBackslashEscapes: false,
-      dollarTags: true,
-      doubleQuoteBackslashEscapes: null,
-      singleQuoteBackslashEscapes: null,
-      rawStrings: false,
-      hintsAreCode: false,
-      lineCommentBackslashContinues: false,
-      lineCommentEndsAtCarriageReturn: false,
-      script: Object.freeze({
-        blocks: "none",
-        separatorLine: null,
-        unit: "statement",
-        terminatedStatements: Object.freeze([] as const),
-      }),
-      trailingLimitClauses: Object.freeze([
-        Object.freeze({
-          source:
-            '\\s+FOR\\s+(?:UPDATE|SHARE)(?:\\s+OF\\s+(?:`(?:[^`]|``)*`|"(?:[^"]|"")*"|[^\\s()\',;"`]+)(?:\\s*,\\s*(?:`(?:[^`]|``)*`|"(?:[^"]|"")*"|[^\\s()\',;"`]+))*)?(?:\\s+(?:NOWAIT|SKIP\\s+LOCKED|WAIT\\s+\\d+))?\\s*$',
-          flags: "i",
-        }),
-        Object.freeze({
-          source: "\\s+LOCK\\s+IN\\s+SHARE\\s+MODE(?:\\s+(?:NOWAIT|SKIP\\s+LOCKED|WAIT\\s+\\d+))?\\s*$",
-          flags: "i",
-        }),
-      ] as const),
-      nonNumericRowBounds: Object.freeze([] as const),
-      confirmForms: Object.freeze([
-        Object.freeze(["REPLACE"] as const),
-        Object.freeze(["INSERT", "OVERWRITE"] as const),
-        Object.freeze(["CREATE", "OR", "REPLACE", "TABLE"] as const),
-        Object.freeze(["CREATE", "OR", "REPLACE", "TEMPORARY", "TABLE"] as const),
-      ] as const),
-      confirmCodeForms: Object.freeze([
-        Object.freeze(["ON", "DUPLICATE", "KEY", "UPDATE"] as const),
-        Object.freeze(["REPLACE", "INTO", "TABLE"] as const),
-      ] as const),
-      confirmFormsWhen: Object.freeze([] as const),
-      confirmExemptForms: Object.freeze([] as const),
-      formatterLanguage: "postgresql",
-      completionWords: Object.freeze({ keywords: Object.freeze([] as const), functions: Object.freeze([] as const) }),
-      confirmConfigKeys: null,
-      explainExecutesWithAnalyze: false,
-    }),
-    updateTarget: Object.freeze({
-      dashCommentNeedsSeparator: true,
-      extraQueryOpeners: Object.freeze([] as const),
-      extraSetOperators: Object.freeze([] as const),
-    }),
-    completion: Object.freeze({ formatSegment: null, readQuotedQualifier: null }),
-  }),
   oracle: Object.freeze({
     readsSqlText: true,
     grammar: Object.freeze({

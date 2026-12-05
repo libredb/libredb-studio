@@ -489,12 +489,16 @@ describe("POST /api/db/transaction", () => {
       method: "POST",
       // A batch is one request, so the two sets come back from one call. Under a dialect that runs one statement per
       // call the route sends them one by one instead (#1390). No engine Studio bundles states a batch script since SQL
-      // Server moved into its provider package, so MySQL's record is read with its statement grammar planted to run
+      // Server moved into its provider package, so Oracle's record is read with its statement grammar planted to run
       // in batches.
-      body: { connection: { ...validConnection, type: "mysql" }, action: "query", sql: "SELECT 1 AS a; SELECT 2 AS b" },
+      body: {
+        connection: { ...validConnection, type: "oracle" },
+        action: "query",
+        sql: "SELECT 1 AS a; SELECT 2 AS b",
+      },
     });
 
-    const data = await withCatalog(craftedCatalog({}, { mysql: batchScriptGrammar() }), async () =>
+    const data = await withCatalog(craftedCatalog({}, { oracle: batchScriptGrammar() }), async () =>
       parseResponseJSON<Record<string, unknown>>(await POST(req as never)),
     );
     expect(mockTxProvider.queryInTransaction).toHaveBeenCalledTimes(1);
@@ -593,10 +597,10 @@ describe("POST /api/db/transaction", () => {
     };
     const run = async (sql: string) => {
       // The stand-in carries its connection's engine; the suite's beforeEach hands every later test the shared one.
-      mockGetOrCreateProvider.mockImplementation(async () => ({ ...mockTxProvider, type: "mysql" }) as never);
+      mockGetOrCreateProvider.mockImplementation(async () => ({ ...mockTxProvider, type: "oracle" }) as never);
       const req = createMockRequest("/api/db/transaction", {
         method: "POST",
-        body: { connection: { ...validConnection, type: "mysql" }, action: "query", sql },
+        body: { connection: { ...validConnection, type: "oracle" }, action: "query", sql },
       });
       const res = await POST(req as never);
       return { res, data: await parseResponseJSON<ScriptAnswer>(res) };
@@ -767,7 +771,7 @@ describe("POST /api/db/transaction", () => {
         for (const sql of ["UPDATE t SET a = 1; UPDATE t SET a = 2", "UPDATE t SET a = 1"]) {
           const req = createMockRequest("/api/db/transaction", {
             method: "POST",
-            body: { connection: { ...validConnection, type: "mysql", queryTimeout }, action: "query", sql },
+            body: { connection: { ...validConnection, type: "oracle", queryTimeout }, action: "query", sql },
           });
           // oxlint-disable-next-line no-await-in-loop -- one request at a time, each read before the next.
           const res = await POST(req as never);
