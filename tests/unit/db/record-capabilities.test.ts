@@ -38,6 +38,7 @@ import {
 import { HELD_EDITOR_LANGUAGES } from "@/lib/db/held-editor-languages";
 import type { DeclaredSession } from "@/lib/provider-host/core/contract-session";
 import { shouldRefreshSchema } from "@/lib/query-generators";
+import { sandboxRefusal } from "@/lib/editor/sandbox-refusal";
 import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import { declaredObjectModel } from "@/lib/provider-host/legacy-object-model";
 import type { DatabaseType } from "@/lib/types";
@@ -184,8 +185,12 @@ const CLASSIFICATION = {
     "absence claims no blocking before any open; an opened session's own claim is answered by sessionRunControls",
     true,
   ),
-  implicitCommitStatements: absent("absence names none beyond the universal three"),
-  implicitCommitExceptions: absent("absence names none"),
+  implicitCommitStatements: declared(
+    "the declared statements that end an open transaction implicitly; absence names none beyond the universal three",
+  ),
+  implicitCommitExceptions: declared(
+    "the declared sequences those statements match and that do not end it; absence names none",
+  ),
   declaresForeignKeys: declared("the declared model's claim; absence keeps the hedge, the weaker claim"),
   maintenanceOperationSpecs: maintenance("one specification per declared spec, absent where the session states none"),
   catalogSessions: absent("absence declares no catalog sessions; answered per connection", true),
@@ -782,6 +787,38 @@ describe("record capabilities", () => {
     expect(none.capabilities.schemaRefreshPattern).toBe("(?!)");
     // Every legacy record states none: provider-meta answers a legacy engine its provider's own pattern.
     expect([...LEGACY_ENGINES.values()].filter((engine) => engine.schemaRefreshPattern !== null)).toEqual([]);
+  });
+
+  test("a record whose editor states implicit commit statements answers them and their exceptions as capabilities", () => {
+    const statements = ["CREATE", "ALTER", "PREPARE TRANSACTION"];
+    const exceptions = ["CREATE TEMPORARY"];
+    const declaring = plantedSqlEngine({
+      edit: (engine) => {
+        engine.editor.implicitCommit = { statements, exceptions };
+      },
+    });
+    expect(declaring.record.implicitCommit).toEqual({ statements, exceptions });
+    const { capabilities } = declaring;
+    expect(capabilities.implicitCommitStatements).toEqual(statements);
+    expect(capabilities.implicitCommitExceptions).toEqual(exceptions);
+    // SANDBOX reads the two lists as they are answered: a declared statement is refused, a declared exception runs.
+    const grammar = declaring.record.statementGrammar;
+    if (grammar === null) throw new Error("the planted record states no grammar");
+    const refusalOf = (sql: string) =>
+      sandboxRefusal(sql, grammar, capabilities.implicitCommitStatements, capabilities.implicitCommitExceptions);
+    expect(refusalOf("CREATE TABLE t (a int)")).toContain("SANDBOX cannot run CREATE");
+    expect(refusalOf("CREATE TEMPORARY TABLE t (a int)")).toBeUndefined();
+    expect(refusalOf("PREPARE TRANSACTION 'x'")).toContain("SANDBOX cannot run PREPARE TRANSACTION");
+    // The answer holds no undefined member: it equals its own JSON round trip.
+    expect(JSON.parse(JSON.stringify(capabilities))).toStrictEqual({ ...capabilities });
+    // A record that states none answers neither member, and every legacy record states none: provider-meta answers a
+    // legacy engine its provider's own lists.
+    const none = plantedSqlEngine();
+    expect(none.record.implicitCommit).toBeNull();
+    for (const member of ["implicitCommitStatements", "implicitCommitExceptions"] as const) {
+      expect([member, Object.hasOwn(none.capabilities, member)]).toEqual([member, false]);
+    }
+    expect([...LEGACY_ENGINES.values()].filter((engine) => engine.implicitCommit !== null)).toEqual([]);
   });
 
   test("a record's stated SQL statement facts are composed as the quoting, the terminator, the preview window and the row bound", () => {

@@ -9,6 +9,7 @@ import { expectNoBundledRows } from "../helpers/bundled-rows";
 import { plantedEditorEngine } from "../helpers/planted-editor-engine";
 import { plantedClientCatalog } from "../helpers/planted-client-catalog";
 import { plantedEngineId } from "../helpers/generator-engine";
+import { plantedSqlEngine, withBacktickSqlWriting } from "../helpers/planted-sql-engine";
 import React from "react";
 // What `lazyRetry` throws when a split view's chunk never arrives, so the fixtures below fail the way production does.
 import { ChunkLoadError } from "@/lib/lazy";
@@ -957,7 +958,7 @@ describe("Studio", () => {
   });
 
   test("confirming the delete dialog removes connection and updates list", () => {
-    const remaining = [{ id: "c2", type: "mysql", name: "MySQL" }];
+    const remaining = [{ id: "c2", type: "oracle", name: "Oracle" }];
     mockStorageGetConnections.mockReturnValue(remaining);
     connMgrOverride = { activeConnection: pgConn, connections: [pgConn, remaining[0]] };
     render(<Studio />);
@@ -995,7 +996,7 @@ describe("Studio", () => {
   // through the fallback, which does not count as using it; the person's setter would read a connection whose requests
   // resume billed compute with no click.
   test("deleting the open connection makes the first one left active as a fallback, never as a pick", () => {
-    const remaining = [{ id: "c2", type: "mysql", name: "Cloud" }];
+    const remaining = [{ id: "c2", type: "oracle", name: "Cloud" }];
     mockStorageGetConnections.mockReturnValue(remaining);
     connMgrOverride = { activeConnection: pgConn, connections: [pgConn, remaining[0]] };
     render(<Studio />);
@@ -1010,7 +1011,7 @@ describe("Studio", () => {
   // FND-1: a connection whose type names no provider is never made active by the page, so the fallback skips it.
   test("deleting the active connection falls back past a connection whose type names no provider", () => {
     const unknown = { id: "u1", type: "acmefoo", name: "Acme" };
-    const next = { id: "c2", type: "mysql", name: "MySQL" };
+    const next = { id: "c2", type: "oracle", name: "Oracle" };
     mockStorageGetConnections.mockReturnValue([unknown, next]);
     connMgrOverride = { activeConnection: pgConn, connections: [pgConn, unknown, next] };
     render(<Studio />);
@@ -1027,7 +1028,7 @@ describe("Studio", () => {
   test("deleting the active connection falls back to a connection of a served package engine listed first", () => {
     const gone = { id: "g1", type: "acmegone", name: "Acme Gone" };
     const served = { id: "s1", type: "acmebrowse", name: "Acme Browse" };
-    const next = { id: "c2", type: "mysql", name: "MySQL" };
+    const next = { id: "c2", type: "oracle", name: "Oracle" };
     mockStorageGetConnections.mockReturnValue([gone, served, next]);
     connMgrOverride = { activeConnection: pgConn, connections: [pgConn, gone, served, next] };
     render(<Studio />, { catalog: plantedClientCatalog(["acmebrowse"], ["acmegone"]).client });
@@ -2063,7 +2064,9 @@ describe("Studio", () => {
   // backslash would close its literal on a dialect that escapes with one and have
   // the rest of the file read as statements (#290).
   test("exportResults sql-insert quotes a cell for the connected dialect", async () => {
-    connMgrOverride = { activeConnection: { ...pgConn, type: "mysql" as const } };
+    // A planted package engine that quotes names in backticks and escapes a literal's backslash.
+    const planted = plantedSqlEngine({ edit: withBacktickSqlWriting });
+    connMgrOverride = { activeConnection: { ...pgConn, type: planted.engine.id } };
     tabMgrOverride = {
       currentTab: {
         id: "tab-1",
@@ -2079,7 +2082,7 @@ describe("Studio", () => {
         type: "sql",
       },
     };
-    render(<Studio />);
+    render(<Studio />, { catalog: planted.catalog });
     const exportFn = capturedBottomPanelProps.onExportResults as (format: string) => void;
     act(() => exportFn("sql-insert"));
 
@@ -2563,13 +2566,14 @@ describe("Studio", () => {
   });
 
   test("the Create Table form is handed the active connection's name quoting, by its type", () => {
-    // The declaration names PostgreSQL's port, so only the connection's type can quote with backticks.
-    connMgrOverride = { activeConnection: { ...pgConn, type: "mysql" as const } };
+    // The declaration names PostgreSQL's port, so only the connection's type can quote the lower-case schema Oracle
+    // would fold to upper case, which PostgreSQL leaves bare.
+    connMgrOverride = { activeConnection: { ...pgConn, type: "oracle" as const } };
     capabilitiesOverride = { defaultPort: 5432 };
     render(<Studio />);
     const names = capturedCreateTableProps.names as CreateTableNames;
-    expect(names.typed("a b")).toBe("`a b`");
-    expect(names.container(["app db"])).toBe("`app db`");
+    expect(names.typed("a b")).toBe('"a b"');
+    expect(names.container(["app"])).toBe('"app"');
   });
 
   test("with no active connection the form is handed no names", () => {
@@ -3426,11 +3430,11 @@ describe("Studio", () => {
   });
 
   test("QueryEditor, the Test Data dialog and the import dialog are handed the active connection's type, which picks an SQL engine's quoting", () => {
-    connMgrOverride = { activeConnection: { ...pgConn, type: "mysql" } };
+    connMgrOverride = { activeConnection: { ...pgConn, type: "oracle" } };
     render(<Studio />);
-    expect(capturedQueryEditorProps.databaseType).toBe("mysql");
-    expect(capturedTestDataProps.databaseType).toBe("mysql");
-    expect(capturedDataImportProps.databaseType).toBe("mysql");
+    expect(capturedQueryEditorProps.databaseType).toBe("oracle");
+    expect(capturedTestDataProps.databaseType).toBe("oracle");
+    expect(capturedDataImportProps.databaseType).toBe("oracle");
   });
 
   test("QueryEditor onExplain executes explain query", () => {

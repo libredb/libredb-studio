@@ -242,7 +242,6 @@ const nextConfig: NextConfig = {
   // the Dockerfiles and payload scripts prune them to the platform.
   serverExternalPackages: [
     "pg",
-    "mysql2",
     "better-sqlite3",
     "ssh2",
     "oracledb",

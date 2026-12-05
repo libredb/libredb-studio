@@ -238,18 +238,18 @@ describe("the drafted statement is read out of the closing prose", () => {
     The fence tag is the model saying which engine it wrote for. A block tagged for a
     DIFFERENT engine than the connection is not this run's deliverable: the recorder
     stamps the event with the connection's own dialect, so taking it would file the
-    model's MySQL as PostgreSQL and report the run as answered (#396 review).
+    model's Oracle SQL as PostgreSQL and report the run as answered (#396 review).
   */
   test("a block tagged for another engine is not this run's deliverable", () => {
-    const text = ["```mysql", "SELECT 1;", "```"].join("\n");
+    const text = ["```oracle", "SELECT 1;", "```"].join("\n");
 
     expect(readPlanStatement(text, BUNDLED_FENCE_TAGS, bundledDraftConnection("postgres"))).toEqual({
       kind: "absent",
     });
-    expect(readPlanStatement(text, BUNDLED_FENCE_TAGS, bundledDraftConnection("mysql"))).toEqual({
+    expect(readPlanStatement(text, BUNDLED_FENCE_TAGS, bundledDraftConnection("oracle"))).toEqual({
       kind: "statement",
       sql: "SELECT 1;",
-      tag: "mysql",
+      tag: "oracle",
     });
   });
 
@@ -276,7 +276,7 @@ describe("the drafted statement is read out of the closing prose", () => {
 
   test("a conflicting block does not hide the run's real one", () => {
     const draft = readPlanStatement(
-      ["```mysql", "SELECT 1;", "```", "", "```postgres", "SELECT 2;", "```"].join("\n"),
+      ["```oracle", "SELECT 1;", "```", "", "```postgres", "SELECT 2;", "```"].join("\n"),
       BUNDLED_FENCE_TAGS,
       bundledDraftConnection("postgres"),
     );
@@ -377,7 +377,7 @@ describe("the drafted statement is read out of the closing prose", () => {
       ["NO STATEMENT: no table records payments.", "", "```sql", "SELECT 1;", "```"].join("\n"),
       ["```sql", "SELECT 'NO STATEMENT: none' AS note", "```"].join("\n"),
       ["```text", "NO STATEMENT: an illustration", "```", "NO STATEMENT: the real one."].join("\n"),
-      ["```mysql", "SELECT 1;", "```", "", "NO STATEMENT: written after a block."].join("\n"),
+      ["```oracle", "SELECT 1;", "```", "", "NO STATEMENT: written after a block."].join("\n"),
       ["```sql", "NO STATEMENT: inside a fence never closed"].join("\n"),
       "SELECT 1;\nThis query returns one row.",
       "I would start by inspecting the indexes on the orders table.",

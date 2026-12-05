@@ -2096,9 +2096,9 @@ export class OracleProvider extends SQLBaseProvider {
    * of them while the statement had in fact been applied, which is the answer
    * that makes a user retry and double-apply it.
    *
-   * Same shape as `buildQueryResult` in mysql.ts (#469): the non-rows branch answers
-   * with an empty grid and the engine's own count, and states no column types because
-   * there is no metadata to state them from.
+   * Same shape as `buildQueryResult` in MySQL's provider package (packages/provider-mysql/src/session.ts,
+   * #469): the non-rows branch answers with an empty grid and the engine's own count, and states no column types
+   * because there is no metadata to state them from.
    */
   private buildQueryResult(result: oracledb.Result, executionTime: number): QueryResult {
     if (!result.rows) {

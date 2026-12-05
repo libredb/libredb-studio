@@ -4,8 +4,9 @@
  * a provider that then dialled the address its connection string names would carry the session, credentials included,
  * across the network the tunnel was meant to protect.
  *
- * PostgreSQL, MySQL and Oracle read their whole address from the string, in three formats, so each refuses
- * such a connection by name before any socket opens. Without a tunnel, a connection string is dialled as it was.
+ * PostgreSQL and Oracle read their whole address from the string, in two formats, so each refuses such a connection
+ * by name before any socket opens. Without a tunnel, a connection string is dialled as it was. MySQL's provider package
+ * holds its own case (packages/provider-mysql).
  *
  * Every case opens a connection through the real `getOrCreateProvider`, the way Test Connection and the editor reach
  * it. The SSH tunnel pool is stood in for the whole file (tests/helpers/tunnel-tls.ts): its local end is one plain TCP
@@ -80,7 +81,6 @@ const NAMED_TWICE =
 /** Each engine whose provider reads its whole address from the connection string, with a string naming `port`. */
 const REFUSING: readonly (readonly [DatabaseType, (port: number) => string])[] = [
   ["postgres", (port) => `postgres://reader@127.0.0.1:${port}/app`],
-  ["mysql", (port) => `mysql://reader@127.0.0.1:${port}/app`],
   ["oracle", (port) => `127.0.0.1:${port}/app`],
 ];
 

@@ -24,7 +24,7 @@ const postgres: DatabaseConnection = {
   port: 5432,
   createdAt: new Date("2026-11-21T10:00:00.000Z"),
 };
-const mysql: DatabaseConnection = { ...postgres, id: "my", name: "Billing", type: "mysql" };
+const oracle: DatabaseConnection = { ...postgres, id: "my", name: "Billing", type: "oracle" };
 const unknown = { ...postgres, id: "u", name: "Acme", type: "acmefoo" } as unknown as DatabaseConnection;
 const absent = { ...postgres, id: "n", name: "Untyped", type: undefined } as unknown as DatabaseConnection;
 const malformed = {
@@ -42,7 +42,7 @@ const GONE_SENTENCE = unavailableTypeSentence("acmegone", [PLANTED_REFUSAL_CODE]
 
 describe("defaultConnection (FND-1)", () => {
   test("answers the saved connection while it is listed and a provider can open it", () => {
-    expect(defaultConnection(BUNDLED, [postgres, mysql], "my")).toBe(mysql);
+    expect(defaultConnection(BUNDLED, [postgres, oracle], "my")).toBe(oracle);
   });
 
   test.each([
@@ -50,12 +50,12 @@ describe("defaultConnection (FND-1)", () => {
     ["names no type", absent],
     ["has a type that is not text", malformed],
   ])("answers the first available connection when the saved one %s", (_label, saved) => {
-    expect(defaultConnection(BUNDLED, [saved, mysql, postgres], saved.id)).toBe(mysql);
+    expect(defaultConnection(BUNDLED, [saved, oracle, postgres], saved.id)).toBe(oracle);
   });
 
   test("answers the first available connection when the saved one is not listed, or there is no saved id", () => {
-    expect(defaultConnection(BUNDLED, [unknown, postgres, mysql], "gone")).toBe(postgres);
-    expect(defaultConnection(BUNDLED, [unknown, postgres, mysql], null)).toBe(postgres);
+    expect(defaultConnection(BUNDLED, [unknown, postgres, oracle], "gone")).toBe(postgres);
+    expect(defaultConnection(BUNDLED, [unknown, postgres, oracle], null)).toBe(postgres);
   });
 
   test("answers null for an empty list and for a list with no available connection", () => {
@@ -75,13 +75,13 @@ describe("defaultConnection (FND-1)", () => {
 describe("shownConnection (FND-1)", () => {
   test("answers the shown connection while it is listed, whatever its type", () => {
     const shownNowUnknown = { ...postgres, type: "acmefoo" } as unknown as DatabaseConnection;
-    expect(shownConnection(BUNDLED, [mysql, shownNowUnknown], "pg", "my")).toBe(shownNowUnknown);
-    expect(shownConnection(BUNDLED, [mysql, postgres], "pg", "my")).toBe(postgres);
+    expect(shownConnection(BUNDLED, [oracle, shownNowUnknown], "pg", "my")).toBe(shownNowUnknown);
+    expect(shownConnection(BUNDLED, [oracle, postgres], "pg", "my")).toBe(postgres);
   });
 
   test("answers defaultConnection when nothing is shown yet or the shown connection left the list", () => {
-    expect(shownConnection(BUNDLED, [unknown, postgres, mysql], null, "my")).toBe(mysql);
-    expect(shownConnection(BUNDLED, [unknown, postgres, mysql], "gone", "my")).toBe(mysql);
+    expect(shownConnection(BUNDLED, [unknown, postgres, oracle], null, "my")).toBe(oracle);
+    expect(shownConnection(BUNDLED, [unknown, postgres, oracle], "gone", "my")).toBe(oracle);
     expect(shownConnection(BUNDLED, [unknown, postgres], "gone", null)).toBe(postgres);
     expect(shownConnection(BUNDLED, [unknown], "gone", null)).toBeNull();
   });

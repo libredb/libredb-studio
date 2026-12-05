@@ -41,7 +41,6 @@ describe("fenceTagEngine", () => {
   test("an alias names the engine it is an alias for", () => {
     expect(fenceTagEngine("postgresql", BUNDLED_FENCE_TAGS)).toBe("postgres");
     expect(fenceTagEngine("pgsql", BUNDLED_FENCE_TAGS)).toBe("postgres");
-    expect(fenceTagEngine("mariadb", BUNDLED_FENCE_TAGS)).toBe("mysql");
     expect(fenceTagEngine("plsql", BUNDLED_FENCE_TAGS)).toBe("oracle");
   });
 
@@ -72,8 +71,8 @@ describe("fenceTagEngine", () => {
     expect(isQueryFenceTag("sql", BUNDLED_FENCE_TAGS)).toBe(true);
     expect(fenceTagEngine("sql", BUNDLED_FENCE_TAGS)).toBeNull();
     // And the inverse ordering: a tag that names an engine always holds a query.
-    expect(isQueryFenceTag("mysql", BUNDLED_FENCE_TAGS)).toBe(true);
-    expect(fenceTagEngine("mysql", BUNDLED_FENCE_TAGS)).toBe("mysql");
+    expect(isQueryFenceTag("oracle", BUNDLED_FENCE_TAGS)).toBe(true);
+    expect(fenceTagEngine("oracle", BUNDLED_FENCE_TAGS)).toBe("oracle");
   });
 
   test("cql names a language, so it holds a query without naming an engine", () => {

@@ -258,14 +258,13 @@ describe("a planning run is judged by what planning mode can produce", () => {
     What replaced "a plan run on a connection nothing has read". A cold PostgreSQL
     connection is no longer the ungrounded case — the run reads its own catalog — so
     the case that still ships is the engine this server cannot ground at all: the
-    dialects that supply no `catalogCapture`. The MySQL preset carries no
+    dialects that supply no `catalogCapture`. The Oracle preset carries no
     `queryReadOnly`, so a run that tried to read one here would die on the fixture
     rather than pass quietly. The preset stands for an engine outside
-    the engines whose grants hold agent execution: the real MySQL provider has implemented `queryReadOnly`
-    since #1629.
+    the engines whose grants hold agent execution: the real Oracle provider implements `queryReadOnly`.
   */
   test("a plan run on an engine this server cannot ground says so instead of inventing tables", async () => {
-    const run = await open("mysql", { mode: "planning" });
+    const run = await open("oracle", { mode: "planning" });
 
     // And its refusal is an ANSWER: an ungrounded run has no other correct output,
     // so a verdict that failed it would push the model toward inventing table names
@@ -283,8 +282,8 @@ describe("a planning run is judged by what planning mode can produce", () => {
     // connection" — which was the true reason while `CATALOG_PLANS` refused a dialect
     // before touching anything. It is not the reason now: a dialect with no catalog
     // plan asks its provider for the same inventory, and this preset's provider is one
-    // whose `getSchema()` rejects. Naming the engine there would say MySQL cannot be
-    // ground on a build where a real MySQL provider can.
+    // whose `getSchema()` rejects. Naming the engine there would say Oracle cannot be
+    // ground on a build where a real Oracle provider can.
     expect(drive.transcripts[0] ?? "").toContain("this database refused to describe its own schema");
     expect(drive.verdict).toEqual({ outcome: "answered", verifier: "agent-planning.1", unmet: [] });
   });

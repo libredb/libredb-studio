@@ -31,18 +31,18 @@ describe("assertMaintenanceOffered: the engine facets row before any provider", 
   });
 
   test("an operation the engine does not offer is refused by name, with the operations it offers", () => {
-    const error = thrownBy(() => assertMaintenanceOffered(servedEngineRecord("mysql"), "vacuum"));
+    const error = thrownBy(() => assertMaintenanceOffered(servedEngineRecord("oracle"), "vacuum"));
     expect(error).toBeInstanceOf(FacetNotOfferedError);
     const refusal = error as FacetNotOfferedError;
     expect(refusal.code).toBe(ApiErrorCode.FACET_NOT_OFFERED);
-    expect(refusal.provider).toBe("mysql");
+    expect(refusal.provider).toBe("oracle");
     expect(refusal.facet).toBe("maintenance");
     expect(refusal.operation).toBe("vacuum");
     expect(refusal.message).toBe(
-      maintenanceNotOfferedSentence(CONNECTION_FORM.mysql.label, '"vacuum"', ["analyze", "optimize", "check", "kill"]),
+      maintenanceNotOfferedSentence(CONNECTION_FORM.oracle.label, '"vacuum"', ["analyze", "optimize", "kill"]),
     );
     expect(refusal.message).toBe(
-      '"vacuum" is not a maintenance operation LibreDB Studio offers on MySQL, which offers analyze, optimize, check, kill; no connection was opened and nothing was run.',
+      '"vacuum" is not a maintenance operation LibreDB Studio offers on Oracle, which offers analyze, optimize, kill; no connection was opened and nothing was run.',
     );
   });
 

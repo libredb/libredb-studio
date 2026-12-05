@@ -122,41 +122,42 @@ describe("StudioModals: the connection's type reaches the Test Data and import d
     columns: [{ name: "order date", type: "VARCHAR(50)", nullable: false, isPrimary: false }],
     indexes: [],
   } as unknown as DetailedObject;
-  // MySQL's own declaration names no identifierQuoting: its backticks are its SQL engine row, read by the type alone.
-  const mysqlShaped = {
+  // Oracle's own declaration names no identifierQuoting: its quoting is its SQL engine row, read by the type alone, and
+  // it quotes the lower-case schema it would fold to upper case, which PostgreSQL leaves bare.
+  const oracleShaped = {
     queryLanguage: "sql",
-    defaultPort: 3306,
+    defaultPort: 1521,
     objectKinds: [{ id: "table", role: "relation", label: "Table", labelPlural: "Tables", acceptsRowWrites: true }],
   } as unknown as ProviderCapabilities;
-  const mysql = {
-    activeConnection: { ...mockPostgresConnection, type: "mysql" as const },
-    databaseType: "mysql" as const,
+  const oracle = {
+    activeConnection: { ...mockPostgresConnection, type: "oracle" as const },
+    databaseType: "oracle" as const,
     schema: [orderItems],
-    capabilities: mysqlShaped,
+    capabilities: oracleShaped,
   };
 
   afterEach(() => {
     cleanup();
   });
 
-  test("the Test Data statement for a MySQL connection is quoted with backticks", () => {
+  test("the Test Data statement for an Oracle connection is quoted by Oracle's row", () => {
     const { baseElement } = renderModals(
       { config: DEFAULT_MASKING_CONFIG, enabled: false, role: "admin" },
       {
-        ...mysql,
+        ...oracle,
         showCodeGenerator: false,
         profilerPath: null,
         showTestDataGenerator: true,
         testDataPath: ["shop", "Order Items"],
       },
     );
-    expect(baseElement.textContent ?? "").toContain("INSERT INTO shop.`Order Items` (`order date`)");
+    expect(baseElement.textContent ?? "").toContain('INSERT INTO "shop"."Order Items" ("order date")');
   });
 
-  test("the import statement for a MySQL connection is quoted with backticks", () => {
+  test("the import statement for an Oracle connection is quoted by Oracle's row", () => {
     const { baseElement } = renderModals(
       { config: DEFAULT_MASKING_CONFIG, enabled: false, role: "admin" },
-      { ...mysql, showCodeGenerator: false, profilerPath: null, showImport: true, importModalOpen: true },
+      { ...oracle, showCodeGenerator: false, profilerPath: null, showImport: true, importModalOpen: true },
     );
     const content = "order date\n2026-01-01";
     const origFileReader = globalThis.FileReader;
@@ -181,7 +182,7 @@ describe("StudioModals: the connection's type reaches the Test Data and import d
     act(() => fireEvent.change(select, { target: { value: pathKey(["shop", "Order Items"]) } }));
     act(() => fireEvent.click(within(baseElement).getByText("Review SQL")));
     // Only the address is quoted here: an existing table's columns stay as the mapping spells them.
-    expect(baseElement.querySelector("pre")?.textContent ?? "").toContain("INSERT INTO shop.`Order Items` (");
+    expect(baseElement.querySelector("pre")?.textContent ?? "").toContain('INSERT INTO "shop"."Order Items" (');
   });
 });
 

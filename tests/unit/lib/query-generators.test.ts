@@ -25,6 +25,7 @@ import {
 } from "@/lib/db/query-generators";
 import { bundledGeneratorCatalog, generatorEngine, plantedSqlEngines } from "../../helpers/generator-engine";
 import { plantedEditorEngine } from "../../helpers/planted-editor-engine";
+import { plantedSqlEngine, withBacktickSqlWriting } from "../../helpers/planted-sql-engine";
 
 // ============================================================================
 // Helpers
@@ -520,9 +521,10 @@ describe('identifierQuoting "backtick-always"', () => {
 
 // `containerNameSpelling: "engine"` (Apache Spark's package states it): the schema-level segment is the engine's own
 // spelling of a possibly multi-part name, already quoted where it needs quoting, so it is quoted part by part; the last
-// segment is always the object's own name. The engine is a legacy one that quotes names in backticks, and the
-// capabilities are crafted.
+// segment is always the object's own name. The engine is a planted one that quotes names in backticks, since no legacy
+// engine does after MySQL's move into its provider package, and the capabilities are crafted.
 describe('containerNameSpelling "engine"', () => {
+  const BACKTICK = plantedSqlEngine({ edit: withBacktickSqlWriting }).engine;
   const LEVELS = [
     { id: "catalog", label: "Catalog", labelPlural: "Catalogs" },
     { id: "schema", label: "Namespace", labelPlural: "Namespaces" },
@@ -535,27 +537,27 @@ describe('containerNameSpelling "engine"', () => {
   });
 
   test("a multi-part spelling is quoted part by part, and a one-part spelling as itself", () => {
-    expect(quoteObjectPath(["lake", "a.b", "t"], generatorEngine("mysql"), spelled)).toBe("`lake`.`a`.`b`.`t`");
-    expect(quoteObjectPath(["lake", "c1", "t"], generatorEngine("mysql"), spelled)).toBe("`lake`.`c1`.`t`");
+    expect(quoteObjectPath(["lake", "a.b", "t"], BACKTICK, spelled)).toBe("`lake`.`a`.`b`.`t`");
+    expect(quoteObjectPath(["lake", "c1", "t"], BACKTICK, spelled)).toBe("`lake`.`c1`.`t`");
   });
 
   test("a quoted part keeps its dots, and a doubled backtick stays one character of the name", () => {
-    expect(quoteObjectPath(["lake", "`x.y`", "t"], generatorEngine("mysql"), spelled)).toBe("`lake`.`x.y`.`t`");
-    expect(quoteObjectPath(["lake", "a.`b``c`", "t"], generatorEngine("mysql"), spelled)).toBe("`lake`.`a`.`b``c`.`t`");
+    expect(quoteObjectPath(["lake", "`x.y`", "t"], BACKTICK, spelled)).toBe("`lake`.`x.y`.`t`");
+    expect(quoteObjectPath(["lake", "a.`b``c`", "t"], BACKTICK, spelled)).toBe("`lake`.`a`.`b``c`.`t`");
   });
 
   test.each(["a b", "a.", ".a", "`a", "`a``", "a..b", "``", "1a", "a.`b`c"])(
     "%j does not read completely as a spelling, so it is quoted as one name",
     (segment) => {
-      expect(quoteObjectPath(["lake", segment, "t"], generatorEngine("mysql"), spelled)).toBe(
-        `\`lake\`.${quoteIdentifier(segment, generatorEngine("mysql"), spelled)}.\`t\``,
+      expect(quoteObjectPath(["lake", segment, "t"], BACKTICK, spelled)).toBe(
+        `\`lake\`.${quoteIdentifier(segment, BACKTICK, spelled)}.\`t\``,
       );
     },
   );
 
   test("the last segment is always the object's own name, even where the schema level is last", () => {
-    expect(quoteObjectPath(["lake", "a.b"], generatorEngine("mysql"), spelled)).toBe("`lake`.`a.b`");
-    expect(quoteObjectPath(["lake", "a", "x.y"], generatorEngine("mysql"), spelled)).toBe("`lake`.`a`.`x.y`");
+    expect(quoteObjectPath(["lake", "a.b"], BACKTICK, spelled)).toBe("`lake`.`a.b`");
+    expect(quoteObjectPath(["lake", "a", "x.y"], BACKTICK, spelled)).toBe("`lake`.`a`.`x.y`");
   });
 
   test("a one-level engine spells its first segment", () => {
@@ -564,7 +566,7 @@ describe('containerNameSpelling "engine"', () => {
       containerNameSpelling: "engine",
       containerLevels: [{ id: "schema", label: "Namespace", labelPlural: "Namespaces" }],
     });
-    expect(quoteObjectPath(["a.b", "t"], generatorEngine("mysql"), oneLevel)).toBe("`a`.`b`.`t`");
+    expect(quoteObjectPath(["a.b", "t"], BACKTICK, oneLevel)).toBe("`a`.`b`.`t`");
   });
 
   test("with no schema level, or with the capability absent, every segment is a raw name, as before", () => {
@@ -573,9 +575,9 @@ describe('containerNameSpelling "engine"', () => {
       containerNameSpelling: "engine",
       containerLevels: [{ id: "catalog", label: "Catalog", labelPlural: "Catalogs" }],
     });
-    expect(quoteObjectPath(["a.b", "t"], generatorEngine("mysql"), noSchema)).toBe("`a.b`.`t`");
+    expect(quoteObjectPath(["a.b", "t"], BACKTICK, noSchema)).toBe("`a.b`.`t`");
     const absent = makeCaps({ identifierQuoting: "backtick-always", containerLevels: LEVELS });
-    expect(quoteObjectPath(["lake", "a.b", "t"], generatorEngine("mysql"), absent)).toBe("`lake`.`a.b`.`t`");
+    expect(quoteObjectPath(["lake", "a.b", "t"], BACKTICK, absent)).toBe("`lake`.`a.b`.`t`");
   });
 
   test("a double-quoting engine reads its own quote character", () => {
@@ -584,16 +586,16 @@ describe('containerNameSpelling "engine"', () => {
       containerNameSpelling: "engine",
       containerLevels: LEVELS,
     });
-    expect(quoteObjectPath(["lake", 'a."b.c"', "t"], generatorEngine("mysql"), double)).toBe('"lake"."a"."b.c"."t"');
+    expect(quoteObjectPath(["lake", 'a."b.c"', "t"], BACKTICK, double)).toBe('"lake"."a"."b.c"."t"');
   });
 
   test("a declaration without identifierQuoting is refused: the spelling has no quote character to read", () => {
     const noQuote = makeCaps({ containerNameSpelling: "engine", containerLevels: LEVELS });
-    expect(() => quoteObjectPath(["lake", "a.b", "t"], generatorEngine("mysql"), noQuote)).toThrow(RangeError);
+    expect(() => quoteObjectPath(["lake", "a.b", "t"], BACKTICK, noQuote)).toThrow(RangeError);
   });
 
   test("the generated Count names the spelled parts", () => {
-    expect(generators.generateCountQuery(["lake", "a.b", "t"], generatorEngine("mysql"), spelled)).toBe(
+    expect(generators.generateCountQuery(["lake", "a.b", "t"], BACKTICK, spelled)).toBe(
       "SELECT COUNT(*) AS row_count\nFROM `lake`.`a`.`b`.`t`;",
     );
   });
@@ -606,21 +608,19 @@ describe('containerNameSpelling "engine"', () => {
   });
 
   test("options.always reaches every spelled part", () => {
-    expect(quoteObjectPath(["lake", "a.b", "t"], generatorEngine("mysql"), conditional, { always: true })).toBe(
-      "`lake`.`a`.`b`.`t`",
-    );
-    expect(quoteObjectPath(["lake", "a.b", "t"], generatorEngine("mysql"), conditional)).toBe("lake.a.b.t");
+    expect(quoteObjectPath(["lake", "a.b", "t"], BACKTICK, conditional, { always: true })).toBe("`lake`.`a`.`b`.`t`");
+    expect(quoteObjectPath(["lake", "a.b", "t"], BACKTICK, conditional)).toBe("lake.a.b.t");
   });
 
   test("a quoted part followed by a bare one is two names, the quoted one keeping its dot", () => {
-    expect(quoteObjectPath(["lake", "`x.y`.c", "t"], generatorEngine("mysql"), conditional, { always: true })).toBe(
+    expect(quoteObjectPath(["lake", "`x.y`.c", "t"], BACKTICK, conditional, { always: true })).toBe(
       "`lake`.`x.y`.`c`.`t`",
     );
-    expect(quoteObjectPath(["lake", "`x.y`.c", "t"], generatorEngine("mysql"), conditional)).toBe("lake.`x.y`.c.t");
+    expect(quoteObjectPath(["lake", "`x.y`.c", "t"], BACKTICK, conditional)).toBe("lake.`x.y`.c.t");
   });
 
   test("completion writes an address as quoteObjectPath does and reads the names each segment holds", () => {
-    const spelling = generators.containerSpellingOf(generatorEngine("mysql"), spelled)!;
+    const spelling = generators.containerSpellingOf(BACKTICK, spelled)!;
     expect(spelling.quote).toBe("`");
     expect(spelling.quotePath(["lake", "a.b", "t"])).toBe("`lake`.`a`.`b`.`t`");
     expect(spelling.pathNames(["lake", "a.b", "t"])).toStrictEqual([["lake"], ["a", "b"], ["t"]]);
@@ -637,18 +637,18 @@ describe('containerNameSpelling "engine"', () => {
       containerNameSpelling: "engine",
       containerLevels: LEVELS,
     });
-    expect(generators.containerSpellingOf(generatorEngine("mysql"), double)!.quote).toBe('"');
+    expect(generators.containerSpellingOf(BACKTICK, double)!.quote).toBe('"');
   });
 
   test("an engine without the declaration gives completion no spelling, and one without a quote is refused", () => {
     expect(
       generators.containerSpellingOf(
-        generatorEngine("mysql"),
+        BACKTICK,
         makeCaps({ identifierQuoting: "backtick-always", containerLevels: LEVELS }),
       ),
     ).toBeUndefined();
     const noQuote = makeCaps({ containerNameSpelling: "engine", containerLevels: LEVELS });
-    expect(() => generators.containerSpellingOf(generatorEngine("mysql"), noQuote)).toThrow(RangeError);
+    expect(() => generators.containerSpellingOf(BACKTICK, noQuote)).toThrow(RangeError);
   });
 });
 
@@ -774,7 +774,7 @@ describe("quoteTypedName (#1435)", () => {
   test("a regular ASCII name stays bare in every dialect, so the engine folds it as it would in the editor", () => {
     for (const [type, caps] of [
       ["postgres", makeCaps({ defaultPort: 5432 })],
-      ["mysql", makeCaps({ defaultPort: 3306 })],
+      ["postgres", makeCaps({ identifierQuoting: "backtick" })],
       ["oracle", makeCaps({ defaultPort: 1521 })],
       ["postgres", makeCaps({ identifierQuoting: "double" })],
       ["postgres", makeCaps({ identifierQuoting: "double-always" })],
@@ -790,7 +790,9 @@ describe("quoteTypedName (#1435)", () => {
     expect(quoteTypedName("Ürün Tablo", generatorEngine("postgres"), makeCaps({ defaultPort: 5432 }))).toBe(
       '"Ürün Tablo"',
     );
-    expect(quoteTypedName("başlık", generatorEngine("mysql"), makeCaps({ defaultPort: 3306 }))).toBe("`başlık`");
+    expect(quoteTypedName("başlık", generatorEngine("postgres"), makeCaps({ identifierQuoting: "backtick" }))).toBe(
+      "`başlık`",
+    );
     // `quoteIdentifier` alone would leave this bare on Oracle; the typed name keeps its case only quoted.
     expect(quoteTypedName("A$B", generatorEngine("oracle"), makeCaps({ defaultPort: 1521 }))).toBe('"A$B"');
     expect(quoteTypedName("2fast", generatorEngine("postgres"), makeCaps({ defaultPort: 5432 }))).toBe('"2fast"');
@@ -807,7 +809,9 @@ describe("quoteIdentifier", () => {
     expect(quoteIdentifier("when", generatorEngine("postgres"), makeCaps({ defaultPort: 5432 }), always)).toBe(
       '"when"',
     );
-    expect(quoteIdentifier("when", generatorEngine("mysql"), makeCaps({ defaultPort: 3306 }), always)).toBe("`when`");
+    expect(
+      quoteIdentifier("when", generatorEngine("postgres"), makeCaps({ identifierQuoting: "backtick" }), always),
+    ).toBe("`when`");
     expect(quoteIdentifier("WHEN", generatorEngine("oracle"), makeCaps({ defaultPort: 1521 }), always)).toBe('"WHEN"');
     expect(
       quoteIdentifier("when", generatorEngine("postgres"), makeCaps({ identifierQuoting: "double" }), always),
@@ -845,18 +849,22 @@ describe("quoteIdentifier", () => {
     expect(quoteIdentifier("Customer", generatorEngine("oracle"), makeCaps({ defaultPort: 1521 }))).toBe('"Customer"');
   });
 
-  test("MySQL: preserves case unquoted, backticks only special names", () => {
-    expect(quoteIdentifier("Customer", generatorEngine("mysql"), makeCaps({ defaultPort: 3306 }))).toBe("Customer");
-    expect(quoteIdentifier("weird-name", generatorEngine("mysql"), makeCaps({ defaultPort: 3306 }))).toBe(
-      "`weird-name`",
+  test('the "backtick" declaration preserves case unquoted, backticks only special names', () => {
+    expect(quoteIdentifier("Customer", generatorEngine("postgres"), makeCaps({ identifierQuoting: "backtick" }))).toBe(
+      "Customer",
     );
+    expect(
+      quoteIdentifier("weird-name", generatorEngine("postgres"), makeCaps({ identifierQuoting: "backtick" })),
+    ).toBe("`weird-name`");
   });
 
   test("escapes embedded quote characters per dialect", () => {
     // Postgres/SQLite: embedded double-quote is doubled
     expect(quoteIdentifier('we"ird', generatorEngine("postgres"), makeCaps({ defaultPort: 5432 }))).toBe('"we""ird"');
-    // MySQL: embedded backtick is doubled
-    expect(quoteIdentifier("we`ird", generatorEngine("mysql"), makeCaps({ defaultPort: 3306 }))).toBe("`we``ird`");
+    // A "backtick" declaration: embedded backtick is doubled
+    expect(quoteIdentifier("we`ird", generatorEngine("postgres"), makeCaps({ identifierQuoting: "backtick" }))).toBe(
+      "`we``ird`",
+    );
     // Oracle: embedded double-quote is doubled
     expect(quoteIdentifier('we"ird', generatorEngine("oracle"), makeCaps({ defaultPort: 1521 }))).toBe('"we""ird"');
   });

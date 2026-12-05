@@ -28,7 +28,7 @@ import {
 } from "../../../helpers/package-catalog";
 import { commandRedactionRecord, echoing, type PlantedRedactionRow } from "../../../helpers/planted-redaction-readers";
 import { counting } from "../../../helpers/planted-request-readers";
-import { withBatchScript } from "../../../helpers/planted-sql-grammar";
+import { withBatchScript, withHashComment } from "../../../helpers/planted-sql-grammar";
 
 /**
  * What a query event keeps of a statement (docs/GOVERNANCE.md#query-events): `redacted` capture stores
@@ -69,7 +69,7 @@ const LITERAL_FORMS = [
   "block-comment",
   "hash-comment",
 ];
-const SQL_ENGINES: readonly DatabaseType[] = ["postgres", "mysql", "oracle"];
+const SQL_ENGINES: readonly DatabaseType[] = ["postgres", "oracle"];
 
 /**
  * The record of a planted SQL package engine whose grammar runs a script in batches and quotes a name in brackets, and
@@ -81,6 +81,30 @@ function bracketBatchRecord(): EngineRecord {
   const redaction: RegisterGrants["redaction"] = { kind: "sql", nameQuote: "[" };
   const manifest = admittedManifest(id, (engine) => {
     withBatchScript(engine.sqlText.grammar as Record<string, unknown>);
+    (engine.sqlText as Record<string, unknown>).redaction = redaction;
+  });
+  const pkg = admittedFor(`acme-sql-${randomUUID()}`, manifest, {
+    version: `1.0.0-m${randomUUID().replaceAll("-", "")}`,
+    digest: generatedDigest(),
+  });
+  const sqlText = manifest.engines[0]?.sqlText;
+  if (sqlText === null || sqlText === undefined) throw new Error("the planted engine states no SQL text");
+  const row = packageRow(pkg, id, { grammarSha256: grammarSha256(sqlText.grammar), redaction });
+  const record = composeServerCatalog([pkg], [], parseGrantRegister([row], LEGACY_ENGINE_IDS)).engines.get(id);
+  if (record === undefined) throw new Error(`the planted catalog serves no ${id}`);
+  return record;
+}
+
+/**
+ * The record of a planted SQL package engine whose grammar reads `#` as a line comment and ends a block comment at its
+ * first closer, and whose register row grants the SQL redaction that keeps a backticked name: the grammar and redaction
+ * MySQL's package states, which no engine Studio bundles states since it moved into its provider package.
+ */
+function hashCommentRecord(): EngineRecord {
+  const id = plantedEngineId();
+  const redaction: RegisterGrants["redaction"] = { kind: "sql", nameQuote: "`" };
+  const manifest = admittedManifest(id, (engine) => {
+    withHashComment(engine.sqlText.grammar as Record<string, unknown>);
     (engine.sqlText as Record<string, unknown>).redaction = redaction;
   });
   const pkg = admittedFor(`acme-sql-${randomUUID()}`, manifest, {
@@ -168,7 +192,37 @@ describe("redactStatement", () => {
     },
   );
 
-  test("the vectors hold every literal form for postgres, mysql and oracle", () => {
+  test.each([
+    [
+      "SELECT * FROM users WHERE name = 'O''Brien' AND city = \"Berlin\"",
+      "SELECT * FROM users WHERE name = ? AND city = ?",
+    ],
+    ["SELECT * FROM users WHERE name = 'O\\'Brien' AND pin = '1234'", "SELECT * FROM users WHERE name = ?"],
+    ["SELECT E'abc' AS v", "SELECT ? AS v"],
+    ["SELECT N'Zoë', _utf8mb4'Köln', X'4D7953514C', b'1010'", "SELECT ?, ?, ?, ?"],
+    ["SELECT $$secret$$ AS v", "SELECT ? AS v"],
+    ["SELECT q'[secret]' AS v", "SELECT q? AS v"],
+    [
+      "UPDATE accounts SET balance = balance - 250.75 WHERE id = 17 LIMIT 1",
+      "UPDATE accounts SET balance = balance - ? WHERE id = ? LIMIT ?",
+    ],
+    ["DELETE FROM sessions -- expired for ann@example.com\nWHERE id = 3", "DELETE FROM sessions ? WHERE id = ?"],
+    ["SELECT /* a /* b */ id, /*!40101 SQL_NO_CACHE */ name FROM t", "SELECT ? id, ? name FROM t"],
+    ["SELECT id FROM users # owner: ann@example.com\nWHERE id = 1", "SELECT id FROM users ? WHERE id = ?"],
+    [
+      "SELECT `order`, `user id` FROM `my db`.`orders` WHERE `status` = 'paid'",
+      "SELECT `order`, `user id` FROM `my db`.`orders` WHERE `status` = ?",
+    ],
+    [
+      "CREATE USER 'ann'@'%' IDENTIFIED WITH caching_sha2_password BY 'S3cret!' REQUIRE SSL",
+      "CREATE USER ?@? IDENTIFIED WITH caching_sha2_password BY ? REQUIRE SSL",
+    ],
+  ])("a `#` comment grammar keeping backticked names reads %s as %s", (input, statement) => {
+    // MySQL's vectors, which left the fixture with its move into its provider package.
+    expect(redactRecordStatement(input, hashCommentRecord()).statement).toBe(statement);
+  });
+
+  test("the vectors hold every literal form for postgres and oracle", () => {
     for (const engine of SQL_ENGINES) {
       const forms = new Set(VECTORS.filter((vector) => vector.engine === engine).map((vector) => vector.form));
       expect(LITERAL_FORMS.filter((form) => !forms.has(form))).toEqual([]);
@@ -196,7 +250,7 @@ describe("redactStatement", () => {
       expect(() => redactStatement(text, "postgres")).toThrow(refusal);
       expect(() => maskCredentials(text, "postgres")).toThrow(refusal);
       // The control: an engine whose grammar its row reviewed is read.
-      expect(redactStatement(text, "mysql").statement).toBe("SELECT ?");
+      expect(redactStatement(text, "oracle").statement).toBe("SELECT ?");
     });
   });
 
@@ -214,7 +268,7 @@ describe("redactStatement", () => {
       expect(() => redactStatement(text, "postgres")).toThrow(refusal);
       expect(() => maskCredentials(text, "postgres")).toThrow(refusal);
       // The control: an engine whose record holds its grammar is read.
-      expect(redactStatement(text, "mysql").statement).toBe("SELECT ?");
+      expect(redactStatement(text, "oracle").statement).toBe("SELECT ?");
     });
     await withCatalog(craftedCatalog({ postgres: { reviewedGrammar: false } }, { postgres: null }), () => {
       expect(() => redactStatement(text, "postgres")).toThrow(unreviewed);
@@ -249,11 +303,11 @@ describe("redactStatement", () => {
     const inputs: readonly [string, DatabaseType][] = [
       [`SELECT ${"[".repeat(100_000)}`, "postgres"],
       [`SELECT ${"/*".repeat(50_000)}`, "postgres"],
-      [`SELECT ${"'".repeat(100_001)}`, "mysql"],
+      [`SELECT ${"'".repeat(100_001)}`, "postgres"],
       [`SELECT ${"[a".repeat(50_000)}`, "db2"],
       [`SELECT ${"q'[".repeat(30_000)}`, "oracle"],
-      [`SET ${"PASSWORD FOR ".repeat(8_000)}`, "mysql"],
-      [`ALTER USER x ${"IDENTIFIED WITH p BY ".repeat(5_000)}`, "mysql"],
+      [`SET ${"PASSWORD FOR ".repeat(8_000)}`, "postgres"],
+      [`ALTER USER x ${"IDENTIFIED WITH p BY ".repeat(5_000)}`, "postgres"],
     ];
     for (const [input, engine] of inputs) {
       expect(cheapestOfThree(() => redactStatement(input, engine))).toBeLessThan(500);
@@ -290,7 +344,7 @@ describe("maskCredentials", () => {
   });
 
   test("the userinfo of a URI in a comment, a quoted run or a code run is masked", () => {
-    expect(maskCredentials("SELECT 1 -- via mysql://root:pw@db\n", "mysql")).toBe(
+    expect(maskCredentials("SELECT 1 -- via mysql://root:pw@db\n", "postgres")).toBe(
       "SELECT 1 -- via mysql://[REDACTED]@db\n",
     );
     // An engine that reads the `//` as a line comment must not cut the URI in two.
@@ -300,44 +354,6 @@ describe("maskCredentials", () => {
   });
 
   test.each<[DatabaseType, string, string]>([
-    [
-      "mysql",
-      "ALTER USER 'ann'@'%' IDENTIFIED BY 'new' REPLACE 'old'",
-      "ALTER USER 'ann'@'%' IDENTIFIED BY [REDACTED] REPLACE [REDACTED]",
-    ],
-    [
-      "mysql",
-      "CREATE USER 'ann'@'%' IDENTIFIED WITH caching_sha2_password BY 'S3cret!'",
-      "CREATE USER 'ann'@'%' IDENTIFIED WITH caching_sha2_password BY [REDACTED]",
-    ],
-    [
-      "mysql",
-      "ALTER USER 'ann'@'%' IDENTIFIED WITH mysql_native_password AS '*94BDCEBE19083CE2A1F959FD02F964C7AF4CFC29'",
-      "ALTER USER 'ann'@'%' IDENTIFIED WITH mysql_native_password AS [REDACTED]",
-    ],
-    [
-      "mysql",
-      "GRANT ALL ON *.* TO 'ann'@'%' IDENTIFIED BY PASSWORD '*94BDCEBE19083CE2A1F959FD02F964C7AF4CFC29'",
-      "GRANT ALL ON *.* TO 'ann'@'%' IDENTIFIED BY PASSWORD [REDACTED]",
-    ],
-    ["mysql", "SET PASSWORD = PASSWORD('x')", "SET PASSWORD = PASSWORD([REDACTED])"],
-    [
-      "mysql",
-      "SET PASSWORD FOR 'ann'@'%' = 'new' REPLACE 'old'",
-      "SET PASSWORD FOR 'ann'@'%' = [REDACTED] REPLACE [REDACTED]",
-    ],
-    [
-      "mysql",
-      "ALTER USER ann IDENTIFIED VIA mysql_native_password USING '*94BDCEBE19083CE2A1F959FD02F964C7AF4CFC29'",
-      "ALTER USER ann IDENTIFIED VIA mysql_native_password USING [REDACTED]",
-    ],
-    [
-      "mysql",
-      "SELECT 'O\\'Brien'; ALTER USER ann IDENTIFIED BY 'S3cret!'",
-      // The quote behind the backslash ends the literal in a session with NO_BACKSLASH_ESCAPES, where the ALTER USER
-      // after it is code, so the run that cannot be closed is masked whole.
-      "SELECT [REDACTED]",
-    ],
     [
       "oracle",
       'CREATE USER app IDENTIFIED BY "p@ss word" DEFAULT TABLESPACE users',
@@ -361,6 +377,39 @@ describe("maskCredentials", () => {
 
   test.each<[string, string]>([
     [
+      "ALTER USER 'ann'@'%' IDENTIFIED BY 'new' REPLACE 'old'",
+      "ALTER USER 'ann'@'%' IDENTIFIED BY [REDACTED] REPLACE [REDACTED]",
+    ],
+    [
+      "CREATE USER 'ann'@'%' IDENTIFIED WITH caching_sha2_password BY 'S3cret!'",
+      "CREATE USER 'ann'@'%' IDENTIFIED WITH caching_sha2_password BY [REDACTED]",
+    ],
+    [
+      "ALTER USER 'ann'@'%' IDENTIFIED WITH mysql_native_password AS '*94BDCEBE19083CE2A1F959FD02F964C7AF4CFC29'",
+      "ALTER USER 'ann'@'%' IDENTIFIED WITH mysql_native_password AS [REDACTED]",
+    ],
+    [
+      "GRANT ALL ON *.* TO 'ann'@'%' IDENTIFIED BY PASSWORD '*94BDCEBE19083CE2A1F959FD02F964C7AF4CFC29'",
+      "GRANT ALL ON *.* TO 'ann'@'%' IDENTIFIED BY PASSWORD [REDACTED]",
+    ],
+    ["SET PASSWORD = PASSWORD('x')", "SET PASSWORD = PASSWORD([REDACTED])"],
+    ["SET PASSWORD FOR 'ann'@'%' = 'new' REPLACE 'old'", "SET PASSWORD FOR 'ann'@'%' = [REDACTED] REPLACE [REDACTED]"],
+    [
+      "ALTER USER ann IDENTIFIED VIA mysql_native_password USING '*94BDCEBE19083CE2A1F959FD02F964C7AF4CFC29'",
+      "ALTER USER ann IDENTIFIED VIA mysql_native_password USING [REDACTED]",
+    ],
+    [
+      "SELECT 'O\\'Brien'; ALTER USER ann IDENTIFIED BY 'S3cret!'",
+      // The quote behind the backslash ends the literal in a session with NO_BACKSLASH_ESCAPES, where the ALTER USER
+      // after it is code, so the run that cannot be closed is masked whole.
+      "SELECT [REDACTED]",
+    ],
+  ])("under a `#` comment grammar keeping backticked names: %s keeps no secret", (statement, masked) => {
+    expect(maskRecordCredentials(statement, hashCommentRecord())).toBe(masked);
+  });
+
+  test.each<[string, string]>([
+    [
       "ALTER LOGIN ann WITH PASSWORD = N'new' OLD_PASSWORD = 'old'",
       "ALTER LOGIN ann WITH PASSWORD = [REDACTED] OLD_PASSWORD = [REDACTED]",
     ],
@@ -375,18 +424,23 @@ describe("maskCredentials", () => {
   });
 
   test.each<[DatabaseType, string]>([
-    ["mysql", "CREATE USER 'ann'@'%' IDENTIFIED BY RANDOM PASSWORD"],
     ["postgres", "CREATE ROLE r PASSWORD NULL"],
     ["postgres", "SELECT password FROM users"],
     ["oracle", "ALTER USER x IDENTIFIED BY"],
     ["oracle", "ALTER USER x IDENTIFIED BY ;"],
-    ["mysql", "CREATE USER x IDENTIFIED WITH auth_socket"],
     ["oracle", "CREATE USER x IDENTIFIED EXTERNALLY"],
-    ["mysql", "SET PASSWORD FOR 'ann'@'%'"],
-    // MySQL's own escape for an apostrophe: the run cannot be closed, and it names no password, so it is kept.
-    ["mysql", "SELECT * FROM users WHERE name = 'O\\'Brien' AND age > 30"],
   ])("%s: %s names no secret and stays as written", (engine, statement) => {
     expect(maskCredentials(statement, engine)).toBe(statement);
+  });
+
+  test.each([
+    "CREATE USER 'ann'@'%' IDENTIFIED BY RANDOM PASSWORD",
+    "CREATE USER x IDENTIFIED WITH auth_socket",
+    "SET PASSWORD FOR 'ann'@'%'",
+    // MySQL's own escape for an apostrophe: the run cannot be closed, and it names no password, so it is kept.
+    "SELECT * FROM users WHERE name = 'O\\'Brien' AND age > 30",
+  ])("under a `#` comment grammar keeping backticked names: %s names no secret and stays as written", (statement) => {
+    expect(maskRecordCredentials(statement, hashCommentRecord())).toBe(statement);
   });
 });
 

@@ -1270,10 +1270,10 @@ describe("OperationsTab", () => {
       },
       {
         id: "c2",
-        name: "MySQL Prod",
-        type: "mysql",
+        name: "Oracle Prod",
+        type: "oracle",
         host: "localhost",
-        port: 3306,
+        port: 1521,
         database: "prod",
         createdAt: new Date(),
       },
@@ -1284,8 +1284,8 @@ describe("OperationsTab", () => {
       renderResult = render(<OperationsTab />);
     });
     const { queryByText } = renderResult!;
-    // Should show MySQL Prod as selected (savedId matches c2)
-    expect(queryByText("MySQL Prod")).not.toBeNull();
+    // Should show Oracle Prod as selected (savedId matches c2)
+    expect(queryByText("Oracle Prod")).not.toBeNull();
   });
 
   test("falls back to first connection when savedId not found", async () => {
@@ -1409,10 +1409,10 @@ describe("OperationsTab", () => {
       },
       {
         id: "c2",
-        name: "MySQL Prod",
-        type: "mysql",
+        name: "Oracle Prod",
+        type: "oracle",
         host: "localhost",
-        port: 3306,
+        port: 1521,
         database: "prod",
         createdAt: new Date(),
       },
@@ -1452,10 +1452,10 @@ describe("OperationsTab", () => {
       },
       {
         id: "c2",
-        name: "MySQL Prod",
-        type: "mysql",
+        name: "Oracle Prod",
+        type: "oracle",
         host: "localhost",
-        port: 3306,
+        port: 1521,
         database: "prod",
         createdAt: new Date(),
       },
@@ -1477,17 +1477,17 @@ describe("OperationsTab", () => {
       fireEvent.keyDown(selectTrigger, { key: "ArrowDown" });
     });
 
-    // Pick the MySQL Prod option from the portaled listbox
+    // Pick the Oracle Prod option from the portaled listbox
     const options = Array.from(baseElement.querySelectorAll('[role="option"]'));
-    const mysqlOption = options.find((o) => o.textContent?.includes("MySQL Prod")) as HTMLElement;
-    expect(mysqlOption).not.toBeNull();
+    const oracleOption = options.find((o) => o.textContent?.includes("Oracle Prod")) as HTMLElement;
+    expect(oracleOption).not.toBeNull();
     await act(async () => {
-      fireEvent.keyDown(mysqlOption, { key: "Enter" });
+      fireEvent.keyDown(oracleOption, { key: "Enter" });
     });
 
     // handleConnectionChange found c2 and updated the selection
-    expect(container.textContent).toContain("MySQL Prod");
-    expect(container.textContent).toContain("(MySQL)");
+    expect(container.textContent).toContain("Oracle Prod");
+    expect(container.textContent).toContain("(Oracle)");
   });
 
   // =========================================================================

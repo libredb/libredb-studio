@@ -35,12 +35,10 @@ import { TEST_PASSWORD } from "../../fakes/credentials";
 import { committedPackageCatalog } from "../../fakes/package-catalog";
 
 // SQL Server and MongoDB, two of the four v0 engines, are served from their provider packages, as boot serves them.
-const CATALOG: EngineCatalog = engineCatalog(committedPackageCatalog("provider-mssql", "provider-mongodb").engines, [
-  "postgres",
-  "mssql",
-  "mysql",
-  "mongodb",
-]);
+const CATALOG: EngineCatalog = engineCatalog(
+  committedPackageCatalog("provider-mssql", "provider-mongodb", "provider-mysql").engines,
+  ["postgres", "mssql", "mysql", "mongodb"],
+);
 const UNREADABLE_PASTE = unreadablePaste(CATALOG.pasteFormats);
 const NOW = new Date("2026-10-20T10:14:03.512Z");
 const PASS: TestConnectionResult = { success: true, message: "Connection successful", latency: 12 };

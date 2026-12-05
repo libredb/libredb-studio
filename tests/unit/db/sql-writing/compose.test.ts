@@ -182,9 +182,9 @@ describe("Studio's SQL writing, composed from the declarations", () => {
   });
 
   test("a hook the declaration states as null is left out, and a placeholder or temporal literal stated as null is null", () => {
-    const mysql = SQL_WRITING.mysql;
-    expect(BUNDLED_SQL_WRITING.mysql.insertDocuments).toBeNull();
-    expect(Object.keys(mysql)).toEqual([
+    const db2 = SQL_WRITING.db2;
+    expect(BUNDLED_SQL_WRITING.db2.insertDocuments).toBeNull();
+    expect(Object.keys(db2)).toEqual([
       "escapeLiteral",
       "unescapeLiteral",
       "quoteIdentifier",
@@ -193,8 +193,8 @@ describe("Studio's SQL writing, composed from the declarations", () => {
       "inlineEdit",
       "export",
     ]);
-    expect(Object.keys(mysql.inlineEdit)).toEqual(["instantTypeNames", "exactDecimalTypeNames", "float64TypeNames"]);
-    expect(Object.keys(mysql.export)).toEqual([
+    expect(Object.keys(db2.inlineEdit)).toEqual(["instantTypeNames", "exactDecimalTypeNames", "float64TypeNames"]);
+    expect(Object.keys(db2.export)).toEqual([
       "ddlTypes",
       "standsAlone",
       "bareSpelling",
@@ -209,7 +209,7 @@ describe("Studio's SQL writing, composed from the declarations", () => {
     for (const id of unbound) {
       expect({ id, placeholder: SQL_WRITING[id].placeholder }).toEqual({ id, placeholder: null });
     }
-    expect(SQL_WRITING.mysql.temporalLiteral).toBeNull();
+    expect(SQL_WRITING.db2.temporalLiteral).toBeNull();
     // Every hook stated by name is there, bound. No committed declaration states the declared type rewrite or the
     // CREATE TABLE key, so duckdb's entry states both, each bound from a function table holding duckdb's own.
     const rewriteDeclared = (declared: string) => `frozen<${declared}>`;
@@ -321,14 +321,14 @@ describe("Studio's SQL writing, composed from the declarations", () => {
   });
 
   test("a function name Studio holds none for is refused by name at its slot, a name it holds only at another slot included", () => {
-    const mysql = BUNDLED_SQL_WRITING.mysql;
+    const db2 = BUNDLED_SQL_WRITING.db2;
     expect(() =>
       composeSqlWriting(
-        "mysql",
-        { ...mysql, export: { ...mysql.export, typedLiteral: "typedLiteral" } },
+        "db2",
+        { ...db2, export: { ...db2.export, typedLiteral: "typedLiteral" } },
         SQL_WRITING_FUNCTIONS,
       ),
-    ).toThrow('mysql names the function "typedLiteral", which Studio holds no function for.');
+    ).toThrow('db2 names the function "typedLiteral", which Studio holds no function for.');
     const postgres = BUNDLED_SQL_WRITING.postgres;
     expect(() =>
       composeSqlWriting("postgres", { ...postgres, escapeLiteral: "binaryLiteral" }, SQL_WRITING_FUNCTIONS),
@@ -398,12 +398,12 @@ describe("Studio's SQL writing, composed from the declarations", () => {
     }
     expect(bound).toBe(23);
     // A legacy engine whose own table holds functions binds a vocabulary name too.
-    const mysql = composeSqlWriting(
-      "mysql",
-      { ...BUNDLED_SQL_WRITING.mysql, escapeLiteral: "literalUnicode" },
+    const oracle = composeSqlWriting(
+      "oracle",
+      { ...BUNDLED_SQL_WRITING.oracle, escapeLiteral: "literalUnicode" },
       SQL_WRITING_FUNCTIONS,
     );
-    expect(mysql.escapeLiteral).toBe(shared.literalUnicode);
+    expect(oracle.escapeLiteral).toBe(shared.literalUnicode);
 
     // Any other name is refused naming the engine, the name and the slot: a slot's own name, another slot's vocabulary
     // name, a name no table holds and an inherited member of an object.

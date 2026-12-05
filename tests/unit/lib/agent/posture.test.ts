@@ -773,12 +773,12 @@ describe("the engine names follow the catalog", () => {
       ...CATALOG,
       engines: CATALOG.engines.map((engine) => ({
         ...engine,
-        grants: { ...engine.grants, agentExecution: ["postgres", "duckdb", "mysql"].includes(engine.id) },
+        grants: { ...engine.grants, agentExecution: ["postgres", "duckdb", "oracle"].includes(engine.id) },
       })),
     };
     // The three entries' display names, in the catalog's order: read from the entries, not written.
     const names = three.engines
-      .filter((engine) => ["postgres", "duckdb", "mysql"].includes(engine.id))
+      .filter((engine) => ["postgres", "duckdb", "oracle"].includes(engine.id))
       .map((engine) => engine.client.displayName);
     expect(names).toHaveLength(3);
     expect(agentExecutionEngineNames(three)).toEqual(names);
@@ -794,7 +794,7 @@ describe("the engine names follow the catalog", () => {
       agentPosture({ catalog: three, mode: "agent", engine: null, engineLabel: "", handover: false }).body,
     ).toContain(`boundary it declares: ${namedList(names)}.`);
     expect(
-      agentPosture({ catalog: three, mode: "agent", engine: "mysql", engineLabel: "MySQL", handover: false }).tone,
+      agentPosture({ catalog: three, mode: "agent", engine: "oracle", engineLabel: "Oracle", handover: false }).tone,
     ).toBe("reads");
   });
 

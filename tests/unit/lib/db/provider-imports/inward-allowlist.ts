@@ -18,21 +18,11 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
   },
   {
     file: "src/lib/db/connection-string/index.ts",
-    modules: [
-      "sql/db2/connection-string.ts",
-      "sql/mysql-connection-string.ts",
-      "sql/oracle-connection-string.ts",
-      "sql/postgres-connection-string.ts",
-    ],
+    modules: ["sql/db2/connection-string.ts", "sql/oracle-connection-string.ts", "sql/postgres-connection-string.ts"],
   },
   {
     file: "src/lib/db/driver-errors/index.ts",
-    modules: [
-      "sql/db2/driver-errors.ts",
-      "sql/mysql-driver-errors.ts",
-      "sql/oracle-driver-errors.ts",
-      "sql/postgres-driver-errors.ts",
-    ],
+    modules: ["sql/db2/driver-errors.ts", "sql/oracle-driver-errors.ts", "sql/postgres-driver-errors.ts"],
   },
   {
     file: "src/lib/db/editor-language/index.ts",
@@ -44,19 +34,13 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
       "embedded/libredb-engine-facets.ts",
       "sql/db2/engine-facets.ts",
       "sql/duckdb/engine-facets.ts",
-      "sql/mysql-engine-facets.ts",
       "sql/oracle-engine-facets.ts",
       "sql/postgres-engine-facets.ts",
     ],
   },
   {
     file: "src/lib/db/engine-catalog/legacy-migration-ddl.generated.ts",
-    modules: [
-      "sql/db2/migration-ddl.ts",
-      "sql/duckdb/migration-ddl.ts",
-      "sql/mysql-migration-ddl.ts",
-      "sql/oracle-migration-ddl.ts",
-    ],
+    modules: ["sql/db2/migration-ddl.ts", "sql/duckdb/migration-ddl.ts", "sql/oracle-migration-ddl.ts"],
   },
   {
     file: "src/lib/db/engine-catalog/legacy-providers.generated.ts",
@@ -64,7 +48,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
       "embedded/libredb.ts",
       "sql/db2/index.ts",
       "sql/duckdb/index.ts",
-      "sql/mysql.ts",
       "sql/oracle/index.ts",
       "sql/postgres.ts",
     ],
@@ -75,7 +58,7 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
   },
   {
     file: "src/lib/db/query-generators/index.ts",
-    modules: ["embedded/libredb-generators.ts", "sql/mysql-generators.ts", "sql/oracle-generators.ts"],
+    modules: ["embedded/libredb-generators.ts", "sql/oracle-generators.ts"],
   },
   {
     file: "src/lib/db/sql-grammar/index.ts",

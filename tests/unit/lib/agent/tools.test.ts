@@ -4061,8 +4061,8 @@ describe("inspectSchemaTool — the server composes the catalog statement", () =
     naming the folded spelling does not.
   */
   test.each([
-    ["mysql", "MAIN"],
-    ["mysql", "Sales"],
+    ["oracle", "MAIN"],
+    ["oracle", "Sales"],
     ["duckdb", "MAIN"],
     ["duckdb", "Sales"],
   ] as const)("on %s the schema selector %s is declared exactly as supplied", async (type, schema) => {
@@ -4225,7 +4225,7 @@ describe("readCatalog — the extension-ownership fallback retry", () => {
     expect(h.queryReadOnly).toHaveBeenCalledTimes(1);
   });
 
-  test.each(["mysql", "duckdb"] as const)(
+  test.each(["oracle", "duckdb"] as const)(
     "on %s the same error is not retried, because only PostgreSQL composes the ownership tests",
     async (type) => {
       const h = harness({ connection: { ...connection, type } }, async () => {
@@ -4338,14 +4338,6 @@ describe("inspectPlanTool — the estimating variant only", () => {
     expect(outcome.reasonCode).toBe("INVALID_TOOL_INPUT");
     expect(outcome.detail).toBe("UNSUPPORTED_DIALECT");
     expect(h.acquireProvider).not.toHaveBeenCalled();
-  });
-
-  test("MySQL sends a plan request the model already wrote with the format once", async () => {
-    const h = harness({ connection: { ...connection, type: "mysql" } });
-
-    await inspectPlanTool(h.context, { sql: "EXPLAIN FORMAT=JSON SELECT id FROM orders" });
-
-    expect(h.queryReadOnly.mock.calls[0][0]).toBe("EXPLAIN FORMAT=JSON SELECT id FROM orders");
   });
 
   test("the prefix engines are sent no mode, because their prefix is the request", async () => {

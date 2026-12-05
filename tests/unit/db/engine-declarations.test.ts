@@ -1806,13 +1806,13 @@ describe("the committed declarations", () => {
       expect(run("--check", "--out", out).exitCode).toBe(0);
 
       writeFileSync(path.join(out, "postgres.json"), "{}\n");
-      rmSync(path.join(out, "mysql.json"));
+      rmSync(path.join(out, "oracle.json"));
       writeFileSync(path.join(out, "acmedb.json"), "{}\n");
       const stale = run("--check", "--out", out);
       expect(stale.exitCode).toBe(1);
       const report = stale.stderr.toString();
       expect(report).toContain("postgres.json differs");
-      expect(report).toContain("mysql.json is missing");
+      expect(report).toContain("oracle.json is missing");
       expect(report).toContain("acmedb.json declares no shipped type-id");
       expect(report).toContain("bun run engines:generate");
 
@@ -3369,11 +3369,11 @@ describe("the census", () => {
     const ambient = process.env[AMBIENT_VARIABLE];
     process.env[AMBIENT_VARIABLE] = AMBIENT_VALUE;
     try {
-      // Vacuity: the variable changes what this process builds: MySQL's provider is refused here.
-      await expect(createDatabaseProvider(censusConnection("mysql"))).rejects.toThrow();
+      // Vacuity: the variable changes what this process builds: Oracle's provider is refused here.
+      await expect(createDatabaseProvider(censusConnection("oracle"))).rejects.toThrow();
       const census = await readCensusCapabilities();
 
-      expect(census.mysql).toEqual(CAPABILITIES.mysql);
+      expect(census.oracle).toEqual(CAPABILITIES.oracle);
       expect(census).toEqual(CAPABILITIES);
     } finally {
       if (ambient === undefined) delete process.env[AMBIENT_VARIABLE];
@@ -3565,9 +3565,9 @@ describe("the census", () => {
         );
       }),
     ).toEqual([]);
-    // Vacuity: each member is stated other than empty or false on some engine.
+    // Vacuity: each list is stated other than empty on some engine. No legacy engine states a dash comment that needs
+    // a separator since MySQL's move into its provider package, whose manifest states it.
     const targets = SHIPPED_DATABASE_TYPES.map((type) => declared(type).sqlText.updateTarget);
-    expect(targets.some((target) => target.dashCommentNeedsSeparator)).toBe(true);
     expect(targets.some((target) => target.extraQueryOpeners.length > 1)).toBe(true);
     expect(targets.some((target) => target.extraSetOperators.length > 0)).toBe(true);
   });
@@ -3756,9 +3756,11 @@ describe("the census", () => {
       }),
     ).toEqual([]);
     // Vacuity: some engine states a bare spelling, a standing-alone name, a DDL type of its own and a non-finite literal
-    // other than NULL. No shipped engine writes its INSERT as a SELECT since the last that did moved into its package.
+    // other than NULL. No shipped engine writes its INSERT as a SELECT since the last that did moved into its package,
+    // and one bare spelling is the most a legacy engine states since MySQL's move into its provider package, whose
+    // manifest states its several.
     const facts = SHIPPED_DATABASE_TYPES.map((type) => declared(type).sqlWriting.export);
-    expect(facts.some((fact) => fact.bareSpelling.length > 1)).toBe(true);
+    expect(facts.some((fact) => fact.bareSpelling.length > 0)).toBe(true);
     expect(facts.some((fact) => fact.standsAlone.length > 1)).toBe(true);
     expect(facts.some((fact) => fact.insertForm === "select")).toBe(false);
     expect(new Set(facts.map((fact) => fact.ddlTypes.numeric)).size).toBeGreaterThan(1);
@@ -4201,7 +4203,7 @@ describe("the census", () => {
     });
     for (const form of ["table", "select", "selectList"] as const) {
       const unnamed = UNNAMED_SLOTS.some((name) => DECLARED_SLOTS[name].path === form);
-      expect(segments.some((segment) => segment[form] === null)).toBe(true);
+      // No legacy segment leaves a form null since MySQL, the last that did, moved into its package (backlog PP394).
       expect({ form, named: segments.some((segment) => segment[form] !== null) }).toEqual({ form, named: !unnamed });
     }
   });

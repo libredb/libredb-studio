@@ -59,12 +59,12 @@ function expectNotReviewed(error: unknown, type: string): void {
 }
 
 /**
- * A legacy engine with agent readings that the crafted catalog below leaves as it is (not postgres, mysql or
+ * A legacy engine with agent readings that the crafted catalog below leaves as it is (not postgres, duckdb or
  * oracle), read at run time so the vacuity line is held by whichever such engine ships, throwing when none is left.
  */
 function untouchedReadingEngine(): DatabaseType {
   const found = [...LEGACY_ENGINE_IDS].find(
-    (id) => !["postgres", "mysql", "oracle"].includes(id) && legacyEngineGrants(id).agentReadings.length > 0,
+    (id) => !["postgres", "duckdb", "oracle"].includes(id) && legacyEngineGrants(id).agentReadings.length > 0,
   );
   if (found === undefined) throw new Error("no legacy engine outside the crafted catalog holds agent readings");
   return found as DatabaseType;
@@ -76,12 +76,12 @@ describe("the agent readers of a grant", () => {
     expect(agentEnginePack("postgres").id).toBe("sql");
     expect(RUN_HEADER_VOCABULARY.hasReading("oracle")).toBe(true);
     expect(agentReadingsOf("oracle").length).toBeGreaterThan(0);
-    expect(thrownBy(() => assertStatementsReviewed("mysql"))).toBeNull();
+    expect(thrownBy(() => assertStatementsReviewed("duckdb"))).toBeNull();
     // No legacy engine is unreviewed since Snowflake's move, so no crafted grant opens one (backlog PP392).
 
     const catalog = craftedCatalog({
       postgres: { statementLanguage: null },
-      mysql: { agentExecution: false },
+      duckdb: { agentExecution: false },
       oracle: { agentReadings: Object.freeze([]) },
     });
     await withCatalog(catalog, () => {
@@ -91,8 +91,8 @@ describe("the agent readers of a grant", () => {
       expect(RUN_HEADER_VOCABULARY.hasReading("oracle")).toBe(false);
       expect(agentReadingsOf("oracle")).toEqual([]);
       expectNotReviewed(
-        thrownBy(() => assertStatementsReviewed("mysql")),
-        "mysql",
+        thrownBy(() => assertStatementsReviewed("duckdb")),
+        "duckdb",
       );
       // Vacuity: an engine the crafted catalog leaves as it is reads its own grant.
       const untouched = untouchedReadingEngine();

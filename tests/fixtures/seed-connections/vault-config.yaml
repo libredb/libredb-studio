@@ -15,14 +15,14 @@ connections:
     roles: ["*"]
     managed: true
 
-  - id: "vault-mysql"
-    name: "MySQL (password from Vault, editable)"
-    type: mysql
-    host: mysql.internal
-    port: 3306
+  - id: "vault-db2"
+    name: "Db2 (password from Vault, editable)"
+    type: db2
+    host: db2.internal
+    port: 50000
     database: appdb
     user: "vaultuser"
-    password: "${vault:secret/data/prod/mysql#password}"
+    password: "${vault:secret/data/prod/db2#password}"
     roles: ["*"]
     managed: false
 

@@ -7,13 +7,14 @@
  * tests), the estimating plan over a fixed set of statements, the statistics availability probe, and the table profile
  * per depth over one column of each type the profile composer decides on. Beside them, the statistics block as packed
  * for each dialect at both details, and the plan-mode posture body, which names the engines whose grounding capture is
- * a catalog read. The engines are the first five SQL engines but SQLite and SQL Server, and Oracle, which joined the SQL family
- * later. Oracle held the place of a SQL engine with no family until it joined. An engine whose entries are its own
- * suite's fixture is not among them: its suite writes them with `goldenEngineEntries` over its own id. An engine that
- * moved into its provider package left with its entries, which its package's suite holds: SQLite's, from the engines
- * and the statistics dialects, InfluxDB 3's, from the engines (the package's overlay test), SQL Server's, from the
- * engines and the statistics dialects, and Elasticsearch's and OpenSearch's, from the engines (their package's overlay
- * test). Redis's, Kubernetes's and MongoDB's entries, the other families' refusals, left the engines with their switches.
+ * a catalog read. The engines are the first five SQL engines but SQLite, SQL Server and MySQL, and Oracle, which joined
+ * the SQL family later. Oracle held the place of a SQL engine with no family until it joined. An engine whose entries
+ * are its own suite's fixture is not among them: its suite writes them with `goldenEngineEntries` over its own id. An
+ * engine that moved into its provider package left with its entries, which its package's suite holds: SQLite's, from
+ * the engines and the statistics dialects, InfluxDB 3's, from the engines (the package's overlay test), SQL Server's
+ * and MySQL's, from the engines and the statistics dialects, and Elasticsearch's and OpenSearch's, from the engines
+ * (their package's overlay test). Redis's, Kubernetes's and MongoDB's entries, the other families' refusals, left the
+ * engines with their switches.
  *
  * `golden-engine-dialect.json` beside this file is this module's output on the commit before the engine overlays
  * existed, except where a later change moved an answer on purpose and said why in its commit, and
@@ -46,7 +47,7 @@ import { type AgentProfileDepth, composeTableProfile } from "@/lib/agent/table-p
 import type { AgentInventory } from "@/lib/agent/types";
 import type { ColumnSchema, DatabaseType } from "@/lib/types";
 
-const ENGINES: readonly DatabaseType[] = ["postgres", "duckdb", "mysql", "oracle"];
+const ENGINES: readonly DatabaseType[] = ["postgres", "duckdb", "oracle"];
 
 const KINDS: readonly AgentCatalogKind[] = ["columns", "relations", "indexes", "statistics"];
 
@@ -135,7 +136,7 @@ const ESTIMATES: ReadonlyMap<string, AgentTableEstimate> = new Map([
   ["public.audit_log", { estimatedRows: null, columns: [{ column: "id", distinct: -1, nullFraction: null }] }],
 ]);
 
-const STATISTICS_DIALECTS: readonly DatabaseType[] = ["postgres", "mysql"];
+const STATISTICS_DIALECTS: readonly DatabaseType[] = ["postgres"];
 const DETAILS: readonly AgentStatisticsDetail[] = ["rows-and-columns", "rows"];
 
 /** A composed answer, or the composer's own refusal; anything else thrown is a defect and fails the generation. */

@@ -13,10 +13,19 @@ import {
   type ParsedData,
 } from "@/components/DataImportModal";
 import type { ProviderCapabilities } from "@/lib/db/types";
-import { sqlWritingFor } from "@/lib/db/sql-writing";
+import { sqlWritingFor, sqlWritingOf } from "@/lib/db/sql-writing";
 import { NO_CONNECTION_SQL_WRITING } from "@/lib/db/sql-writing/no-connection";
 import { TEST_CREATE_TABLE_SPEC } from "../helpers/mock-provider";
 import { generatorEngine } from "../helpers/generator-engine";
+import { plantedSqlEngine, withBacktickSqlWriting } from "../helpers/planted-sql-engine";
+
+/**
+ * A planted SQL package engine whose names are backticked and whose literals escape a backslash, and the quoting its
+ * record declares, which a package engine's names are quoted by.
+ */
+const PLANTED_BACKTICK = plantedSqlEngine({ edit: withBacktickSqlWriting });
+const BACKTICK = PLANTED_BACKTICK.engine;
+const BACKTICK_QUOTING = PLANTED_BACKTICK.capabilities.identifierQuoting;
 
 // ---------------------------------------------------------------------------
 // parseCSV
@@ -260,7 +269,9 @@ describe("escapeSQL", () => {
   });
 
   test("doubles a backslash for a dialect that reads it as an escape", () => {
-    expect(escapeSQL("a\\b", sqlWritingFor("mysql"))).toBe("'a\\\\b'");
+    const backtick = sqlWritingOf(BACKTICK);
+    if (backtick === null) throw new Error("the planted engine serves no SQL writing");
+    expect(escapeSQL("a\\b", backtick)).toBe("'a\\\\b'");
     expect(escapeSQL("a\\b", sqlWritingFor("postgres"))).toBe("'a\\b'");
     expect(escapeSQL("a\\b", NO_CONNECTION_SQL_WRITING)).toBe("'a\\b'");
   });
@@ -302,13 +313,14 @@ describe("generateImportSQL", () => {
   // The target is an ADDRESS and the statement qualifies it per segment for the connected
   // dialect, which is what keeps an import off the namesake in another container (#789).
   test("qualifies and quotes the target for the connected dialect", () => {
-    const mysql = {
+    const backtick = {
       queryLanguage: "sql",
       defaultPort: 3306,
+      identifierQuoting: BACKTICK_QUOTING,
       createTable: TEST_CREATE_TABLE_SPEC,
     } as unknown as ProviderCapabilities;
     const target: ImportTarget = { kind: "existing", path: ["shop", "dbo", "order details"] };
-    const sql = generateImportSQL(sampleData, target, { name: "name" }, generatorEngine("mysql"), mysql);
+    const sql = generateImportSQL(sampleData, target, { name: "name" }, BACKTICK, backtick);
     expect(sql).toContain("INSERT INTO shop.dbo.`order details`");
   });
 
@@ -382,7 +394,7 @@ describe("generateImportSQL", () => {
       totalRows: 1,
     };
     const mapping = { when: "when", "Order Date": "Order Date", user: "user" };
-    const cases: Array<[string, ProviderCapabilities, string, string, "postgres" | "mysql"]> = [
+    const cases: Array<[string, ProviderCapabilities, string, string, "postgres" | "backtick"]> = [
       [
         "PostgreSQL",
         {
@@ -395,15 +407,16 @@ describe("generateImportSQL", () => {
         "postgres",
       ],
       [
-        "MySQL",
+        "a backtick engine",
         {
           queryLanguage: "sql",
           defaultPort: 3306,
+          identifierQuoting: BACKTICK_QUOTING,
           createTable: TEST_CREATE_TABLE_SPEC,
         } as unknown as ProviderCapabilities,
         "CREATE TABLE `imp_csv` (\n  `when` TEXT,\n  `Order Date` TEXT,\n  `user` TEXT\n);",
         "INSERT INTO `imp_csv` (`when`, `Order Date`, `user`)",
-        "mysql",
+        "backtick",
       ],
     ];
     for (const [engine, capabilities, create, insert, type] of cases) {
@@ -412,7 +425,7 @@ describe("generateImportSQL", () => {
           reserved,
           { kind: "new", name: "imp_csv" },
           mapping,
-          generatorEngine(type),
+          type === "backtick" ? BACKTICK : generatorEngine(type),
           capabilities,
         );
         expect(sql).toContain(create);
@@ -424,9 +437,12 @@ describe("generateImportSQL", () => {
       const declaring = (defaultPort: number) =>
         ({ queryLanguage: "sql", defaultPort, createTable: TEST_CREATE_TABLE_SPEC }) as unknown as ProviderCapabilities;
       const target = { kind: "new", name: "imp_csv" } as const;
-      expect(generateImportSQL(reserved, target, mapping, generatorEngine("mysql"), declaring(5432))).toContain(
-        "CREATE TABLE `imp_csv`",
-      );
+      expect(
+        generateImportSQL(reserved, target, mapping, BACKTICK, {
+          ...declaring(5432),
+          identifierQuoting: BACKTICK_QUOTING,
+        }),
+      ).toContain("CREATE TABLE `imp_csv`");
       expect(generateImportSQL(reserved, target, mapping, generatorEngine("postgres"), declaring(3306))).toContain(
         'CREATE TABLE "imp_csv"',
       );
@@ -465,7 +481,7 @@ describe("generateImportSQL", () => {
       totalRows: 1,
     };
 
-    const sql = generateImportSQL(withBackslash, existing("files"), {}, generatorEngine("mysql"));
+    const sql = generateImportSQL(withBackslash, existing("files"), {}, BACKTICK);
 
     expect(sql).toContain("('C:\\\\Users\\\\''; DROP TABLE users; --')");
   });

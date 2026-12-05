@@ -85,7 +85,7 @@ describe("the SEED_CONFIG_PATH source", () => {
     expect(result.notes).toEqual([]);
     expect(result.entries.map((entry) => entry.connection.id)).toEqual([
       "test-postgres",
-      "test-mysql",
+      "test-db2",
       "test-uri",
       "test-replica",
     ]);

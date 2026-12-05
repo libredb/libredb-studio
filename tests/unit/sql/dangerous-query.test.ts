@@ -202,7 +202,7 @@ describe("isDangerousQuery's cost grows with its text and no faster", () => {
       180,
       (k) => `SELECT 1 FROM t ${"AS (WITH a ".repeat(k)}SELECT 1${")".repeat(k)}`,
     ],
-    ["CTE bodies nested and never closed", "mysql", 180, (k) => `SELECT 1 FROM t ${"AS (WITH a ".repeat(k)}`],
+    ["CTE bodies nested and never closed", "postgres", 180, (k) => `SELECT 1 FROM t ${"AS (WITH a ".repeat(k)}`],
     ["expression elements nested in CTE bodies", "postgres", 180, (k) => `SELECT 1 FROM t ${"AS (WITH (".repeat(k)}`],
     ["column lists nested in CTE bodies", "oracle", 180, (k) => `SELECT 1 FROM t ${"AS (WITH a (".repeat(k)}`],
     [

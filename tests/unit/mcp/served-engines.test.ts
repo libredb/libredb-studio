@@ -168,22 +168,22 @@ describe("mcpStatementEngines", () => {
   });
 
   test("an engine MCP is not offered for is not served, whatever its MCP read row says", () => {
-    expect(servedIds("sql", withRow("exposable", "mysql", false))).not.toContain("mysql");
+    expect(servedIds("sql", withRow("exposable", "db2", false))).not.toContain("db2");
   });
 
   test("an engine agent mode does not execute on is not served, whatever its rows say", () => {
-    expect(servedIds("sql", withRow("agentExecution", "mysql", false))).not.toContain("mysql");
+    expect(servedIds("sql", withRow("agentExecution", "db2", false))).not.toContain("db2");
   });
 
   test("the gate reads the engine record's grants: an engine whose record grants exposure is served, and one whose record does not is not", async () => {
     // Studio's grants, read with nothing installed: what each crafted grant below differs from.
-    expect(servedIds("sql")).toContain("mysql");
+    expect(servedIds("sql")).toContain("db2");
     expect(servedIds("sql")).toContain("duckdb");
 
-    const catalog = craftedCatalog({ mysql: { exposable: false }, duckdb: { statementRead: false } });
+    const catalog = craftedCatalog({ db2: { exposable: false }, duckdb: { statementRead: false } });
     await withCatalog(catalog, () => {
       const served = servedIds("sql");
-      expect(served).not.toContain("mysql");
+      expect(served).not.toContain("db2");
       expect(served).not.toContain("duckdb");
       // Vacuity: an engine the crafted catalog leaves as it is is still served.
       expect(served).toContain("postgres");
@@ -194,14 +194,14 @@ describe("mcpStatementEngines", () => {
   test("the served set is composed from the installed catalog, not at module load", async () => {
     // The MCP modules loaded above, with nothing installed: the bundled set.
     const bundled = mcpStatementSurface();
-    const name = servedEngineRecord("mysql").displayName;
-    expect(typesOf(bundled.arms.sql)).toContain("mysql");
-    expect(mcpStatementToolFor("mysql")).toBe("run_read_query");
+    const name = servedEngineRecord("db2").displayName;
+    expect(typesOf(bundled.arms.sql)).toContain("db2");
+    expect(mcpStatementToolFor("db2")).toBe("run_read_query");
     expect(bundled.arms.sql?.description).toContain(name);
-    await withCatalog(craftedCatalog({ mysql: { exposable: false } }), () => {
+    await withCatalog(craftedCatalog({ db2: { exposable: false } }), () => {
       const installed = mcpStatementSurface();
-      expect(typesOf(installed.arms.sql)).not.toContain("mysql");
-      expect(mcpStatementToolFor("mysql")).toBeNull();
+      expect(typesOf(installed.arms.sql)).not.toContain("db2");
+      expect(mcpStatementToolFor("db2")).toBeNull();
       expect(installed.arms.sql?.description).not.toContain(name);
       // Vacuity: an engine the crafted catalog leaves as it is is still served.
       expect(typesOf(installed.arms.sql)).toContain("postgres");
@@ -211,7 +211,7 @@ describe("mcpStatementEngines", () => {
     });
     // Forgotten, as a new process would: the bundled set again, the one composed before.
     expect(mcpStatementSurface()).toBe(bundled);
-    expect(typesOf(mcpStatementSurface().arms.sql)).toContain("mysql");
+    expect(typesOf(mcpStatementSurface().arms.sql)).toContain("db2");
   });
 
   test("reading the served set before the catalog's install is a named host defect", () => {
@@ -306,15 +306,15 @@ describe("mcpStatementEngines", () => {
   test("the served set reads the record's execution profile offer, not its source", async () => {
     // A record that offers neither execution profiles nor a read-only statement session: the SQL arm also serves a
     // record that holds read query forms through its read-only statement session, so the record withdraws both.
-    const catalog = withEngineRecord(craftedCatalog({}), "mysql", (engine) => ({
+    const catalog = withEngineRecord(craftedCatalog({}), "db2", (engine) => ({
       ...engine,
       offers: Object.freeze({ ...engine.offers, executionProfiles: false, readOnlyStatements: false }),
     }));
     await withCatalog(catalog, () => {
-      expect(servedEngines().get("mysql")?.source.package).toBeNull();
-      expect(servedIds("sql")).not.toContain("mysql");
-      expect(typesOf(mcpStatementSurface().arms.sql)).not.toContain("mysql");
-      expect(mcpStatementToolFor("mysql")).toBeNull();
+      expect(servedEngines().get("db2")?.source.package).toBeNull();
+      expect(servedIds("sql")).not.toContain("db2");
+      expect(typesOf(mcpStatementSurface().arms.sql)).not.toContain("db2");
+      expect(mcpStatementToolFor("db2")).toBeNull();
       // Vacuity: a legacy record that keeps the offer is served.
       expect(servedIds("sql")).toContain("postgres");
     });

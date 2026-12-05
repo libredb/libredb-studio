@@ -58,7 +58,7 @@ const operatorCatalog = plantedClientCatalog(
 const sshTunnelCatalogs: ClientCatalog[] = [];
 
 const DEFAULT_PORTS: Record<string, string> = {
-  mysql: "3306",
+  oracle: "1521",
   acmeformauthdb: "27017",
   acmeformsasl: "9092",
   mssql: "1433",
@@ -535,10 +535,10 @@ describe("useConnectionForm", () => {
     const { result } = renderHook(() => useConnectionForm(defaultProps));
 
     act(() => {
-      result.current.setType("mysql");
+      result.current.setType("oracle");
     });
 
-    expect(result.current.type).toBe("mysql");
+    expect(result.current.type).toBe("oracle");
   });
 
   // ── Populate from editConnection ───────────────────────────────────────────
@@ -582,9 +582,9 @@ describe("useConnectionForm", () => {
     const editConn: DatabaseConnection = {
       id: "edit-first-commit",
       name: "Committed First",
-      type: "mysql",
+      type: "oracle",
       host: "db.first-commit.example",
-      port: 3306,
+      port: 1521,
       createdAt: new Date(),
     };
 
@@ -607,7 +607,7 @@ describe("useConnectionForm", () => {
       return form;
     });
 
-    expect(firstCommit.type).toBe("mysql");
+    expect(firstCommit.type).toBe("oracle");
     expect(firstCommit.host).toBe("db.first-commit.example");
     expect(firstCommit.name).toBe("Committed First");
   });
@@ -747,8 +747,8 @@ describe("useConnectionForm", () => {
         | undefined;
 
     const changed: Record<string, unknown> = {
-      type: "mysql",
-      port: "3306",
+      type: "oracle",
+      port: "1521",
       host: "db.example.com",
       mongoConnectionMode: "connectionString",
       sslMode: "require",
@@ -1054,9 +1054,9 @@ describe("useConnectionForm", () => {
     const editConn: DatabaseConnection = {
       id: "edit-closed",
       name: "Closed But Editing",
-      type: "mysql",
+      type: "oracle",
       host: "closed.example.com",
-      port: 3306,
+      port: 1521,
       database: "closeddb",
       createdAt: new Date(),
     };
@@ -1978,19 +1978,6 @@ describe("useConnectionForm", () => {
     expect(result.current.testResult!.message).not.toContain("SSL Mode");
   });
 
-  test("handlePasteConnectionString applies MySQL's ssl-mode=REQUIRED", () => {
-    const { result } = renderHook(() => useConnectionForm(defaultProps));
-
-    act(() => {
-      result.current.setPasteInput("mysql://root:pw@my.example.com/app?ssl-mode=REQUIRED");
-    });
-    act(() => {
-      result.current.handlePasteConnectionString();
-    });
-
-    expect(result.current.sslMode).toBe("require");
-  });
-
   // The caution has to be VISIBLE, and visible in the right colour. The paste itself
   // worked - every other field was filled in - so this is not a red refusal (that was
   // the affordance-contradicts-the-sentence defect of #449 in the other direction: a
@@ -2021,7 +2008,7 @@ describe("useConnectionForm", () => {
       result.current.setSSLMode("verify-ca");
     });
     act(() => {
-      result.current.setPasteInput("mysql://root:pw@my.example.com/app?ssl-mode=PREFERRED");
+      result.current.setPasteInput("postgres://root:pw@my.example.com/app?sslmode=prefer");
     });
     act(() => {
       result.current.handlePasteConnectionString();
@@ -2029,29 +2016,11 @@ describe("useConnectionForm", () => {
 
     expect(result.current.sslMode).toBe("verify-ca");
     expect(result.current.testResult!.tone).toBe("warning");
-    expect(result.current.testResult!.message).toContain("ssl-mode=PREFERRED");
+    expect(result.current.testResult!.message).toContain("sslmode=prefer");
     expect(result.current.testResult!.message).toContain("verify-ca");
     // The fields WERE filled, and the banner must not leave the user thinking otherwise.
     expect(result.current.host).toBe("my.example.com");
     expect(result.current.testResult!.message).toContain("other fields");
-  });
-
-  // A pasted MySQL URL carrying only the boolean spelling used to reach the form with no
-  // mode AND no banner. Both ends of a boolean are mappable, so this one is applied, not
-  // refused - and the banner stays the plain success.
-  test("handlePasteConnectionString applies MySQL's boolean useSSL=true", () => {
-    const { result } = renderHook(() => useConnectionForm(defaultProps));
-
-    act(() => {
-      result.current.setPasteInput("mysql://root:pw@my.example.com/app?useSSL=true");
-    });
-    act(() => {
-      result.current.handlePasteConnectionString();
-    });
-
-    expect(result.current.sslMode).toBe("verify-system");
-    expect(result.current.testResult!.tone).toBe("success");
-    expect(result.current.testResult!.message).toContain("parsed successfully");
   });
 
   // D26: the paste has to land on a mode the user can actually connect with. verify-system
@@ -2158,9 +2127,9 @@ describe("useConnectionForm", () => {
     const editConn: DatabaseConnection = {
       id: "edit-1",
       name: "Edit Conn",
-      type: "mysql",
+      type: "oracle",
       host: "localhost",
-      port: 3306,
+      port: 1521,
       createdAt: new Date(),
     };
 
@@ -2186,7 +2155,6 @@ describe("useConnectionForm", () => {
 
     const types = result.current.dbTypes.map((t: { value: string }) => t.value);
     expect(types).toContain("postgres");
-    expect(types).toContain("mysql");
     expect(types).toContain("oracle");
 
     // Each entry has value, label, icon, color
@@ -4495,7 +4463,7 @@ describe("a paste and the fields of the form it replaces", () => {
   test("a paste of another engine's string clears a leftover warehouse too, which that engine never sends", () => {
     const result = paste(
       "postgres://app:pw@db.example.com:5432/prod",
-      (form) => form.setType("mysql"),
+      (form) => form.setType("oracle"),
       (form) => form.setWarehouse("w1"),
     );
     expect(result.current.type).toBe("postgres");

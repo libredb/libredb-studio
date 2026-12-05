@@ -748,7 +748,7 @@ describe("POST /api/db/objects/counts", () => {
 
   test("an engine with no container level accepts only the empty container", async () => {
     const countObjects = mock(async () => ({}));
-    activeProvider = objectProvider({ type: "mysql", containerLevels: [], countObjects });
+    activeProvider = objectProvider({ type: "oracle", containerLevels: [], countObjects });
 
     const named = await countsRoute.POST(
       createMockRequest("/api/db/objects/counts", {
@@ -758,7 +758,7 @@ describe("POST /api/db/objects/counts", () => {
     );
     expect(named.status).toBe(400);
     expect(await parseResponseJSON<Record<string, string>>(named)).toEqual({
-      error: 'mysql accepts "container" as empty, received ["main"]',
+      error: 'oracle accepts "container" as empty, received ["main"]',
       outcome: "not-sent",
     });
     expect(countObjects).toHaveBeenCalledTimes(0);
@@ -1021,8 +1021,8 @@ describe("POST /api/db/objects/describe", () => {
     // answer it can render as "none" instead of the engine's-fault path. Two providers reach this
     // shape without touching the wire at all - oracle returns it for any kind whose role is not
     // `relation` (`OracleProvider.describeObject` in `src/lib/db/providers/sql/oracle/index.ts`) and
-    // mysql for any kind its own `hasColumns` predicate rejects (`MySQLProvider.describeObject`
-    // in `src/lib/db/providers/sql/mysql.ts`).
+    // mysql for any kind its own `hasColumns` predicate rejects (`MysqlSession.describeObject`
+    // in packages/provider-mysql/src/session.ts).
     const describeObject = mock(async () => emptyDetail(["app", "order_total(integer)"]));
     const functionKind: ObjectKindSpec = {
       id: "function",

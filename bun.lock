@@ -59,7 +59,6 @@
         "jose": "^6.2.15",
         "lucide-react": "^1.41.0",
         "monaco-editor": "^0.57.0",
-        "mysql2": "^3.24.3",
         "next": "^16.3.6",
         "next-themes": "^0.4.6",
         "openid-client": "^6.8.8",
@@ -305,6 +304,17 @@
     "packages/provider-mtconnect": {
       "name": "@libredb/provider-mtconnect",
       "version": "0.1.0",
+      "devDependencies": {
+        "esbuild": "0.28.2",
+        "typescript": "^6.0.3",
+      },
+    },
+    "packages/provider-mysql": {
+      "name": "@libredb/provider-mysql",
+      "version": "0.1.0",
+      "dependencies": {
+        "mysql2": "3.24.6",
+      },
       "devDependencies": {
         "esbuild": "0.28.2",
         "typescript": "^6.0.3",
@@ -895,6 +905,8 @@
     "@libredb/provider-mssql": ["@libredb/provider-mssql@workspace:packages/provider-mssql"],
 
     "@libredb/provider-mtconnect": ["@libredb/provider-mtconnect@workspace:packages/provider-mtconnect"],
+
+    "@libredb/provider-mysql": ["@libredb/provider-mysql@workspace:packages/provider-mysql"],
 
     "@libredb/provider-neo4j": ["@libredb/provider-neo4j@workspace:packages/provider-neo4j"],
 

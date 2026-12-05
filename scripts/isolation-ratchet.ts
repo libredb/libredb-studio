@@ -706,6 +706,7 @@ export const EXCEPTIONS: readonly Exception[] = [
   { file: "src/lib/types.ts", ids: ["trino"], line: '| "trino"', reason: PUBLISHED_UNION },
   { file: "src/lib/types.ts", ids: ["snowflake"], line: '| "snowflake"', reason: PUBLISHED_UNION },
   { file: "src/lib/types.ts", ids: ["cassandra"], line: '| "cassandra"', reason: PUBLISHED_UNION },
+  { file: "src/lib/types.ts", ids: ["mysql"], line: '| "mysql"', reason: PUBLISHED_UNION },
 ];
 
 const GOVERNANCE_STORE =
@@ -729,10 +730,10 @@ export const SECOND_CONSUMER_PENDING: readonly SecondConsumerPending[] = [
       "the built-in sample of an engine that has not moved into its provider package is a row of SAMPLES in src/lib/seed/samples.ts, which states the same label, file name, asset, digest and size this member carries: LibreDB's sample.libredb",
   },
   {
-    member: "engines[].migrationDdl.modifyColumn|columnRestatement",
-    engines: ["mysql"],
+    member: "engines[].editor.implicitCommit",
+    engines: ["db2", "oracle", "postgres"],
     reason:
-      "BigQuery's legacy provider reaches a managed service at a host the service fixes, with no server release of the operator's own to name, the fact this member states as data: API_HOST in src/lib/db/providers/sql/bigquery/transport.ts",
+      "each legacy provider answers the statements that end its open transaction implicitly as its implicitCommitStatements capability, the fact this member states as data: Db2's BEGIN and CALL in src/lib/db/providers/sql/db2/capabilities.ts, Oracle's ORACLE_IMPLICIT_COMMIT_STATEMENTS and ORACLE_IMPLICIT_COMMIT_EXCEPTIONS in src/lib/db/providers/sql/oracle/index.ts, and PostgreSQL's END and PREPARE TRANSACTION in src/lib/db/providers/sql/postgres.ts",
   },
 ];
 

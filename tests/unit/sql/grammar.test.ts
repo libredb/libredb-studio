@@ -23,18 +23,12 @@ import { legacyEngineIds } from "../../helpers/shipped-engines";
 describe("resolveSqlGrammar", () => {
   // ── `#`: established readings ────────────────────────────────────────────
   //
-  // - MySQL/MariaDB: `#` opens a line comment. The repo already skipped such a run
-  //   in a statement's LEADING trivia before this record existed - and still does,
-  //   on every dialect, because none of them can open a statement with one - and it
-  //   pins that in the MySQL provider suite (`# note\nSELECT …` is bounded), which
-  //   is what #275 closed.
   // - PostgreSQL: the only comment forms are `--` and `/* */`; `#` is an operator
   //   character (`#>`, `#-`, `##`, integer XOR).
   // - Oracle: node-oracledb's own SQL tokenizer (`lib/thin/statement.js`) accepts
   //   `#` as an identifier character and opens comments on `--` and `/*` only.
 
   test.each<[DatabaseType, "comment" | "code"]>([
-    ["mysql", "comment"],
     ["postgres", "code"],
     ["oracle", "code"],
     // DuckDB, probed 2026-08-27 on v1.5.5: `SELECT 1 # x` is `Parser Error: syntax
@@ -92,7 +86,6 @@ describe("resolveSqlGrammar", () => {
   });
 
   test.each<DatabaseType>([
-    "mysql",
     "postgres",
     // `SELECT q'[x]' AS a` on v1.5.5 is `Catalog Error: Type with name q does not
     // exist!` - the `q` was read as a type name, so the form is not in the grammar.
@@ -129,11 +122,10 @@ describe("resolveSqlGrammar", () => {
 
   // A dialect established for ONE character can be undecided about another, so
   // the default is per fact rather than per dialect. `[` is not an identifier
-  // quote in MySQL or Oracle either, but neither has a SUBSCRIPT rule to read it
-  // under - MySQL gives the characters no meaning outside a JSON path written in a
-  // string, Oracle none outside an alternate-quote delimiter - so no authoritative
-  // reading was established for them and they keep the one they had.
-  test.each<DatabaseType>(["mysql", "oracle"])("%s is left at the compatibility default for `[…]`", (type) => {
+  // quote in Oracle either, but it has no SUBSCRIPT rule to read it under - Oracle
+  // gives the characters no meaning outside an alternate-quote delimiter - so no
+  // authoritative reading was established for it and it keeps the one it had.
+  test.each<DatabaseType>(["oracle"])("%s is left at the compatibility default for `[…]`", (type) => {
     expect(resolveSqlGrammar(type).bracket).toBe(DEFAULT_SQL_GRAMMAR.bracket);
   });
 
@@ -153,15 +145,12 @@ describe("resolveSqlGrammar", () => {
   //
   // - PostgreSQL: block comments nest, "as specified in the SQL standard but
   //   unlike C" (PostgreSQL manual, 4.1.5 Comments).
-  // - MySQL/MariaDB: nested comments are NOT supported and are deprecated (MySQL
-  //   reference manual, 11.7 Comments), so the first `*/` ends the run.
   // - Oracle: node-oracledb's own tokenizer (`_parseMultiLineComment`) stops at the
   //   first `*/`, and Oracle's PL/SQL reference states one multiline comment
   //   cannot contain another.
 
   test.each<[DatabaseType, BlockCommentGrammar]>([
     ["postgres", "nesting"],
-    ["mysql", "flat"],
     ["oracle", "flat"],
     // DuckDB, probed on v1.5.5: `/* a /* b */ still */ SELECT 1` runs, so the inner
     // `*/` did NOT close the run - the opposite reading from SQLite's.
@@ -190,17 +179,15 @@ describe("resolveSqlGrammar", () => {
   //
   // A comment: `druid`, below; Apache Cassandra's measurement moved with its declaration into its provider package.
   //
-  // Code: four engines, each refusing the characters outright, so
+  // Code: three engines, each refusing the characters outright, so
   // nothing on that line is hidden - which is the only thing these readers ask.
   //  - `postgres` (18): `SELECT 1 // 2` is "operator does not exist: integer //
   //    integer", so `//` is an OPERATOR NAME there, and `SELECT 1 AS a // note` is
   //    "syntax error at or near \"//\"".
-  //  - `mysql` (26.7.0): ERROR 1064 near '// note'.
   //  - `oracle` (Oracle Free 23, via sqlplus): ORA-00923 "FROM keyword not found
   //    where expected".
   test.each<[DatabaseType, boolean]>([
     ["postgres", false],
-    ["mysql", false],
     ["oracle", false],
     // DuckDB, probed on v1.5.5: `SELECT 1 AS a // note` is `Parser Error: syntax error
     // at or near "//"`, so the characters are refused where they stand rather than
@@ -227,7 +214,6 @@ describe("the grammar module", () => {
 describe("hashRunIsAmbiguous", () => {
   test("is true only where the reading is the undecided one", () => {
     expect(hashRunIsAmbiguous(DEFAULT_SQL_GRAMMAR)).toBe(true);
-    expect(hashRunIsAmbiguous(resolveSqlGrammar("mysql"))).toBe(false);
     expect(hashRunIsAmbiguous(resolveSqlGrammar("oracle"))).toBe(false);
   });
 });
@@ -304,7 +290,7 @@ describe("script", () => {
     expect(resolveSqlGrammar("oracle").script).toEqual({ blocks: "pl-sql", separatorLine: "/", unit: "statement" });
   });
 
-  test.each<DatabaseType>(["postgres", "mysql", "db2", "duckdb"])(
+  test.each<DatabaseType>(["postgres", "db2", "duckdb"])(
     "%s keeps the default: every code `;` ends a statement",
     (type) => {
       expect(resolveSqlGrammar(type).script).toEqual(DEFAULT_SQL_GRAMMAR.script);

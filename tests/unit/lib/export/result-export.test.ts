@@ -13,16 +13,26 @@ import {
 } from "@/lib/export/result-export";
 import { UnwritableValue } from "@/lib/export/typed-literals";
 import type { DatabaseType } from "@/lib/types";
-import { generatorEngine, plantedEngineId } from "../../../helpers/generator-engine";
-import { plantedClientCatalog } from "../../../helpers/planted-client-catalog";
+import { plantedEngineId } from "../../../helpers/generator-engine";
+import { plantedClientCatalog, publishedClientCatalog } from "../../../helpers/planted-client-catalog";
 import { plantedSqlEngine } from "../../../helpers/planted-sql-engine";
 
 /** The bundled engine a case exports from, by its id, or undefined for no connection. */
 type Dialect = DatabaseType | undefined;
 
-/** The served engine of `dialect` in the browser's copy of the bundled catalog, or undefined for no connection. */
-const engineOf = (dialect: Dialect): ClientEngine | undefined =>
-  dialect === undefined ? undefined : generatorEngine(dialect);
+/**
+ * The browser's copy of the published catalog: the bundled engines and the provider packages Studio ships, so a case
+ * exports from a package engine (MySQL's) as the page does, through its catalog entry.
+ */
+const PUBLISHED = publishedClientCatalog();
+
+/** The served engine of `dialect` in the browser's copy of the published catalog, or undefined for no connection. */
+const engineOf = (dialect: Dialect): ClientEngine | undefined => {
+  if (dialect === undefined) return undefined;
+  const engine = PUBLISHED.engines.find((candidate) => candidate.id === dialect);
+  if (engine === undefined) throw new Error(`the published catalog serves no ${JSON.stringify(dialect)}`);
+  return engine;
+};
 
 /**
  * An export source: Ada's row of `users` on postgres's served engine, with `over` on top. A case names a bundled engine

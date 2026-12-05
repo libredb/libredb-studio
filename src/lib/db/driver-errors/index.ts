@@ -1,5 +1,4 @@
 import { DB2_DRIVER_ERRORS } from "@/lib/db/providers/sql/db2/driver-errors";
-import { MYSQL_DRIVER_ERRORS } from "@/lib/db/providers/sql/mysql-driver-errors";
 import { ORACLE_DRIVER_ERRORS } from "@/lib/db/providers/sql/oracle-driver-errors";
 import { POSTGRES_DRIVER_ERRORS } from "@/lib/db/providers/sql/postgres-driver-errors";
 import type { DriverErrorClassifier } from "@libredb/provider-sdk/errors";
@@ -9,7 +8,6 @@ import type { DriverErrorClassifier } from "@libredb/provider-sdk/errors";
  * the earlier row's answer is the one taken. Each row is declared beside the provider that owns its driver.
  */
 export const DRIVER_ERROR_CLASSIFIERS: readonly DriverErrorClassifier[] = Object.freeze([
-  MYSQL_DRIVER_ERRORS,
   ORACLE_DRIVER_ERRORS,
   DB2_DRIVER_ERRORS,
   POSTGRES_DRIVER_ERRORS,

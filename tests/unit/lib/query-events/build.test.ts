@@ -519,7 +519,7 @@ describe("buildQueryEvent", () => {
     installEngines({ grants: { postgres: { reviewedGrammar: false } } });
     const statement = "DELETE FROM orders WHERE id = 7 AND note = 'PASSWORD hunter'";
     const errorMessage = "permission denied for postgres://alice:hunter@db/orders";
-    const mysql = { ...ORDERS, id: "seed:shop", engine: "mysql" } as const;
+    const oracle = { ...ORDERS, id: "seed:shop", engine: "oracle" } as const;
     for (const capture of [NONE, REDACTED, FULL]) {
       const event = { statement, status: "error", errorCode: "42501", errorMessage } as const;
       expect(build(input(event), capture)).toMatchObject({
@@ -531,9 +531,9 @@ describe("buildQueryEvent", () => {
         error_message: null,
       });
 
-      const kept = build(input({ ...event, connection: mysql }), capture);
-      const redacted = redactStatement(statement, "mysql");
-      expect(kept.statement_type).toBe(analyzeQuery(statement, "mysql").type);
+      const kept = build(input({ ...event, connection: oracle }), capture);
+      const redacted = redactStatement(statement, "oracle");
+      expect(kept.statement_type).toBe(analyzeQuery(statement, "oracle").type);
       if (capture === NONE) {
         expect(kept).toMatchObject({ statement: null, statement_fingerprint: null, error_message: null });
       } else if (capture === REDACTED) {
@@ -544,9 +544,9 @@ describe("buildQueryEvent", () => {
         });
       } else {
         expect(kept).toMatchObject({
-          statement: maskCredentials(statement, "mysql"),
+          statement: maskCredentials(statement, "oracle"),
           statement_fingerprint: null,
-          error_message: maskCredentials(errorMessage, "mysql"),
+          error_message: maskCredentials(errorMessage, "oracle"),
         });
       }
     }

@@ -80,7 +80,7 @@ export const NO_DECLARED_FIELDS: readonly string[] = Object.freeze([]);
  *   `PostgresProvider.buildPoolConfig()` in `src/lib/db/providers/sql/postgres.ts` returns
  *   `{ ...baseConfig, connectionString }` and never reaches the `host`/`port`/`user`/`database`
  *   branch below it. URI handling is also in
- *   `MySQLProvider.buildPoolConfig()` in `src/lib/db/providers/sql/mysql.ts` (`uri`),
+ *   `mysqlPoolConfig()` in MySQL's provider package (`uri`),
  *   `OracleProvider.getConnectString()` in `src/lib/db/providers/sql/oracle/index.ts`,
  *   `admittedFileConnection()` in `src/lib/db/provider-files.ts` (SQLite's file),
  *   `buildConnectionString()` in MongoDB's provider package,

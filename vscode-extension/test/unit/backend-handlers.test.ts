@@ -1189,10 +1189,10 @@ const ASKED = {
 };
 
 /**
- * The stand-in type for a console text bound: mysql, a legacy SQL type whose record states no text bound of its own and
+ * The stand-in type for a console text bound: db2, a legacy SQL type whose record states no text bound of its own and
  * which is not `WIRE`'s type, so a case can hold the bounded connection beside an unbounded one.
  */
-const TEXT_BOUND_STAND_IN = "mysql";
+const TEXT_BOUND_STAND_IN = "db2";
 
 /**
  * Installs a served catalog in which the stand-in's record holds a frozen statement language row that reads no
@@ -1830,14 +1830,15 @@ describe("objects/selectStatement", () => {
   });
 
   it("answers the statement in its connection's engine's quoting, never the port its declaration names", async () => {
-    // SQL_CAPS declares PostgreSQL's port; only the record of the connection's engine can write MySQL's backticks.
-    const { handlers } = await openedOn(fakeProvider({ type: "mysql", getCapabilities: () => SQL_CAPS }), {
+    // SQL_CAPS declares PostgreSQL's port; only the record of the connection's engine can quote Oracle's lower-case
+    // names, which fold to upper case unquoted.
+    const { handlers } = await openedOn(fakeProvider({ type: "oracle", getCapabilities: () => SQL_CAPS }), {
       ...WIRE,
-      type: "mysql",
+      type: "oracle",
     });
     const object = { path: ["app", "Order Items"], name: "Order Items", kind: "table" };
     assert.deepEqual(await handlers.selectStatement({ connectionId: "c1", object }, idle), {
-      statement: "SELECT * FROM app.`Order Items`;",
+      statement: 'SELECT * FROM "app"."Order Items";',
     });
   });
 
@@ -2066,8 +2067,8 @@ describe("query/target", () => {
     // A stand-in type, as `STAND_IN_TYPE` of tests/helpers/stand-in-vocabulary.ts is Studio's, which this package's
     // tests cannot import: its record's statement language row is replaced by a frozen row that asks about one operation,
     // `wipe`, and asks for a text before `wipe-lease <id>`, installed as the sibling cases install a record, so the
-    // ask read is the row's. MySQL's grammar reads the text as no write, so the row's ask is the whole answer.
-    const standIn = "mysql";
+    // ask read is the row's. Db2's grammar reads the text as no write, so the row's ask is the whole answer.
+    const standIn = "db2";
     const lease = crypto.randomUUID();
     const revoke = `wipe-lease ${lease}`;
     const row: DestructiveVocabulary = Object.freeze({
@@ -2126,13 +2127,14 @@ describe("query/target", () => {
   });
 
   it("reads the target under the connection's type", async () => {
-    // A `#` starts a comment in MySQL and is code in PostgreSQL, so only there does the DELETE after it run.
-    const text = "select 1 # ; delete from t";
+    // `q'[...]'` is one Oracle literal, quote and all, and in PostgreSQL the quote inside it ends a literal, so only
+    // there does the DELETE after it run.
+    const text = "select q'[it's ; delete from t ; ]' from dual";
     const whole = { start: 0, end: text.length };
     const postgres = await on();
-    const mysql = await openedOn(fakeProvider({ getCapabilities: () => SQL_CAPS }), { ...WIRE, type: "mysql" });
+    const oracle = await openedOn(fakeProvider({ getCapabilities: () => SQL_CAPS }), { ...WIRE, type: "oracle" });
     assert.notEqual((await target(postgres.handlers, text, 0, whole)).confirmation, null);
-    assert.equal((await target(mysql.handlers, text, 0, whole)).confirmation, null);
+    assert.equal((await target(oracle.handlers, text, 0, whole)).confirmation, null);
   });
 
   it("reads an EXPLAIN chain as long as the analyze route's bound without running out of stack", async function () {
@@ -2181,20 +2183,20 @@ describe("query/target", () => {
 
   it("offers a confirmation for a statement a row's claim would spare when Studio's review record does not list the claim", async () => {
     // A row that decides alone is the gate's whole answer only where the engine's register row grants its claim
-    // (`legacyEngineGrants`); this one is planted under mysql, whose text is SQL, so the DROP is read as SQL.
+    // (`legacyEngineGrants`); this one is planted under db2, whose text is SQL, so the DROP is read as SQL.
     const table = NON_SQL_DESTRUCTIVE_VOCABULARY as unknown as Record<string, unknown>;
-    assert.equal(Object.hasOwn(table, "mysql"), false);
-    table.mysql = { operations: new Set<string>(), read: () => [], decidesAlone: true };
+    assert.equal(Object.hasOwn(table, "db2"), false);
+    table.db2 = { operations: new Set<string>(), read: () => [], decidesAlone: true };
     try {
-      const mysql = await openedOn(fakeProvider({ getCapabilities: () => SQL_CAPS }), { ...WIRE, type: "mysql" });
+      const db2 = await openedOn(fakeProvider({ getCapabilities: () => SQL_CAPS }), { ...WIRE, type: "db2" });
       const drop = "DROP TABLE t";
-      assert.deepEqual(shaped(await target(mysql.handlers, drop, 0)), {
+      assert.deepEqual(shaped(await target(db2.handlers, drop, 0)), {
         statement: drop,
         range: { start: 0, end: drop.length },
         confirmation: ASKED,
       });
     } finally {
-      delete table.mysql;
+      delete table.db2;
     }
   });
 

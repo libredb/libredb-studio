@@ -1270,21 +1270,21 @@ describe("ResultsGrid", () => {
   });
 
   test("reads the statement under the connection's own dialect", () => {
-    // `#` opens a comment in MySQL and is ordinary text in PostgreSQL (#292), so the
-    // same statement is ordered under one dialect and not the other.
+    // PostgreSQL nests block comments and Oracle ends one at its first closer (#292), so the
+    // ORDER BY is inside the comment under one dialect and the statement's own under the other.
     const props = {
       result: mockPaginatedResult,
       onLoadMore: mock(() => {}),
       supportsResultPagination: true,
-      resultQuery: "SELECT * FROM users # ORDER BY id",
+      resultQuery: "SELECT * FROM users /* a /* b */ ORDER BY id */",
     };
 
     expect(
-      render(React.createElement(ResultsGrid, { ...props, databaseType: "mysql" })).queryByTestId("order-notice"),
+      render(React.createElement(ResultsGrid, { ...props, databaseType: "postgres" })).queryByTestId("order-notice"),
     ).not.toBeNull();
     cleanup();
     expect(
-      render(React.createElement(ResultsGrid, { ...props, databaseType: "postgres" })).queryByTestId("order-notice"),
+      render(React.createElement(ResultsGrid, { ...props, databaseType: "oracle" })).queryByTestId("order-notice"),
     ).toBeNull();
   });
 

@@ -3,7 +3,9 @@
  * set of driver code fields, for two providers. `golden-classification.json` holds what the classification answered
  * for each before each driver's rules moved beside its provider, so a move that changes one answer fails. SQL Server's
  * two messages, its four `number` field sets and its `ECANCEL` code left with its rules into its provider package,
- * whose classification test holds their answers, and their entries left the golden file by index.
+ * whose classification test holds their answers, and their entries left the golden file by index. So did MySQL's
+ * `Query execution was interrupted` message and its four field sets of an `errno` beside a `sqlState`, the inputs whose
+ * answer only MySQL's rules gave; MySQL's other fields stay, answered by the shared words as before.
  */
 
 /** Messages, as drivers spell them, each reaching one branch of the classification or none. */
@@ -25,7 +27,6 @@ export const CORPUS_MESSAGES: readonly string[] = [
   "canceling statement due to statement timeout",
   "canceling statement due to lock timeout",
   "canceling statement due to user request",
-  "Query execution was interrupted",
   "Query was cancelled",
   "KILL QUERY was issued",
   "Canceled.",
@@ -51,12 +52,8 @@ export const CORPUS_FIELDS: readonly Readonly<Record<string, unknown>>[] = [
   { code: "08006" },
   { code: "57014" },
   { code: "40001" },
-  { sqlState: "42000", errno: 1142 },
   { sqlState: "42000", errno: 1064 },
-  { sqlState: "42000", errno: 1203 },
   { errno: 1226 },
-  { sqlState: "HY000", errno: 1045 },
-  { sqlState: "HY000", errno: 3118 },
   { errno: 1142 },
   { errorNum: 900 },
   { errorNum: 1031 },

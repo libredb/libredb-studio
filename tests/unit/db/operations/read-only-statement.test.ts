@@ -105,8 +105,8 @@ describe("a statement read through runReadOnlyReading", () => {
     const first = measureRowBytes(rows[0]);
     const error = await settled(
       readStatement(provider, {
-        type: "mysql",
-        scrub: noForms("mysql"),
+        type: "oracle",
+        scrub: noForms("oracle"),
         statement: "SELECT text FROM t",
         budget: { ...budget, maxResultBytes: first + 10 },
       }),
@@ -637,8 +637,8 @@ describe("Studio's own class for core's refusals of an answer", () => {
     const first = measureRowBytes(rows[0]);
     const error = await settled(
       readStatement(provider, {
-        type: "mysql",
-        scrub: noForms("mysql"),
+        type: "oracle",
+        scrub: noForms("oracle"),
         statement: "SELECT text FROM t",
         budget: { ...budget, maxResultBytes: first + 10 },
       }),

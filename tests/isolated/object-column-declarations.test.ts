@@ -24,11 +24,6 @@
  *    typed here, so a new engine is censused the day it lands. Every legacy engine has exactly one
  *    census module stating every key (tests/unit/engine-census-modules.test.ts), so a new bundled
  *    engine without one fails by name rather than as a missing row.
- * 2. `createDatabaseProvider("mysql")` is UNCONNECTED, and mysql is the one provider whose
- *    `objectKinds` is not a constant: `objectKindsFor(undefined)` answers the MySQL six and
- *    structurally EXCLUDES MariaDB's `package` and `sequence`. MariaDB's `sequence` is one of the
- *    five `config` kinds that do have columns, so a census that read only unconnected providers
- *    could not see the declaration it is most likely to get wrong. The branch is driven below.
  *
  * AND ONE HOLE THIS FILE CLOSES, which neither other census needs. The expectation names kind
  * IDS, and a kind id in the table that no provider declares is silently satisfiable in one
@@ -77,41 +72,11 @@ import { censusOf } from "../helpers/engine-census";
  * appear in a provider's array, which no reader sees and no part of this feature depends on. A
  * provider may declare its kinds in one order and its census row name them in another, and neither
  * spelling is wrong.
- *
- * The mysql row is the MySQL branch ONLY. MariaDB's `sequence` is asserted separately, because an
- * unconnected provider cannot show it at all.
  */
 const expectedColumnKinds = (type: BundledEngineId): readonly string[] => censusOf(type).columnKinds;
 
 /** The census population: every external engine plus the embedded store. */
 const CENSUS_TYPES: readonly BundledEngineId[] = [...EXTERNAL_DATABASE_TYPES, "libredb"];
-
-/**
- * The mysql row as a MariaDB server resolves it: the MySQL two plus `sequence`.
- *
- * Transcribed from the same table row, whose third entry reads "MariaDB's `sequence` when the
- * MariaDB branch is driven". A `config` kind with columns, and one of the five the design cites as
- * the reason this fact is not `role === "relation"`.
- */
-const MARIADB_COLUMN_KINDS: readonly string[] = Object.freeze(["table", "view", "sequence"]);
-
-/**
- * The flavour a MariaDB server is measured as, which is the derived fact the provider stores once
- * it has read `SELECT VERSION()`.
- *
- * FOURTH OWNER, DISCLOSED RATHER THAN HOISTED, and the three others say the same about each other:
- * `tests/isolated/object-source-declarations.test.ts`, `object-edit-declarations.test.ts` and
- * `monaco-language-ids.test.ts` all carry this constant and the same private-field write, for the
- * same structural reason. Standing ruling 5h says to report a helper about to be written again
- * rather than hoist it while other implementers hold the checkout, and a shared module would be a
- * file this task does not own.
- *
- * No copy can drift in silence: a flavour the provider no longer knows is a type error at the
- * write below, and a write that lands on nothing leaves the MySQL default answering. Here that is
- * the named throw in the MariaDB test, which refuses to compare a row it never reached the extra
- * kind in.
- */
-const MARIADB_FLAVOUR = "mariadb";
 
 /** `<type-id>/<kind id>`, the shape the over-declaration guard reports in. */
 const pair = (type: DatabaseType, kind: ObjectKindSpec): string => `${type}/${kind.id}`;
@@ -132,22 +97,6 @@ async function censusKinds(): Promise<readonly CensusRow[]> {
     for (const kind of declaredKinds(provider.getCapabilities())) rows.push({ type, kind });
   }
   return rows;
-}
-
-/**
- * The mysql provider's kinds as a MariaDB server resolves them, which no unconnected read shows.
- *
- * The measured flavour is a PRIVATE field written by `connect()`. It is set directly rather than
- * through a stub of `getCapabilities`, because a stub would return a kind list this test typed,
- * and the whole point of a census is that the code produces the list. Writing the field drives the
- * real `objectKindsFor` branch. If the field is ever renamed, this write lands on nothing, the
- * MySQL default answers, and the named throw below fires rather than the test quietly censusing
- * six kinds and calling the MariaDB branch clean.
- */
-async function mariadbKinds(): Promise<readonly ObjectKindSpec[]> {
-  const provider = await createDatabaseProvider(censusConnection("mysql"));
-  (provider as unknown as { measuredFlavour: "mysql" | "mariadb" }).measuredFlavour = MARIADB_FLAVOUR;
-  return declaredKinds(provider.getCapabilities());
 }
 
 /** One type-id's measured row: the kind ids whose spec declares columns, sorted. */
@@ -177,9 +126,6 @@ describe("the fleet census of object column declarations", () => {
     // the filtered row, so the census fails with a one-entry diff that looks exactly like a
     // provider that forgot its declaration. Those are different defects with different owners, and
     // this guard separates them by name before the census runs.
-    //
-    // The MariaDB row is included, because `sequence` is not a kind an unconnected mysql provider
-    // declares at all and a guard that cannot reach a branch does not cover it.
     const unknown: string[] = [];
     let inspected = 0;
     for (const type of CENSUS_TYPES) {
@@ -188,11 +134,6 @@ describe("the fleet census of object column declarations", () => {
         inspected += 1;
         if (findKind(capabilities, id) === undefined) unknown.push(`${type}/${id}`);
       }
-    }
-    const mariadb = await mariadbKinds();
-    for (const id of MARIADB_COLUMN_KINDS) {
-      inspected += 1;
-      if (!mariadb.some((kind) => kind.id === id)) unknown.push(`mysql(mariadb)/${id}`);
     }
     // The zero-iteration case certifies NOTHING: with no name inspected, `unknown` is empty
     // because nothing was resolved rather than because every name resolves.
@@ -229,44 +170,14 @@ describe("the fleet census of object column declarations", () => {
     // Separated because it is also the direction that produced the `stream`/`data_stream` finding
     // in this file's header: a table naming an undeclared kind leaves the equality red while this
     // guard stays meaningful.
-    const rows = [
-      ...(await censusKinds()),
-      ...(await mariadbKinds()).map((kind) => ({ type: "mysql" as const, kind })),
-    ];
+    const rows = await censusKinds();
     if (rows.length === 0) {
       throw new Error("the over-declaration guard inspected 0 kinds, so it certifies nothing about the fleet");
     }
-    // The MariaDB half is reached, or this guard covers the MySQL six only.
-    if (!rows.some((row) => row.type === "mysql" && row.kind.id === "sequence")) {
-      throw new Error("the over-declaration guard never reached mysql/sequence, so it misses the MariaDB branch");
-    }
-    const permitted = (type: BundledEngineId, id: string): boolean =>
-      expectedColumnKinds(type).includes(id) || (type === "mysql" && MARIADB_COLUMN_KINDS.includes(id));
+    const permitted = (type: BundledEngineId, id: string): boolean => expectedColumnKinds(type).includes(id);
     const unexpected = rows
       .filter((row) => kindHasColumns(row.kind) && !permitted(row.type, row.kind.id))
       .map((row) => pair(row.type, row.kind));
     expect(unexpected).toEqual([]);
-  });
-
-  test("the MariaDB branch declares one more, which an unconnected provider cannot show", async () => {
-    const unconnected = declaredKinds((await createDatabaseProvider(censusConnection("mysql"))).getCapabilities());
-    const mariadb = await mariadbKinds();
-
-    // The control: the branch really did resolve a different kind set, so the assertion below is a
-    // fact about MariaDB's own kinds and not a value the unconnected read would have given.
-    const extras = mariadb.filter((kind) => !unconnected.some((other) => other.id === kind.id)).map((kind) => kind.id);
-    if (extras.length === 0) {
-      throw new Error(
-        `the MariaDB branch resolved the same kinds as the unconnected provider, so the measured flavour ${MARIADB_FLAVOUR} ` +
-          "no longer reaches it and this test certifies nothing",
-      );
-    }
-    expect(extras.sort()).toEqual(["package", "sequence"]);
-
-    expect(measuredRow(mariadb)).toEqual([...MARIADB_COLUMN_KINDS].sort());
-    // Both halves by name rather than by count: `sequence` is the only one of MariaDB's two extra
-    // kinds that has columns, and `package` gaining the declaration would otherwise only move a
-    // length.
-    expect(measuredRow(unconnected)).toEqual([...expectedColumnKinds("mysql")].sort());
   });
 });

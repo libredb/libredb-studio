@@ -146,8 +146,8 @@ describe("the texts", () => {
 });
 
 /**
- * The statements each served engine takes, among those the fence admits, as measured on 2026-10-27: MariaDB 11.8
- * refuses `TABLE` where MySQL runs it, so a refusal names only what the connection's engine runs. Oracle AI Database 26ai Free
+ * The statements each served engine takes, among those the fence admits, so a refusal names only what the connection's
+ * engine runs (MySQL's row is its provider package's, packages/provider-mysql). Oracle AI Database 26ai Free
  * 23.26.3, measured on 2026-11-02 through the agent read-only path, runs a `SELECT` and a `WITH`, answers a bare
  * `VALUES` and `TABLE` with ORA-00900 and `EXPLAIN` with ORA-02000, and refuses `EXPLAIN PLAN`, which writes its rows
  * into PLAN_TABLE, inside the read-only transaction (ORA-01456).
@@ -158,7 +158,6 @@ describe("the accepted forms each engine's refusal names", () => {
   test.each([
     ["postgres", "a SELECT (a WITH is fine), VALUES, TABLE, or EXPLAIN without ANALYZE"],
     ["duckdb", "a SELECT (a WITH is fine), VALUES, TABLE, or EXPLAIN without ANALYZE"],
-    ["mysql", "a SELECT (a WITH is fine), VALUES, TABLE (MySQL, not MariaDB), or EXPLAIN without ANALYZE"],
     ["oracle", "a SELECT (a WITH is fine)"],
     ["db2", "a SELECT (a WITH is fine), or VALUES"],
   ] as const)("%s: %s", (type, statements) => {

@@ -46,13 +46,6 @@ describe("mapDatabaseError — cancellation patterns", () => {
     expect(mapped.provider).toBe("postgres");
   });
 
-  test('returns QueryCancelledError for "Query execution was interrupted" message', () => {
-    const native = new Error("Query execution was interrupted");
-    const mapped = mapDatabaseError(native, "mysql", "SELECT SLEEP(100)");
-    expect(mapped).toBeInstanceOf(QueryCancelledError);
-    expect(mapped.message).toBe("Query was cancelled");
-  });
-
   test('returns QueryCancelledError for "query was cancelled" message', () => {
     const native = new Error("The query was cancelled by the user");
     const mapped = mapDatabaseError(native, "postgres");

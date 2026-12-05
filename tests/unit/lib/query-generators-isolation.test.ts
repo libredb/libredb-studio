@@ -16,7 +16,6 @@ import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { BUNDLED_SQL_GENERATORS } from "@/lib/db/engine-catalog/sql-generators.generated";
 import { DIALECT_GENERATORS, LANGUAGE_GENERATORS, sqlFormsOf } from "@/lib/db/query-generators";
 import { QUERY_DIALECTS } from "@/lib/db/query-dialects";
-import { MYSQL_GENERATOR_QUOTE } from "@/lib/db/providers/sql/mysql-generators";
 import { ORACLE_GENERATOR_QUOTE, ORACLE_GENERATOR_SELECT_LIST } from "@/lib/db/providers/sql/oracle-generators";
 
 import { bundledGeneratorCatalog } from "../../helpers/generator-engine";
@@ -124,8 +123,8 @@ describe("the generator registry", () => {
     expect(imports.filter((specifier) => core.includes(specifier)).sort()).toEqual(core);
     const rows = imports.filter((specifier) => !core.includes(specifier));
     const templated = Object.values(QUERY_DIALECTS).filter((spec) => spec.generators !== null).length;
-    // One module per dialect row Studio writes with its own functions and per language row, and the two SQL engines'
-    // generator function modules.
+    // One module per dialect row Studio writes with its own functions and per language row, and the one legacy SQL
+    // engine's generator function module, Oracle's, since MySQL's moved into its package.
     // The dialect rows stating request templates are the legacy part of the dialects every shipped engine's declaration
     // or manifest states templates for; the count below holds the rule for each of them.
     const stating = shippedEngines().flatMap(({ layout, declaration }) =>
@@ -136,7 +135,7 @@ describe("the generator registry", () => {
       new Set(stating.filter(({ layout }) => layout === "legacy").map(({ dialect }) => dialect)).size,
     );
     expect(rows.length).toBe(
-      Object.keys(DIALECT_GENERATORS).length - templated + Object.keys(LANGUAGE_GENERATORS).length + 2,
+      Object.keys(DIALECT_GENERATORS).length - templated + Object.keys(LANGUAGE_GENERATORS).length + 1,
     );
     // Every row is declared beside its provider or its language family, but the JSON language's naming, which is the
     // language's own and no engine's.
@@ -174,7 +173,6 @@ describe("the generator registry", () => {
       }),
     );
     expect(rows).toEqual({
-      mysql: { quote: MYSQL_GENERATOR_QUOTE, countExpression: count("mysql") },
       oracle: {
         quote: ORACLE_GENERATOR_QUOTE,
         selectList: ORACLE_GENERATOR_SELECT_LIST,

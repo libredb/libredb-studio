@@ -298,11 +298,11 @@ export const REGISTRIES: readonly Listed[] = [
     count: 1,
     reason: "each engine's icon and identity colour, joined to the UI-free form data of src/lib/db/connection-form.ts",
   },
-  { path: "src/lib/seed/discovery-fingerprint.ts", declaration: "IMAGE_ENGINES", count: 2, reason: INBOUND },
+  { path: "src/lib/seed/discovery-fingerprint.ts", declaration: "IMAGE_ENGINES", count: 1, reason: INBOUND },
   {
     path: "src/lib/seed/discovery-fingerprint.ts",
     declaration: "credentialsOf",
-    count: 2,
+    count: 1,
     reason: "an inbound mapping of a container image's env names, owned by the discovery spec",
   },
   {
@@ -359,13 +359,6 @@ export const FALSE_POSITIVES: readonly Listed[] = [
     declaration: "governanceSource",
     count: 2,
     reason: "the governance source setting, which names where policy is stored",
-  },
-  {
-    path: "src/lib/editor/monaco-languages.generated.ts",
-    declaration: "MONACO_OWN_LANGUAGES",
-    count: 1,
-    reason:
-      "the Monaco languages the installed editor registers itself, generated from monaco-editor: `mysql` and the like name Monaco's own languages, not the engines",
   },
   {
     path: "src/lib/seed/discovery-fingerprint.ts",

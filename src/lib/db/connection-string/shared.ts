@@ -18,10 +18,10 @@ export function mapTLSValue(param: RawParam, table: Readonly<Record<string, TLSM
 }
 
 /**
- * The boolean TLS spellings: postgres's JDBC/Heroku `ssl=true`, MySQL's `ssl` / `useSSL`
- * (Connector/J's pre-`sslMode` switch, still written by several ORMs) and MongoDB's `tls` /
- * `ssl`. A boolean has no opportunistic value, so unlike `sslmode`/`ssl-mode` both ends of it
- * are mappable.
+ * The boolean TLS spelling postgres's JDBC/Heroku `ssl=true` writes; MySQL's `ssl` / `useSSL`
+ * (Connector/J's pre-`sslMode` switch) and MongoDB's `tls` / `ssl` were read here too until their
+ * provider packages took them. A boolean has no opportunistic value, so unlike `sslmode` both ends
+ * of it are mappable.
  *
  * THE RULE (D26): a boolean TLS spelling is mapped onto the mode that matches what the
  * engine's OWN driver does with it, and never onto a weaker one. `true` therefore maps to
@@ -57,7 +57,7 @@ export function safeDecodeURIComponent(value: string): string {
 }
 
 /** A URL's query parameters, keyed by their lowercased names, each kept as written: what a `readTls` reads. */
-export function queryParamsOf(url: URL): QueryParams {
+function queryParamsOf(url: URL): QueryParams {
   const params = new Map<string, RawParam>();
   for (const [name, value] of url.searchParams) params.set(name.toLowerCase(), { name, value });
   return params;

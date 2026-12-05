@@ -23,11 +23,6 @@
  *    omitted. Every legacy engine has exactly one census module stating every key
  *    (tests/unit/engine-census-modules.test.ts), so a new bundled engine without one fails by name
  *    rather than as a missing row.
- * 2. `createDatabaseProvider("mysql")` is UNCONNECTED, and mysql is the one provider whose
- *    `objectKinds` is not a constant: `objectKindsFor(undefined)` answers the MySQL six and
- *    structurally excludes MariaDB's `package` and `sequence`, which the design flags as the
- *    two riskiest declarations in the phase. A census that read only unconnected providers
- *    could not see them at all, so the MariaDB branch is driven separately below.
  *
  * AND ONE HOLE THIS FILE CLOSES, found while the last providers landed. `assertObjectSurface`
  * filters the fleet's source assertions on `hasSource === true`, so a kind carrying a
@@ -118,27 +113,6 @@ const CENSUS_ABSTAINERS: readonly DatabaseType[] = CENSUS_TYPES.filter(
 /** How many kinds the unconnected fleet declares, source-bearing or not: the sum of the census modules' counts. */
 const DECLARED_KIND_COUNT = CENSUS_TYPES.reduce((sum, type) => sum + censusOf(type).declaredKindCount, 0);
 
-/** MariaDB's two extra kinds, which arrive only once the flavour has been measured. */
-const MARIADB_EXTRA_SOURCE_KINDS: readonly string[] = ["mysql/package/mysql", "mysql/sequence/mysql"];
-
-/**
- * The flavour a MariaDB server is measured as, which is the derived fact the provider stores
- * once it has read `SELECT VERSION()`.
- *
- * SECOND OWNER, DISCLOSED RATHER THAN HOISTED. `tests/isolated/monaco-language-ids.test.ts`
- * carries the same constant and the same private-field write, for the same structural reason: an
- * unconnected mysql provider answers the MySQL six and both files need the MariaDB two. Standing
- * ruling 5h says to report a helper about to be written again rather than hoist it while another
- * implementer holds the checkout, and a shared module would be a third file this task does not
- * own, so the two copies stay and this note is the pointer between them.
- *
- * Neither copy can drift in SILENCE, measured in fix round 1: a flavour the provider no longer
- * knows is a type error at the write, and a write that lands on nothing leaves the MySQL default
- * answering. Here that is the named throw in the half-declaration guard plus the MariaDB triple
- * set; there it is `toContain("mysql/package")`.
- */
-const MARIADB_FLAVOUR = "mariadb";
-
 /**
  * The whole fleet's declared kinds, in one pass, with the type-id each came from.
  *
@@ -155,25 +129,6 @@ async function censusKinds(): Promise<readonly CensusRow[]> {
     for (const kind of declaredKinds(provider.getCapabilities())) rows.push({ type, kind });
   }
   return rows;
-}
-
-/**
- * The mysql provider's kinds as a MariaDB server resolves them, which no unconnected read shows.
- *
- * `objectKindsFor` resolves the kind set from the flavour the server was measured as, and that
- * flavour is a PRIVATE field written by `connect()`. It is set here directly rather than through
- * a stub of `getCapabilities`, because a stub would return a kind list this test typed, and the
- * whole point of a census is that the code produces the list. Writing the field drives the real
- * `objectKindsFor` branch. If the field is ever renamed, this write lands on nothing, the MySQL
- * default answers, and every caller below fails by name rather than quietly censusing six kinds.
- */
-async function mariadbKinds(): Promise<readonly CensusRow[]> {
-  const provider = await createDatabaseProvider(censusConnection("mysql"));
-  (provider as unknown as { measuredFlavour: "mysql" | "mariadb" }).measuredFlavour = MARIADB_FLAVOUR;
-  return declaredKinds(provider.getCapabilities()).map((kind) => ({
-    type: "mysql" as const,
-    kind,
-  }));
 }
 
 const triple = (type: DatabaseType, kind: ObjectKindSpec): string => `${type}/${kind.id}/${kind.sourceLanguage ?? "-"}`;
@@ -204,31 +159,6 @@ describe("the fleet census of object source declarations", () => {
       DECLARED_KIND_COUNT - UNCONNECTED_SOURCE_KINDS.length,
     );
     expect(rows).toHaveLength(DECLARED_KIND_COUNT);
-  });
-
-  test("the MariaDB branch declares two more, which an unconnected provider cannot show", async () => {
-    const provider = await createDatabaseProvider(censusConnection("mysql"));
-    const unconnectedTriples = declaredKinds(provider.getCapabilities()).map((kind) => triple("mysql", kind));
-    const mariadbRows = await mariadbKinds();
-    const mariadbTriples = mariadbRows.map((row) => triple(row.type, row.kind));
-
-    // The control: the two extra kinds are genuinely absent before the version is measured, so
-    // the assertion below is a difference the branch made and not a value that was always there.
-    for (const extra of MARIADB_EXTRA_SOURCE_KINDS) expect(unconnectedTriples).not.toContain(extra);
-    expect(mariadbTriples.sort()).toEqual([...unconnectedTriples, ...MARIADB_EXTRA_SOURCE_KINDS].sort());
-
-    // Both halves by NAME rather than by count. MEASURED: with only the count assertions below,
-    // stripping `hasSource` from MariaDB's `sequence` while leaving its `sourceLanguage` in place
-    // died as "Expected length: 8, Received length: 7", which names neither the kind nor the
-    // defect. The two named sets kill the same mutant saying which kind moved and which way.
-    expect(mariadbRows.filter((row) => row.kind.hasSource === true).map((row) => triple(row.type, row.kind))).toEqual([
-      ...sourceDeclarations("mysql").map((entry) => `mysql/${entry}`),
-      ...MARIADB_EXTRA_SOURCE_KINDS,
-    ]);
-    expect(mariadbRows.filter((row) => row.kind.hasSource !== true).map((row) => triple(row.type, row.kind))).toEqual(
-      [],
-    );
-    expect(mariadbRows.filter((row) => row.kind.hasSource === true)).toHaveLength(8);
   });
 
   /*
@@ -298,28 +228,13 @@ describe("the fleet census of object source declarations", () => {
   });
 
   test("no kind declares a sourceLanguage without hasSource, which every other gate is blind to", async () => {
-    // The population is the unconnected fleet PLUS the MariaDB branch, and the second half is
-    // here because of a mutation this task ran rather than because of a worry. MEASURED: with the
-    // guard reading `censusKinds()` alone, stripping `hasSource` from MariaDB's `sequence` while
-    // leaving its `sourceLanguage` produced exactly the half declaration this guard exists to
-    // catch, and the guard did not see it, because an unconnected mysql provider answers the
-    // MySQL six. A guard that cannot reach a branch does not cover it.
-    const rows = [...(await censusKinds()), ...(await mariadbKinds())];
+    const rows = await censusKinds();
     // The zero-iteration case of this loop certifies NOTHING, and the failure it would hide is
-    // silent by construction, so it is refused by name rather than passing quietly. The same
-    // applies to a population that lost the MariaDB half: it would still be non-empty.
+    // silent by construction, so it is refused by name rather than passing quietly.
     if (rows.length === 0) {
       throw new Error("the half-declaration guard inspected 0 kinds, so it certifies nothing about the fleet");
     }
-    for (const extra of MARIADB_EXTRA_SOURCE_KINDS) {
-      if (!rows.map((row) => triple(row.type, row.kind)).includes(extra)) {
-        throw new Error(`the half-declaration guard never reached ${extra}, so it does not cover the MariaDB branch`);
-      }
-    }
-    // The unconnected fleet's kinds plus every kind of the MariaDB branch: the MySQL kinds and MariaDB's two extra.
-    expect(rows).toHaveLength(
-      DECLARED_KIND_COUNT + censusOf("mysql").declaredKindCount + MARIADB_EXTRA_SOURCE_KINDS.length,
-    );
+    expect(rows).toHaveLength(DECLARED_KIND_COUNT);
 
     const halfDeclared = rows
       .filter((row) => row.kind.sourceLanguage !== undefined && row.kind.hasSource !== true)

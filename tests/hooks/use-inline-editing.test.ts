@@ -6,7 +6,7 @@ import { describe, test, expect, beforeEach, afterEach, mock } from "bun:test";
 import { act } from "@testing-library/react";
 import { renderHookWithEngineCatalog as renderHook } from "../helpers/engine-catalog";
 import { type EditableEngine, withWritingForms } from "../helpers/package-catalog";
-import { plantedSqlEngine, withPlantedSqlWriting } from "../helpers/planted-sql-engine";
+import { plantedSqlEngine, withBacktickSqlWriting, withPlantedSqlWriting } from "../helpers/planted-sql-engine";
 import { restoreGlobalFetch } from "../helpers/mock-fetch";
 import { CELL_BIG_DIGITS, packageBodyRows } from "../helpers/package-cells";
 import {
@@ -557,14 +557,18 @@ describe("useInlineEditing", () => {
   });
 
   test("quotes an ordinary column name that needs quoting to be legal", async () => {
-    const { result } = renderHook(() =>
-      useInlineEditing({
-        activeConnection: makeConnection({ type: "mysql" }),
-        currentTab: makeTab({
-          result: makeResult({ fields: ["id", "first name"], rows: [{ id: 1, "first name": "Alice" }] }),
+    // A planted package engine that quotes names in backticks and binds `?`.
+    const planted = plantedSqlEngine({ edit: withBacktickSqlWriting });
+    const { result } = renderHook(
+      () =>
+        useInlineEditing({
+          activeConnection: makeConnection({ type: planted.engine.id as DatabaseConnection["type"] }),
+          currentTab: makeTab({
+            result: makeResult({ fields: ["id", "first name"], rows: [{ id: 1, "first name": "Alice" }] }),
+          }),
+          executeQuery: mockExecuteQuery as (sql: string) => void,
         }),
-        executeQuery: mockExecuteQuery as (sql: string) => void,
-      }),
+      { catalog: planted.catalog },
     );
 
     act(() => {
@@ -1013,7 +1017,6 @@ describe("useInlineEditing", () => {
   test("binds the edited value in the placeholder form the dialect's driver expects", async () => {
     const cases: Array<{ type: DatabaseConnection["type"]; sql: string }> = [
       { type: "postgres", sql: `UPDATE users SET "name" = $1 WHERE "id" = $2` },
-      { type: "mysql", sql: "UPDATE users SET `name` = ? WHERE `id` = ?" },
       { type: "oracle", sql: `UPDATE users SET "name" = :1 WHERE "id" = :2` },
     ];
 
@@ -1037,49 +1040,6 @@ describe("useInlineEditing", () => {
       expect(mockExecuteQuery.mock.calls[0][0]).toBe(sql);
       expect(mockExecuteQuery.mock.calls[0][3]).toEqual({ skipSafety: true, params: ["Alice Updated", 1] });
     }
-  });
-
-  test("characterisation: an edit of a MySQL date cell sends the server's own text, digits and all (#1388)", async () => {
-    // Characterisation, not a red-first test: the hook already passed edited text through,
-    // and the defect was the ISO text the grid pre-filled. This pins the half that has to stay.
-    // The MySQL pool reads DATE and DATETIME as the server's text, so the grid pre-fills
-    // `2024-12-31 23:59:59.999999` and the user changes one digit. That text is what the
-    // server accepts back; the ISO form it used to be shown as was refused with
-    // `Incorrect date value`. The hook must hand the edited text over untouched.
-    const { result } = renderHook(() =>
-      useInlineEditing({
-        activeConnection: makeConnection({ type: "mysql" }),
-        currentTab: makeTab({
-          query: "SELECT * FROM events",
-          result: makeResult({
-            fields: ["id", "d", "dt"],
-            rows: [{ id: 1, d: "2024-02-29", dt: "2024-12-31 23:59:59.999999" }],
-            columnTypes: { id: "int", d: "date", dt: "datetime" },
-          }),
-        }),
-        executeQuery: mockExecuteQuery as (sql: string) => void,
-      }),
-    );
-
-    act(() => {
-      result.current.handleCellChange(
-        makeChange({ columnId: "d", originalValue: "2024-02-29", newValue: "2024-03-01" }),
-      );
-      result.current.handleCellChange(
-        makeChange({
-          columnId: "dt",
-          originalValue: "2024-12-31 23:59:59.999999",
-          newValue: "2024-12-31 23:59:58.999999",
-        }),
-      );
-    });
-    await act(async () => {
-      await result.current.handleApplyChanges();
-    });
-
-    expect(updateCalls()).toHaveLength(1);
-    expect(updateCalls()[0][0]).toBe("UPDATE events SET `d` = ?, `dt` = ? WHERE `id` = ?");
-    expect(updateCalls()[0][3]).toEqual({ skipSafety: true, params: ["2024-03-01", "2024-12-31 23:59:58.999999", 1] });
   });
 
   // ── Oracle DATE and TIMESTAMP text ──────────────────────────────────────
@@ -1272,14 +1232,18 @@ describe("useInlineEditing", () => {
   test("a backslash-escaping dialect cannot read the edited value as SQL", async () => {
     // The issue #290 payload: interpolated into a MySQL statement it closed the
     // literal early and `WHERE 1=1` became the real predicate, so every row in the
-    // table was updated instead of the edited one.
+    // table was updated instead of the edited one. A planted package engine that escapes
+    // a literal's backslash and binds `?` reads it here.
     const payload = "\\' WHERE 1=1 -- ";
-    const { result } = renderHook(() =>
-      useInlineEditing({
-        activeConnection: makeConnection({ type: "mysql" }),
-        currentTab: makeTab(),
-        executeQuery: mockExecuteQuery as (sql: string) => void,
-      }),
+    const planted = plantedSqlEngine({ edit: withBacktickSqlWriting });
+    const { result } = renderHook(
+      () =>
+        useInlineEditing({
+          activeConnection: makeConnection({ type: planted.engine.id as DatabaseConnection["type"] }),
+          currentTab: makeTab(),
+          executeQuery: mockExecuteQuery as (sql: string) => void,
+        }),
+      { catalog: planted.catalog },
     );
 
     act(() => {
@@ -1729,31 +1693,16 @@ describe("useInlineEditing", () => {
   });
 
   test("reads the query under the connection's own dialect", async () => {
-    // `#` opens a comment on MySQL and is an OPERATOR on PostgreSQL, so the same text is a
-    // single-table read on one and a join on the other. PostgreSQL is the half that proves
-    // the connection's type reached the reader: `#` opens a comment under the dialect-less
-    // default too, so a MySQL fixture alone would still pass with the type dropped.
-    const query = "SELECT * FROM users # JOIN orders\nWHERE id = 1";
-
-    const mysql = renderHook(() =>
-      useInlineEditing({
-        activeConnection: makeConnection({ type: "mysql" }),
-        currentTab: makeTab({ query, resultQuery: query }),
-        executeQuery: mockExecuteQuery as (sql: string) => void,
-      }),
-    );
-    act(() => {
-      mysql.result.current.handleCellChange(makeChange());
-    });
-    await act(async () => {
-      await mysql.result.current.handleApplyChanges();
-    });
-    expect(updateCalls()[0][0]).toBe("UPDATE users SET `name` = ? WHERE `id` = ?");
+    // PostgreSQL nests block comments and Oracle ends one at its first closer, so the same
+    // text is a single-table read on one and a join on the other. Oracle is the half that
+    // proves the connection's type reached the reader: the dialect-less default nests too, so
+    // a PostgreSQL fixture alone would still pass with the type dropped.
+    const query = "SELECT * FROM users /* a /* b */ JOIN orders */\nWHERE id = 1";
 
     const postgres = renderHook(() =>
       useInlineEditing({
         activeConnection: makeConnection({ type: "postgres" }),
-        currentTab: makeTab({ id: "tab-2", query, resultQuery: query }),
+        currentTab: makeTab({ query, resultQuery: query }),
         executeQuery: mockExecuteQuery as (sql: string) => void,
       }),
     );
@@ -1762,6 +1711,21 @@ describe("useInlineEditing", () => {
     });
     await act(async () => {
       await postgres.result.current.handleApplyChanges();
+    });
+    expect(updateCalls()[0][0]).toBe('UPDATE users SET "name" = $1 WHERE "id" = $2');
+
+    const oracle = renderHook(() =>
+      useInlineEditing({
+        activeConnection: makeConnection({ type: "oracle" }),
+        currentTab: makeTab({ id: "tab-2", query, resultQuery: query }),
+        executeQuery: mockExecuteQuery as (sql: string) => void,
+      }),
+    );
+    act(() => {
+      oracle.result.current.handleCellChange(makeChange());
+    });
+    await act(async () => {
+      await oracle.result.current.handleApplyChanges();
     });
     expect(mockToastError).toHaveBeenCalledWith("Cannot Apply Changes", {
       description: expect.stringContaining("reads to this editor as a second table"),
@@ -2094,7 +2058,8 @@ describe("useInlineEditing", () => {
     // ...992. One key would reach the engine, it would answer one group of one row, and two
     // UPDATEs would then go out with the same WHERE - one row taking the other's value and
     // the other never written, reported as two statements accepted. Two rows on screen
-    // carrying one key between them is the answer on its own, before anything is asked.
+    // carrying one key between them is the answer on its own, before anything is asked,
+    // on any engine: a PostgreSQL connection reads it here.
     const seen: unknown[] = [];
     globalThis.fetch = mock((_url: string, init?: RequestInit) => {
       seen.push(init);
@@ -2106,7 +2071,7 @@ describe("useInlineEditing", () => {
 
     const { result } = renderHook(() =>
       useInlineEditing({
-        activeConnection: makeConnection({ type: "mysql" }),
+        activeConnection: makeConnection({ type: "postgres" }),
         currentTab: makeTab({
           result: makeResult({
             rows: [
@@ -2281,7 +2246,6 @@ describe("useInlineEditing", () => {
     // an unquoted name (Oracle, Db2) keeps its case, and the answer is read by that name.
     const cases: Array<[DatabaseConnection["type"], string]> = [
       ["postgres", '"key_rows"'],
-      ["mysql", "`key_rows`"],
       ["oracle", '"key_rows"'],
     ];
     for (const [type, quoted] of cases) {
@@ -2412,7 +2376,8 @@ describe("useInlineEditing", () => {
     // collation is case-insensitive: `abc` and `ABC` are two distinct keys here and one
     // key there. Measured on MySQL 8.4 - `IN ("abc", "ABC")` counts two rows, a plain
     // total would read that as two keys matching two rows, and `WHERE k = "abc"` then
-    // writes to BOTH. Asked grouped, the engine answers ONE group holding two rows.
+    // writes to BOTH. Asked grouped, the engine answers ONE group holding two rows, which
+    // the hook reads the same on any engine: a PostgreSQL connection reads it here.
     globalThis.fetch = mock(() =>
       Promise.resolve({
         ok: true,
@@ -2423,7 +2388,7 @@ describe("useInlineEditing", () => {
 
     const { result } = renderHook(() =>
       useInlineEditing({
-        activeConnection: makeConnection({ type: "mysql" }),
+        activeConnection: makeConnection({ type: "postgres" }),
         currentTab: makeTab({
           result: makeResult({
             rows: [
@@ -2785,17 +2750,6 @@ describe("useInlineEditing", () => {
     });
   });
 
-  test("refuses a MySQL BINARY key the same way, whatever the dialect binds", async () => {
-    const seen = watchFetch();
-    await applyKeyedBy(Buffer.from([0xff, 0xee, 0xdd, 0xcc]), "mysql");
-
-    expect(seen).toHaveLength(0);
-    expect(updateCalls()).toHaveLength(0);
-    expect(mockToastError).toHaveBeenCalledWith("Cannot Apply Changes", {
-      description: expect.stringContaining("in 1 row you edited it is binary data"),
-    });
-  });
-
   test("refuses a date key, whose sub-second precision is gone before it gets here", async () => {
     // Measured against PostgreSQL 16: the table holds 2026-09-17 10:00:00.123456, `pg` hands
     // the grid a Date, which carries milliseconds at best, and `String(date)` is
@@ -2835,7 +2789,7 @@ describe("useInlineEditing", () => {
     // 2 ** 53 is what 9007199254740993 becomes, and writing the value that way rather than
     // as the literal is the defect spelled by the language itself: the literal will not
     // survive being typed either.
-    await applyKeyedBy(2 ** 53, "mysql");
+    await applyKeyedBy(2 ** 53, "postgres");
 
     expect(seen).toHaveLength(0);
     expect(updateCalls()).toHaveLength(0);
@@ -3103,20 +3057,6 @@ describe("useInlineEditing", () => {
     expect(seen).toHaveLength(0);
   });
 
-  test("a MySQL DATETIME(6) key over the wire is called a missing row too", async () => {
-    // MEASURED, MySQL 8.4.11, `zz_v8_dt(d_id DATETIME(6) PRIMARY KEY)`. `mysql2` hands the
-    // library path a Date — refused correctly — and the HTTP path the same ISO string,
-    // which is asked about and matches nothing. Both rows were still in the table.
-    const seen = answerNothing();
-    await applyKeyedBy("2026-01-01T10:00:00.123Z", "mysql");
-
-    expect(updateCalls()).toHaveLength(0);
-    expect(mockToastError).not.toHaveBeenCalledWith("Cannot Apply Changes", {
-      description: expect.stringContaining("no longer in the table"),
-    });
-    expect(seen).toHaveLength(0);
-  });
-
   test("a double precision key is refused with a reason that is not true of it", async () => {
     // MEASURED, PostgreSQL 16.15, `zz_v8_flt(f_id double precision PRIMARY KEY)` holding
     // 0.30000000000000004. The editor refuses before the engine with
@@ -3149,43 +3089,9 @@ describe("useInlineEditing", () => {
     expect(mockToastError).not.toHaveBeenCalled();
   });
 
-  test("a MySQL FLOAT key in the shape its text protocol hands over is refused, and truthfully", async () => {
-    // MEASURED, MySQL 8.4.11, `zz40_f(k FLOAT)` holding 0.1. mysql2's text protocol hands the
-    // grid the double 0.1, the row holds the 32-bit 0.100000001490116..., and
-    // `SELECT k FROM zz40_f WHERE k IN (0.1)` matched NOTHING - over `query()` and over
-    // `execute()` alike. This one really cannot be addressed by the decimal in front of the
-    // user, and `float` means 32 bits here and 64 in T-SQL, so the word settles nothing.
-    const seen = countAsks();
-    await applyKeyedBy(0.1, "mysql", "float");
-
-    expect(seen).toHaveLength(0);
-    expect(updateCalls()).toHaveLength(0);
-    expect(mockToastError).toHaveBeenCalledWith("Cannot Apply Changes", {
-      description: expect.stringContaining("it is a fractional number"),
-    });
-    // The half that has to be true of it: nothing here states the width, which is the fact.
-    expect(mockToastError).toHaveBeenCalledWith("Cannot Apply Changes", {
-      description: expect.stringContaining("nothing here says the column holds it as a 64-bit float"),
-    });
-  });
-
-  test("the same FLOAT column over the binary protocol carries its own value back", async () => {
-    // MEASURED, same table, same session: `execute()` hands that FLOAT over as the 17-digit
-    // 0.10000000149011612 - the 32-bit value written out in full - and sending THAT back
-    // matched the row. Nine significant digits is the most any 32-bit float needs, so a
-    // longer decimal cannot be one, and this value can only have come from a 64-bit read.
-    const seen = countAsks();
-    await applyKeyedBy(0.10000000149011612, "mysql", "float");
-
-    expect(seen).toHaveLength(1);
-    expect(updateCalls()).toHaveLength(1);
-    expect(mockToastError).not.toHaveBeenCalled();
-  });
-
   test.each([
     ["postgres", "real"],
     ["postgres", "float4"],
-    ["mysql", "float"],
     ["duckdb", "REAL"],
     ["duckdb", "FLOAT"],
   ] as const)("a %s %s key is still refused, because that word is 32 bits there", async (type, declared) => {
@@ -3300,7 +3206,6 @@ describe("useInlineEditing", () => {
 
   test.each([
     ["postgres", "numeric"],
-    ["mysql", "decimal"],
     ["duckdb", "DECIMAL(20,4)"],
   ] as const)("a %s %s key arrives as its own digits and is written", async (type, declared) => {
     // What those three drivers really hand over, measured 2026-09-19 on PostgreSQL 16.15
@@ -3320,7 +3225,6 @@ describe("useInlineEditing", () => {
   test.each([
     ["postgres", "double precision", 1e21],
     ["postgres", "double precision", 1e300],
-    ["mysql", "double", 1e21],
   ] as const)("a %s %s key carries its own value back however large it is", async (type, declared, key) => {
     // MEASURED 2026-09-18, and the defect this closes. `zz43_dbl(f_id double precision
     // PRIMARY KEY)` on PostgreSQL 16.15 and `zz43_dbl(f_id DOUBLE PRIMARY KEY)` on MySQL
@@ -3350,7 +3254,7 @@ describe("useInlineEditing", () => {
     // `SELECT ... WHERE b_id = 9007199254740992` answered that neighbouring row, so an
     // apply let through here would have rewritten a row nobody edited and reported success.
     const seen = countAsks();
-    await applyKeyedBy(2 ** 53, "mysql", "bigint");
+    await applyKeyedBy(2 ** 53, "postgres", "bigint");
 
     expect(seen).toHaveLength(0);
     expect(updateCalls()).toHaveLength(0);
@@ -3395,7 +3299,8 @@ describe("useInlineEditing", () => {
     //    of two. Nothing was deleted.
     //  - PostgreSQL 16.15, `zz_v8_dup` read with k_id 1 twice and k_id 2 once, k_id 2
     //    deleted afterwards. One group of two, and a row really has gone.
-    // Both produced the same sentence, which is the only honest one: it names both.
+    // Both produced the same sentence, which is the only honest one: it names both. A
+    // PostgreSQL connection reads the collation case's answer here.
     globalThis.fetch = mock((_url: string, init?: RequestInit) => {
       const body = JSON.parse(String(init?.body ?? "{}"));
       const bound = (body.params ?? []) as unknown[];
@@ -3408,7 +3313,7 @@ describe("useInlineEditing", () => {
 
     const { result } = renderHook(() =>
       useInlineEditing({
-        activeConnection: makeConnection({ type: "mysql" }),
+        activeConnection: makeConnection({ type: "postgres" }),
         currentTab: makeTab({
           result: makeResult({
             rows: [
@@ -3455,7 +3360,6 @@ describe("useInlineEditing", () => {
   test.each([
     ["postgres", "timestamp without time zone", "2026-01-01T10:00:00.123Z"],
     ["postgres", "timestamp with time zone", "2026-01-01T10:00:00.123Z"],
-    ["mysql", "datetime", "2026-01-01T10:00:00.123Z"],
   ] as const)("a %s %s key is refused over the wire, before the engine", async (type, declared, key) => {
     // The defect this closes. All three columns really answered that ISO string over HTTP,
     // the string was waved through as its own text, the engine WAS asked, it matched
@@ -3475,11 +3379,12 @@ describe("useInlineEditing", () => {
     });
   });
   test("a date key declared by the engine is refused whatever shape the driver chose", async () => {
-    // The declaration is the fact; the value's shape is only ever evidence. `mysql2` run
-    // with `dateStrings` hands a DATETIME back as the engine's own spelling, which no ISO
-    // test would ever match - and the column is still a column this editor cannot key on.
+    // The declaration is the fact; the value's shape is only ever evidence. A driver can hand
+    // a timestamp back as the engine's own spelling (`mysql2` run with `dateStrings` does),
+    // which no ISO test would ever match - and the column is still a column this editor
+    // cannot key on.
     const seen = countAsks();
-    await applyKeyedBy("2026-01-01 10:00:00.123456", "mysql", "datetime");
+    await applyKeyedBy("2026-01-01 10:00:00.123456", "postgres", "timestamp without time zone");
 
     expect(seen).toHaveLength(0);
     expect(mockToastError).toHaveBeenCalledWith("Cannot Apply Changes", {

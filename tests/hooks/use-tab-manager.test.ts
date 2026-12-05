@@ -2397,7 +2397,8 @@ describe("runRowAction", () => {
 });
 
 describe("the generators follow the active connection's type, never the port its declaration names", () => {
-  // `defaultMetadata` declares PostgreSQL's port, 5432, so only the connection's type can write another engine's forms.
+  // `defaultMetadata` declares PostgreSQL's port, 5432, so only the connection's type can write another engine's forms:
+  // Oracle quotes the lower-case schema it would fold to upper case, which PostgreSQL leaves bare.
   const orderItems: DetailedObject[] = [
     {
       name: "Order Items",
@@ -2414,7 +2415,7 @@ describe("the generators follow the active connection's type, never the port its
 
   test("a tree click", () => {
     const { result } = renderHook(() =>
-      useTabManager({ activeConnection: makeConnection({ type: "mysql" }), metadata: defaultMetadata, schema: [] }),
+      useTabManager({ activeConnection: makeConnection({ type: "oracle" }), metadata: defaultMetadata, schema: [] }),
     );
     act(() =>
       result.current.handleTableClick(
@@ -2422,27 +2423,29 @@ describe("the generators follow the active connection's type, never the port its
         mock(() => {}),
       ),
     );
-    expect(result.current.tabs[1].query).toBe("SELECT * FROM app.`Order Items`;");
+    expect(result.current.tabs[1].query).toBe('SELECT * FROM "app"."Order Items";');
   });
 
   test("Generate Query", () => {
     const { result } = renderHook(() =>
       useTabManager({
-        activeConnection: makeConnection({ type: "mysql" }),
+        activeConnection: makeConnection({ type: "oracle" }),
         metadata: defaultMetadata,
         schema: orderItems,
       }),
     );
     act(() => result.current.handleGenerateSelect(["app", "Order Items"]));
-    expect(result.current.tabs[1].query).toBe("SELECT\n  `Order Date`\nFROM app.`Order Items`\nWHERE 1=1\nLIMIT 100;");
+    expect(result.current.tabs[1].query).toBe(
+      'SELECT\n  "Order Date"\nFROM "app"."Order Items"\nWHERE 1=1\nFETCH FIRST 100 ROWS ONLY;',
+    );
   });
 
   test("Generate Count Query", () => {
     const { result } = renderHook(() =>
-      useTabManager({ activeConnection: makeConnection({ type: "mysql" }), metadata: defaultMetadata, schema: [] }),
+      useTabManager({ activeConnection: makeConnection({ type: "oracle" }), metadata: defaultMetadata, schema: [] }),
     );
     act(() => result.current.handleGenerateCount(["app", "Order Items"]));
-    expect(result.current.tabs[1].query).toBe("SELECT COUNT(*) AS row_count\nFROM app.`Order Items`;");
+    expect(result.current.tabs[1].query).toBe('SELECT COUNT(*) AS row_count\nFROM "app"."Order Items";');
   });
 });
 

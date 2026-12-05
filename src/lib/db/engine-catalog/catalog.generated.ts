@@ -7,7 +7,6 @@ export const BUNDLED_CATALOG = Object.freeze({
   db2: Object.freeze({ location: "external", connectBudgetMs: null }),
   duckdb: Object.freeze({ location: "external", connectBudgetMs: null }),
   libredb: Object.freeze({ location: "embedded", connectBudgetMs: null }),
-  mysql: Object.freeze({ location: "external", connectBudgetMs: null }),
   oracle: Object.freeze({ location: "external", connectBudgetMs: null }),
   postgres: Object.freeze({ location: "external", connectBudgetMs: null }),
 }) satisfies Readonly<Record<string, CatalogEntry>>;

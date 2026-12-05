@@ -28,8 +28,8 @@ const mockConnection: DatabaseConnection = {
 
 const mockConnection2: DatabaseConnection = {
   id: "conn-2",
-  name: "Test MySQL",
-  type: "mysql",
+  name: "Test PostgreSQL",
+  type: "postgres",
   host: "localhost",
   port: 3306,
   database: "mydb",
@@ -282,7 +282,7 @@ describe("StudioMobileHeader", () => {
         activeConnection={mockConnection2}
       />,
     );
-    expect(html).toContain("Test MySQL");
+    expect(html).toContain("Test PostgreSQL");
     expect(html).not.toContain("Select DB");
   });
 

@@ -49,7 +49,7 @@ describe("ConnectionModal: a declared connection import", () => {
     render(<ConnectionModal isOpen onClose={() => {}} onConnect={() => {}} />, { catalog: importingCatalog() });
     choose("Acme Form");
     expect(screen.getByTestId(CONNECTION_IMPORT_ACTION_ID)).toBeTruthy();
-    choose("MySQL");
+    choose("Oracle");
     expect(screen.queryByTestId(CONNECTION_IMPORT_ACTION_ID)).toBeNull();
   });
 
@@ -63,7 +63,7 @@ describe("ConnectionModal: a declared connection import", () => {
     await waitFor(() => {
       expect((screen.getByTestId("connection-import-read") as HTMLButtonElement).disabled).toBe(false);
     });
-    choose("MySQL");
+    choose("Oracle");
     choose("Acme Form");
     expect(screen.queryByTestId("connection-import-text")).toBeNull();
     expect(screen.getByTestId(CONNECTION_IMPORT_ACTION_ID).textContent).toBe(IMPORT_LABEL);

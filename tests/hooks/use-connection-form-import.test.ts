@@ -173,10 +173,10 @@ describe("useConnectionForm: applyImported fills a new connection", () => {
 
   test("an entry with no port takes the type's default port, not the one left in the form", () => {
     const { result } = renderForm();
-    act(() => result.current.setType("mysql"));
+    act(() => result.current.setType("oracle"));
     act(() => result.current.setPort("9999"));
     act(() => result.current.applyImported(entry({ fields: { host: "db.example" } })));
-    expect([result.current.type, result.current.port]).toEqual(["mysql", "3306"]);
+    expect([result.current.type, result.current.port]).toEqual(["oracle", "1521"]);
   });
 
   test("nothing typed for another server survives: password, certificates and the SSH tunnel are cleared", () => {

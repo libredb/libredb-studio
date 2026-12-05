@@ -11,8 +11,7 @@
  *
  * It is NOT in `bun run test` or `bun run test:ci`. `tests/run-core.sh` globs `tests/unit
  * tests/api tests/integration tests/hooks tests/security tests/evals`, so nothing under
- * `tests/live/` is collected - the same arrangement `tests/live/mysql-object-vocabulary.ts` and
- * `tests/live/schema-diff-dialects.ts` have.
+ * `tests/live/` is collected - the same arrangement `tests/live/schema-diff-dialects.ts` has.
  *
  * WHAT IT NEEDS. A PostgreSQL seeded from this repository's `docker/postgres-init/`, so
  * `app.order_total(integer)` exists, and an SSH bastion that can reach it with

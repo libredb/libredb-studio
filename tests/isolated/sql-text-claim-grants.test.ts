@@ -48,12 +48,12 @@ describe("the SQL text gates", () => {
 
     // The planted text-not-SQL row is gone: MongoDB's move took the last legacy row granted text-not-SQL, as
     // Firestore's took the control that read the same text elsewhere (backlog PP380 plants both).
-    // An Oracle statement asks when its row is granted as reviewing no grammar; mysql's row reviewed its grammar, so
+    // An Oracle statement asks when its row is granted as reviewing no grammar; db2's row reviewed its grammar, so
     // the same statement does not ask there.
     expect(isDangerousQuery("SELECT 1", "oracle")).toBe(true);
-    expect(isDangerousQuery("SELECT 1", "mysql")).toBe(false);
-    // The query event log keeps nothing of a postgres statement granted none; mysql's grant is its row's.
+    expect(isDangerousQuery("SELECT 1", "db2")).toBe(false);
+    // The query event log keeps nothing of a postgres statement granted none; db2's grant is its row's.
     expect(redactStatement("SELECT 'x' FROM t", "postgres").statement).toBe("?");
-    expect(redactStatement("SELECT 'x' FROM t", "mysql").statement).toBe("SELECT ? FROM t");
+    expect(redactStatement("SELECT 'x' FROM t", "db2").statement).toBe("SELECT ? FROM t");
   });
 });

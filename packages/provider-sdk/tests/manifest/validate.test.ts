@@ -2682,6 +2682,48 @@ describe("schema refusals", () => {
     }
   });
 
+  test("editor.implicitCommit states upper-case word sequences", () => {
+    const AT = "/engines/0/editor/implicitCommit";
+    const committing = (implicitCommit: Json) => manifest((m) => (editorOf(m).implicitCommit = implicitCommit));
+
+    expect("implicitCommit" in editorOf(manifest())).toBe(false);
+    const stated = committing({ statements: ["CREATE", "ALTER"], exceptions: ["CREATE TEMPORARY"] });
+    expect(refusalsFor(stated)).toEqual([]);
+    expect(validator.validateEngine(stated.engines[0]).admitted).toBe(true);
+    // Three words is the longest sequence SANDBOX reads; no exception is a list of none.
+    expect(
+      refusalsFor(committing({ statements: ["PREPARE TRANSACTION", "BEGIN NOT ATOMIC"], exceptions: [] })),
+    ).toEqual([]);
+    for (const sequence of ["create", "Create Temporary", "", "CREATE  TEMPORARY", " CREATE", "CREATE ", "A B C D"]) {
+      expect([sequence, refusalsFor(committing({ statements: [sequence], exceptions: [] }))]).toEqual([
+        sequence,
+        [refusal("pattern-mismatch", `${AT}/statements/0`)],
+      ]);
+      expect([sequence, refusalsFor(committing({ statements: ["CREATE"], exceptions: [sequence] }))]).toEqual([
+        sequence,
+        [refusal("pattern-mismatch", `${AT}/exceptions/0`)],
+      ]);
+    }
+    const words = Array.from({ length: 65 }, (_, index) => `W${index}`);
+    expect(refusalsFor(committing({ statements: words, exceptions: [] }))).toEqual([
+      refusal("too-many", `${AT}/statements`),
+    ]);
+    expect(refusalsFor(committing({ statements: ["CREATE"], exceptions: words }))).toEqual([
+      refusal("too-many", `${AT}/exceptions`),
+    ]);
+    expect(refusalsFor(committing({ statements: words.slice(0, 64), exceptions: words.slice(0, 64) }))).toEqual([]);
+    expect(refusalsFor(committing({ statements: [], exceptions: [] }))).toEqual([
+      refusal("too-few", `${AT}/statements`),
+    ]);
+    expect(refusalsFor(committing({ statements: ["CREATE", "CREATE"], exceptions: [] }))).toEqual([
+      refusal("duplicate", `${AT}/statements/1`),
+    ]);
+    expect(refusalsFor(committing({ statements: ["CREATE"] }))).toEqual([refusal("missing-key", AT, "exceptions")]);
+    expect(refusalsFor(committing({ statements: ["CREATE"], exceptions: [], bogus: 1 }))).toEqual([
+      refusal("unknown-key", AT, "bogus"),
+    ]);
+  });
+
   test("an object model may state whether the engine declares foreign keys", () => {
     for (const claim of [true, false]) {
       expect(refusalsFor(modelled((m) => (objectsOf(m).declaresForeignKeys = claim)))).toEqual([]);

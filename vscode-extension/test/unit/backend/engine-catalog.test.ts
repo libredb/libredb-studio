@@ -37,7 +37,7 @@ import {
 
 const V0: readonly DatabaseType[] = ["postgres", "mssql", "mysql", "mongodb"];
 /** The legacy records with SQL Server and MongoDB, two of the four v0 engines, served from their packages as boot does. */
-const SERVED = committedPackageCatalog("provider-mssql", "provider-mongodb").engines;
+const SERVED = committedPackageCatalog("provider-mssql", "provider-mongodb", "provider-mysql").engines;
 const plain = (name: string) => ({
   name,
   label: null,

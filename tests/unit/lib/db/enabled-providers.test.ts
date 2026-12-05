@@ -59,7 +59,7 @@ const { composeServerCatalog } = await import("@/lib/db/server-catalog-compose")
 const { STUDIO_GRANT_REGISTER } = await import("@/lib/db/claim-grants");
 const { admittedFor, admittedManifest } = await import("../../../helpers/package-catalog");
 
-const VSCODE_LIST = "postgres,libredb,mysql";
+const VSCODE_LIST = "postgres,libredb";
 
 afterEach(() => {
   delete process.env.LIBREDB_ENABLED_PROVIDERS;
@@ -76,7 +76,7 @@ describe("enabledProviderTypes", () => {
   });
   test("the VS Code list parses in order", () => {
     process.env.LIBREDB_ENABLED_PROVIDERS = VSCODE_LIST;
-    expect(enabledProviderTypes()).toEqual(["postgres", "libredb", "mysql"]);
+    expect(enabledProviderTypes()).toEqual(["postgres", "libredb"]);
   });
   test("entries are trimmed, empty ones dropped, duplicates kept once", () => {
     process.env.LIBREDB_ENABLED_PROVIDERS = " postgres , ,duckdb,postgres,, libredb ";
@@ -255,16 +255,16 @@ describe("the in-process enabled set", () => {
 
   test("a second set is refused by name and the first list stays", () => {
     setEnabledProviders(["postgres"]);
-    expect(() => setEnabledProviders(["mysql"])).toThrow(
+    expect(() => setEnabledProviders(["oracle"])).toThrow(
       "The enabled providers are already set in this process: the VS Code backend's start sets them once.",
     );
     expect(enabledProviderTypes()).toEqual(["postgres"]);
   });
 
   test("a set while LIBREDB_ENABLED_PROVIDERS is set is refused naming the variable", () => {
-    process.env.LIBREDB_ENABLED_PROVIDERS = "mysql";
+    process.env.LIBREDB_ENABLED_PROVIDERS = "oracle";
     expect(() => setEnabledProviders(["postgres"])).toThrow(/LIBREDB_ENABLED_PROVIDERS is set/);
-    expect(enabledProviderTypes()).toEqual(["mysql"]);
+    expect(enabledProviderTypes()).toEqual(["oracle"]);
   });
 
   test("an empty list is refused", () => {
@@ -289,8 +289,8 @@ describe("the in-process enabled set", () => {
     setEnabledProviders(["postgres"]);
     forgetEnabledProviders();
     expect(readEnabledProviders()).toEqual({ kind: "every" });
-    process.env.LIBREDB_ENABLED_PROVIDERS = "mysql";
-    expect(readEnabledProviders()).toEqual({ kind: "listed", types: ["mysql"] });
+    process.env.LIBREDB_ENABLED_PROVIDERS = "oracle";
+    expect(readEnabledProviders()).toEqual({ kind: "listed", types: ["oracle"] });
   });
 });
 

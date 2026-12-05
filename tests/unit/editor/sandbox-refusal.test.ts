@@ -1,10 +1,12 @@
 import { describe, test, expect } from "bun:test";
 import { sandboxRefusal } from "@/lib/editor/sandbox-refusal";
 import { resolveSqlGrammar } from "@/lib/sql/grammar";
-import { MySQLProvider } from "@/lib/db/providers/sql/mysql";
+import { recordCapabilities } from "@/lib/db/client-capabilities";
+import { declaredSessionModel, type EngineRecord, servedPackage } from "@/lib/db/server-catalog";
 import { PostgresProvider } from "@/lib/db/providers/sql/postgres";
 import { OracleProvider } from "@/lib/db/providers/sql/oracle/index";
 import type { DatabaseConnection, DatabaseType } from "@/lib/types";
+import { publishedServerCatalog } from "../../helpers/planted-client-catalog";
 
 /**
  * SANDBOX promises a rollback, so a statement that ends the transaction it runs in must
@@ -25,8 +27,15 @@ function connection(type: DatabaseType, extra: Partial<DatabaseConnection> = {})
   } as DatabaseConnection;
 }
 
-// The providers' own declarations, not copies, so this pins what the editor will read.
-const mysqlCaps = new MySQLProvider(connection("mysql")).getCapabilities();
+// The providers' own declarations, not copies, so this pins what the editor will read: MySQL's from the record its
+// provider package's committed manifest is served as, the capabilities `POST /api/db/provider-meta` answers the browser
+// from.
+const mysqlRecord = publishedServerCatalog().engines.get("mysql") as EngineRecord;
+const mysqlCaps = recordCapabilities(
+  mysqlRecord,
+  declaredSessionModel(mysqlRecord),
+  servedPackage(mysqlRecord).session,
+);
 const pgCaps = new PostgresProvider(connection("postgres")).getCapabilities();
 const oracleCaps = new OracleProvider(
   connection("oracle", { serviceName: "ORCL" } as Partial<DatabaseConnection>),
@@ -35,7 +44,7 @@ const oracleCaps = new OracleProvider(
 const onMysql = (sql: string) =>
   sandboxRefusal(
     sql,
-    resolveSqlGrammar("mysql"),
+    mysqlRecord.statementGrammar,
     mysqlCaps.implicitCommitStatements,
     mysqlCaps.implicitCommitExceptions,
   );
@@ -50,6 +59,12 @@ const onOracle = (sql: string) =>
   );
 
 describe("sandboxRefusal", () => {
+  test("SANDBOX refuses a statement the served MySQL record declares as committing implicitly, and runs a declared exception", () => {
+    expect(mysqlRecord.source.package).not.toBeNull();
+    expect(onMysql("ALTER TABLE t ADD COLUMN c INT")).toContain("SANDBOX cannot run ALTER");
+    expect(onMysql("CREATE TEMPORARY TABLE tmp (id INT)")).toBeUndefined();
+  });
+
   test("refuses a statement the provider declares, with a sentence that claims no more than it knows", () => {
     expect(onMysql("CREATE TABLE e2e.sbx (id INT)")).toBe(
       "SANDBOX cannot run CREATE: on this database it can end the open transaction (it commits implicitly, or runs code that may), so the rollback that follows could undo nothing. Turn SANDBOX off to run it for real.",

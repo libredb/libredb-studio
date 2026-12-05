@@ -1379,7 +1379,8 @@ export interface ProviderCapabilities {
    * state after a statement also do (`queryInTransaction` ends the held session when the
    * server says the transaction is gone, and the transaction route reports
    * `inTransaction: false`), which covers a statement this list does not name. Absent
-   * means nothing beyond the universal three, or no transactions at all.
+   * means nothing beyond the universal three, or no transactions at all. A provider package
+   * states it as its manifest's `editor.implicitCommit.statements` (`recordCapabilities`).
    */
   implicitCommitStatements?: readonly string[];
   /**
@@ -3445,7 +3446,7 @@ export interface ObjectKindSpec {
    * through two product routes against a live MariaDB 12.3.2: `POST /api/db/provider-meta`
    * answered the MySQL six for a server whose connected provider serves `package` in full,
    * because that route builds a provider it never connects while `objectKindsFor(version)`
-   * resolves from a version measured in `connect()`. A client predicate built on the client's
+   * (now in MySQL's provider package's session) resolves from a version measured in `connect()`. A client predicate built on the client's
    * capability copy therefore answers for the wrong server. The per-object affordance travels
    * with the READ instead, on `ObjectSourcePart.edit`; this field is the conformance anchor and
    * the census population.

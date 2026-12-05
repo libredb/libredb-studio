@@ -44,6 +44,30 @@ export function withPlantedSqlWriting(engine: EditableEngine): void {
 }
 
 /**
+ * An engine's SQL text written with backticks, in Studio's shared names: a name quoted in backticks with a backtick
+ * doubled, a literal whose quote is doubled and whose backslash is escaped, `?` binds, and the shared generator forms
+ * over backtick quoting with a `LIMIT` row bound. No engine Studio bundles writes this, so a core test of a writer over
+ * it plants it.
+ */
+export function withBacktickSqlWriting(engine: EditableEngine): void {
+  const writing = engine.sqlWriting as Record<string, unknown>;
+  writing.escapeLiteral = "literalDoubleAndBackslash";
+  writing.unescapeLiteral = "unquoteDoubleAndBackslash";
+  writing.quoteIdentifier = "identifierBacktickDoubled";
+  writing.placeholder = "placeholderQuestion";
+  (engine as Record<string, unknown>).sqlGenerators = null;
+  (engine as Record<string, unknown>).sqlStatements = {
+    identifierQuoting: "backtick",
+    terminator: "semicolon",
+    previewTimeWindow: null,
+    writtenIn: null,
+    selectRowBound: "limit",
+    constantPredicate: true,
+    multiRowInsert: true,
+  };
+}
+
+/**
  * How the planted engine is built: whether a register row reviews its grammar, how its manifest's engine differs, and
  * how its whole manifest differs (its package's calls among them).
  */

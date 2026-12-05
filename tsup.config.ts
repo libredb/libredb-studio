@@ -116,7 +116,6 @@ export default defineConfig({
     "next",
     // Database drivers — consumers install what they need
     "pg",
-    "mysql2",
     "better-sqlite3",
     "oracledb",
     // The DuckDB driver ends in a native `require('.../duckdb.node')`; both the

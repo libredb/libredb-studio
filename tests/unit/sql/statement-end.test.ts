@@ -145,7 +145,7 @@ describe("readStatementEnd", () => {
       expect(split(sql)[0]).toBe(statement);
     });
 
-    // `#` is MySQL's comment marker and ordinary code in three other dialects
+    // `#` is a comment marker in one grammar and ordinary code in three other dialects
     // this project supports, and nothing in the text tells them apart. Cutting
     // there would emit `SELECT * FROM LIMIT 500 #tmp`; reporting the SHORTER
     // reading would hide a bound written after the `#`, and a caller that cannot
@@ -159,7 +159,7 @@ describe("readStatementEnd", () => {
       ],
       ["an Oracle identifier carrying a hash", "SELECT * FROM EMP WHERE ID# = 1", "SELECT * FROM EMP WHERE ID# = 1"],
       ["a PostgreSQL XOR operator", "SELECT flags # 5 AS x FROM t", "SELECT flags # 5 AS x FROM t"],
-      ["a MySQL trailing hash comment", "SELECT 1 # note", "SELECT 1 # note"],
+      ["a trailing hash comment", "SELECT 1 # note", "SELECT 1 # note"],
       ["a hash comment before a terminator", "SELECT 1 # note\n;", "SELECT 1 # note"],
     ])("refuses a cut but reports the whole statement for %s", (_label, sql, statement) => {
       expect(readStatementEnd(sql).rewritable).toBe(false);
@@ -174,11 +174,13 @@ describe("readStatementEnd", () => {
     // ends, which is why each is asserted whole rather than by its flag.
 
     test("a comment grammar cuts before the trailing hash comment", () => {
-      const mysql = resolveSqlGrammar("mysql");
+      const hashComment = plantedSqlGrammar((facts) => {
+        facts.hash = "comment";
+      });
 
-      expect(readStatementEnd("SELECT 1 # note", mysql)).toEqual({ end: 8, rewritable: true });
-      expect(split("SELECT 1 # note", mysql)).toEqual(["SELECT 1", " # note"]);
-      expect(split("SELECT 1 # note\n;", mysql)).toEqual(["SELECT 1", " # note\n;"]);
+      expect(readStatementEnd("SELECT 1 # note", hashComment)).toEqual({ end: 8, rewritable: true });
+      expect(split("SELECT 1 # note", hashComment)).toEqual(["SELECT 1", " # note"]);
+      expect(split("SELECT 1 # note\n;", hashComment)).toEqual(["SELECT 1", " # note\n;"]);
     });
 
     test.each<[string, string, DatabaseType]>([

@@ -104,8 +104,8 @@ export function assertMaintenanceOffered(
 
 /**
  * Refuses an operation the session's server does not accept: what the open session accepts, a legacy provider's
- * declaration after connect, which PostgreSQL and MySQL narrow to what the server has (`narrowMaintenance`), or a
- * provider package's narrowed maintenance. A session that reports `supportsMaintenance` false accepts none.
+ * declaration after connect, which PostgreSQL narrows to what the server has (`narrowMaintenance`), or a
+ * provider package's narrowed maintenance (MySQL's narrows to what the server has in its open's refinement). A session that reports `supportsMaintenance` false accepts none.
  *
  * @throws {FacetNotOfferedError} Not-sent, when the session does not accept `operation`.
  */

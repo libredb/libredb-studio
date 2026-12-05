@@ -244,7 +244,7 @@ describe("runReadOnlyExecute", () => {
     const rows = await failure(() =>
       runReadOnlyExecute(
         providerReadOnlyTarget(answering.provider),
-        callOf({ statement, budget: rowBudget, type: "mysql" }),
+        callOf({ statement, budget: rowBudget, type: "oracle" }),
       ),
     );
     const plan = await runReadOnlyExecute(
@@ -261,7 +261,7 @@ describe("runReadOnlyExecute", () => {
 
     expect(rows).toBeInstanceOf(StudioRowBudgetRefusal);
     expect((rows as Error).message).toBe(rowBudgetSentence(3, 2));
-    expect((rows as QueryError).provider).toBe("mysql");
+    expect((rows as QueryError).provider).toBe("oracle");
     expect((rows as QueryError).query).toBe(statement);
     expect(plan).toBe(three);
     expect(bytes).toBeInstanceOf(StudioByteBudgetRefusal);
@@ -289,7 +289,7 @@ describe("runReadOnlyExecute", () => {
         await failure(() =>
           runReadOnlyExecute(providerReadOnlyTarget(provider), callOf({ budget: budgetOf({ statementTimeoutMs: 0 }) })),
         ),
-        await failure(() => runReadOnlyExecute(providerReadOnlyTarget(plain), callOf({ type: "mysql" }))),
+        await failure(() => runReadOnlyExecute(providerReadOnlyTarget(plain), callOf({ type: "oracle" }))),
       ],
     );
     // Every legacy engine is on the review record since Snowflake's move; the refusal of one off it is held on a crafted
@@ -303,7 +303,7 @@ describe("runReadOnlyExecute", () => {
     expect(without).toBeInstanceOf(StudioProfileRefusal);
     expect((without as StudioProfileRefusal).reasonCode).toBe("PROFILE_UNSUPPORTED_BY_PROVIDER");
     expect((without as Error).message).toBe(
-      'Provider type "mysql" implements no read-only statement path (queryReadOnly)',
+      'Provider type "oracle" implements no read-only statement path (queryReadOnly)',
     );
     expect(seen).toEqual([]);
     expect(queryReadOnly).not.toHaveBeenCalled();
@@ -383,7 +383,7 @@ describe("runReadOnlyExecute", () => {
 
   test("a statement whose deadline passed before its call starts is refused in the time budget's sentence, outcome not-sent, and never reaches the provider", async () => {
     const { provider, queryReadOnly } = providerOf(async () => resultOf([]));
-    const call = callOf({ budget: budgetOf({ statementTimeoutMs: 1 }), type: "mysql" });
+    const call = callOf({ budget: budgetOf({ statementTimeoutMs: 1 }), type: "oracle" });
     const records: Awaited<ReturnType<HostCore["executeCall"]>>[] = [];
 
     const refused = await withCore(
@@ -412,7 +412,7 @@ describe("runReadOnlyExecute", () => {
     });
     expect(refused).toBeInstanceOf(StudioTimeBudgetRefusal);
     expect((refused as Error).message).toBe(timeSentence(1));
-    expect((refused as QueryError).provider).toBe("mysql");
+    expect((refused as QueryError).provider).toBe("oracle");
     expect((refused as QueryError).query).toBe(call.statement);
     expect(errorKind(refused)).toBe("studio-time-budget-refusal");
     expect(errorOutcome(refused)).toBe("not-sent");
@@ -422,7 +422,7 @@ describe("runReadOnlyExecute", () => {
 
   test("a statement whose deadline passed and whose deadline signal also fired before its call starts, as on a loaded machine, is refused the same way", async () => {
     const { provider, queryReadOnly } = providerOf(async () => resultOf([]));
-    const call = callOf({ budget: budgetOf({ statementTimeoutMs: 1 }), type: "mysql" });
+    const call = callOf({ budget: budgetOf({ statementTimeoutMs: 1 }), type: "oracle" });
     const records: Awaited<ReturnType<HostCore["executeCall"]>>[] = [];
 
     const refused = await withCore(
@@ -453,7 +453,7 @@ describe("runReadOnlyExecute", () => {
     });
     expect(refused).toBeInstanceOf(StudioTimeBudgetRefusal);
     expect((refused as Error).message).toBe(timeSentence(1));
-    expect((refused as QueryError).provider).toBe("mysql");
+    expect((refused as QueryError).provider).toBe("oracle");
     expect((refused as QueryError).query).toBe(call.statement);
     expect(errorKind(refused)).toBe("studio-time-budget-refusal");
     expect(errorOutcome(refused)).toBe("not-sent");

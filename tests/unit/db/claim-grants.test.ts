@@ -1103,19 +1103,19 @@ describe("Studio's grant of each agent mode claim", () => {
 });
 
 describe("the register's legacy rows the grant reader reads", () => {
-  /** A register of two rows structured-cloned from the committed register, postgres's and mysql's. */
+  /** A register of two rows structured-cloned from the committed register, postgres's and oracle's. */
   const twoRowRegister = () => {
     const committed = readGrantRegister(SHIPPED_DATABASE_TYPES);
-    const rows = ["postgres", "mysql"].map((engine) => committed.rowFor({ legacy: LEGACY_KEY, engine }));
-    return parseGrantRegister(structuredClone(rows), ["postgres", "mysql"]);
+    const rows = ["postgres", "oracle"].map((engine) => committed.rowFor({ legacy: LEGACY_KEY, engine }));
+    return parseGrantRegister(structuredClone(rows), ["postgres", "oracle"]);
   };
 
   test("legacyGrantRows answers each engine's legacy row of the register in the engines' order, frozen", () => {
     const register = twoRowRegister();
-    const rows = legacyGrantRows(register, ["mysql", "postgres"]);
+    const rows = legacyGrantRows(register, ["oracle", "postgres"]);
 
-    expect(Object.keys(rows)).toEqual(["mysql", "postgres"]);
-    expect(rows.mysql).toBe(register.rowFor({ legacy: LEGACY_KEY, engine: "mysql" }) as never);
+    expect(Object.keys(rows)).toEqual(["oracle", "postgres"]);
+    expect(rows.oracle).toBe(register.rowFor({ legacy: LEGACY_KEY, engine: "oracle" }) as never);
     expect(rows.postgres).toBe(register.rowFor({ legacy: LEGACY_KEY, engine: "postgres" }) as never);
     expect(Object.isFrozen(rows)).toBe(true);
     expect(Object.isFrozen(rows.postgres)).toBe(true);
@@ -1124,11 +1124,11 @@ describe("the register's legacy rows the grant reader reads", () => {
   });
 
   test("grantEngineClaims refuses by name a register row of another engine", () => {
-    expect(() => grantOf("mysql", request(), rowWith("postgres"))).toThrow(
-      "grantEngineClaims was handed the register row of postgres for mysql",
+    expect(() => grantOf("oracle", request(), rowWith("postgres"))).toThrow(
+      "grantEngineClaims was handed the register row of postgres for oracle",
     );
     // Vacuity: the same row keyed to the engine it is handed for is read.
-    expect(grantOf("mysql", request(), rowWith("mysql")).writeReach).toBe(legacyRegisterTable("writeReach").mysql);
+    expect(grantOf("oracle", request(), rowWith("oracle")).writeReach).toBe(legacyRegisterTable("writeReach").oracle);
   });
 
   test("the test helpers refuse by name an id with no legacy row, never reading another engine's SQL text request", () => {
@@ -1154,8 +1154,8 @@ describe("the register's legacy rows the grant reader reads", () => {
   });
 
   test("legacyGrantRows refuses an engine the register holds no legacy row for, naming it", () => {
-    expect(() => legacyGrantRows(twoRowRegister(), ["postgres", "mysql", "oracle"])).toThrow(
-      "the grant register holds no legacy row for oracle, an engine the legacy adapter serves",
+    expect(() => legacyGrantRows(twoRowRegister(), ["postgres", "oracle", "db2"])).toThrow(
+      "the grant register holds no legacy row for db2, an engine the legacy adapter serves",
     );
   });
 
@@ -1167,25 +1167,25 @@ describe("the register's legacy rows the grant reader reads", () => {
 
   test("legacyAgentCredentials answers each engine's agent credential of its legacy row, each superseding field found among the fields it is handed, frozen", () => {
     // No legacy row names a superseding field since Elasticsearch moved into its provider package, so PostgreSQL's row
-    // is crafted to name the API key pair, beside MySQL's and DuckDB's committed rows.
-    const rows = legacyGrantRows(readGrantRegister(SHIPPED_DATABASE_TYPES), ["duckdb", "mysql"]);
+    // is crafted to name the API key pair, beside Oracle's and DuckDB's committed rows.
+    const rows = legacyGrantRows(readGrantRegister(SHIPPED_DATABASE_TYPES), ["duckdb", "oracle"]);
     const credentials = legacyAgentCredentials(
       {
         duckdb: (rows.duckdb as RegisterRow).grants,
-        mysql: (rows.mysql as RegisterRow).grants,
+        oracle: (rows.oracle as RegisterRow).grants,
         postgres: supersededBy("apiKeyId", "apiKeySecret"),
       },
       BODY_CONNECTION_FIELDS,
     );
 
-    expect(Object.keys(credentials)).toEqual(["duckdb", "mysql", "postgres"]);
+    expect(Object.keys(credentials)).toEqual(["duckdb", "oracle", "postgres"]);
     expect(credentials.postgres).toEqual({ form: "pair", supersededBy: ["apiKeyId", "apiKeySecret"] });
-    expect(credentials.mysql).toEqual({ form: "pair", supersededBy: [] });
+    expect(credentials.oracle).toEqual({ form: "pair", supersededBy: [] });
     expect(credentials.duckdb).toBeNull();
     expect(Object.isFrozen(credentials)).toBe(true);
     expect(Object.isFrozen(credentials.postgres)).toBe(true);
     expect(Object.isFrozen(credentials.postgres?.supersededBy)).toBe(true);
-    expect(Object.isFrozen(credentials.mysql?.supersededBy)).toBe(true);
+    expect(Object.isFrozen(credentials.oracle?.supersededBy)).toBe(true);
   });
 
   test("legacyAgentCredentials reads no engine's connection row: a drawn text field of another engine narrows, which the agent credential census refuses", () => {

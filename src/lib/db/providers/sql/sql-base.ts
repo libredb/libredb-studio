@@ -47,14 +47,11 @@ export abstract class SQLBaseProvider extends BaseDatabaseProvider {
   // ============================================================================
 
   /**
-   * Escape identifier based on SQL dialect
-   * PostgreSQL/SQLite: "identifier"
-   * MySQL: `identifier`
+   * Escape an identifier in the standard SQL double quote, doubling an embedded one: PostgreSQL/SQLite `"identifier"`.
+   * A provider whose dialect quotes otherwise overrides it.
    */
   protected escapeIdentifier(identifier: string): string {
-    const quoteChar = this.type === "mysql" ? "`" : '"';
-    const escaped = identifier.replace(new RegExp(quoteChar, "g"), quoteChar + quoteChar);
-    return `${quoteChar}${escaped}${quoteChar}`;
+    return `"${identifier.replaceAll('"', '""')}"`;
   }
 
   /**
@@ -92,8 +89,6 @@ export abstract class SQLBaseProvider extends BaseDatabaseProvider {
     switch (this.type) {
       case "postgres":
         return "public";
-      case "mysql":
-        return this.config.database || "";
       case "oracle":
         return this.config.user?.toUpperCase() || "";
     }
