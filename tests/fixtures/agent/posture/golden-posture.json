@@ -1,142 +1,135 @@
 {
   "engines": {
-    "bigquery": {
-      "plan": 0,
-      "plan-handover": 0,
-      "reads": 1,
-      "widened": 1,
-      "refused": 1
-    },
     "cassandra": {
       "plan": 0,
       "plan-handover": 0,
-      "reads": 2,
-      "widened": 3,
-      "refused": 4
+      "reads": 1,
+      "widened": 2,
+      "refused": 3
     },
     "databend": {
       "plan": 0,
       "plan-handover": 0,
-      "reads": 5,
-      "widened": 5,
-      "refused": 5
+      "reads": 4,
+      "widened": 4,
+      "refused": 4
     },
     "db2": {
       "plan": 0,
       "plan-handover": 0,
-      "reads": 2,
-      "widened": 3,
-      "refused": 6
+      "reads": 1,
+      "widened": 2,
+      "refused": 5
     },
     "druid": {
       "plan": 0,
       "plan-handover": 0,
-      "reads": 2,
-      "widened": 3,
-      "refused": 7
+      "reads": 1,
+      "widened": 2,
+      "refused": 6
     },
     "duckdb": {
       "plan": 0,
       "plan-handover": 0,
-      "reads": 2,
-      "widened": 3,
-      "refused": 8
+      "reads": 1,
+      "widened": 2,
+      "refused": 7
     },
     "elasticsearch": {
       "plan": 0,
       "plan-handover": 0,
-      "reads": 2,
-      "widened": 3,
-      "refused": 9
+      "reads": 1,
+      "widened": 2,
+      "refused": 8
     },
     "firestore": {
       "plan": 0,
       "plan-handover": 0,
-      "reads": 10,
-      "widened": 10,
-      "refused": 11
+      "reads": 9,
+      "widened": 9,
+      "refused": 10
     },
     "kubernetes": {
       "plan": 0,
       "plan-handover": 0,
-      "reads": 12,
-      "widened": 12,
-      "refused": 13
+      "reads": 11,
+      "widened": 11,
+      "refused": 12
     },
     "libredb": {
       "plan": 0,
       "plan-handover": 0,
-      "reads": 14,
-      "widened": 14,
-      "refused": 15
+      "reads": 13,
+      "widened": 13,
+      "refused": 14
     },
     "mongodb": {
       "plan": 0,
       "plan-handover": 0,
-      "reads": 16,
-      "widened": 16,
-      "refused": 17
+      "reads": 15,
+      "widened": 15,
+      "refused": 16
     },
     "mssql": {
       "plan": 0,
       "plan-handover": 0,
-      "reads": 2,
-      "widened": 3,
-      "refused": 18
+      "reads": 1,
+      "widened": 2,
+      "refused": 17
     },
     "mysql": {
       "plan": 0,
       "plan-handover": 0,
-      "reads": 2,
-      "widened": 3,
-      "refused": 19
+      "reads": 1,
+      "widened": 2,
+      "refused": 18
     },
     "opensearch": {
       "plan": 0,
       "plan-handover": 0,
-      "reads": 2,
-      "widened": 3,
-      "refused": 20
+      "reads": 1,
+      "widened": 2,
+      "refused": 19
     },
     "oracle": {
       "plan": 0,
       "plan-handover": 0,
-      "reads": 2,
-      "widened": 3,
-      "refused": 21
+      "reads": 1,
+      "widened": 2,
+      "refused": 20
     },
     "postgres": {
       "plan": 0,
       "plan-handover": 0,
-      "reads": 2,
-      "widened": 3,
-      "refused": 22
+      "reads": 1,
+      "widened": 2,
+      "refused": 21
     },
     "snowflake": {
+      "plan": 0,
+      "plan-handover": 0,
+      "reads": 22,
+      "widened": 22,
+      "refused": 22
+    },
+    "spark": {
       "plan": 0,
       "plan-handover": 0,
       "reads": 23,
       "widened": 23,
       "refused": 23
     },
-    "spark": {
-      "plan": 0,
-      "plan-handover": 0,
-      "reads": 24,
-      "widened": 24,
-      "refused": 24
-    },
     "trino": {
       "plan": 0,
       "plan-handover": 0,
-      "reads": 2,
-      "widened": 3,
-      "refused": 25
+      "reads": 1,
+      "widened": 2,
+      "refused": 24
     }
   },
   "unresolved": {
     "plan": 0,
-    "agent": 26
+    "agent": 25
   },
   "answers": [
     {
@@ -145,13 +138,6 @@
       "qualifier": "one schema read grounds it, nothing else reaches the database",
       "title": "Plan mode drafts, and never runs what it drafted",
       "body": "Plan mode never executes the statement it wrote, on any engine — production included. Its one reach is the schema capture that grounds it: metadata only, no data rows, and it is where the inventory in Run details came from. On PostgreSQL that capture is itself a catalog read; on every other engine it asks the provider to describe its own schema."
-    },
-    {
-      "tone": "blocked",
-      "headline": "Cannot execute on BigQuery",
-      "qualifier": "plan mode drafts here, and the operations workflow still runs",
-      "title": "Agent mode has no read-only statement path on BigQuery",
-      "body": "Agent mode executes only where the provider implements a read-only statement path under a boundary it declares: Apache Cassandra, Db2 LUW, Apache Druid, DuckDB, Elasticsearch, Firestore, Kubernetes, LibreDB, MongoDB, SQL Server, MySQL, OpenSearch, Oracle, PostgreSQL and Trino. On BigQuery a run whose workflow sends a statement is refused when it is started, before a run is opened. The operations workflow still runs here, because it sends no statement at all: it takes the operational readings this engine offers agent mode. Plan mode drafts on every engine."
     },
     {
       "tone": "reads",

@@ -470,17 +470,16 @@ describe("backslashAlwaysEscapes", () => {
     expect(DEFAULT_SQL_GRAMMAR.backslashAlwaysEscapes).toBe(false);
   });
 
-  test.each(["databend", "bigquery", "snowflake", "spark"] as const)("%s declares true", (type) => {
+  test.each(["databend", "snowflake", "spark"] as const)("%s declares true", (type) => {
     expect(resolveSqlGrammar(type).backslashAlwaysEscapes).toBe(true);
   });
 
-  test.each(
-    LEGACY_TYPES.filter(
-      (type) => type !== "databend" && type !== "bigquery" && type !== "snowflake" && type !== "spark",
-    ),
-  )("%s declares false", (type) => {
-    expect(resolveSqlGrammar(type).backslashAlwaysEscapes).toBe(false);
-  });
+  test.each(LEGACY_TYPES.filter((type) => type !== "databend" && type !== "snowflake" && type !== "spark"))(
+    "%s declares false",
+    (type) => {
+      expect(resolveSqlGrammar(type).backslashAlwaysEscapes).toBe(false);
+    },
+  );
 });
 
 // Two opt-outs from readings every other row shares: whether `$tag$ … $tag$` is a string (`dollarTags`, absent means

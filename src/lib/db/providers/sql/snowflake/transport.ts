@@ -5,8 +5,8 @@
  * The shared text transport owns `authorization` as a connection header, so each token gets its own transport, a lane.
  * A request takes the lane of the token current when it is sent, so a run that crosses a renewal polls, reads and
  * cancels under the later token; a replaced lane closes once its in-flight requests end, since closing it would abort
- * them. This is BigQuery's lane pattern (`bigquery/transport.ts`), written again here because a provider imports no
- * other provider. Partitions go through the byte transport, whose `signer` sets the bearer read just before each
+ * them. This is BigQuery's lane pattern (packages/provider-bigquery/src/transport.ts), written again here because a
+ * provider imports no other provider. Partitions go through the byte transport, whose `signer` sets the bearer read just before each
  * request.
  *
  * The ladder, since `retry=true` and the `requestId` match are a submit mechanism: a submit POST answered 429, 500,

@@ -1305,7 +1305,6 @@ describe("the editor call's open wait", () => {
     };
     const budgets: readonly (readonly [DatabaseType, number])[] = [
       ["postgres", 70_000],
-      ["bigquery", 140_000],
       ["snowflake", 80_000],
     ];
 
@@ -1363,10 +1362,10 @@ describe("the editor call's open wait", () => {
   });
 
   test("an open past its allowance answers StudioTimeoutRefusal naming the engine's budget, not-sent", async () => {
-    const [bigquery, postgres] = await Promise.all(
+    const [snowflake, postgres] = await Promise.all(
       (
         [
-          ["bigquery", 140_000],
+          ["snowflake", 80_000],
           ["postgres", 70_000],
         ] as const
       ).map(([type, budget]) =>
@@ -1376,10 +1375,10 @@ describe("the editor call's open wait", () => {
       ),
     );
 
-    expect(bigquery).toBeInstanceOf(StudioTimeoutRefusal);
-    expect((bigquery as Error).message).toBe(OPEN_SENTENCE(140));
+    expect(snowflake).toBeInstanceOf(StudioTimeoutRefusal);
+    expect((snowflake as Error).message).toBe(OPEN_SENTENCE(80));
     expect((postgres as Error).message).toBe(OPEN_SENTENCE(70));
-    for (const caught of [bigquery, postgres]) {
+    for (const caught of [snowflake, postgres]) {
       expect(errorOutcome(caught)).toBe("not-sent");
       expect(databaseErrorBody(caught)?.body).toMatchObject({
         code: "TIMEOUT_ERROR",

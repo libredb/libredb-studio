@@ -18,6 +18,9 @@
         "scripts/*.ts"
       ]
     },
+    "packages/provider-bigquery": {
+      "entry": ["tests/live/*.ts"]
+    },
     "packages/provider-couchbase": {
       "entry": ["tests/fixtures/couchbase/8.0.2/agent-boundary/*.mjs"]
     },

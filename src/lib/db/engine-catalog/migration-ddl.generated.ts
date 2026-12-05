@@ -5,30 +5,6 @@ import type { MigrationDdlEntry } from "./projection";
 
 /** Each engine's migration DDL, its data and its function names, read by `MIGRATION_DDL` (CONTRACT.md, M-80). */
 export const BUNDLED_MIGRATION_DDL: Readonly<Record<BundledEngineId, MigrationDdlEntry>> = Object.freeze({
-  bigquery: Object.freeze({
-    tableDdl: "written",
-    transactionWrapper: null,
-    createTable: Object.freeze({
-      kind: "written",
-      primaryKey: "createTablePrimaryKey",
-      foreignKey: "createTableForeignKey",
-    }),
-    columnDef: "columnDefStandard",
-    createIndex: "createIndex",
-    dropIndex: "dropIndex",
-    addForeignKey: "addForeignKey",
-    dropForeignKey: "dropForeignKey",
-    addColumn: "addColumnStandard",
-    dropColumn: "dropColumnStandard",
-    modifyColumn: "modifyColumn",
-    dropTable: "dropTableStandard",
-    reasons: Object.freeze([
-      "BigQuery widens a column with ALTER COLUMN ... SET DATA TYPE only along its coercion rules, and nothing else; write the change by hand.",
-      "BigQuery: Cannot generate index DDL. BigQuery has search and vector indexes only; write the index change by hand.",
-      "The engine has no foreign-key constraint.",
-      "BigQuery accepts a primary key only as PRIMARY KEY (...) NOT ENFORCED.",
-    ] as const),
-  }),
   cassandra: Object.freeze({
     tableDdl: "written",
     transactionWrapper: null,

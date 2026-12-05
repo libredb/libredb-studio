@@ -3523,10 +3523,12 @@ describe("QueryEditor completion addresses (#1397)", () => {
     expect(registeredTables({ schemaContext: schema }).map((item) => item.qualify)).toEqual([false, false, undefined]);
   });
 
+  // The capability is planted on a legacy engine: no engine Studio bundles states tablesNeedContainer, and the one that
+  // did (BigQuery) states it in its provider package's manifest.
   test("an engine whose bare names resolve nowhere qualifies every contained table when no default is known", () => {
     const capabilities = { ...defaultCapabilities, tablesNeedContainer: true };
     expect(
-      registeredTables({ schemaContext: schema, databaseType: "bigquery", capabilities }).map((item) => item.qualify),
+      registeredTables({ schemaContext: schema, databaseType: "postgres", capabilities }).map((item) => item.qualify),
     ).toEqual([true, true, undefined]);
   });
 
@@ -3535,7 +3537,7 @@ describe("QueryEditor completion addresses (#1397)", () => {
     expect(
       registeredTables({
         schemaContext: schema,
-        databaseType: "bigquery",
+        databaseType: "postgres",
         capabilities,
         defaultContainer: ["public"],
       }).map((item) => item.qualify),
@@ -3545,7 +3547,7 @@ describe("QueryEditor completion addresses (#1397)", () => {
   test("an engine whose tables need a container labels them by address", () => {
     const capabilities = { ...defaultCapabilities, tablesNeedContainer: true };
     expect(
-      registeredTables({ schemaContext: schema, databaseType: "bigquery", capabilities }).map(
+      registeredTables({ schemaContext: schema, databaseType: "postgres", capabilities }).map(
         (item) => item.labelQualified,
       ),
     ).toEqual([true, true, undefined]);

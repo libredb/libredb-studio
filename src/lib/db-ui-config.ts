@@ -14,7 +14,6 @@ import {
   DuckDBIcon,
   Db2Icon,
   DatabendIcon,
-  BigQueryIcon,
   FirestoreIcon,
   KubernetesIcon,
   SnowflakeIcon,
@@ -108,7 +107,6 @@ export const DB_UI_CONFIG: Readonly<Record<BundledEngineId, DatabaseUIConfig>> =
   // identity `-alt` to clear tests/unit/theme-accent-contrast.test.ts. The icon has fixed fills, so this class no
   // longer paints it; the entry still needs a distinct one.
   databend: branded(CONNECTION_FORM.databend, DatabendIcon, "text-hue-red-alt"),
-  bigquery: branded(CONNECTION_FORM.bigquery, BigQueryIcon, "text-hue-cyan-alt"),
   // A six-armed snowflake drawn for Studio, never the company's logo.
   // Every chromatic hue and every `-alt` step was already an engine's, `lime-alt` RabbitMQ's last, so `mist`, the
   // blue-tinted neutral, joined the identity palette with this entry: mist-700 in light and mist-400 in dark leave

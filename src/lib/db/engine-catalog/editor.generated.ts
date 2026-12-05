@@ -5,7 +5,6 @@ import type { ExecutionUiEntry } from "./projection";
 
 /** Each engine's execution UI, `editor.commitKeyword` and `editor.consentDeadline`, read by `EXECUTION_UI` (M-75). */
 export const BUNDLED_EXECUTION_UI: Readonly<Record<BundledEngineId, ExecutionUiEntry>> = Object.freeze({
-  bigquery: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
   cassandra: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
   databend: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
   db2: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),

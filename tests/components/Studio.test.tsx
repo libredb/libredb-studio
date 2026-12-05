@@ -1637,13 +1637,14 @@ describe("Studio", () => {
   });
 
   // The live bytes-processed estimate runs only where the connection's explain strategy declares its plan request a
-  // free dry run (BigQuery's), and only for a SQL tab; Studio names no explain format of its own.
+  // free dry run (BigQuery's), and only for a SQL tab; Studio names no explain format of its own, so the format is
+  // planted on a PostgreSQL connection: the capability decides, never the engine's type id.
   describe("the live dry-run estimate", () => {
     const lastEnabled = () => mockUseDryRunEstimate.mock.calls.at(-1)?.[2];
 
     test("is turned on for a connection whose explain format is a free dry run", () => {
       mockUseDryRunEstimate.mockClear();
-      connMgrOverride = { activeConnection: { ...pgConn, type: "bigquery" } };
+      connMgrOverride = { activeConnection: pgConn };
       capabilitiesOverride = { explainFormat: "bigquery-dryrun" };
       render(<Studio />);
       expect(lastEnabled()).toBe(true);
@@ -1660,7 +1661,7 @@ describe("Studio", () => {
       }
       cleanup();
       mockUseDryRunEstimate.mockClear();
-      connMgrOverride = { activeConnection: { ...pgConn, type: "bigquery" } };
+      connMgrOverride = { activeConnection: pgConn };
       capabilitiesOverride = { explainFormat: "bigquery-dryrun" };
       tabMgrOverride = {
         currentTab: { id: "tab-1", name: "Query 1", query: "{}", result: null, isExecuting: false, type: "mongodb" },

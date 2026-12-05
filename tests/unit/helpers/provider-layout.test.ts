@@ -109,7 +109,8 @@ function refusal(made: string, type: Parameters<typeof providerTriad>[1]): strin
   throw new Error(`providerTriad(${type}) resolved, but this case expects a refusal`);
 }
 
-const BIGQUERY_LEGACY_CODE = "src/lib/db/providers/sql/bigquery/index.ts";
+const SNOWFLAKE_LEGACY_CODE = "src/lib/db/providers/sql/snowflake/index.ts";
+const DATABEND_LEGACY_CODE = "src/lib/db/providers/sql/databend/index.ts";
 
 describe("the legacy layout", () => {
   test("a flat provider file", () => {
@@ -119,8 +120,8 @@ describe("the legacy layout", () => {
   });
 
   test("a provider directory with index.ts", () => {
-    expect(providerTriad(REPOSITORY_ROOT, "bigquery").code).toBe(
-      path.join(REPOSITORY_ROOT, ...PROVIDERS, "sql", "bigquery"),
+    expect(providerTriad(REPOSITORY_ROOT, "snowflake").code).toBe(
+      path.join(REPOSITORY_ROOT, ...PROVIDERS, "sql", "snowflake"),
     );
   });
 
@@ -144,17 +145,17 @@ describe("the legacy layout", () => {
       integrationTest: path.join(REPOSITORY_ROOT, "tests", "integration", "db", "postgres-provider.test.ts"),
       agent: { overlay: path.join(engines, "postgres.ts") },
     });
-    expect(providerTriad(REPOSITORY_ROOT, "bigquery").agent).toBeNull();
+    expect(providerTriad(REPOSITORY_ROOT, "snowflake").agent).toBeNull();
   });
 
   test("a legacy provider with no doc resolves, its document leg paused until M18b", () => {
-    const made = root(legacyTriad("bigquery", BIGQUERY_LEGACY_CODE));
+    const made = root(legacyTriad("snowflake", SNOWFLAKE_LEGACY_CODE));
 
-    expect(providerTriad(made, "bigquery")).toEqual({
-      type: "bigquery",
+    expect(providerTriad(made, "snowflake")).toEqual({
+      type: "snowflake",
       layout: "legacy",
-      code: path.join(made, ...PROVIDERS, "sql", "bigquery"),
-      integrationTest: path.join(made, "tests", "integration", "db", "bigquery-provider.test.ts"),
+      code: path.join(made, ...PROVIDERS, "sql", "snowflake"),
+      integrationTest: path.join(made, "tests", "integration", "db", "snowflake-provider.test.ts"),
       agent: null,
     });
   });
@@ -162,18 +163,18 @@ describe("the legacy layout", () => {
   test.each([
     {
       label: "the same family",
-      files: legacyTriad("bigquery", "src/lib/db/providers/sql/bigquery.ts"),
-      extra: BIGQUERY_LEGACY_CODE,
-      named: ["src/lib/db/providers/sql/bigquery.ts", "src/lib/db/providers/sql/bigquery"],
+      files: legacyTriad("snowflake", "src/lib/db/providers/sql/snowflake.ts"),
+      extra: SNOWFLAKE_LEGACY_CODE,
+      named: ["src/lib/db/providers/sql/snowflake.ts", "src/lib/db/providers/sql/snowflake"],
     },
     {
       label: "two families",
-      files: legacyTriad("bigquery", BIGQUERY_LEGACY_CODE),
-      extra: "src/lib/db/providers/document/bigquery/index.ts",
-      named: ["src/lib/db/providers/sql/bigquery", "src/lib/db/providers/document/bigquery"],
+      files: legacyTriad("snowflake", SNOWFLAKE_LEGACY_CODE),
+      extra: "src/lib/db/providers/document/snowflake/index.ts",
+      named: ["src/lib/db/providers/sql/snowflake", "src/lib/db/providers/document/snowflake"],
     },
   ])("refuses code in two places: $label", ({ files, extra, named }) => {
-    const message = refusal(root({ ...files, [extra]: CODE }), "bigquery");
+    const message = refusal(root({ ...files, [extra]: CODE }), "snowflake");
 
     expect(message).toContain("more than one place");
     for (const location of named) expect(message).toContain(location);
@@ -182,22 +183,22 @@ describe("the legacy layout", () => {
 
 describe("the package layout", () => {
   test("resolves a complete provider package", () => {
-    const made = root(providerPackage("bigquery"));
-    const directory = path.join(made, "packages", "provider-bigquery");
+    const made = root(providerPackage("snowflake"));
+    const directory = path.join(made, "packages", "provider-snowflake");
 
-    expect(providerTriad(made, "bigquery")).toEqual({
-      type: "bigquery",
+    expect(providerTriad(made, "snowflake")).toEqual({
+      type: "snowflake",
       layout: "package",
       code: path.join(directory, "src"),
-      integrationTest: path.join(directory, "tests", "integration", "bigquery-provider.test.ts"),
+      integrationTest: path.join(directory, "tests", "integration", "snowflake-provider.test.ts"),
       agent: null,
     });
   });
 
   test("a provider package with no doc resolves", () => {
-    const made = root(providerPackage("bigquery"));
+    const made = root(providerPackage("snowflake"));
 
-    expect(Object.keys(providerTriad(made, "bigquery")).sort()).toEqual([
+    expect(Object.keys(providerTriad(made, "snowflake")).sort()).toEqual([
       "agent",
       "code",
       "integrationTest",
@@ -207,58 +208,58 @@ describe("the package layout", () => {
   });
 
   test("names every legacy leg that remains beside the package", () => {
-    const made = root({ ...providerPackage("bigquery"), ...legacyTriad("bigquery", BIGQUERY_LEGACY_CODE) });
-    const message = refusal(made, "bigquery");
+    const made = root({ ...providerPackage("snowflake"), ...legacyTriad("snowflake", SNOWFLAKE_LEGACY_CODE) });
+    const message = refusal(made, "snowflake");
 
     expect(message).toContain("in both layouts");
-    for (const leg of ["src/lib/db/providers/sql/bigquery", "tests/integration/db/bigquery-provider.test.ts"]) {
+    for (const leg of ["src/lib/db/providers/sql/snowflake", "tests/integration/db/snowflake-provider.test.ts"]) {
       expect(message).toContain(leg);
     }
   });
 });
 
 describe("missing legs", () => {
-  const pkg = providerPackage("bigquery");
-  const legacy = legacyTriad("bigquery", BIGQUERY_LEGACY_CODE);
+  const pkg = providerPackage("snowflake");
+  const legacy = legacyTriad("snowflake", SNOWFLAKE_LEGACY_CODE);
 
   test.each([
     {
       label: "a package without its integration test",
-      files: without(pkg, "packages/provider-bigquery/tests/integration/bigquery-provider.test.ts"),
-      named: ["packages/provider-bigquery/tests/integration/bigquery-provider.test.ts"],
+      files: without(pkg, "packages/provider-snowflake/tests/integration/snowflake-provider.test.ts"),
+      named: ["packages/provider-snowflake/tests/integration/snowflake-provider.test.ts"],
     },
     {
       label: "a package without its provider manifest",
-      files: without(pkg, "packages/provider-bigquery/libredb-provider.json"),
-      named: ["packages/provider-bigquery/libredb-provider.json"],
+      files: without(pkg, "packages/provider-snowflake/libredb-provider.json"),
+      named: ["packages/provider-snowflake/libredb-provider.json"],
     },
     {
       label: "a package without its src directory",
-      files: without(pkg, "packages/provider-bigquery/src/index.ts"),
-      named: ["packages/provider-bigquery/src"],
+      files: without(pkg, "packages/provider-snowflake/src/index.ts"),
+      named: ["packages/provider-snowflake/src"],
     },
     {
       label: "a legacy provider without its integration test",
-      files: without(legacy, "tests/integration/db/bigquery-provider.test.ts"),
-      named: ["tests/integration/db/bigquery-provider.test.ts"],
+      files: without(legacy, "tests/integration/db/snowflake-provider.test.ts"),
+      named: ["tests/integration/db/snowflake-provider.test.ts"],
     },
     {
       label: "a legacy provider without its code",
-      files: without(legacy, BIGQUERY_LEGACY_CODE),
+      files: without(legacy, SNOWFLAKE_LEGACY_CODE),
       named: [
         "has no code",
-        "src/lib/db/providers/<family>/bigquery.ts",
-        "src/lib/db/providers/<family>/bigquery/index.ts",
+        "src/lib/db/providers/<family>/snowflake.ts",
+        "src/lib/db/providers/<family>/snowflake/index.ts",
         "tests/helpers/provider-directory-map.ts",
       ],
     },
     {
       label: "an empty root",
       files: {},
-      named: ["has no code", "tests/integration/db/bigquery-provider.test.ts"],
+      named: ["has no code", "tests/integration/db/snowflake-provider.test.ts"],
     },
   ])("$label", ({ files, named }) => {
-    const message = refusal(root(files), "bigquery");
+    const message = refusal(root(files), "snowflake");
 
     for (const part of named) expect(message).toContain(part);
   });
@@ -395,10 +396,10 @@ describe("a package serves each type-id its manifest declares", () => {
       "packages/provider-sdk/package.json": manifest("provider-sdk"),
       "packages/provider-sdk/src/index.ts": CODE,
       "packages/provider-sdk/docs/README.md": DOC,
-      ...legacyTriad("bigquery", BIGQUERY_LEGACY_CODE),
+      ...legacyTriad("snowflake", SNOWFLAKE_LEGACY_CODE),
     });
 
-    expect(providerTriad(made, "bigquery").layout).toBe("legacy");
+    expect(providerTriad(made, "snowflake").layout).toBe("legacy");
   });
 });
 
@@ -492,26 +493,23 @@ describe("the agent leg of a statement language declared as data", () => {
 describe("providerTriadViolations", () => {
   test("lists each type-id's problems", () => {
     const made = root({
-      ...without(legacyTriad("bigquery", BIGQUERY_LEGACY_CODE), BIGQUERY_LEGACY_CODE),
-      ...without(
-        legacyTriad("snowflake", "src/lib/db/providers/sql/snowflake/index.ts"),
-        "tests/integration/db/snowflake-provider.test.ts",
-      ),
+      ...without(legacyTriad("databend", DATABEND_LEGACY_CODE), DATABEND_LEGACY_CODE),
+      ...without(legacyTriad("snowflake", SNOWFLAKE_LEGACY_CODE), "tests/integration/db/snowflake-provider.test.ts"),
     });
-    const violations = providerTriadViolations(made, ["bigquery", "snowflake"]);
+    const violations = providerTriadViolations(made, ["databend", "snowflake"]);
 
     expect(violations).toEqual([
-      expect.stringContaining("bigquery has no code"),
+      expect.stringContaining("databend has no code"),
       expect.stringContaining("tests/integration/db/snowflake-provider.test.ts"),
     ]);
   });
 
   test("is empty when every type-id resolves", () => {
     const made = root({
-      ...legacyTriad("bigquery", BIGQUERY_LEGACY_CODE),
-      ...legacyTriad("snowflake", "src/lib/db/providers/sql/snowflake/index.ts"),
+      ...legacyTriad("databend", DATABEND_LEGACY_CODE),
+      ...legacyTriad("snowflake", SNOWFLAKE_LEGACY_CODE),
     });
 
-    expect(providerTriadViolations(made, ["bigquery", "snowflake"])).toEqual([]);
+    expect(providerTriadViolations(made, ["databend", "snowflake"])).toEqual([]);
   });
 });

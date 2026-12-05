@@ -11,16 +11,14 @@
  *
  * Each provider here also builds its node transport with the same decision (FND-2 slice 2b-4): handed a blocking
  * decision and connected to `localhost`, a name `httpOrigin` lets through, it is refused by the node transport's lookup
- * before any connection; handed an allowing decision while the variable is `true`, it reaches 127.0.0.1. BigQuery's API
- * transport, built under BIGQUERY_EMULATOR_HOST, is held the same way here, since its own unit test replaces the node
- * transport module. The fetch kind's inverse is in `egress-policy-providers.test.ts`.
+ * before any connection; handed an allowing decision while the variable is `true`, it reaches 127.0.0.1. The fetch
+ * kind's inverse is in `egress-policy-providers.test.ts`.
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { DatabaseConfigError } from "@/lib/db/errors";
 import { BLOCKED_HOST, EGRESS_DECISION_MISSING } from "@/lib/db/http/egress-policy";
-import { createBigQueryTransport } from "@/lib/db/providers/sql/bigquery/transport";
 import { FirestoreProvider } from "@/lib/db/providers/document/firestore/index";
 import { DatabendProvider } from "@/lib/db/providers/sql/databend/index";
 import type { DatabaseConnection, DatabaseProvider, EgressDecision } from "@/lib/db/types";
@@ -167,23 +165,4 @@ describe("a provider builds its node transport by the egress decision it was bui
       expect(server.connections()).toBeGreaterThan(0);
     },
   );
-
-  test("BigQuery's API transport under BIGQUERY_EMULATOR_HOST naming localhost, handed a blocking decision, refuses at the lookup before any connection while DB_HTTP_BLOCK_PRIVATE_HOSTS is unset", async () => {
-    setEgressFlag(undefined);
-    const server = await countingServer();
-    const bigquery = createBigQueryTransport(
-      "demo-project",
-      { type: "access_token", token: crypto.randomUUID() },
-      BLOCKS_PRIVATE_HOSTS,
-      { BIGQUERY_EMULATOR_HOST: `localhost:${server.port}` },
-    );
-    const failure = await bigquery.listDatasets(AbortSignal.timeout(5000)).then(
-      () => null,
-      (error: unknown) => error,
-    );
-    bigquery.close();
-    expect(failure).toBeInstanceOf(DatabaseConfigError);
-    expect((failure as Error).message).toBe(BLOCKED_HOST);
-    expect(server.connections()).toBe(0);
-  });
 });

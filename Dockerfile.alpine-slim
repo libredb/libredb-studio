@@ -91,6 +91,7 @@ COPY package.json bun.lock bunfig.toml ./
 COPY patches ./patches
 COPY packages/grant-register/package.json ./packages/grant-register/
 COPY packages/provider-sdk/package.json ./packages/provider-sdk/
+COPY packages/provider-bigquery/package.json ./packages/provider-bigquery/
 COPY packages/provider-clickhouse/package.json ./packages/provider-clickhouse/
 COPY packages/provider-couchbase/package.json ./packages/provider-couchbase/
 COPY packages/provider-etcd/package.json ./packages/provider-etcd/

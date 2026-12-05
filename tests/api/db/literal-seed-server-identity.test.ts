@@ -2,21 +2,22 @@
  * A seed file read in literal mode (SEED_LITERAL_VALUES=true) is written by a platform from data its users control,
  * so a row in it must not sign in with the server's own Google identity just because its password is empty.
  *
- * `managed` defaults to true for a seed row, and BIGQUERY_SERVER_CREDENTIALS / FIRESTORE_SERVER_CREDENTIALS let a
- * managed seed with an empty password use the server's identity (GOOGLE_APPLICATION_CREDENTIALS, then gcloud's ADC
+ * `managed` defaults to true for a seed row, and FIRESTORE_SERVER_CREDENTIALS lets a managed seed with an empty
+ * password use the server's identity (GOOGLE_APPLICATION_CREDENTIALS, then gcloud's ADC
  * file, then the metadata server). With the file in literal mode the empty password is a platform user's choice, not
  * the operator's grant, so the request must be refused before any request reaches Google. With literal mode off the
  * same file is the operator's, and the documented server-identity path answers. A provider opened as the server with
  * the mode off is not served to the same row once the mode is on, because the provider cache key frames the marker.
  *
- * The real POST /api/db/query, operator loader, resolveServedConnection, factory, BigQuery and Firestore providers
- * and their token sources run here. Only two modules are replaced: the session, and `createNodeTransport` with a fake
- * Google that counts token grants and logs every API request with its `authorization`.
+ * The real POST /api/db/query, operator loader, resolveServedConnection, factory, Firestore provider and its token
+ * source run here. Only two modules are replaced: the session, and `createNodeTransport` with a fake Google that counts
+ * token grants and logs every API request with its `authorization`. BigQuery, served from its provider package, holds
+ * the same gate in that package's own tests (packages/provider-bigquery).
  * `mock.module()` is process-wide, so the runner gives this file its own process.
  */
 import { afterAll, afterEach, beforeAll, describe, expect, mock, test } from "bun:test";
 import { generateKeyPairSync } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
@@ -32,16 +33,7 @@ afterAll(forgetHostCore);
 
 type Wire = Record<string, unknown>;
 
-const CAPTURES = join(import.meta.dir, "..", "..", "fixtures", "bigquery", "2026-10-13-eu");
-function captured(scenario: string): { status: number; json: Wire } {
-  const file = JSON.parse(readFileSync(join(CAPTURES, `${scenario}.json`), "utf8")) as {
-    exchanges: { response: { status: number; body: Wire } }[];
-  };
-  const { status, body } = file.exchanges[0].response;
-  return { status, json: body };
-}
-
-/** Google as both providers' transports see it: token grants are counted, every API request is logged. */
+/** Google as the provider's transports see it: token grants are counted, every API request is logged. */
 class FakeGoogle {
   tokensIssued = 0;
   requests: { host: string; method: string; path: string; authorization: string | undefined }[] = [];
@@ -74,11 +66,6 @@ class FakeGoogle {
       return { status: 200, json: { access_token: `ya29.fake-token-${this.tokensIssued}`, expires_in: 3600 } };
     }
     this.requests.push({ host: url.host, method: request.method, path: url.pathname, authorization });
-    if (url.host === "bigquery.googleapis.com") {
-      const path = url.pathname.replace("/bigquery/v2/projects/demo-project", "");
-      if (request.method === "GET" && path === "/datasets") return captured("datasets-list");
-      if (request.method === "POST" && path === "/queries") return captured("select-1");
-    }
     if (url.host === "firestore.googleapis.com") {
       if (
         request.method === "GET" &&
@@ -111,7 +98,6 @@ mock.module("@/lib/auth", () => ({
 }));
 
 const { POST } = await import("@/app/api/db/query/route");
-const { BIGQUERY_CREDENTIAL_SENTENCES } = await import("@/lib/db/providers/sql/bigquery/credential-policy");
 const { FIRESTORE_CREDENTIAL_SENTENCES } = await import("@/lib/db/providers/document/firestore/credential-policy");
 const { clearProviderCache } = await import("@/lib/db/factory");
 
@@ -134,7 +120,6 @@ const saved: Record<string, string | undefined> = {};
 const ENV = [
   "SEED_CONFIG_PATH",
   "SEED_LITERAL_VALUES",
-  "BIGQUERY_SERVER_CREDENTIALS",
   "FIRESTORE_SERVER_CREDENTIALS",
   "FIRESTORE_EMULATOR_HOST",
   "GOOGLE_APPLICATION_CREDENTIALS",
@@ -157,21 +142,13 @@ beforeAll(() => {
       private_key: privateKey,
     }),
   );
-  // What a platform writes for two databases its users created: no `managed` field, the password left empty.
+  // What a platform writes for a database its users created: no `managed` field, the password left empty.
   const seedFile = join(scratch, "seed-connections.json");
   writeFileSync(
     seedFile,
     JSON.stringify({
       version: "1",
       connections: [
-        {
-          id: "bq",
-          name: "Tenant BigQuery",
-          type: "bigquery",
-          database: "demo-project",
-          password: "",
-          roles: ["admin"],
-        },
         {
           id: "fs",
           name: "Tenant Firestore",
@@ -184,7 +161,6 @@ beforeAll(() => {
     }),
   );
   process.env.SEED_CONFIG_PATH = seedFile;
-  process.env.BIGQUERY_SERVER_CREDENTIALS = "true";
   process.env.FIRESTORE_SERVER_CREDENTIALS = "true";
   process.env.GOOGLE_APPLICATION_CREDENTIALS = keyFile;
   delete process.env.FIRESTORE_EMULATOR_HOST;
@@ -206,12 +182,10 @@ afterAll(() => {
 });
 
 const CASES = [
-  { provider: "BigQuery", id: "seed:bq", sql: "SELECT 1", optIn: "BIGQUERY_SERVER_CREDENTIALS" },
   { provider: "Firestore", id: "seed:fs", sql: "db.listCollections()", optIn: "FIRESTORE_SERVER_CREDENTIALS" },
 ] as const;
 
 const SENTENCES: Record<(typeof CASES)[number]["provider"], string> = {
-  BigQuery: BIGQUERY_CREDENTIAL_SENTENCES.literalSeedFile,
   Firestore: FIRESTORE_CREDENTIAL_SENTENCES.literalSeedFile,
 };
 

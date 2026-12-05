@@ -188,9 +188,16 @@ describe("the connection form layout", () => {
   });
 
   test("draws an engine's fields in its declared dialog order where it has one", () => {
-    expect(bodyOf("bigquery")).toEqual(["login(password)", "database", "location", "schema"]);
-    // The declared list keeps the order the VS Code extension prompts in.
-    expect(CONNECTION_FORM.bigquery.connectionFields).toEqual(["database", "schema", "password", "location"]);
+    // The field list keeps another order, the one the VS Code extension prompts in.
+    const ordered = spec(["database", "schema", "password", "location"], {
+      dialogOrder: ["password", "database", "location", "schema"],
+    });
+    expect(connectionFormLayout(ordered, {}).body.map(word)).toEqual([
+      "login(password)",
+      "database",
+      "location",
+      "schema",
+    ]);
   });
 
   test("holds every declared dialog order to the engine's own fields, each once", () => {

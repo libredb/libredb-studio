@@ -65,12 +65,12 @@ describe("resolve-connection", () => {
 
   it("strips a client's managed claim from an inline connection", async () => {
     const conn = {
-      id: "user-bq",
-      name: "User BQ",
-      type: "bigquery",
+      id: "user-pg",
+      name: "User PG",
+      type: "postgres",
+      host: "localhost",
       database: "p",
       managed: true,
-      location: "EU",
       createdAt: new Date(),
     } as DatabaseConnection;
     const { connection: result } = await resolveServedConnection(
@@ -78,7 +78,7 @@ describe("resolve-connection", () => {
       { role: "user", username: "test" },
     );
     expect(result.managed).toBe(false);
-    expect(result.location).toBe("EU");
+    expect(result.database).toBe("p");
   });
 
   it("strips a client's managed claim from an inline Firestore connection, which would otherwise reach the server's identity", async () => {

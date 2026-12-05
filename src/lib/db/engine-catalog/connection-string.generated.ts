@@ -5,7 +5,6 @@ import type { ConnectionStringEntry } from "./projection";
 
 /** Each engine's connection string, its scheme and the functions it names, read by `CONNECTION_STRING` (M-74). */
 export const BUNDLED_CONNECTION_STRINGS: Readonly<Record<BundledEngineId, ConnectionStringEntry>> = Object.freeze({
-  bigquery: Object.freeze({ scheme: null, urlTls: null, paste: null, seedCheck: null }),
   cassandra: Object.freeze({ scheme: null, urlTls: null, paste: null, seedCheck: null }),
   databend: Object.freeze({
     scheme: "databend",

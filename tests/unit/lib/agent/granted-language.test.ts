@@ -8,7 +8,7 @@ describe("grantedAgentLanguage", () => {
   });
 
   test("an engine whose record grants no statement language has none", () => {
-    expect(grantedAgentLanguage("bigquery")).toBeNull();
+    expect(grantedAgentLanguage("snowflake")).toBeNull();
   });
 
   test("the installed record is what is read, not Studio's tables", async () => {

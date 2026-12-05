@@ -1,5 +1,4 @@
 {
- "provider bigquery": "9f3848e2af5b9df76d2d637d884219d2e99b172612d69995ce6e69c6d377918e",
  "provider cassandra": "675abc6bb3dae76ab6c763b81f4446579b83b66b346e600231286472d3bf470a",
  "provider databend": "0cc6de8ca5ebc441068fe338bff269e35f7ce06b3d4221ffa88d3a0a0658bd0a",
  "provider db2": "02841137cbe93b06300628afea05f5cb1924e3571fb81b1c0db6e9db451ca959",

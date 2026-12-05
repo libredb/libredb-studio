@@ -288,17 +288,6 @@ describe("wire-compatibility registry", () => {
     expect(Object.keys(COMPOSE_SERVICE_BY_ENGINE)).not.toContain("Databend");
   });
 
-  test("bigquery ships as an external engine, offered to MCP, with no read-only promise and no relatives", () => {
-    expect(SHIPPED_DATABASE_TYPES).toContain("bigquery");
-    expect(isExternalDatabaseType("bigquery")).toBe(true);
-    expect(compatibleEnginesFor("bigquery")).toEqual([]);
-    expect(legacyEngineGrants("bigquery").readOnlyEnforced).toBe(false);
-    expect(exposable.bigquery).toBe(true);
-    expect(readsFileAccessPosture.bigquery).toBe(false);
-    expect(CONNECTION_FORM_URI_MODE.bigquery).toBe(false);
-    expect(CONNECTION_STRING_ACCEPTED.bigquery).toBe(false);
-  });
-
   test("snowflake ships as an external engine, offered to MCP, with no read-only promise and no relatives", () => {
     expect(SHIPPED_DATABASE_TYPES).toContain("snowflake");
     expect(isExternalDatabaseType("snowflake")).toBe(true);

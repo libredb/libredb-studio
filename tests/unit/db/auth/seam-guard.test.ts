@@ -584,8 +584,8 @@ describe("planted violations: each rule fails by name", () => {
   test(
     "AUTH3: a comment naming an engine fails, in any case; a word that only holds one passes",
     () => {
-      expect(planted({ [LANES_FILE]: "// as the BigQuery lane does\nexport {};\n" }, auth3NoEngineName)).toEqual([
-        `AUTH3 names: ${LANES_FILE}:1 names bigquery`,
+      expect(planted({ [LANES_FILE]: "// as the Snowflake lane does\nexport {};\n" }, auth3NoEngineName)).toEqual([
+        `AUTH3 names: ${LANES_FILE}:1 names snowflake`,
       ]);
       expect(
         planted({ [LANES_FILE]: "export {};\n/** The firestore and POSTGRES rule. */\n" }, auth3NoEngineName),

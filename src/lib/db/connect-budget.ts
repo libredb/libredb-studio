@@ -7,13 +7,11 @@
  * A budget is the engine's own connect bound at Studio's default statement timeout, plus 10 s for the provider's own
  * answer to arrive after it, so a provider that bounds its connect answers in its own words before the host does. An
  * engine whose own bound fits in the host's default, `DEFAULT_CONNECT_BUDGET_MS` (70 s, the pools' 60 s acquire bound
- * plus 10 s), states null. Two do not fit:
- * - `bigquery`, 140 s: its connect lists the datasets and then runs a probe job, each cut at the statement timeout plus
- *   the provider's 5 s client grace, so 2 x (60 s + 5 s) + 10 s;
- * - `snowflake`, 80 s: its connect sends two Studio statements, the connect statement and the role check, each cut at
- *   Snowflake's 30 s surface timeout plus its 5 s grace, so 2 x (30 s + 5 s) + 10 s.
- * A test beside each provider holds its budget to that provider's own constants (tests/unit/db/bigquery/connect-budget.test.ts
- * and tests/unit/db/snowflake/connect-budget.test.ts).
+ * plus 10 s), states null. One legacy engine does not fit: `snowflake`, 80 s, since its connect sends two Studio
+ * statements, the connect statement and the role check, each cut at Snowflake's 30 s surface timeout plus its 5 s
+ * grace, so 2 x (30 s + 5 s) + 10 s. A test beside the provider holds the budget to its own constants
+ * (tests/unit/db/snowflake/connect-budget.test.ts). A provider package states its own budget in its manifest
+ * (`connection.connectBudgetMs`), held by the package's own tests.
  *
  * Pure and UI-free: it imports types, the SDK's constant, the generated catalog and the type-id reader only.
  */

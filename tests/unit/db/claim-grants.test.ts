@@ -379,7 +379,7 @@ describe("Studio's grant of each policy and MCP claim", () => {
     expect(of("libredb", "none")).toBe("none");
     expect(of("postgres", "token")).toBe("none");
     expect(of(UNRECORDED, "pair", dedicated)).toBe("none");
-    expect(of("bigquery", "token")).toBe("none");
+    expect(of(UNRECORDED, "token", rowWith(UNRECORDED, { agentCredentialForm: "service-account-key" }))).toBe("none");
     expect(of(UNRECORDED, "pair")).toBe("none");
     expect(of(UNRECORDED, "token")).toBe("none");
   });
@@ -1074,18 +1074,18 @@ describe("Studio's grant of each agent mode claim", () => {
 
   test("StatementLanguageRequest is a bundled engine's requested statement language as its literal type", () => {
     const postgres: StatementLanguageRequest<"postgres"> = "sql";
-    const bigquery: StatementLanguageRequest<"bigquery"> = null;
+    const snowflake: StatementLanguageRequest<"snowflake"> = null;
     // @ts-expect-error The request's literal type, never the claim's whole vocabulary.
     const postgresAsMongo: StatementLanguageRequest<"postgres"> = "mongo";
     // @ts-expect-error An engine that requests no language reads null alone.
-    const bigqueryAsSql: StatementLanguageRequest<"bigquery"> = "sql";
+    const snowflakeAsSql: StatementLanguageRequest<"snowflake"> = "sql";
 
-    expect([postgres, bigquery]).toEqual([
+    expect([postgres, snowflake]).toEqual([
       BUNDLED_CLAIM_REQUESTS.postgres.agent.statementLanguage,
-      BUNDLED_CLAIM_REQUESTS.bigquery.agent.statementLanguage,
+      BUNDLED_CLAIM_REQUESTS.snowflake.agent.statementLanguage,
     ]);
     // The two refused assignments hold whatever they were handed at run time; typecheck is what refuses them.
-    expect<unknown[]>([postgresAsMongo, bigqueryAsSql]).toEqual(["mongo", "sql"]);
+    expect<unknown[]>([postgresAsMongo, snowflakeAsSql]).toEqual(["mongo", "sql"]);
   });
 
   test("an agent mode claim value outside its vocabulary is refused by name, naming the claim and the engine", () => {
@@ -1707,7 +1707,6 @@ describe("the statement language an engine requests", () => {
     expect(mismatched).toEqual([]);
     // Vacuity: some legacy engines request a language and some do not.
     expect(SHIPPED_DATABASE_TYPES.filter((type) => !legacyEngineGrants(type).requestsStatementLanguage)).toEqual([
-      "bigquery",
       "databend",
       "snowflake",
       "spark",

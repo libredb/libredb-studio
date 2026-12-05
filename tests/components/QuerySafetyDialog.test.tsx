@@ -2815,7 +2815,7 @@ describe("Snowflake's confirmation forms", () => {
     ["postgres", false],
     ["mssql", false],
     ["databend", false],
-    ["bigquery", false],
+    ["trino", false],
   ] as const)("%s keeps its verdicts", (type, expected) => {
     expect(isDangerousQuery("CREATE OR REPLACE VIEW v AS SELECT 1", type)).toBe(expected);
     expect(isDangerousQuery("MERGE INTO t USING s ON t.id = s.id WHEN MATCHED THEN DELETE", type)).toBe(true);
@@ -3217,7 +3217,6 @@ describe("MERGE asks on every SQL engine", () => {
     ["MERGE INTO t USING s ON t.id = s.id WHEN MATCHED THEN DELETE", "db2"],
     ["MERGE INTO t USING s ON t.id = s.id WHEN MATCHED THEN DELETE", "duckdb"],
     ["MERGE INTO t USING s ON t.id = s.id WHEN MATCHED THEN DELETE", "trino"],
-    ["MERGE ds.t USING ds.s ON t.id = s.id WHEN MATCHED THEN DELETE", "bigquery"],
     ["MERGE INTO t USING s ON t.id = s.id WHEN MATCHED THEN DELETE", "databend"],
     ["MERGE INTO t USING s ON t.id = s.id WHEN MATCHED THEN DELETE", "snowflake"],
     ["MERGE INTO t USING s ON t.id = s.id WHEN MATCHED THEN DELETE", "spark"],
