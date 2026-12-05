@@ -8,10 +8,14 @@ import { cleanup, render } from "@testing-library/react";
 import { StorageTab } from "@/components/monitoring/tabs/StorageTab";
 import { ENGINE_FACETS } from "@/lib/db/engine-facets";
 import type { MonitoringPanel, MonitoringPanelOffer } from "@/lib/db/engine-facets/types";
+import { publishedEngine } from "../../helpers/planted-client-catalog";
 import type { MonitoringData } from "@/lib/db/types";
 
-/** PostgreSQL's row, which offers all seven panels: the offer every render passes unless a test narrows it. */
-const ALL_PANELS: MonitoringPanelOffer = ENGINE_FACETS.postgres.monitoring;
+/**
+ * PostgreSQL's offer, which offers all seven panels, as its package declares it and the published catalog serves it to
+ * the browser: the offer every render passes unless a test narrows it.
+ */
+const ALL_PANELS: MonitoringPanelOffer = publishedEngine("postgres").record.client.monitoring;
 
 /** PostgreSQL's offer with the named panels not offered. */
 const withheld = (...panels: MonitoringPanel[]): MonitoringPanelOffer => ({

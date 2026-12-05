@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -22,6 +22,13 @@ import type { DatabaseConnection, QueryResult } from "@/lib/types";
 import { TABLE_LABELS } from "../../../fixtures/provider-labels";
 import { answersProse, modelOver, scriptedModel } from "../../../isolated/fixtures/agent-scripted-model";
 import { LEGACY_RUN_SESSIONS } from "../../../helpers/agent-engine-sessions";
+import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
+import { servingCommittedPackages } from "../../../helpers/committed-package-catalog";
+
+// PostgreSQL is served from its provider package (#3177), as boot admits it: each case reads its engine from the
+// package's committed manifest.
+beforeAll(() => installServerCatalog(servingCommittedPackages("provider-postgres")));
+afterAll(forgetServerCatalog);
 
 /**
  * What a run reads off its persisted statement language. Pinned as it was before the run resolver: the truth table of

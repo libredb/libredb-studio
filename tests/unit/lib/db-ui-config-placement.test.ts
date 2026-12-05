@@ -45,8 +45,8 @@ describe("connectionFieldPlacement", () => {
   });
 
   test("a field with no declared placement is refused, not drawn in the open by default", () => {
-    expect(() => connectionFieldPlacement(DB_UI_CONFIG.postgres, "serviceName")).toThrow(
-      "PostgreSQL declares no placement for serviceName",
+    expect(() => connectionFieldPlacement(DB_UI_CONFIG.libredb, "serviceName")).toThrow(
+      `${DB_UI_CONFIG.libredb.label} declares no placement for serviceName`,
     );
   });
 });
@@ -91,8 +91,8 @@ describe("no comparison with an engine's id", () => {
 
   test("the planted sample is found, so an empty answer below means something", () => {
     expect(
-      typeIdComparisons("s.tsx", 'const a = <p>{type === "postgres" && "x"}</p>; const b = "libredb" !== t;'),
-    ).toEqual(['type === "postgres"', '"libredb" !== t']);
+      typeIdComparisons("s.tsx", 'const a = <p>{type === "libredb" && "x"}</p>; const b = "libredb" !== t;'),
+    ).toEqual(['type === "libredb"', '"libredb" !== t']);
     expect(typeIdComparisons("s.ts", 'const a = mode === "connectionString";')).toEqual([]);
   });
 

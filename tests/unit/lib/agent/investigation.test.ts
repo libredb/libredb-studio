@@ -457,7 +457,7 @@ describe("a step's identity is the call it makes", () => {
   test("a SQL read's step id is the one it always was", async () => {
     // Pinned to the value the derivation produced before a statement could arrive as an object: SQL arguments are
     // text, so nothing about how an object is identified may move their ids.
-    const postgres: DatabaseConnection = { id: "conn_pg", name: "Orders", type: "postgres", createdAt: new Date(0) };
+    const connection: DatabaseConnection = { id: "conn_pg", name: "Orders", type: "libredb", createdAt: new Date(0) };
     const capabilities: ProviderCapabilities = {
       queryLanguage: "sql",
       supportsExplain: true,
@@ -470,7 +470,7 @@ describe("a step's identity is the call it makes", () => {
       defaultPort: 5432,
       schemaRefreshPattern: "manual",
     };
-    const ids = await stepIdsOfDrive(postgres, { capabilities, labels: TABLE_LABELS }, [
+    const ids = await stepIdsOfDrive(connection, { capabilities, labels: TABLE_LABELS }, [
       callsTool("run_read_query", { sql: "SELECT count(*) FROM orders", rationale: "count them" }),
     ]);
     expect(ids).toEqual(["step_57da0a529f8975349da5d70663c32fb7"]);

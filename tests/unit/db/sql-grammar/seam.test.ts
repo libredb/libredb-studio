@@ -39,9 +39,11 @@ describe("the engine modules the registry imports", () => {
   test("are the function modules of the engines whose declaration or legacy register row names a grammar function", () => {
     expect(MODULES.map((m) => m.id)).toEqual(STATED.map(({ id }) => id));
     expect(MODULES.map((m) => m.exportNames)).toEqual(STATED.map(({ exports }) => exports));
-    // Vacuity: some engine states a module. None makes an import outside the contract since MongoDB's module, the one
-    // that listed a leaf, left with its move into its provider package; a leaf listed again is held by the rules below.
-    expect(STATED.length).toBeGreaterThan(0);
+    // No legacy engine states a module since PostgreSQL's completion quoting, the last grammar function module, left
+    // with PostgreSQL for its provider package (#3177): a module stated again is held by the rules below. None makes an
+    // import outside the contract since MongoDB's module, the one that listed a leaf, left with its move into its
+    // provider package.
+    expect(STATED).toEqual([]);
     expect(LEAVES).toEqual({});
   });
 

@@ -186,14 +186,14 @@ describe("migration DDL seam", () => {
 
   test("a planted generator that names a type id or keys a table by DatabaseType fails by name", () => {
     const planted = [
-      'const fallback = "postgres";',
+      'const fallback = "libredb";',
       "const table: Record<DatabaseType, string> = {} as never;",
       "const ids = new Set<DatabaseType>();",
       "let seen: Set<DatabaseType>;",
-      'const unrelated = "postgresql";',
+      'const unrelated = "libredbkv";',
     ].join("\n");
     expect(generatorFindings(GENERATOR, planted)).toEqual([
-      `${GENERATOR} names the type id "postgres"`,
+      `${GENERATOR} names the type id "libredb"`,
       `${GENERATOR} declares a Record<DatabaseType ...>`,
       `${GENERATOR} declares a Set<DatabaseType ...>`,
       `${GENERATOR} declares a Set<DatabaseType ...>`,

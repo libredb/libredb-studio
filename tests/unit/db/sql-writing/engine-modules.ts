@@ -80,7 +80,7 @@ export interface TypedLiteralModule {
   /** The type id the sibling's path names. */
   readonly ownerId: string;
   readonly absPath: string;
-  /** The path from the repo root, `src/lib/db/providers/sql/postgres-typed-literals.ts`. */
+  /** The path from the repo root, `src/lib/db/providers/sql/duckdb/typed-literals.ts`. */
   readonly repoPath: string;
 }
 

@@ -207,15 +207,16 @@ describe("QuerySafetyDialog: a slow or hung AI analysis", () => {
     const remove = installStandInVocabulary({ safetyAnalysis: false });
     try {
       globalThis.fetch = hangingFetch() as unknown as typeof fetch;
-      // The stand-in row sits under PostgreSQL's type, so the first opening, which analyzes, is on LibreDB.
-      const view = renderDialog({ databaseType: "libredb" });
+      // The stand-in row sits under LibreDB's type, so the first opening, which analyzes, is on PostgreSQL, served from
+      // its provider package (#3177).
+      const view = renderDialog({ databaseType: "postgres" });
       expect(screen.getByText("Analyzing query safety...")).toBeTruthy();
       const closed = (
         <QuerySafetyDialog
           isOpen={false}
           query="UPDATE users SET price = 9.99 WHERE id = 1"
           schemaContext=""
-          databaseType="libredb"
+          databaseType="postgres"
           onClose={onClose}
           onProceed={onProceed}
         />

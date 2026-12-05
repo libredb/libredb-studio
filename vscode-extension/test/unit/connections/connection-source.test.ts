@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import type { EngineRecord } from "@/lib/db/server-catalog";
-import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import { engineCatalog, engineForm } from "../../../src/backend/engine-catalog";
 import { BackendError } from "../../../src/host/backend-client";
 import {
@@ -15,6 +14,7 @@ import { UnknownConnectionError } from "../../../src/host/connections/connection
 import { classesOf, type ProfileEntry, toEntry } from "../../../src/host/connections/profile";
 import type { EngineCatalog, WireConnection } from "../../../src/protocol";
 import {
+  committedPackageCatalog,
   DECLARED_FIELD_GRANTS,
   declaresFields,
   PACKAGE_ENGINE,
@@ -35,9 +35,9 @@ const AUTH = 'password authentication failed for user "app"';
 const DECLARING = engineForm(
   plantedPackageCatalog(declaresFields, DECLARED_FIELD_GRANTS).engines.get(PACKAGE_ENGINE) as EngineRecord,
 );
-/** The catalogue the source reads: PostgreSQL's legacy record and the declaring engine. */
+/** The catalogue the source reads: PostgreSQL's record, served by its provider package, and the declaring engine. */
 const CATALOG: EngineCatalog = {
-  engines: [...engineCatalog(LEGACY_ENGINES, ["postgres"]).engines, DECLARING],
+  engines: [...engineCatalog(committedPackageCatalog("provider-postgres").engines, ["postgres"]).engines, DECLARING],
   pasteFormats: "postgres://",
 };
 /** A connection of the declaring engine, its declared secrets generated at run time. */

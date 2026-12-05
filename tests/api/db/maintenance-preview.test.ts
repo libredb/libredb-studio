@@ -43,22 +43,14 @@ afterAll(forgetHostCore);
 const PLANTED_NONE = "acmemaintnone";
 
 // The routes read an engine's maintenance list off its installed record, before the factory, so this file installs a
-// catalog of its own: Studio's, with the planted engine above admitted, the stand-in's record offering the synthetic
-// declaration's `compact`, `defragment` and `disarm`, and LibreDB's record offering `analyze`.
+// catalog of its own: Studio's, with the planted engine above admitted and the stand-in's record offering the
+// synthetic declaration's `compact`, `defragment` and `disarm`.
 beforeAll(() =>
   installServerCatalog(
     withEngineRecord(
-      withEngineRecord(
-        composeServerCatalog(
-          [admittedFor("acme-maint-none", admittedManifest(PLANTED_NONE))],
-          [],
-          STUDIO_GRANT_REGISTER,
-        ),
-        STAND_IN_TYPE,
-        (engine) => ({ ...engine, maintenance: Object.freeze(["compact", "defragment", "disarm"] as const) }),
-      ),
-      "libredb",
-      (engine) => ({ ...engine, maintenance: Object.freeze(["analyze"] as const) }),
+      composeServerCatalog([admittedFor("acme-maint-none", admittedManifest(PLANTED_NONE))], [], STUDIO_GRANT_REGISTER),
+      STAND_IN_TYPE,
+      (engine) => ({ ...engine, maintenance: Object.freeze(["compact", "defragment", "disarm"] as const) }),
     ),
   ),
 );
@@ -202,8 +194,7 @@ const { POST } = await import("@/app/api/db/maintenance/preview/route");
 // ─── Helpers ────────────────────────────────────────────────────────────────
 /**
  * A connection on the stand-in type, whose record this file installs with the synthetic declaration's `compact`,
- * `defragment` and `disarm` as its maintenance list: the route reads that list before the factory. Its `analyze` is
- * offered by LibreDB's installed record, and the test that posts it says so.
+ * `defragment` and `disarm` as its maintenance list: the route reads that list before the factory.
  */
 const validConnection = {
   id: "test-1",
@@ -430,8 +421,8 @@ describe("POST /api/db/maintenance/preview", () => {
 
   test.each<[string, string, string]>([
     ["a typed-target operation", "disarm", STAND_IN_TYPE],
-    // The installed record offers no analyze, so this one posts a connection whose installed record does.
-    ["an operation with no confirmation", "analyze", "libredb"],
+    // The case of an operation with no confirmation posted `analyze` on a second legacy engine's record, and LibreDB,
+    // the stand-in, is the one legacy engine left since PostgreSQL's and DuckDB's moves (backlog PP398).
   ])("%s whose spec declares no preview answers 400", async (_label, type, engine) => {
     const res = await preview({ type, target: "orders", connection: { ...validConnection, type: engine } });
 

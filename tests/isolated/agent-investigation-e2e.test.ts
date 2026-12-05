@@ -13,12 +13,9 @@ import { type ExecuteAnswer, type ExecuteRequest, rowsSource } from "@libredb/pr
 import { providerError } from "@libredb/provider-sdk/errors";
 import { agentEngineDeclarations } from "@/lib/agent/engine-view";
 import { AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
-import { editorExecutionContext } from "@/lib/api/execution-context";
-import { acquireExecutionProfileProvider, clearProviderCache } from "@/lib/db/factory";
-import type { DatabaseProvider } from "@/lib/db/types";
-import { TABLE_LABELS } from "../fixtures/provider-labels";
-import type { DatabaseConnection } from "@/lib/types";
-import { type EngineConnection, forgetServerCatalog } from "@/lib/db/server-catalog";
+import { clearProviderCache } from "@/lib/db/factory";
+import { type EngineConnection, forgetServerCatalog, servedEngineRecord } from "@/lib/db/server-catalog";
+import { committedPackagesWithCode } from "../helpers/committed-package-catalog";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
 import { type EditableEngine, kindWordsModel } from "../helpers/package-catalog";
@@ -30,7 +27,7 @@ import {
 } from "../helpers/package-session-fixture";
 import { plantedSqlAgent } from "../helpers/planted-sql-agent";
 import { removeScratch, scratchDirectory } from "../helpers/provider-artifacts";
-import { ACTOR, driveArc, expectTheWholeArc, type Fixture, removeTempDirs, TIME } from "./fixtures/agent-e2e-arc";
+import { driveArc, expectTheWholeArc, type Fixture, removeTempDirs, TIME } from "./fixtures/agent-e2e-arc";
 
 // The agent's statements run through the host core's read-only execute, so this file installs one for its runs.
 beforeAll(() => installHostCore(createHostCore(), "test"));
@@ -51,16 +48,16 @@ afterAll(forgetHostCore);
  * The arc itself, its drive and its assertions, is shared with SQLite's own suite
  * (`tests/isolated/fixtures/agent-e2e-arc.ts`), and this file drives it twice:
  *
- *  - **PostgreSQL is the suite's engine fixture**, meaning the technique
- *    `tests/integration/db/postgres-provider.test.ts` established: `mock.module("pg")`
- *    in front of a stateful in-process server double, so `PostgresProvider` runs
- *    unmodified, with its `BEGIN READ ONLY` envelope, its extended-protocol statement and
- *    its `ROLLBACK`/`DISCARD ALL`. The provider is acquired through the production seam,
- *    `acquireExecutionProfileProvider` (`src/lib/db/factory.ts`), the same function T9's
- *    routes hand the loop, so it is opened under the agent read-only profile with its
- *    role verification, not constructed here with the right-looking arguments. The test
+ *  - **PostgreSQL is the suite's engine fixture**: `mock.module("pg")` in front of a
+ *    stateful in-process server double, so PostgreSQL's provider package
+ *    (`packages/provider-postgres`, served with its code since #3177) runs unmodified,
+ *    with its `BEGIN READ ONLY` envelope, its extended-protocol statement and its
+ *    `ROLLBACK`/`DISCARD ALL`. The run opens the package's read-only sessions as a package
+ *    engine's run does in production, so the package is opened under the agent read-only
+ *    profile with its role verification, not constructed here with the right-looking
+ *    arguments. The test
  *    jobs run no PostgreSQL service; the profile meets a real server only in
- *    `tests/live/postgres-read-only-live.ts`, which the functional-smoke job runs, and
+ *    `packages/provider-postgres/tests/live/postgres-read-only-live.ts`, which the functional-smoke job runs, and
  *    that is recorded rather than papered over. Be exact about the split: what is REAL on
  *    this side is the PROVIDER and its envelope; the catalog rows, the result rows AND
  *    the `relation "ordrs" does not exist` refusal are all scripted, written to
@@ -199,17 +196,17 @@ function narrowByTable(rows: Record<string, unknown>[], sql: string): Record<str
 }
 
 /**
- * A PostgreSQL server double: enough of one to run `PostgresProvider`'s read-only
- * profile unmodified, and no more.
+ * A PostgreSQL server double: enough of one to run the PostgreSQL provider package's
+ * read-only profile unmodified, and no more.
  *
  * It is a second, smaller double rather than an import of the one in
- * `tests/integration/db/postgres-provider.test.ts`. That one is a security-model
+ * `packages/provider-postgres/tests/integration/postgres-provider.test.ts`. That one is a security-model
  * simulator — it answers every SELECT with the same configured rows, because its job
  * is to prove what a read-only transaction does and does not stop. This one has to
  * answer three different catalog reads, a wrong identifier and a grouped aggregate
  * differently, which is a different question. It is also declared inside that file's
  * `describe` block, closed over its helpers and not exported, so sharing it would
- * mean refactoring a 2495-line reviewed suite for this test's convenience.
+ * mean refactoring a large reviewed suite for this test's convenience.
  */
 class PostgresEngineDouble {
   /** Every statement the provider sent, envelope included, in order. */
@@ -475,6 +472,37 @@ async function installPackageHooks(): Promise<void> {
 
 // ─── the run ────────────────────────────────────────────────────────────────
 
+let providers = "";
+
+// The package is admitted once, beside PostgreSQL's committed provider package with its code, whose driver is the
+// double above: the loader's registry keeps every package a process admitted, and this file runs in its own process.
+// The planted package's register row grants it the SQL language, agent execution and `ownWords: "scrubbed"`, without
+// which the package's own failure words would reach the model only as Studio's sentence that the server's log holds
+// them (src/lib/api/package-errors.ts), and the repair would have no engine words to read.
+beforeAll(async () => {
+  providers = scratchDirectory("studio-e2e-package-");
+  await admitSessionPackages(
+    providers,
+    [PACKAGE],
+    {
+      [PACKAGE_ENGINE]: {
+        deniedFileAccessRefusal: null,
+        statementLanguage: "sql",
+        grammarSha256: declaredGrammarSha256(PACKAGE),
+        agentExecution: true,
+        readRootsRequired: false,
+        ownWords: "scrubbed",
+      },
+    },
+    await committedPackagesWithCode("provider-postgres"),
+  );
+});
+
+afterAll(() => {
+  forgetServerCatalog();
+  removeScratch(providers);
+});
+
 let consoleSpy: ReturnType<typeof spyOn<Console, "log">>;
 
 beforeEach(() => {
@@ -490,7 +518,7 @@ afterEach(async () => {
 
 describe("the whole investigation, against the PostgreSQL suite's engine fixture", () => {
   async function postgresFixture(): Promise<Fixture> {
-    const connection: DatabaseConnection = {
+    const connection = {
       id: "conn_pg_e2e",
       name: "Orders (PostgreSQL)",
       type: "postgres",
@@ -500,18 +528,16 @@ describe("the whole investigation, against the PostgreSQL suite's engine fixture
       user: "agent",
       password: "secret",
       createdAt: TIME,
-    };
-    const provider: DatabaseProvider = await acquireExecutionProfileProvider(
-      connection,
-      "agent-read-only",
-      {},
-      editorExecutionContext(ACTOR, connection),
-    );
+    } as EngineConnection;
+    // PostgreSQL is served from its provider package (#3177): its record and its declared facts are read as a drive
+    // reads a package engine's, and the run opens the package's own sessions over the double.
+    const record = servedEngineRecord("postgres");
+    const { capabilities, labels } = await agentEngineDeclarations(record, connection, {});
     return {
       connection,
-      capabilities: provider.getCapabilities(),
-      labels: TABLE_LABELS,
-      arm: { kind: "legacy" },
+      capabilities,
+      labels,
+      arm: { kind: "package", engine: record },
       failingSql: "SELECT status, COUNT(*) AS order_count FROM ordrs GROUP BY status ORDER BY status",
       repairedSql: "SELECT status, COUNT(*) AS order_count FROM orders GROUP BY status ORDER BY status",
     };
@@ -564,27 +590,10 @@ describe("the whole investigation, against the PostgreSQL suite's engine fixture
 });
 
 describe("the whole investigation, against a provider package's SQL engine", () => {
-  let providers = "";
   let fixture: Fixture | undefined;
 
-  // The package is admitted once: the loader's registry keeps every package a process admitted, and this file runs in
-  // its own process. Its register row grants it the SQL language, agent execution and `ownWords: "scrubbed"`, without
-  // which the package's own failure words would reach the model only as Studio's sentence that the server's log holds
-  // them (src/lib/api/package-errors.ts), and the repair would have no engine words to read.
   beforeAll(async () => {
-    providers = scratchDirectory("studio-e2e-package-");
-    const engines = await admitSessionPackages(providers, [PACKAGE], {
-      [PACKAGE_ENGINE]: {
-        deniedFileAccessRefusal: null,
-        statementLanguage: "sql",
-        grammarSha256: declaredGrammarSha256(PACKAGE),
-        agentExecution: true,
-        readRootsRequired: false,
-        ownWords: "scrubbed",
-      },
-    });
-    const record = engines.get(PACKAGE_ENGINE);
-    if (record === undefined) throw new Error(`the package engine ${PACKAGE_ENGINE} was not admitted`);
+    const record = servedEngineRecord(PACKAGE_ENGINE);
     const connection: EngineConnection = {
       id: "conn_package_e2e",
       name: "Orders (provider package)",
@@ -601,11 +610,6 @@ describe("the whole investigation, against a provider package's SQL engine", () 
       failingSql: "SELECT status, COUNT(*) AS order_count FROM ordrs GROUP BY status ORDER BY status",
       repairedSql: "SELECT status, COUNT(*) AS order_count FROM orders GROUP BY status ORDER BY status",
     };
-  });
-
-  afterAll(() => {
-    forgetServerCatalog();
-    removeScratch(providers);
   });
 
   function packageFixture(): Fixture {

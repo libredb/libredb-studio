@@ -1,4 +1,4 @@
-import type { ParsedConnection, QueryParams, RawParam, TLSIntent } from "./types";
+import type { RawParam, TLSIntent } from "./types";
 
 /** The modes a TLS table maps onto, named through `TLSIntent` so this leaf imports nothing but `./types`. */
 type TLSMode = NonNullable<TLSIntent["sslMode"]>;
@@ -53,44 +53,5 @@ export function safeDecodeURIComponent(value: string): string {
     return decodeURIComponent(value);
   } catch {
     return value;
-  }
-}
-
-/** A URL's query parameters, keyed by their lowercased names, each kept as written: what a `readTls` reads. */
-function queryParamsOf(url: URL): QueryParams {
-  const params = new Map<string, RawParam>();
-  for (const [name, value] of url.searchParams) params.set(name.toLowerCase(), { name, value });
-  return params;
-}
-
-/**
- * A URL with a host, port, user, password and database path, as the form's fields, or null when `new URL` rejects
- * it. The TLS its query string carries is read by the engine's own `readTls`, and with none it carries none: for
- * a scheme that IS the transport, the caller has already decided it.
- */
-export function parseGenericURL(
-  uri: string,
-  type: ParsedConnection["type"],
-  defaultPort: string,
-  readTls: ((params: QueryParams) => TLSIntent) | null,
-): ParsedConnection | null {
-  try {
-    const url = new URL(uri);
-    const params = queryParamsOf(url);
-
-    return {
-      type,
-      host: url.hostname || "localhost",
-      port: url.port || defaultPort,
-      user: url.username ? decodeURIComponent(url.username) : undefined,
-      password: url.password ? decodeURIComponent(url.password) : undefined,
-      // The pathname keeps a space, non-ASCII letter or reserved character percent-encoded.
-      // Decode it the way the user, the password and the MongoDB database already are, and
-      // keep a broken escape as written. An empty path is no database.
-      database: url.pathname.length > 1 ? safeDecodeURIComponent(url.pathname.slice(1)) : undefined,
-      ...(readTls === null ? {} : readTls(params)),
-    };
-  } catch {
-    return null;
   }
 }

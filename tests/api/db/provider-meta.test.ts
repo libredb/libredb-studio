@@ -120,10 +120,12 @@ mock.module("@/lib/db", () => ({
 const { POST } = await import("@/app/api/db/provider-meta/route");
 
 // ─── Fixtures ───────────────────────────────────────────────────────────────
+// The declarations read is a legacy engine's, stood in for, so the connection is LibreDB's, a legacy engine left since
+// PostgreSQL moved into its provider package (#3177).
 const validConnection = {
   id: "test-1",
   name: "Test DB",
-  type: "postgres",
+  type: "libredb",
   host: "localhost",
   port: 5432,
   database: "testdb",
@@ -228,25 +230,7 @@ describe("POST /api/db/provider-meta", () => {
     expect((await read()).supportsQueryCancel).toBe(true);
   });
 
-  test("answers a tunnelled record's declarations without opening its tunnel", async () => {
-    mockReadProviderDeclarations.mockImplementation(realReadProviderDeclarations as never);
-    const res = await POST(
-      createMockRequest("/api/db/provider-meta", {
-        method: "POST",
-        body: {
-          ...validConnection,
-          sshTunnel: { enabled: true, host: "bastion", port: 22, username: "jump", authMethod: "password" },
-        },
-      }) as never,
-    );
-    const data = await parseResponseJSON<{ capabilities: Record<string, unknown>; error?: string }>(res);
-
-    expect(data.error).toBeUndefined();
-    expect(res.status).toBe(200);
-    expect(data.capabilities.queryLanguage).toBe("sql");
-    expect(data.capabilities.supportsQueryCancel).toBe(true);
-    expect(mockReadProviderDeclarations).toHaveBeenCalledTimes(1);
-  });
+  // The tunnelled record's case left with PostgreSQL's legacy provider (#3177): no legacy engine left takes a tunnel.
 
   test("a masking exemption a provider declares that Studio's record does not hold never reaches the browser", async () => {
     mockReadProviderDeclarations.mockImplementation(realReadProviderDeclarations as never);
@@ -272,7 +256,8 @@ describe("POST /api/db/provider-meta", () => {
 
       expect(data.error).toBeUndefined();
       expect(res.status).toBe(200);
-      expect(data.capabilities.queryLanguage).toBe("sql");
+      // LibreDB's own declarations, read through the real reader.
+      expect(data.capabilities.queryLanguage).toBe("json");
       expect(Object.hasOwn(data.capabilities, "maskingExemptColumns")).toBe(false);
       expect(declaring).toHaveBeenCalled();
     } finally {

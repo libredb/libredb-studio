@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach, spyOn } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, spyOn } from "bun:test";
 import path from "path";
 import type { DatabaseConnection } from "@/lib/types";
 
@@ -12,6 +12,13 @@ process.env.BOTH_PG_PASS = "both-secret";
 import { resolveServedConnection, SeedConnectionError } from "@/lib/seed/resolve-connection";
 import { resetCache } from "@/lib/seed";
 import { logger } from "@/lib/logger";
+import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
+import { servingCommittedPackages } from "../../helpers/committed-package-catalog";
+
+// PostgreSQL is served from its provider package (#3177), as boot admits it: each case reads its engine from the
+// package's committed manifest.
+beforeAll(() => installServerCatalog(servingCommittedPackages("provider-postgres")));
+afterAll(forgetServerCatalog);
 
 /*
  * ALLOW_CUSTOM_CONNECTIONS off. The operator seeds every database the users need and forbids

@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createHash, randomUUID } from "node:crypto";
 import { connectionIdentity } from "@/lib/agent/context-snapshot";
 import { connectionFingerprint } from "@/lib/db/connection-fingerprint";
@@ -21,7 +21,6 @@ import {
   admittedManifest,
   craftedCatalog,
   packageRow,
-  withCatalog,
   withDeclaredFields,
 } from "../../../helpers/package-catalog";
 import {
@@ -29,6 +28,17 @@ import {
   DECLARING_ENGINE,
   withPlantedDeclaredFields,
 } from "../../../helpers/planted-declared-fields";
+import { forgetServerCatalog, installServerCatalog, type ServerCatalog } from "@/lib/db/server-catalog";
+import { servingCommittedPackages, withCatalogInPlaceOf } from "../../../helpers/committed-package-catalog";
+
+// PostgreSQL is served from its provider package (#3177), as boot admits it: each case reads its engine from the
+// package's committed manifest.
+beforeAll(() => installServerCatalog(servingCommittedPackages("provider-postgres")));
+afterAll(forgetServerCatalog);
+
+/** Runs `read` with `catalog` installed in place of this file's PostgreSQL catalog, which is installed again after. */
+const inPlaceOfFileCatalog = <T>(catalog: ServerCatalog, read: () => T | Promise<T>): Promise<T> =>
+  withCatalogInPlaceOf(() => servingCommittedPackages("provider-postgres"), catalog, read);
 
 /**
  * The read-only mode in the provider cache key, and in nothing else (#1089).
@@ -86,7 +96,7 @@ describe("providerCacheKey frames the file-access posture of an engine that read
   const READS = craftedCatalog({ libredb: { readsFileAccessPosture: true } });
 
   test("a non-admin (deny) handle keys apart from an admin (allow) one, so they never share a handle", async () => {
-    await withCatalog(READS, async () => {
+    await inPlaceOfFileCatalog(READS, async () => {
       const deny = await providerCacheKey(store, false);
       const allow = await providerCacheKey(store, true);
 
@@ -95,7 +105,7 @@ describe("providerCacheKey frames the file-access posture of an engine that read
   });
 
   test("only the deny posture adds bytes: allow and an absent posture are the key as it was before this field", async () => {
-    await withCatalog(READS, async () => {
+    await inPlaceOfFileCatalog(READS, async () => {
       const bare = await providerCacheKey(store);
       expect(await providerCacheKey(store, true)).toBe(bare);
       expect((await providerCacheKey(store, false)).endsWith("24:libredb-deny-file-access")).toBe(true);
@@ -103,7 +113,7 @@ describe("providerCacheKey frames the file-access posture of an engine that read
   });
 
   test("the posture segment follows the mode, length-framed like every other part", async () => {
-    await withCatalog(READS, async () => {
+    await inPlaceOfFileCatalog(READS, async () => {
       expect((await providerCacheKey(store, false)).endsWith("10:read-write24:libredb-deny-file-access")).toBe(true);
     });
   });
@@ -396,8 +406,12 @@ describe("providerCacheKey frames the owner of a per-user provider", () => {
     // The owner is the last part, framed like every other one, so two subjects never answer one key.
     expect(await providerCacheKey(base, undefined, "alice-subject")).toBe(`${today}19:owner:alice-subject`);
     expect(await providerCacheKey(base, true, "f:ldap-1:bob")).toBe(`${today}18:owner:f:ldap-1:bob`);
-    // After the file-access posture, on an engine whose record reads one.
-    await withCatalog(craftedCatalog({ [LEGACY_STAND_IN.type]: { readsFileAccessPosture: true } }), async () => {
+    // After the file-access posture, on an engine whose record reads one and keeps no single-writer file: the legacy
+    // stand-in, the embedded store since PostgreSQL's move into its provider package (#3177), crafted so.
+    const crafted = craftedCatalog({
+      [LEGACY_STAND_IN.type]: { readsFileAccessPosture: true, singleWriterFile: false },
+    });
+    await inPlaceOfFileCatalog(crafted, async () => {
       const denied = await providerCacheKey(posture, false);
       expect(denied.endsWith("-deny-file-access")).toBe(true);
       expect(await providerCacheKey(posture, false, "alice-subject")).toBe(`${denied}19:owner:alice-subject`);
@@ -435,7 +449,7 @@ describe("providerCacheKey frames each field a package engine declares that the 
     providerCacheKey({ ...declaring, ...fields } as unknown as DatabaseConnection);
 
   test("a declared field stored as secret or stating cacheKey true splits the key, and a granted readable one stating false does not", async () => {
-    await withCatalog(declaringCatalog(), async () => {
+    await inPlaceOfFileCatalog(declaringCatalog(), async () => {
       const phrase = randomUUID();
       const none = await keyOf({});
       // tenantPhrase is declared secret; planNote is declared identity and never granted, so it is stored as secret
@@ -467,7 +481,7 @@ describe("providerCacheKey frames each field a package engine declares that the 
   });
 
   test("a connection that sets no declared cache-key field keeps its key byte for byte, and a declared one is framed in the mechanism's place", async () => {
-    await withCatalog(declaringCatalog(), async () => {
+    await inPlaceOfFileCatalog(declaringCatalog(), async () => {
       const connection = { ...declaring, tenantRegion: "us" } as unknown as DatabaseConnection;
       // The credential digest's eleventh of its 27 fixed parts holds each declared key field the connection sets,
       // <name>=<JSON value> length-framed; every other part is empty here, and no optional part follows.
@@ -502,7 +516,7 @@ describe("providerCacheKey frames each field a package engine declares that the 
       [],
       STUDIO_GRANT_REGISTER.withPackageRows([packageRow(pkg, "acmelanes", granted)]),
     );
-    await withCatalog(catalog, async () => {
+    await inPlaceOfFileCatalog(catalog, async () => {
       const lane = { ...declaring, type: "acmelanes", brokerLane: "east" } as unknown as DatabaseConnection;
       const none = createHash("sha256").update("0:".repeat(27), "utf8").digest("hex");
       const frame = (value: string) => `${value.length}:${value}`;
@@ -575,7 +589,7 @@ test("a denied caller of an engine that reads the posture cannot reuse an admini
     createdAt: new Date(0),
   };
   const segment = `${connection.type}-deny-file-access`;
-  await withCatalog(craftedCatalog({ [connection.type]: { readsFileAccessPosture: true } }), async () => {
+  await inPlaceOfFileCatalog(craftedCatalog({ [connection.type]: { readsFileAccessPosture: true } }), async () => {
     expect(await providerCacheKey(connection, false)).not.toBe(await providerCacheKey(connection, true));
     expect((await providerCacheKey(connection, false)).endsWith(`${segment.length}:${segment}`)).toBe(true);
   });

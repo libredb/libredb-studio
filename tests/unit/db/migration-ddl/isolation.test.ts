@@ -46,7 +46,14 @@ function script(id: string): string {
 }
 
 async function run(id: string): Promise<Run> {
-  const child = Bun.spawn(["bun", "-e", script(id)], { cwd: ROOT, stdout: "pipe", stderr: "pipe" });
+  // The renders read the published catalog (tests/helpers/generator-engine.ts), whose composition warns about package
+  // members Studio offers nothing for; the child logs errors only, so stderr holds only what fails a render.
+  const child = Bun.spawn(["bun", "-e", script(id)], {
+    cwd: ROOT,
+    env: { ...process.env, LOG_LEVEL: "error" },
+    stdout: "pipe",
+    stderr: "pipe",
+  });
   const [stdout, stderr, exitCode] = await Promise.all([
     new Response(child.stdout).text(),
     new Response(child.stderr).text(),

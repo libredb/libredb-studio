@@ -6,14 +6,9 @@ import type { ExecutionUiEntry } from "./projection";
 /** Each engine's execution UI, `editor.commitKeyword` and `editor.consentDeadline`, read by `EXECUTION_UI` (M-75). */
 export const BUNDLED_EXECUTION_UI: Readonly<Record<BundledEngineId, ExecutionUiEntry>> = Object.freeze({
   libredb: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
-  postgres: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
 });
 
 /** Each fence alias, `editor.fenceAliases`, mapped to its engine, read by the legacy records and set rules (M-75). */
 export const BUNDLED_FENCE_ALIASES: Readonly<Record<string, BundledEngineId>> = Object.freeze({
   libredbkv: "libredb",
-  postgresql: "postgres",
-  pgsql: "postgres",
-  psql: "postgres",
-  plpgsql: "postgres",
 });

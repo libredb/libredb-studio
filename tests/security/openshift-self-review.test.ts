@@ -18,6 +18,13 @@ import path from "node:path";
 import { CookieJar } from "../helpers/openshift-auth/cookie-jar";
 import { type FakeCluster, SELF_REVIEW_PATH, startFakeCluster } from "../helpers/openshift-auth/fake-cluster";
 import { CONNECTION_ROUTES, PROVIDER_ROUTES } from "./helpers/provider-routes";
+import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
+import { servingCommittedPackagesWithCode } from "../helpers/committed-package-catalog";
+
+// PostgreSQL, the connection type the cases here name, is served by its provider package (#3177), so the file installs
+// the catalog serving it, with the package's own code: a query opens through its driver, which dials the database.
+beforeAll(async () => installServerCatalog(await servingCommittedPackagesWithCode("provider-postgres")));
+afterAll(forgetServerCatalog);
 
 const jar = new CookieJar();
 mock.module("next/headers", () => jar.module());
@@ -380,8 +387,12 @@ describe("in openshift sign-in mode, the user's own review is the only way to a 
     const log = spyOn(console, "log").mockImplementation(() => {});
     try {
       await signIn(DEV_A, TOKEN_A);
-      expect((await answer("db/provider-meta", { connectionId: "seed:k8s-cnpg-orders" })).status).toBe(200);
-      expect(providersBuilt(log)).toBe(1);
+      const reached = await answer("db/provider-meta", { connectionId: "seed:k8s-cnpg-orders" });
+      expect(reached.status).toBe(200);
+      // PostgreSQL's provider package (#3177) answers its declarations unbuilt, so the control is its answer, which
+      // only a connection that reached the factory carries.
+      expect(JSON.parse(reached.text)).toMatchObject({ engine: { id: "postgres" } });
+      expect(providersBuilt(log)).toBe(0);
     } finally {
       log.mockRestore();
     }

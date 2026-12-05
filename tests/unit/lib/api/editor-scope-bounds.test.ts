@@ -43,11 +43,11 @@ const child = boundedChild({
   ],
   runCase: async (deps: ChildDeps) => {
     deps.installHostCore(deps.createHostCore(), "test");
-    const config = { id: "c", name: "c", type: "postgres", createdAt: new Date(0), queryTimeout: 60_000 };
+    const config = { id: "c", name: "c", type: "libredb", createdAt: new Date(0), queryTimeout: 60_000 };
     let answeredAt = 0;
     // A statement that answers at once, on a provider whose transaction ender never answers.
     const provider = {
-      type: "postgres",
+      type: "libredb",
       config,
       prepareQuery: (sql: string) => ({ query: sql, wasLimited: false, limit: 1, offset: 0 }),
       // The bridge reads the session's object model from the provider; this one states none.

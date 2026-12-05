@@ -147,20 +147,20 @@ describe("the scan reads what it claims to read", () => {
   test("a planted provider import and a planted engine package import are found, in every import form", () => {
     const planted = path.join(SEED_DIR, "planted.ts");
     const source = [
-      'import { PostgresProvider } from "@/lib/db/providers/sql/postgres";',
+      'import { LibreDBProvider } from "@/lib/db/providers/embedded/libredb";',
       'import type { Database } from "bun:sqlite";',
       'export { open } from "@libredb/libredb";',
-      'const lazy = () => import("../db/providers/sql/postgres");',
+      'const lazy = () => import("../db/providers/embedded/libredb");',
       'const required = require("node:sqlite");',
       'type T = import("better-sqlite3").Database;',
       '// import "@libredb/libredb" in a comment is not an import',
       'const text = "import(\\"bun:sqlite\\")";',
     ].join("\n");
     expect(engineImports(planted, importEdges(planted, source))).toEqual([
-      "src/lib/seed/planted.ts imports @/lib/db/providers/sql/postgres",
+      "src/lib/seed/planted.ts imports @/lib/db/providers/embedded/libredb",
       "src/lib/seed/planted.ts imports bun:sqlite",
       "src/lib/seed/planted.ts imports @libredb/libredb",
-      "src/lib/seed/planted.ts imports ../db/providers/sql/postgres",
+      "src/lib/seed/planted.ts imports ../db/providers/embedded/libredb",
       "src/lib/seed/planted.ts imports node:sqlite",
       "src/lib/seed/planted.ts imports better-sqlite3",
     ]);

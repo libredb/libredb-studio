@@ -85,56 +85,8 @@ describe("wire-compatibility registry", () => {
     expect(SHIPPED_DATABASE_TYPES.length).toBe(new Set(SHIPPED_DATABASE_TYPES).size);
   });
 
-  test("Percona Distribution for PostgreSQL is a full relative that names itself in version()", () => {
-    // Probed 2026-08-26 (#424 Phase 0) against `percona/percona-distribution-postgresql:18.6`: it answers all fifteen
-    // surfaces with the correct numbers, which is the expected result for a drop-in build. It puts its own name in
-    // `version()` ("PostgreSQL 18.6 - Percona Server for PostgreSQL 18.6.1"), so the product displays it, and it carries
-    // no `@@version_comment` caveat: it does not have the problem, and a copied caveat is how a row stops describing
-    // its own measurement.
-    const pgSide = compatibleEnginesFor("postgres").find((e) => e.name === "Percona Distribution for PostgreSQL");
-    expect(pgSide?.tier).toBe("full");
-    expect(pgSide?.probedVersion).toBe("Percona Server for PostgreSQL 18.6.1 on PostgreSQL 18.6");
-    expect(pgSide?.caveats.some((c) => c.includes("@@version_comment"))).toBe(false);
-  });
-
-  test("ParadeDB and OrioleDB are full PostgreSQL relatives that fail for opposite reasons", () => {
-    // Probed 2026-08-27 (#424 Phase 0) against `paradedb/paradedb:0.25.4` and
-    // `orioledb/orioledb:pg18-nightly-20260824-cc35a80-ubuntu`. Both answer all fifteen
-    // surfaces, so both are `full` - and the pair is worth reading together because what
-    // each one costs the user is the opposite of the other.
-    //
-    // ParadeDB's cost is WIDTH: its nine extensions put 41 objects in the object browser
-    // for 2 user tables and 74 indexes.
-    //
-    // That looked like B52 - the grounding capture refusing past 200 rows, as it does on
-    // TimescaleDB - and the measurement refuted it, which is why the caveat says so
-    // explicitly. The capture reads what the ROLE can see: a superuser sees 539 non-system
-    // columns there, an unprivileged role 168, because the tiger geocoder's 425 are not
-    // readable. So gate 7 PASSES under a least-privilege role (21 tables read), and what
-    // fails as a superuser is the execution profile refusing a superuser - true on any
-    // PostgreSQL and not a ParadeDB property at all.
-    //
-    // OrioleDB's cost is DEPTH: the browser is clean (2 objects for 2 tables) and the row
-    // counts are exact, but its own storage is invisible to PostgreSQL's size functions -
-    // `pg_indexes_size()` reads 0 - and `pg_statio_user_tables` stays at 0/0, so the cache
-    // hit ratio is absent rather than wrong. Absent is the honest reading, which is why it
-    // is a caveat and not a defect.
-    const relatives = compatibleEnginesFor("postgres");
-    const parade = relatives.find((engine) => engine.name === "ParadeDB");
-    const oriole = relatives.find((engine) => engine.name === "OrioleDB");
-    expect(parade?.tier).toBe("full");
-    expect(oriole?.tier).toBe("full");
-    expect(parade?.probedVersion).toBe("ParadeDB 0.25.4 on PostgreSQL 18.6");
-    expect(oriole?.probedVersion).toBe("OrioleDB beta 16 on PostgreSQL 18.4 (nightly of 2026-08-24)");
-    expect(parade?.caveats.some((caveat) => caveat.includes("41 objects"))).toBe(true);
-    // The B52 claim must NOT be here: it was measured and refuted (see above).
-    expect(parade?.caveats.some((caveat) => caveat.includes("B52"))).toBe(false);
-    expect(parade?.caveats.some((caveat) => caveat.includes("168 columns"))).toBe(true);
-    expect(oriole?.caveats.some((caveat) => caveat.includes("pg_indexes_size"))).toBe(true);
-    // The width caveat must NOT be copied onto the clean engine, and vice versa.
-    expect(oriole?.caveats.some((caveat) => caveat.includes("41 objects"))).toBe(false);
-    expect(parade?.caveats.some((caveat) => caveat.includes("pg_indexes_size"))).toBe(false);
-  });
+  // PostgreSQL's relatives, among them Percona Distribution for PostgreSQL, ParadeDB and OrioleDB, are its provider
+  // package's declared compatibility since its move (#3177), which the package's manifest test holds.
 
   test("every entry names a driver we actually ship", () => {
     // A bundled engine's driver, or a listed provider package's, which every server channel ships.
@@ -388,19 +340,14 @@ describe("the legacy rows' server level without a database", () => {
     const reports = await Promise.all(SHIPPED_DATABASE_TYPES.map(reportsCatalogSessionsWithoutDatabase));
     const measured = SHIPPED_DATABASE_TYPES.filter((_, index) => reports[index]);
     expect(SHIPPED_DATABASE_TYPES.filter((type) => serverLevelWithoutDatabase[type])).toEqual(measured);
-    // Vacuity, by name: rows and a census that both found nothing would agree above.
-    expect(measured).toEqual(["postgres"]);
+    // By name: no legacy provider reports catalog sessions since PostgreSQL's move into its provider package (#3177;
+    // gap postgres/serverLevelCatalogs), so both sides are empty.
+    expect(measured).toEqual([]);
   });
 
-  test("a PostgreSQL provider given a database, or a connection string, opens no catalog sessions", async () => {
-    // The other half of the measurement: the record is about the missing database, not about the engine.
-    const withDatabase = { ...censusConnection("postgres"), connectionString: undefined };
-    const withString = { ...censusConnection("postgres"), database: undefined, connectionString: "postgres://h/app" };
-    const providers = await Promise.all(
-      [withDatabase, withString].map((connection) => createDatabaseProvider(connection)),
-    );
-    expect(providers.map((provider) => provider.getCapabilities().catalogSessions)).toEqual([undefined, undefined]);
-  });
+  // PostgreSQL's provider, the one legacy provider that opened catalog sessions, left with its move into its provider
+  // package (#3177; gap postgres/serverLevelCatalogs), so no legacy provider is left to measure with a database or a
+  // connection string.
 
   /**
    * The record also bounds the catalog sessions a provider declares (`catalogChoice`, M-57): for every shipped engine

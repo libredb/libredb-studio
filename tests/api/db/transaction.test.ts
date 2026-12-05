@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { createMockRequest, parseResponseJSON } from "../../helpers/mock-next";
 import { createMockProvider } from "../../helpers/mock-provider";
-import { craftedCatalog, withCatalog } from "../../helpers/package-catalog";
+import { craftedCatalog } from "../../helpers/package-catalog";
 import { batchScriptGrammar, proceduralScriptGrammar } from "../../helpers/planted-sql-grammar";
 import { editorEntryOf } from "../../helpers/editor-session-entry";
 import { admittedConnection, grantedSnapshot } from "../../helpers/governance/granted-snapshot";
@@ -39,7 +39,7 @@ import { createHostCore, type HostCore } from "@/lib/provider-host/core/host-cor
 import { forgetHostCore, hostCore, installHostCore } from "@/lib/provider-host/instance";
 import { PROVIDER_TEXT_WITHHELD, withheldErrorMessage } from "@/lib/db/operations/provider-text";
 import type { BeginTransactionOptions, BeginTransactionResult, DatabaseProvider } from "@/lib/db/types";
-import { servedEngineRecord } from "@/lib/db/server-catalog";
+import { forgetServerCatalog, installServerCatalog, servedEngineRecord } from "@/lib/db/server-catalog";
 import type { QueryEventInput } from "@/lib/query-events/types";
 import { CONFIRMATION_FIELD_MESSAGE } from "@/lib/api/run-confirmation";
 import {
@@ -47,6 +47,13 @@ import {
   mintRunConfirmation,
   runConfirmationIssuerForSession,
 } from "@/lib/api/run-confirmation-token";
+import { servingCommittedPackages, withCatalogInPlaceOf } from "../../helpers/committed-package-catalog";
+
+// PostgreSQL, the connection type the cases here name, is served by its provider package (#3177), so the file installs
+// the catalog serving it, and a case that installs a catalog of its own installs it again after.
+const fileCatalog = () => servingCommittedPackages("provider-postgres");
+beforeAll(() => installServerCatalog(fileCatalog()));
+afterAll(forgetServerCatalog);
 
 // ─── Create mock provider with transaction methods ──────────────────────────
 const baseMockProvider = createMockProvider();
@@ -489,17 +496,19 @@ describe("POST /api/db/transaction", () => {
       method: "POST",
       // A batch is one request, so the two sets come back from one call. Under a dialect that runs one statement per
       // call the route sends them one by one instead (#1390). No engine Studio bundles states a batch script since SQL
-      // Server moved into its provider package, so PostgreSQL's record is read with its statement grammar planted to
-      // run in batches.
+      // Server moved into its provider package, so LibreDB's record, the one legacy engine left (#3177), is read with
+      // its statement grammar planted to run in batches.
       body: {
-        connection: { ...validConnection, type: "postgres" },
+        connection: { ...validConnection, type: "libredb" },
         action: "query",
         sql: "SELECT 1 AS a; SELECT 2 AS b",
       },
     });
 
-    const data = await withCatalog(craftedCatalog({}, { postgres: batchScriptGrammar() }), async () =>
-      parseResponseJSON<Record<string, unknown>>(await POST(req as never)),
+    const data = await withCatalogInPlaceOf(
+      fileCatalog,
+      craftedCatalog({}, { libredb: batchScriptGrammar() }),
+      async () => parseResponseJSON<Record<string, unknown>>(await POST(req as never)),
     );
     expect(mockTxProvider.queryInTransaction).toHaveBeenCalledTimes(1);
 
@@ -597,10 +606,10 @@ describe("POST /api/db/transaction", () => {
     };
     const run = async (sql: string) => {
       // The stand-in carries its connection's engine; the suite's beforeEach hands every later test the shared one.
-      mockGetOrCreateProvider.mockImplementation(async () => ({ ...mockTxProvider, type: "postgres" }) as never);
+      mockGetOrCreateProvider.mockImplementation(async () => ({ ...mockTxProvider, type: "libredb" }) as never);
       const req = createMockRequest("/api/db/transaction", {
         method: "POST",
-        body: { connection: { ...validConnection, type: "postgres" }, action: "query", sql },
+        body: { connection: { ...validConnection, type: "libredb" }, action: "query", sql },
       });
       const res = await POST(req as never);
       return { res, data: await parseResponseJSON<ScriptAnswer>(res) };
@@ -707,18 +716,21 @@ describe("POST /api/db/transaction", () => {
     });
 
     test("a procedural block followed by its `/` line is sent without the separator", async () => {
-      // No engine Studio bundles states a procedural script since Oracle moved into its provider package, so
-      // PostgreSQL's record is read with its statement grammar planted to run procedural units between `/` lines.
+      // No engine Studio bundles states a procedural script since Oracle moved into its provider package, so LibreDB's
+      // record, the one legacy engine left (#3177), is read with its statement grammar planted to run procedural units
+      // between `/` lines.
       const req = createMockRequest("/api/db/transaction", {
         method: "POST",
         body: {
-          connection: { ...validConnection, type: "postgres" },
+          connection: { ...validConnection, type: "libredb" },
           action: "query",
           sql: "BEGIN\n  UPDATE t SET a = 1;\nEND;\n/",
         },
       });
-      const res = await withCatalog(craftedCatalog({}, { postgres: proceduralScriptGrammar() }), () =>
-        POST(req as never),
+      const res = await withCatalogInPlaceOf(
+        fileCatalog,
+        craftedCatalog({}, { libredb: proceduralScriptGrammar() }),
+        () => POST(req as never),
       );
 
       expect(res.status).toBe(200);
@@ -2109,76 +2121,9 @@ describe("POST /api/db/transaction", () => {
 
 // ─── Server-level connections (#1530) ───────────────────────────────────────
 describe("POST /api/db/transaction on a server-level connection (#1530)", () => {
-  /** One database's session: a begin opens its transaction, as a server that opened one does. */
-  function session() {
-    const isInTransaction = mock(() => false);
-    return {
-      ...baseMockProvider,
-      beginTransaction: mock(async () => {
-        isInTransaction.mockImplementation(() => true);
-      }),
-      commitTransaction: mock(async () => {}),
-      rollbackTransaction: mock(async () => {}),
-      isInTransaction,
-      queryInTransaction: mock(async () => ({ rows: [], fields: [], rowCount: 0, executionTime: 1 })),
-    };
-  }
-
-  test("each database holds its own transaction, owned by whoever opened it there", async () => {
-    const sessions = { shop: session(), analytics: session() };
-    mockTxProvider.beginTransaction.mockClear();
-    const defaults = mockTxProvider.getCapabilities();
-    const capabilities = mockTxProvider.getCapabilities as ReturnType<typeof mock>;
-    capabilities.mockImplementation(() => ({ ...defaults, catalogSessions: true }));
-    const server = mockTxProvider as typeof mockTxProvider & { forCatalog?: unknown };
-    server.forCatalog = mock(async (catalog: "shop" | "analytics") => sessions[catalog]);
-    const serverConnection = { ...validConnection, id: "server-1", database: "" };
-    // The provider stands for the server-level connection, which `catalogChoice` reads (M-57).
-    const config = server.config;
-    server.config = serverConnection as typeof server.config;
-    const as = (username: string) => mockGetSession.mockImplementationOnce(async () => ({ role: "admin", username }));
-    const send = (body: Record<string, unknown>) =>
-      POST(
-        createMockRequest("/api/db/transaction", {
-          method: "POST",
-          body: { connection: serverConnection, ...body },
-        }) as never,
-      );
-    try {
-      as("alice");
-      expect((await send({ action: "begin", catalog: "shop" })).status).toBe(200);
-      expect(sessions.shop.beginTransaction).toHaveBeenCalledTimes(1);
-      sessions.shop.isInTransaction.mockImplementation(() => true);
-
-      // Another database is another transaction, so Alice's does not refuse Bob there.
-      as("bob");
-      expect((await send({ action: "begin", catalog: "analytics" })).status).toBe(200);
-      sessions.analytics.isInTransaction.mockImplementation(() => true);
-
-      // And Alice's is still hers.
-      as("bob");
-      const refused = await send({ action: "commit", catalog: "shop" });
-      expect(refused.status).toBe(409);
-      expect(sessions.shop.commitTransaction).not.toHaveBeenCalled();
-
-      as("alice");
-      expect((await send({ action: "query", catalog: "shop", sql: "SELECT 1" })).status).toBe(200);
-      expect(sessions.shop.queryInTransaction).toHaveBeenCalledTimes(1);
-      expect(mockTxProvider.beginTransaction).not.toHaveBeenCalled();
-    } finally {
-      capabilities.mockImplementation(() => defaults);
-      delete server.forCatalog;
-      try {
-        for (const catalog of ["shop", "analytics"]) {
-          as(catalog === "shop" ? "alice" : "bob");
-          // oxlint-disable-next-line no-await-in-loop -- each rollback runs as its own user, one request at a time, as the editor sends them.
-          await send({ action: "rollback", catalog });
-        }
-      } finally {
-        server.config = config;
-      }
-    }
-  });
+  // A catalog session was a legacy provider's declaration, which PostgreSQL's provider made; PostgreSQL moved into
+  // its provider package (#3177), whose record offers none, and no legacy engine left declares one, so the case of a
+  // transaction per database left with it.
 });
 
 // ─── Per-user transactions under governance (docs/GOVERNANCE.md#per-user-providers) ───
@@ -2539,8 +2484,9 @@ describe("POST /api/db/transaction under governance", () => {
   // The reload that reads a downgrade does not wait for the owner's next request: once it swaps the new snapshot in, it
   // asks every copy of the factory to tear down the owner's providers of that connection, and the teardown rolls back
   // the open transaction there (src/lib/governance/snapshot.ts, src/lib/db/owner-removal.ts). The factory's own
-  // teardown is pinned in tests/isolated/factory.test.ts; here the route's factory is the double above, registered as
-  // a copy of the factory registers itself.
+  // teardown of an owned provider left tests/isolated/factory.test.ts when PostgreSQL moved into its provider package,
+  // since no legacy engine left keeps a provider per owner (backlogs PP123 and PP398); here the route's factory is the
+  // double above, registered as a copy of the factory registers itself.
 
   test("governance: a downgrade from write to read rolls back the open write transaction", async () => {
     const providers = providerPerKey();
@@ -3491,8 +3437,9 @@ describe("POST /api/db/transaction under governance", () => {
 
       expect(res.status).toBe(409);
       expect(await parseResponseJSON(res)).toMatchObject({ code: "TRANSACTION_CREDENTIAL_CHANGED", rolledBack: false });
-      expect(errors).toHaveBeenCalledTimes(1);
-      expect(errors.mock.calls[0]?.[1]).toBe(unreadable);
+      // PostgreSQL's transaction is its provider package's (#3177): the failed read is logged with the package's
+      // transaction failure, and the release without a confirmed rollback beside it.
+      expect(errors.mock.calls.map(([, logged]) => logged)).toContain(unreadable);
       expect(ended()).toEqual([["rolled-back", "ROLLBACK", "error"]]);
     } finally {
       errors.mockRestore();

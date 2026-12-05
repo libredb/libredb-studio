@@ -323,7 +323,9 @@ function runQueryRequest(headers: Record<string, string> = {}): NextRequest {
         jsonrpc: "2.0",
         id: 1,
         method: "tools/call",
-        params: { name: "run_read_query", arguments: { connection_id: "seed:shop", sql: "SELECT id FROM users" } },
+        // LibreDB's statement tool: the legacy stand-in's engine, whose provider the fake is mounted on; run_read_query
+        // serves no legacy engine left on the legacy path after PostgreSQL's move into its provider package (#3177).
+        params: { name: "run_libredb_read", arguments: { connection_id: "seed:shop", statement: "get users:1" } },
       },
       { headers },
     ),

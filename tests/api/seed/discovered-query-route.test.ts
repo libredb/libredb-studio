@@ -26,6 +26,13 @@ import { createMockRequest, parseResponseJSON } from "../../helpers/mock-next";
 import { closeAll, httpListener, jsonAnswer, type Listener } from "../../helpers/node-transport-fixtures";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
+import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
+import { servingCommittedPackages } from "../../helpers/committed-package-catalog";
+
+// PostgreSQL, the connection type the cases here name, is served by its provider package (#3177), so the file installs
+// the catalog serving it.
+beforeAll(() => installServerCatalog(servingCommittedPackages("provider-postgres")));
+afterAll(forgetServerCatalog);
 
 // The editor query reads the process's host core (src/lib/provider-host/instance.ts), so this file composes its own.
 beforeAll(() => installHostCore(createHostCore(), "test"));

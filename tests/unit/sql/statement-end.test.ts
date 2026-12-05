@@ -1,8 +1,7 @@
 import { describe, test, expect } from "bun:test";
-import { resolveSqlGrammar } from "@/lib/sql/grammar";
 import { DEFAULT_SQL_GRAMMAR, type SqlGrammar } from "@libredb/provider-sdk/sql";
 import { readStatementEnd } from "@/lib/sql/statement-end";
-import type { DatabaseType } from "@/lib/types";
+import { committedPackageGrammar } from "../../helpers/committed-package-catalog";
 import { plantedSqlGrammar } from "../../helpers/planted-sql-grammar";
 
 /**
@@ -183,15 +182,19 @@ describe("readStatementEnd", () => {
       expect(split("SELECT 1 # note\n;", hashComment)).toEqual(["SELECT 1", " # note\n;"]);
     });
 
-    test.each<[string, string, DatabaseType]>([
-      ["a table name opening with a hash", "SELECT * FROM #tmp", "postgres"],
-      ["a PostgreSQL XOR operator", "SELECT flags # 5 AS x FROM t", "postgres"],
-    ])("a code grammar keeps %s as the statement's own text and allows the cut", (_label, sql, type) => {
-      expect(readStatementEnd(sql, resolveSqlGrammar(type))).toEqual({ end: sql.length, rewritable: true });
+    // PostgreSQL's and DuckDB's code grammars, as their provider packages' catalog entries compose them (#3177).
+    const POSTGRES = committedPackageGrammar("provider-postgres", "postgres");
+    const DUCKDB = committedPackageGrammar("provider-duckdb", "duckdb");
+
+    test.each<[string, string, SqlGrammar]>([
+      ["a table name opening with a hash", "SELECT * FROM #tmp", DUCKDB],
+      ["a PostgreSQL XOR operator", "SELECT flags # 5 AS x FROM t", POSTGRES],
+    ])("a code grammar keeps %s as the statement's own text and allows the cut", (_label, sql, grammar) => {
+      expect(readStatementEnd(sql, grammar)).toEqual({ end: sql.length, rewritable: true });
     });
 
     test("a code grammar still splits off the trivia that dialect does have", () => {
-      const postgres = resolveSqlGrammar("postgres");
+      const postgres = POSTGRES;
 
       expect(split("SELECT * FROM #tmp -- daily", postgres)).toEqual(["SELECT * FROM #tmp", " -- daily"]);
       expect(split("SELECT * FROM #t FETCH NEXT 10 ROWS ONLY;", postgres)).toEqual([

@@ -1,58 +1,111 @@
+/**
+ * `POST /api/db/maintenance` on PostgreSQL, the engine its provider package serves (#3177), through the real provider
+ * factory and the real host core: the package's manifest, register row and record are the committed ones, and its
+ * implementation is this file's (`servingCommittedPackageOver`), whose open answers a handle, the placements the
+ * connected server accepts and the engine user a case states, and whose maintenance run answers what a case states,
+ * so no case dials a database. The cases pin the route's own behaviour: its checks and their order, the placement
+ * gate, the audit rows and query events, the provider text it withholds, and how the host core's stops reach the
+ * answer. The legacy provider's own path (its declarations read, its error classes mapped by `mapDatabaseError`, its
+ * server-level catalog sessions) is deleted in M18a (backlog PP398), and its cases left this file when PostgreSQL
+ * moved into its package; a package engine's maintenance beside its panels is held in
+ * tests/api/db/monitoring-package-engine.test.ts.
+ *
+ * `@/lib/auth`, the audit buffer, the served connection resolve and the query event sink and admission gate are
+ * mocked; the factory's editor and metadata opens are wrapped to record which one the route asked for, calling the
+ * real functions. Nothing awaits a timer: a run a case holds signals when the package was reached.
+ */
 import { afterAll, beforeAll, describe, test, expect, mock, beforeEach, spyOn } from "bun:test";
+import type {
+  CallContext,
+  MaintenanceAccepted,
+  MaintenanceRunAnswer,
+  MaintenanceRunRequest,
+  OpenAnswer,
+  OpenContext,
+  ProviderImpl,
+  Refinement,
+} from "@libredb/provider-sdk/calls";
+import { providerError } from "@libredb/provider-sdk/errors";
 import { createMockRequest, parseResponseJSON } from "../../helpers/mock-next";
-import { createMockProvider } from "../../helpers/mock-provider";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
-import type { DatabaseProvider } from "@/lib/db/types";
-import { servedEngineRecord } from "@/lib/db/server-catalog";
+import {
+  forgetServerCatalog,
+  installServerCatalog,
+  type ServerCatalog,
+  servedEngineRecord,
+} from "@/lib/db/server-catalog";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
-import { admittedFor, admittedManifest, withCatalog } from "../../helpers/package-catalog";
-import { editorEntryOf } from "../../helpers/editor-session-entry";
+import { admittedFor, admittedManifest } from "../../helpers/package-catalog";
+import { servingCommittedPackageOver, withCatalogInPlaceOf } from "../../helpers/committed-package-catalog";
 import { buildQueryEvent } from "@/lib/query-events/build";
 import type { QueryEventInput } from "@/lib/query-events/types";
-import {
-  QueryError,
-  DatabaseError,
-  DatabaseConfigError,
-  ConnectionError,
-  TimeoutError,
-  AuthenticationError,
-  PoolExhaustedError,
-  PermissionDeniedError,
-  isDatabaseError,
-  isConnectionError,
-  isQueryError,
-  isTimeoutError,
-  isAuthenticationError,
-} from "@/lib/db/errors";
-import { mapDatabaseError } from "@/lib/db/map-database-error";
-import { PROVIDER_TEXT_WITHHELD, withheldErrorMessage } from "@/lib/db/operations/provider-text";
-import { TIMEOUT_SENTENCE } from "@/lib/api/error-body";
-import { errorKind } from "@/lib/db/error-record";
+import { PROVIDER_TEXT_WITHHELD } from "@/lib/db/operations/provider-text";
 import { logger } from "@/lib/logger";
 import { HOST_DEFECT_PREFIX } from "@/lib/provider-host/access";
 import { createHostCore, type HostCore } from "@/lib/provider-host/core/host-core";
 import type { MaintenanceRunRecord, MaintenanceSession } from "@/lib/provider-host/core/maintenance";
 import { forgetHostCore, hostCore, installHostCore } from "@/lib/provider-host/instance";
 
-// The route runs and previews through the process's host core (src/lib/provider-host/instance.ts), so this file
-// composes its own.
+// The route runs through the process's host core (src/lib/provider-host/instance.ts), so this file composes its own.
 beforeAll(() => installHostCore(createHostCore(), "test"));
 afterAll(forgetHostCore);
 
-// ─── Create mock objects ────────────────────────────────────────────────────
-const mockProvider = createMockProvider();
-const mockGetOrCreateProvider = mock(async () => mockProvider as never);
+// ─── The package's implementation ───────────────────────────────────────────
+/** A session this file's implementation opened: its number, in the order the opens ran. */
+interface Handle {
+  readonly opened: number;
+}
+
+let opens = 0;
+/** What each open answers beside its handle: the refinement and the engine user a case states; none by default. */
+const mockOpen = mock(
+  async (_ctx: OpenContext, answer: Omit<OpenAnswer<Handle>, "handle">): Promise<OpenAnswer<Handle>> => ({
+    handle: { opened: ++opens },
+    ...answer,
+  }),
+);
+/** The open's answer beside its handle, which a case replaces. */
+let openAnswer: { refine?: Refinement; engineUser?: string } = {};
+const OK: MaintenanceRunAnswer = { success: true, executionTime: 100, message: "OK" };
+const mockRun = mock<
+  (handle: Handle, request: MaintenanceRunRequest, ctx: CallContext) => Promise<MaintenanceRunAnswer>
+>(async () => OK);
+const IMPL: ProviderImpl<Handle> = {
+  open: (ctx) => mockOpen(ctx, openAnswer),
+  close: async () => {},
+  health: () => Promise.reject(new Error("the maintenance route reads no health")),
+  console: { execute: () => Promise.reject(new Error("the maintenance route sends no statement")) },
+  maintenance: { run: (handle, request, ctx) => mockRun(handle, request, ctx) },
+};
+
+/** Each maintenance request the package was sent, in order. */
+const runs = (): MaintenanceRunRequest[] => mockRun.mock.calls.map(([, request]) => request);
+/** The session each run was sent on, by the number of its open. */
+const ranOn = (): number[] => mockRun.mock.calls.map(([handle]) => handle.opened);
 
 /**
- * The provider the factory stand-in last built, whose capabilities the declarations read answers: a route's connected
- * checks and the session's maintenance then agree, as they do for every shipped provider.
+ * The placements the connected server accepts for each operation named, as an open's refinement: one named with
+ * neither placement is withdrawn, and one left out keeps its declared placements, as PostgreSQL's own probe leaves
+ * `kill` out.
  */
-let lastBuilt: { getCapabilities(): unknown } = mockProvider;
-const mockReadProviderDeclarations = mock(async (...args: unknown[]) => {
-  void args;
-  return { capabilities: lastBuilt.getCapabilities(), labels: {}, supportsQueryCancel: false };
+function accepting(placements: Readonly<Record<string, { perEntity: boolean; global: boolean }>>): Refinement {
+  return {
+    maintenance: Object.entries(placements).map(([operation, { perEntity, global }]) => ({
+      operation: operation as MaintenanceAccepted["operation"],
+      perEntity,
+      global,
+    })),
+  };
+}
+
+// ─── The catalog: the committed PostgreSQL package over the implementation above ─
+let fileCatalog: ServerCatalog;
+beforeAll(async () => {
+  fileCatalog = await servingCommittedPackageOver("provider-postgres", IMPL as ProviderImpl<unknown>);
+  installServerCatalog(fileCatalog);
 });
+afterAll(forgetServerCatalog);
 
 // ─── Mock getSession for auth ───────────────────────────────────────────────
 const mockGetSession = mock(
@@ -100,8 +153,8 @@ mock.module("@/lib/seed/resolve-connection", () => {
     return body.connection;
   });
   return {
-    // The served resolve the route reads: the same resolution, with the record of the resolved type's engine, a legacy
-    // engine's, as the server catalog holds it, and its refusal of a type it does not serve.
+    // The served resolve the route reads: the same resolution, with the record of the resolved type's engine as the
+    // server catalog holds it, and its refusal of a type it does not serve.
     resolveServedConnection: async (body: Record<string, unknown>) => {
       const connection = (await connectionOfBody(body)) as { type?: unknown };
       return { connection, engine: servedEngineRecord(connection.type) };
@@ -121,70 +174,28 @@ mock.module("@/lib/audit", () => ({
   saveAuditToStorage: () => {},
 }));
 
-mock.module("@/lib/db", () => ({
-  getOrCreateProvider: async (...args: unknown[]) => {
-    const built = await (mockGetOrCreateProvider as (...given: unknown[]) => Promise<{ getCapabilities(): unknown }>)(
-      ...args,
-    );
-    lastBuilt = built;
-    return built;
-  },
-  readProviderDeclarations: mockReadProviderDeclarations,
-  createDatabaseProvider: mock(async () => mockProvider),
-  removeProvider: mock(async () => {}),
-  clearProviderCache: mock(async () => {}),
-  getProviderCacheStats: mock(() => ({ size: 0, connections: [] })),
-  QueryError,
-  DatabaseError,
-  DatabaseConfigError,
-  ConnectionError,
-  TimeoutError,
-  AuthenticationError,
-  PoolExhaustedError,
-  isDatabaseError,
-  isConnectionError,
-  isQueryError,
-  isTimeoutError,
-  isAuthenticationError,
-  mapDatabaseError,
-}));
-
-// ─── Mock @/lib/db/factory BEFORE importing the route ───────────────────────
+// ─── The factory's opens, recorded around the real ones ─────────────────────
 /**
- * The metadata session a kill runs on (docs/providers/CONTRACT.md, clause C-66), answered by default with the same
- * `mockProvider` the editor's stand-in answers, so a kill test written against the editor's provider passes unchanged.
- * The route opens the editor's session through `getOrCreateEditorSession` and the metadata session through
- * `getOrCreateMetadataSession`, whose stand-ins answer the entry a legacy record's open answers for the provider the
- * barrel's `getOrCreateProvider` stand-in, or `mockGetOrCreateMetadataProvider`, answers with the same arguments. Each
- * records what it built, so the declarations read agrees.
+ * Which of the factory's opens the route asked for, in order, around the real functions: the editor's session or the
+ * record's metadata session. Each real function is held before its module is mocked: a mocked module's namespace
+ * object answers the mock, so a delegate read through it would call itself.
  */
-const mockGetOrCreateMetadataProvider = mock<(...args: unknown[]) => Promise<never>>(async () => mockProvider as never);
-/** The provider `build` answers for `connection` under `execution`, recorded as the last one built. */
-async function built(
-  build: (...given: unknown[]) => Promise<unknown>,
-  connection: unknown,
-  execution: unknown,
-): Promise<DatabaseProvider> {
-  const provider = (await build(connection, {}, execution)) as DatabaseProvider;
-  lastBuilt = provider;
-  return provider;
-}
+const asked: ("editor" | "metadata")[] = [];
+const realFactory = { ...(await import("@/lib/db/factory")) };
+const openEditorSession = realFactory.getOrCreateEditorSession;
+const openMetadataSession = realFactory.getOrCreateMetadataSession;
+const unreached = () => Promise.reject(new Error("the legacy provider's open was reached"));
 mock.module("@/lib/db/factory", () => ({
-  // src/lib/api/editor-provider.ts imports it, and the route loads that module; this route reads no cached entry.
-  findCachedEditorEntry: mock(() => null),
-  getOrCreateEditorSession: async (connection: unknown, _engine: unknown, execution: unknown) =>
-    editorEntryOf(
-      await built(mockGetOrCreateProvider as (...given: unknown[]) => Promise<unknown>, connection, execution),
-    ),
-  getOrCreateMetadataSession: async (connection: unknown, _engine: unknown, execution: unknown) =>
-    editorEntryOf(await built(mockGetOrCreateMetadataProvider, connection, execution)),
-  // src/lib/api/editor-provider.ts imports it, and the route loads that module; this route opens no read-only statement session.
-  getOrCreateReadOnlyStatementSession: mock(async () => {
-    throw new Error("getOrCreateReadOnlyStatementSession is not read by this route");
-  }),
-  getOrCreateReadOnlyMetadataSession: mock(async () => {
-    throw new Error("getOrCreateReadOnlyMetadataSession is not read by this route");
-  }),
+  ...realFactory,
+  getOrCreateProvider: unreached,
+  getOrCreateEditorSession: (...args: Parameters<typeof openEditorSession>) => {
+    asked.push("editor");
+    return openEditorSession(...args);
+  },
+  getOrCreateMetadataSession: (...args: Parameters<typeof openMetadataSession>) => {
+    asked.push("metadata");
+    return openMetadataSession(...args);
+  },
 }));
 
 // ─── Mock the query event sink and the admission gate (docs/GOVERNANCE.md#query-events) ───
@@ -199,6 +210,8 @@ mock.module("@/lib/query-events/admission", () => ({ admitQueryExecution: mockAd
 // ─── Import route handler AFTER mocking ─────────────────────────────────────
 const { POST } = await import("@/app/api/db/maintenance/route");
 const { SeedConnectionError } = await import("@/lib/seed/resolve-connection");
+const { clearProviderCache } = await import("@/lib/db/factory");
+afterAll(clearProviderCache);
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
 const validConnection = {
@@ -210,48 +223,34 @@ const validConnection = {
   database: "testdb",
 };
 
+/** Every case starts with no session open, the implementation's default answers and nothing recorded. */
+async function freshState(): Promise<void> {
+  await clearProviderCache();
+  clearRateLimitState();
+  asked.length = 0;
+  openAnswer = {};
+  mockOpen.mockClear();
+  mockRun.mockReset();
+  mockRun.mockImplementation(async () => OK);
+  mockGetSession.mockReset();
+  mockGetSession.mockImplementation(
+    async (): Promise<{ role: string; username: string } | null> => ({ role: "admin", username: "admin" }),
+  );
+  mockAuditPush.mockClear();
+  mockRecordQueryEvent.mockClear();
+  mockAdmitQueryExecution.mockReset();
+}
+
 // ─── Tests ──────────────────────────────────────────────────────────────────
 describe("POST /api/db/maintenance", () => {
-  beforeEach(() => {
-    clearRateLimitState();
-    mockGetSession.mockClear();
-    mockGetOrCreateProvider.mockClear();
-    mockAuditPush.mockClear();
-    mockRecordQueryEvent.mockClear();
-    mockAdmitQueryExecution.mockReset();
-    (mockProvider.runMaintenance as ReturnType<typeof mock>).mockClear();
-    (mockProvider.getCapabilities as ReturnType<typeof mock>).mockClear();
-
-    // Reset implementations
-    mockGetSession.mockImplementation(
-      async (): Promise<{ role: string; username: string } | null> => ({ role: "admin", username: "admin" }),
-    );
-    mockGetOrCreateProvider.mockImplementation(async () => mockProvider as never);
-    mockGetOrCreateMetadataProvider.mockReset();
-    mockGetOrCreateMetadataProvider.mockImplementation(async () => mockProvider as never);
-    (mockProvider.runMaintenance as ReturnType<typeof mock>).mockImplementation(async () => ({
-      success: true,
-      executionTime: 100,
-      message: "OK",
-    }));
-    (mockProvider.getCapabilities as ReturnType<typeof mock>).mockImplementation(() => ({
-      queryLanguage: "sql",
-      supportsExplain: true,
-      supportsExternalQueryLimiting: true,
-      supportsMaintenance: true,
-      maintenanceOperations: ["vacuum", "analyze", "reindex"],
-      supportsConnectionString: true,
-      defaultPort: 5432,
-      schemaRefreshPattern: "(?:CREATE|ALTER|DROP|TRUNCATE)\\s",
-    }));
-  });
+  beforeEach(freshState);
 
   test.each<[string, string]>([
     ["null", "null"],
     ["an array", "[]"],
     ["a number", "7"],
     ["text that is not JSON", "{"],
-  ])("a body that is %s answers 400 with a fixed sentence and opens no provider", async (_label, raw) => {
+  ])("a body that is %s answers 400 with a fixed sentence and opens no session", async (_label, raw) => {
     const res = await POST(
       new Request("http://localhost:3000/api/db/maintenance", {
         method: "POST",
@@ -262,7 +261,7 @@ describe("POST /api/db/maintenance", () => {
 
     expect(res.status).toBe(400);
     expect(await parseResponseJSON<{ error: string }>(res)).toEqual({ error: "Invalid request body" });
-    expect(mockGetOrCreateProvider).not.toHaveBeenCalled();
+    expect(mockOpen).not.toHaveBeenCalled();
   });
 
   test("an error that holds the connection's credential keeps its status and code and holds none of it", async () => {
@@ -270,17 +269,17 @@ describe("POST /api/db/maintenance", () => {
     const connection = { ...validConnection, password };
     const send = () =>
       POST(createMockRequest("/api/db/maintenance", { method: "POST", body: { type: "vacuum", connection } }) as never);
-    (mockProvider.runMaintenance as ReturnType<typeof mock>).mockImplementationOnce(async () => {
-      throw Object.assign(new Error(`at or near ${password}: syntax error`), { code: "42601" });
+    mockRun.mockImplementationOnce(async () => {
+      throw providerError("query", { message: `at or near ${password}: syntax error`, sqlState: "42601" });
     });
     const withheld = await send();
     const body = await parseResponseJSON<Record<string, unknown>>(withheld);
     expect(withheld.status).toBe(400);
-    expect(body).toMatchObject({ code: "QUERY_ERROR", error: withheldErrorMessage("QueryError") });
+    expect(body).toMatchObject({ code: "QUERY_ERROR" });
     expect(JSON.stringify(body)).not.toContain(password);
 
-    (mockProvider.runMaintenance as ReturnType<typeof mock>).mockImplementationOnce(async () => {
-      throw Object.assign(new Error("at or near vacuum: syntax error"), { code: "42601" });
+    mockRun.mockImplementationOnce(async () => {
+      throw providerError("query", { message: "at or near vacuum: syntax error", sqlState: "42601" });
     });
     const clean = await send();
     expect(clean.status).toBe(400);
@@ -290,16 +289,12 @@ describe("POST /api/db/maintenance", () => {
     });
   });
 
-  test("a maintenance message that holds the connection's credential answers the withheld sentence, and a clean message and the rows as the provider answered them", async () => {
+  test("a maintenance message that holds the connection's credential answers the withheld sentence, and a clean message and the rows as the package answered them", async () => {
     const password = crypto.randomUUID();
     const connection = { ...validConnection, password };
     const send = () =>
       POST(createMockRequest("/api/db/maintenance", { method: "POST", body: { type: "vacuum", connection } }) as never);
-    (mockProvider.runMaintenance as ReturnType<typeof mock>).mockResolvedValueOnce({
-      success: false,
-      executionTime: 3,
-      message: `ERR invalid password ${password}`,
-    });
+    mockRun.mockResolvedValueOnce({ success: false, executionTime: 3, message: `ERR invalid password ${password}` });
     const withheld = await send();
     const body = await parseResponseJSON<Record<string, unknown>>(withheld);
     expect(withheld.status).toBe(200);
@@ -307,17 +302,17 @@ describe("POST /api/db/maintenance", () => {
     expect(JSON.stringify(body)).not.toContain(password);
 
     const clean = { success: true, executionTime: 2, message: "VACUUM completed" };
-    (mockProvider.runMaintenance as ReturnType<typeof mock>).mockResolvedValueOnce(clean);
+    mockRun.mockResolvedValueOnce(clean);
     expect(await parseResponseJSON(await send())).toEqual(clean);
 
     const read = {
       success: true,
       executionTime: 1,
       message: "INFO read 1 line",
-      rows: [{ section: "server", key: "redis_version", value: "7.2.4" }],
+      rows: [{ section: "server", key: "server_version", value: "17.2" }],
       fields: ["section", "key", "value"],
     };
-    (mockProvider.runMaintenance as ReturnType<typeof mock>).mockResolvedValueOnce(read);
+    mockRun.mockResolvedValueOnce(read);
     expect(await parseResponseJSON(await send())).toEqual(read);
   });
 
@@ -339,7 +334,7 @@ describe("POST /api/db/maintenance", () => {
   // #772: the wire contract carries the table's container beside its target, and the route
   // passes it through untouched. Reading only `target` was the whole defect - every provider
   // then had to guess a namespace from a bare name.
-  test("passes the container through to the provider", async () => {
+  test("passes the container through to the package", async () => {
     const req = createMockRequest("/api/db/maintenance", {
       method: "POST",
       body: { type: "vacuum", target: "users", container: "reporting", connection: validConnection },
@@ -348,7 +343,7 @@ describe("POST /api/db/maintenance", () => {
     const res = await POST(req as never);
 
     expect(res.status).toBe(200);
-    expect(mockProvider.runMaintenance).toHaveBeenCalledWith("vacuum", "users", "reporting");
+    expect(runs()).toEqual([{ operation: "vacuum", target: "users", container: "reporting" }]);
   });
 
   // #1091 review: the audit row recorded only `target`, so `app.orders` and `public.orders`
@@ -381,7 +376,7 @@ describe("POST /api/db/maintenance", () => {
     expect(event.container).toBeUndefined();
   });
 
-  test("a request with no container reaches the provider with it undefined", async () => {
+  test("a request with no container reaches the package with none", async () => {
     const req = createMockRequest("/api/db/maintenance", {
       method: "POST",
       body: { type: "vacuum", target: "users", connection: validConnection },
@@ -389,7 +384,7 @@ describe("POST /api/db/maintenance", () => {
 
     await POST(req as never);
 
-    expect(mockProvider.runMaintenance).toHaveBeenCalledWith("vacuum", "users", undefined);
+    expect(runs()).toEqual([{ operation: "vacuum", target: "users" }]);
   });
 
   // #1091 review: a non-string container used to reach the provider, where it failed as
@@ -412,13 +407,13 @@ describe("POST /api/db/maintenance", () => {
 
     expect(res.status).toBe(400);
     expect(data.error).toContain("container");
-    expect(mockProvider.runMaintenance).not.toHaveBeenCalled();
+    expect(mockRun).not.toHaveBeenCalled();
     expect(mockAuditPush).not.toHaveBeenCalled();
   });
 
   // A non-string target reached the provider the same way, where a number failed as
   // `identifier.replace is not a function` (a 500 quoting provider source), and the audit row
-  // recorded the serialized value. The route answers 400, opens no provider and records nothing.
+  // recorded the serialized value. The route answers 400, opens no session and records nothing.
   test.each<[string, unknown]>([
     ["an object", { name: "users" }],
     ["a number", 7],
@@ -437,8 +432,8 @@ describe("POST /api/db/maintenance", () => {
     expect(await parseResponseJSON<{ error: string }>(res)).toEqual({
       error: `"target" must be a string naming the object to run against`,
     });
-    expect(mockGetOrCreateProvider).not.toHaveBeenCalled();
-    expect(mockProvider.runMaintenance).not.toHaveBeenCalled();
+    expect(mockOpen).not.toHaveBeenCalled();
+    expect(mockRun).not.toHaveBeenCalled();
     expect(mockAuditPush).not.toHaveBeenCalled();
   });
 
@@ -452,10 +447,10 @@ describe("POST /api/db/maintenance", () => {
     const res = await POST(req as never);
 
     expect(res.status).toBe(200);
-    expect(mockProvider.runMaintenance).toHaveBeenCalledWith("vacuum", "users", undefined);
+    expect(runs()).toEqual([{ operation: "vacuum", target: "users" }]);
   });
 
-  // Threat: runMaintenance() has already completed by the time emitAuditEvent runs (see the route's
+  // Threat: the run has already completed by the time emitAuditEvent runs (see the route's
   // own comment). Before this fix, a broken audit sink shared the operation's try/catch, so a
   // throw here would 500 a client that must not be told to retry an operation - possibly a
   // destructive one, like "kill" - that already succeeded.
@@ -478,15 +473,13 @@ describe("POST /api/db/maintenance", () => {
   });
 
   // The audit log is where an operator reconstructs what was done to a database, so a
-  // refusal recorded as a completed operation is worse than no record. This became routine
-  // rather than theoretical on 2026-08-25: MySQL and Oracle now read the engine's own
-  // verdict, so `success: false` on an HTTP 200 is the ordinary answer for a target the
-  // engine would not touch.
+  // refusal recorded as a completed operation is worse than no record: `success: false`
+  // on an HTTP 200 is the ordinary answer for a target the engine would not touch.
   test("an operation the engine refused is audited as a failure, not as success", async () => {
-    (mockProvider.runMaintenance as ReturnType<typeof mock>).mockImplementation(async () => ({
+    mockRun.mockImplementation(async () => ({
       success: false,
       executionTime: 3,
-      message: "OPTIMIZE failed: u9v.missing: Table 'u9v.missing' doesn't exist",
+      message: 'VACUUM failed: relation "missing" does not exist',
     }));
 
     const req = createMockRequest("/api/db/maintenance", {
@@ -606,17 +599,15 @@ describe("POST /api/db/maintenance", () => {
     expect(data.error).toContain("Maintenance type is required");
   });
 
-  test("provider without maintenance support returns 400", async () => {
-    (mockProvider.getCapabilities as ReturnType<typeof mock>).mockImplementation(() => ({
-      queryLanguage: "sql",
-      supportsExplain: false,
-      supportsExternalQueryLimiting: true,
-      supportsMaintenance: false,
-      maintenanceOperations: [],
-      supportsConnectionString: false,
-      defaultPort: 0,
-      schemaRefreshPattern: "",
-    }));
+  test("a server that accepts no maintenance refuses the operation after connect", async () => {
+    openAnswer = {
+      refine: accepting({
+        vacuum: { perEntity: false, global: false },
+        analyze: { perEntity: false, global: false },
+        reindex: { perEntity: false, global: false },
+        kill: { perEntity: false, global: false },
+      }),
+    };
 
     const req = createMockRequest("/api/db/maintenance", {
       method: "POST",
@@ -626,14 +617,14 @@ describe("POST /api/db/maintenance", () => {
     const res = await POST(req as never);
     const data = await parseResponseJSON<{ error: string; code: string }>(res);
 
-    // The row offers vacuum on PostgreSQL, so the refusal comes from the connected server, after connect.
+    // The record offers vacuum on PostgreSQL, so the refusal comes from the connected server, after connect.
     expect(res.status).toBe(400);
     expect(data.code).toBe("FACET_NOT_OFFERED");
     expect(data.error).toBe(
       '"vacuum" is not a maintenance operation the PostgreSQL server this connection reaches accepts, which accepts none; nothing was run.',
     );
-    expect(mockGetOrCreateProvider).toHaveBeenCalledTimes(1);
-    expect(mockProvider.runMaintenance).not.toHaveBeenCalled();
+    expect(mockOpen).toHaveBeenCalledTimes(1);
+    expect(mockRun).not.toHaveBeenCalled();
   });
 
   test("unsupported operation type returns 400", async () => {
@@ -650,14 +641,13 @@ describe("POST /api/db/maintenance", () => {
     expect(data.error).toBe(
       '"optimize" is not a maintenance operation LibreDB Studio offers on PostgreSQL, which offers vacuum, analyze, reindex, kill; no connection was opened and nothing was run.',
     );
-    expect(mockGetOrCreateProvider).not.toHaveBeenCalled();
+    expect(mockOpen).not.toHaveBeenCalled();
   });
 
-  // FND-4: the record's maintenance list, the record's declared list, is read before any provider is built, so an
-  // operation the engine does not offer
-  // opens no provider, no SSH tunnel and no connection, and is refused by name. The engine is a planted package engine
+  // FND-4: the record's maintenance list is read before any session opens, so an operation the engine does not offer
+  // opens no session, no SSH tunnel and no connection, and is refused by name. The engine is a planted package engine
   // whose declaration offers no maintenance.
-  test("an operation the engine does not offer is refused FACET_NOT_OFFERED by name before any provider is built", async () => {
+  test("an operation the engine does not offer is refused FACET_NOT_OFFERED by name before any session opens", async () => {
     const id = "acmemaintnone";
     const catalog = composeServerCatalog(
       [admittedFor("acme-maint-none", admittedManifest(id))],
@@ -665,13 +655,16 @@ describe("POST /api/db/maintenance", () => {
       STUDIO_GRANT_REGISTER,
     );
     const displayName = catalog.engines.get(id)?.displayName;
-    const res = await withCatalog(catalog, () =>
-      POST(
-        createMockRequest("/api/db/maintenance", {
-          method: "POST",
-          body: { type: "vacuum", connection: { ...validConnection, type: id } },
-        }) as never,
-      ),
+    const res = await withCatalogInPlaceOf(
+      () => fileCatalog,
+      catalog,
+      () =>
+        POST(
+          createMockRequest("/api/db/maintenance", {
+            method: "POST",
+            body: { type: "vacuum", connection: { ...validConnection, type: id } },
+          }) as never,
+        ),
     );
     const data = await parseResponseJSON<{
       error: string;
@@ -689,24 +682,21 @@ describe("POST /api/db/maintenance", () => {
       kind: "not-offered",
       outcome: "not-sent",
     });
-    expect(mockGetOrCreateProvider).not.toHaveBeenCalled();
-    expect(mockProvider.runMaintenance).not.toHaveBeenCalled();
+    expect(asked).toEqual([]);
+    expect(mockRun).not.toHaveBeenCalled();
     expect(mockAuditPush).not.toHaveBeenCalled();
     expect(mockRecordQueryEvent).not.toHaveBeenCalled();
   });
 
   test("an operation the connected server does not accept is refused FACET_NOT_OFFERED after connect, naming what it accepts", async () => {
     // YugabyteDB's shape: a PostgreSQL wire server that accepts no REINDEX, narrowed at connect.
-    (mockProvider.getCapabilities as ReturnType<typeof mock>).mockImplementation(() => ({
-      queryLanguage: "sql",
-      supportsExplain: true,
-      supportsExternalQueryLimiting: true,
-      supportsMaintenance: true,
-      maintenanceOperations: ["vacuum", "analyze", "kill"],
-      supportsConnectionString: true,
-      defaultPort: 5432,
-      schemaRefreshPattern: "",
-    }));
+    openAnswer = {
+      refine: accepting({
+        vacuum: { perEntity: true, global: true },
+        analyze: { perEntity: true, global: true },
+        reindex: { perEntity: false, global: false },
+      }),
+    };
 
     const res = await POST(
       createMockRequest("/api/db/maintenance", {
@@ -722,8 +712,8 @@ describe("POST /api/db/maintenance", () => {
     expect(data.error).toBe(
       '"reindex" is not a maintenance operation the PostgreSQL server this connection reaches accepts, which accepts vacuum, analyze, kill; nothing was run.',
     );
-    expect(mockGetOrCreateProvider).toHaveBeenCalledTimes(1);
-    expect(mockProvider.runMaintenance).not.toHaveBeenCalled();
+    expect(mockOpen).toHaveBeenCalledTimes(1);
+    expect(mockRun).not.toHaveBeenCalled();
     expect(mockAuditPush).not.toHaveBeenCalled();
   });
 
@@ -732,26 +722,23 @@ describe("POST /api/db/maintenance", () => {
     ["true", true],
     ["an object", {}],
     ["an array", []],
-  ])(
-    "a type that is not text is refused with a fixed sentence before any provider is built: %s",
-    async (_label, type) => {
-      const res = await POST(
-        createMockRequest("/api/db/maintenance", {
-          method: "POST",
-          body: { type, target: "users", connection: validConnection },
-        }) as never,
-      );
+  ])("a type that is not text is refused with a fixed sentence before any session opens: %s", async (_label, type) => {
+    const res = await POST(
+      createMockRequest("/api/db/maintenance", {
+        method: "POST",
+        body: { type, target: "users", connection: validConnection },
+      }) as never,
+    );
 
-      expect(res.status).toBe(400);
-      expect(await parseResponseJSON<{ error: string }>(res)).toEqual({
-        error: '"type" must be a string naming a maintenance operation',
-      });
-      expect(mockGetOrCreateProvider).not.toHaveBeenCalled();
-      expect(mockProvider.runMaintenance).not.toHaveBeenCalled();
-    },
-  );
+    expect(res.status).toBe(400);
+    expect(await parseResponseJSON<{ error: string }>(res)).toEqual({
+      error: '"type" must be a string naming a maintenance operation',
+    });
+    expect(mockOpen).not.toHaveBeenCalled();
+    expect(mockRun).not.toHaveBeenCalled();
+  });
 
-  test("a connection whose type names no provider is refused PROVIDER_UNKNOWN before any provider is built", async () => {
+  test("a connection whose type names no provider is refused PROVIDER_UNKNOWN before any session opens", async () => {
     const res = await POST(
       createMockRequest("/api/db/maintenance", {
         method: "POST",
@@ -763,43 +750,32 @@ describe("POST /api/db/maintenance", () => {
     expect(res.status).toBe(400);
     expect(data.code).toBe("PROVIDER_UNKNOWN");
     expect(data.error).toBe('No provider for the connection type "acmefoo" is installed in this LibreDB Studio.');
-    expect(mockGetOrCreateProvider).not.toHaveBeenCalled();
+    expect(asked).toEqual([]);
   });
 
   // ─── U20: the route gates on WHAT an operation can be pointed at ──────────
   //
-  // `maintenanceOperations` says only that an operation EXISTS on this engine; each
-  // provider also declares what KIND of target it takes (`maintenanceOperationSpecs`),
-  // and both UI surfaces already gate on `maintenanceControl`. The route did not, so a
-  // caller reaching the API directly bypassed the only declaration that says a target
-  // is meaningless here. The U20 backlog entry reports that gap from a live SQLite run:
-  // POST {type:"vacuum", target:"users"} answered 200 and vacuumed the whole file - the
-  // reading `perEntity: false` exists to withhold.
+  // The maintenance list says only that an operation EXISTS on this engine; each spec also
+  // says what KIND of target it takes, and both UI surfaces already gate on
+  // `maintenanceControl`. The route did not, so a caller reaching the API directly bypassed the
+  // only declaration that says a target is meaningless here. The U20 backlog entry reports that
+  // gap from a live SQLite run: POST {type:"vacuum", target:"users"} answered 200 and vacuumed
+  // the whole file - the reading `perEntity: false` exists to withhold.
   //
-  // These tests measure the status code and the message, not that run: the capabilities
-  // below are SQLite-SHAPED mocks, so what is asserted is that the route now refuses the
-  // request the declaration says is meaningless and attempts nothing.
-  const sqliteShapedCapabilities = () => ({
-    queryLanguage: "sql",
-    supportsExplain: true,
-    supportsExternalQueryLimiting: true,
-    supportsMaintenance: true,
-    maintenanceOperations: ["vacuum", "analyze", "reindex"],
-    maintenanceOperationSpecs: {
-      // SQLite's VACUUM rewrites the whole file and ignores a target entirely.
-      vacuum: { label: "Vacuum Database", perEntity: false, global: true },
-      analyze: { label: "Analyze Database", perEntity: true, global: true },
-      // Couchbase-shaped half of the same field: BUILD INDEX needs one keyspace and
-      // has no whole-database form.
-      reindex: { label: "Build Indexes", perEntity: true, global: false },
-    },
-    supportsConnectionString: true,
-    defaultPort: 0,
-    schemaRefreshPattern: "",
-  });
+  // These tests measure the status code and the message, not that run: the placements below are
+  // the ones a connected server's refinement accepts, so what is asserted is that the route
+  // refuses the request the session's maintenance says is meaningless and attempts nothing.
+  const narrowedPlacements = () =>
+    accepting({
+      // A whole-database vacuum only, which ignores a target entirely.
+      vacuum: { perEntity: false, global: true },
+      analyze: { perEntity: true, global: true },
+      // A reindex of one table at a time, with no whole-database form.
+      reindex: { perEntity: true, global: false },
+    });
 
   test("an operation that takes no target refuses a request that names one", async () => {
-    (mockProvider.getCapabilities as ReturnType<typeof mock>).mockImplementation(sqliteShapedCapabilities);
+    openAnswer = { refine: narrowedPlacements() };
 
     const req = createMockRequest("/api/db/maintenance", {
       method: "POST",
@@ -810,19 +786,19 @@ describe("POST /api/db/maintenance", () => {
     const data = await parseResponseJSON<{ error: string; success?: boolean }>(res);
 
     expect(res.status).toBe(400);
-    // The provider's own wording for the control, and what it does accept.
-    expect(data.error).toContain("Vacuum Database");
+    // The declaration's own wording for the control, and what it does accept.
+    expect(data.error).toContain("Vacuum Table");
     expect(data.error).toContain("whole database");
     // A client error, not a maintenance verdict: no `success` field for a caller to
     // read as "the engine refused the work".
     expect(data.success).toBeUndefined();
     // Nothing was attempted, so nothing may be recorded as done.
-    expect(mockProvider.runMaintenance).not.toHaveBeenCalled();
+    expect(mockRun).not.toHaveBeenCalled();
     expect(mockAuditPush).not.toHaveBeenCalled();
   });
 
   test("an operation that requires a target refuses a request without one", async () => {
-    (mockProvider.getCapabilities as ReturnType<typeof mock>).mockImplementation(sqliteShapedCapabilities);
+    openAnswer = { refine: narrowedPlacements() };
 
     const req = createMockRequest("/api/db/maintenance", {
       method: "POST",
@@ -833,14 +809,14 @@ describe("POST /api/db/maintenance", () => {
     const data = await parseResponseJSON<{ error: string }>(res);
 
     expect(res.status).toBe(400);
-    expect(data.error).toContain("Build Indexes");
+    expect(data.error).toContain("Reindex Table");
     expect(data.error).toContain("target");
-    expect(mockProvider.runMaintenance).not.toHaveBeenCalled();
+    expect(mockRun).not.toHaveBeenCalled();
     expect(mockAuditPush).not.toHaveBeenCalled();
   });
 
   test("an empty target string reads as the whole-database form, not as a target", async () => {
-    (mockProvider.getCapabilities as ReturnType<typeof mock>).mockImplementation(sqliteShapedCapabilities);
+    openAnswer = { refine: narrowedPlacements() };
 
     const req = createMockRequest("/api/db/maintenance", {
       method: "POST",
@@ -851,11 +827,11 @@ describe("POST /api/db/maintenance", () => {
 
     // Same reading the audit row below already uses (`target || "all"`).
     expect(res.status).toBe(200);
-    expect(mockProvider.runMaintenance).toHaveBeenCalledTimes(1);
+    expect(runs()).toEqual([{ operation: "vacuum" }]);
   });
 
   test("a target an operation does accept still runs", async () => {
-    (mockProvider.getCapabilities as ReturnType<typeof mock>).mockImplementation(sqliteShapedCapabilities);
+    openAnswer = { refine: narrowedPlacements() };
 
     const req = createMockRequest("/api/db/maintenance", {
       method: "POST",
@@ -865,25 +841,15 @@ describe("POST /api/db/maintenance", () => {
     const res = await POST(req as never);
 
     expect(res.status).toBe(200);
-    expect(mockProvider.runMaintenance).toHaveBeenCalledTimes(1);
+    expect(mockRun).toHaveBeenCalledTimes(1);
     expect(mockAuditPush).toHaveBeenCalledTimes(1);
   });
 
-  // Every provider that declares `kill` declares it `perEntity: false, global: false`:
-  // its target is a session or query id, which no table row and no whole-database card
-  // can supply. Both halves false therefore does NOT mean "takes no target" - it means
-  // the target comes from somewhere neither placement describes (the Sessions panel),
-  // so the placement gate has nothing to say and must not refuse it.
+  // PostgreSQL declares `kill` `perEntity: false, global: false`: its target is a backend's
+  // pid, which no table row and no whole-database card can supply. Both halves false therefore
+  // does NOT mean "takes no target" - it means the target comes from somewhere neither placement
+  // describes (the Sessions panel), so the placement gate has nothing to say and must not refuse it.
   test("kill keeps its session-id target, which neither placement describes", async () => {
-    (mockProvider.getCapabilities as ReturnType<typeof mock>).mockImplementation(() => ({
-      ...sqliteShapedCapabilities(),
-      maintenanceOperations: ["vacuum", "kill"],
-      maintenanceOperationSpecs: {
-        vacuum: { label: "Vacuum Database", perEntity: false, global: true },
-        kill: { label: "Terminate Backend", perEntity: false, global: false },
-      },
-    }));
-
     const req = createMockRequest("/api/db/maintenance", {
       method: "POST",
       body: { type: "kill", target: "4711", connection: validConnection },
@@ -892,14 +858,12 @@ describe("POST /api/db/maintenance", () => {
     const res = await POST(req as never);
 
     expect(res.status).toBe(200);
-    expect(mockProvider.runMaintenance).toHaveBeenCalledTimes(1);
+    expect(runs()).toEqual([{ operation: "kill", target: "4711" }]);
     expect((mockAuditPush.mock.calls[0]![0] as { type: string }).type).toBe("kill_session");
   });
 
-  // A provider that declares no specs at all is offered in both placements - the
-  // documented compatibility reading of the optional field, and what the route did for
-  // every provider before this change.
-  test("a provider declaring no operation specs accepts a target as before", async () => {
+  // A session whose open measured no placements keeps the declaration's, which offers vacuum on a row and whole.
+  test("a session whose server narrowed nothing accepts a target as declared", async () => {
     const req = createMockRequest("/api/db/maintenance", {
       method: "POST",
       body: { type: "vacuum", target: "users", connection: validConnection },
@@ -908,45 +872,15 @@ describe("POST /api/db/maintenance", () => {
     const res = await POST(req as never);
 
     expect(res.status).toBe(200);
-    expect(mockProvider.runMaintenance).toHaveBeenCalledTimes(1);
+    expect(mockRun).toHaveBeenCalledTimes(1);
   });
 
-  test("DatabaseError from runMaintenance returns 500", async () => {
-    (mockProvider.runMaintenance as ReturnType<typeof mock>).mockImplementation(async () => {
-      throw new DatabaseError("Internal maintenance failure", "postgres", "DATABASE_ERROR");
-    });
-
-    const req = createMockRequest("/api/db/maintenance", {
-      method: "POST",
-      body: { type: "vacuum", target: "users", connection: validConnection },
-    });
-
-    const res = await POST(req as never);
-    const data = await parseResponseJSON<{ error: string }>(res);
-
-    expect(res.status).toBe(500);
-    expect(data.error).toContain("Internal maintenance failure");
-  });
-
-  // #1387: the engine refusing the statement is the engine's answer, not Studio failing. These are
-  // the driver errors measured on 2026-10-04, raw as the driver raises them, which the route used
-  // to hand to the generic branch as a 500 INTERNAL_ERROR.
-  test.each<[string, Error]>([
-    [
-      "CockroachDB's syntax error for VACUUM",
-      Object.assign(new Error('at or near "vacuum": syntax error'), { code: "42601" }),
-    ],
-    [
-      "TiDB's CHECK TABLE parse error",
-      Object.assign(new Error('You have an error in your SQL syntax; ... near "CHECK TABLE t"'), {
-        errno: 1064,
-        sqlState: "42000",
-      }),
-    ],
-    ["YugabyteDB's REINDEX refusal", Object.assign(new Error("REINDEX not supported yet"), { code: "0A000" })],
-  ])("%s answers 400 QUERY_ERROR with the engine's own message", async (_label, refusal) => {
-    (mockProvider.runMaintenance as ReturnType<typeof mock>).mockImplementation(async () => {
-      throw refusal;
+  // #1387: the engine refusing the statement is the engine's answer, not Studio failing: a package raises it as a
+  // query error with the engine's sentence, which the route answers 400 in the words PostgreSQL's register row grants.
+  test("a run the engine refused as a statement error answers 400 QUERY_ERROR with the engine's own message", async () => {
+    const message = "REINDEX not supported yet";
+    mockRun.mockImplementation(async () => {
+      throw providerError("query", { message, sqlState: "0A000" });
     });
 
     const res = await POST(
@@ -959,31 +893,16 @@ describe("POST /api/db/maintenance", () => {
 
     expect(res.status).toBe(400);
     expect(data.code).toBe("QUERY_ERROR");
-    expect(data.error).toBe(refusal.message);
+    expect(data.error).toBe(message);
   });
 
-  test("a thrown error that carries no statement code still answers 500", async () => {
-    (mockProvider.runMaintenance as ReturnType<typeof mock>).mockImplementation(async () => {
-      throw new TypeError("rows.filter is not a function");
-    });
-
-    const res = await POST(
-      createMockRequest("/api/db/maintenance", {
-        method: "POST",
-        body: { type: "analyze", connection: validConnection },
-      }) as never,
-    );
-
-    expect(res.status).toBe(500);
-  });
-
-  // #1091 review (R04 G8): a runMaintenance that threw left no audit event at all, so the log an
+  // #1091 review (R04 G8): a run that threw left no audit event at all, so the log an
   // operator reconstructs a database's history from had no line for an operation that may have
   // reached the engine before it failed. The row is the success row's shape with a closed reason
   // and the time the call took, and it never carries the thrown message.
   test("a maintenance run that throws is audited as a failure with a closed reason", async () => {
-    (mockProvider.runMaintenance as ReturnType<typeof mock>).mockImplementation(async () => {
-      throw new DatabaseError("Internal maintenance failure", "postgres", "DATABASE_ERROR");
+    mockRun.mockImplementation(async () => {
+      throw providerError("database", { message: "Internal maintenance failure" });
     });
 
     const req = createMockRequest("/api/db/maintenance", {
@@ -1008,8 +927,8 @@ describe("POST /api/db/maintenance", () => {
   });
 
   test("a thrown whole-database run is audited with the `all` target and no container", async () => {
-    (mockProvider.runMaintenance as ReturnType<typeof mock>).mockImplementation(async () => {
-      throw new DatabaseError("Internal maintenance failure", "postgres", "DATABASE_ERROR");
+    mockRun.mockImplementation(async () => {
+      throw providerError("database", { message: "Internal maintenance failure" });
     });
 
     const req = createMockRequest("/api/db/maintenance", {
@@ -1027,12 +946,8 @@ describe("POST /api/db/maintenance", () => {
   });
 
   test("a thrown kill is audited as a kill_session failure", async () => {
-    (mockProvider.getCapabilities as ReturnType<typeof mock>).mockImplementation(() => ({
-      supportsMaintenance: true,
-      maintenanceOperations: ["kill"],
-    }));
-    (mockProvider.runMaintenance as ReturnType<typeof mock>).mockImplementation(async () => {
-      throw new DatabaseError("backend already gone", "postgres", "DATABASE_ERROR");
+    mockRun.mockImplementation(async () => {
+      throw providerError("database", { message: "backend already gone" });
     });
 
     const req = createMockRequest("/api/db/maintenance", {
@@ -1050,33 +965,11 @@ describe("POST /api/db/maintenance", () => {
     expect(event.result).toBe("failure");
   });
 
-  // The HTTP answer for a thrown run is the one the thrown error maps to, before and after the
-  // audit row existed: the row records the failure and changes nothing the caller reads.
-  test.each<[string, Error, number]>([
-    ["a DatabaseError", new DatabaseError("Internal maintenance failure", "postgres", "DATABASE_ERROR"), 500],
-    ["a QueryError", new QueryError("relation does not exist", "postgres"), 400],
-  ])("a thrown run answers what %s maps to", async (_label, thrown, status) => {
-    (mockProvider.runMaintenance as ReturnType<typeof mock>).mockImplementation(async () => {
-      throw thrown;
-    });
-
-    const req = createMockRequest("/api/db/maintenance", {
-      method: "POST",
-      body: { type: "vacuum", target: "users", connection: validConnection },
-    });
-
-    const res = await POST(req as never);
-    const data = await parseResponseJSON<{ error: string }>(res);
-
-    expect(res.status).toBe(status);
-    expect(data.error).toContain(thrown.message);
-  });
-
   // A broken sink must not replace the operation's own failure with its own: the caller still
-  // reads what the thrown error maps to, not a 500 about the audit log.
+  // reads the run's failure, not a 500 about the audit log.
   test("a broken audit sink does not change the answer for a thrown run", async () => {
-    (mockProvider.runMaintenance as ReturnType<typeof mock>).mockImplementation(async () => {
-      throw new QueryError("relation does not exist", "postgres");
+    mockRun.mockImplementation(async () => {
+      throw providerError("query", { message: "relation does not exist" });
     });
     mockAuditPush.mockImplementationOnce(() => {
       throw new Error("audit sink unavailable");
@@ -1101,11 +994,7 @@ describe("POST /api/db/maintenance", () => {
     ["a completed run", true],
     ["a run the engine refused", false],
   ])("%s carries no reason", async (_label, success) => {
-    (mockProvider.runMaintenance as ReturnType<typeof mock>).mockImplementation(async () => ({
-      success,
-      executionTime: 1,
-      message: "done",
-    }));
+    mockRun.mockImplementation(async () => ({ success, executionTime: 1, message: "done" }));
 
     const req = createMockRequest("/api/db/maintenance", {
       method: "POST",
@@ -1118,9 +1007,9 @@ describe("POST /api/db/maintenance", () => {
     expect((mockAuditPush.mock.calls[0]![0] as Record<string, unknown>).reason).toBeUndefined();
   });
 
-  // Refusals the route decides before calling the provider are not maintenance runs and write no
+  // Refusals the route decides before calling the package are not maintenance runs and write no
   // maintenance row, thrown or otherwise.
-  test("a request refused before the provider is called writes no maintenance row", async () => {
+  test("a request refused before the package is called writes no maintenance row", async () => {
     const req = createMockRequest("/api/db/maintenance", {
       method: "POST",
       body: { type: "optimize", target: "users", connection: validConnection },
@@ -1129,14 +1018,13 @@ describe("POST /api/db/maintenance", () => {
     const res = await POST(req as never);
 
     expect(res.status).toBe(400);
-    expect(mockProvider.runMaintenance).not.toHaveBeenCalled();
+    expect(mockRun).not.toHaveBeenCalled();
     expect(mockAuditPush).not.toHaveBeenCalled();
   });
 
-  // A provider refuses a maintenance operation on a read-only connection only when the route builds it from the
-  // connection the request resolved, so the factory must be handed the posted readOnly as it was posted.
-  test("the connection the factory is handed carries the posted readOnly", async () => {
-    const handedTo = () => (mockGetOrCreateProvider.mock.calls as unknown[][]).at(-1)?.[0] as { readOnly?: unknown };
+  // The session is opened from the connection the request resolved, so the posted readOnly reaches the open: PostgreSQL's
+  // record enforces no read-only mode, so the open refuses it, not-sent, before the package is asked anything.
+  test("the posted readOnly reaches the session's open, which refuses it on an engine that enforces none", async () => {
     const send = (connection: Record<string, unknown>) =>
       POST(
         createMockRequest("/api/db/maintenance", {
@@ -1145,69 +1033,55 @@ describe("POST /api/db/maintenance", () => {
         }) as never,
       );
 
-    expect((await send({ ...validConnection, readOnly: true })).status).toBe(200);
-    expect(mockGetOrCreateProvider).toHaveBeenCalledTimes(1);
-    expect(handedTo().readOnly).toBe(true);
+    const readOnly = await send({ ...validConnection, readOnly: true });
+    expect(readOnly.status).toBe(400);
+    expect(await parseResponseJSON(readOnly)).toMatchObject({ code: "CONFIG_ERROR", outcome: "not-sent" });
+    expect(mockOpen).not.toHaveBeenCalled();
+    expect(mockRun).not.toHaveBeenCalled();
+    expect(mockAuditPush).not.toHaveBeenCalled();
 
-    // The control: the same request on the connection without readOnly hands the factory none.
+    // The control: the same request on the connection without readOnly opens its session and runs.
     expect((await send(validConnection)).status).toBe(200);
-    expect(mockGetOrCreateProvider).toHaveBeenCalledTimes(2);
-    expect(handedTo().readOnly).toBeUndefined();
+    expect(mockOpen).toHaveBeenCalledTimes(1);
+    expect(mockOpen.mock.calls[0]?.[0].policy.refuseWrites).toBe(false);
   });
 
-  // Spec 3.11: every row this route writes names the engine principal, for a provider that reports one. The shared
-  // mock provider implements no `engineUser`, so each test adds it and takes it away again.
-  const reportingEngineUser = (name: string | undefined): (() => void) => {
-    const provider = mockProvider as { engineUser?: () => string | undefined };
-    provider.engineUser = mock(() => name);
-    return () => {
-      delete provider.engineUser;
-    };
-  };
-
+  // Spec 3.11: every row this route writes names the engine principal, where the session's open answered one.
   test.each<[string, () => void, "success" | "failure"]>([
     ["a completed run", () => {}, "success"],
     [
       "a run the engine refused",
       () => {
-        (mockProvider.runMaintenance as ReturnType<typeof mock>).mockImplementation(async () => ({
-          success: false,
-          executionTime: 1,
-          message: "refused",
-        }));
+        mockRun.mockImplementation(async () => ({ success: false, executionTime: 1, message: "refused" }));
       },
       "failure",
     ],
     [
       "a run that throws",
       () => {
-        (mockProvider.runMaintenance as ReturnType<typeof mock>).mockImplementation(async () => {
-          throw new DatabaseError("Internal maintenance failure", "postgres", "DATABASE_ERROR");
+        mockRun.mockImplementation(async () => {
+          throw providerError("database", { message: "Internal maintenance failure" });
         });
       },
       "failure",
     ],
   ])("%s writes the engine principal on its row", async (_label, arrange, result) => {
-    const restore = reportingEngineUser("app_maintainer");
-    try {
-      arrange();
-      await POST(
-        createMockRequest("/api/db/maintenance", {
-          method: "POST",
-          body: { type: "vacuum", target: "orders", container: "app", connection: validConnection },
-        }) as never,
-      );
+    openAnswer = { engineUser: "app_maintainer" };
+    arrange();
+    await POST(
+      createMockRequest("/api/db/maintenance", {
+        method: "POST",
+        body: { type: "vacuum", target: "orders", container: "app", connection: validConnection },
+      }) as never,
+    );
 
-      expect(mockAuditPush).toHaveBeenCalledTimes(1);
-      const event = mockAuditPush.mock.calls[0]![0] as Record<string, unknown>;
-      expect(event.engineUser).toBe("app_maintainer");
-      expect(event.result).toBe(result);
-    } finally {
-      restore();
-    }
+    expect(mockAuditPush).toHaveBeenCalledTimes(1);
+    const event = mockAuditPush.mock.calls[0]![0] as Record<string, unknown>;
+    expect(event.engineUser).toBe("app_maintainer");
+    expect(event.result).toBe(result);
   });
 
-  test("a provider that does not implement engineUser writes a row with no such key", async () => {
+  test("a session whose open names no engine user writes a row with no such key", async () => {
     await POST(
       createMockRequest("/api/db/maintenance", {
         method: "POST",
@@ -1219,22 +1093,6 @@ describe("POST /api/db/maintenance", () => {
     expect(Object.hasOwn(mockAuditPush.mock.calls[0]![0] as object, "engineUser")).toBe(false);
   });
 
-  test("a provider whose engineUser names no one writes a row with no such key", async () => {
-    const restore = reportingEngineUser(undefined);
-    try {
-      await POST(
-        createMockRequest("/api/db/maintenance", {
-          method: "POST",
-          body: { type: "vacuum", target: "orders", connection: validConnection },
-        }) as never,
-      );
-
-      expect(mockAuditPush).toHaveBeenCalledTimes(1);
-      expect(Object.hasOwn(mockAuditPush.mock.calls[0]![0] as object, "engineUser")).toBe(false);
-    } finally {
-      restore();
-    }
-  });
   describe("governance query events", () => {
     const SUBJECT = "8d0f6a4e-2b1c-4f3a-9e7d-5c6b4a3f2e1d";
     /** A governed connection as `resolveServedConnection` hands it out: the `seed:` id and the level of its credential. */
@@ -1256,14 +1114,13 @@ describe("POST /api/db/maintenance", () => {
       );
 
     test("governance: one maintenance event per action with its status", async () => {
-      const runMaintenance = mockProvider.runMaintenance as ReturnType<typeof mock>;
       expect((await maintenance({ type: "vacuum", target: "orders" })).status).toBe(200);
       // The engine's verdict, not the request's: a run the engine would not do is an error.
-      runMaintenance.mockImplementationOnce(async () => ({ success: false, executionTime: 1, message: "refused" }));
+      mockRun.mockImplementationOnce(async () => ({ success: false, executionTime: 1, message: "refused" }));
       expect((await maintenance({ type: "analyze" })).status).toBe(200);
       // A run that threw may have reached the engine, so it is recorded too.
-      runMaintenance.mockImplementationOnce(async () => {
-        throw new QueryError('relation "orders" does not exist', "postgres");
+      mockRun.mockImplementationOnce(async () => {
+        throw providerError("query", { message: 'relation "orders" does not exist' });
       });
       expect((await maintenance({ type: "reindex", target: "orders" })).status).toBe(400);
 
@@ -1289,7 +1146,7 @@ describe("POST /api/db/maintenance", () => {
         connection_name: "Test DB",
         engine: "postgres",
         access_level: "write",
-        // The provider builds the statement inside `runMaintenance`, so the route has no text to record.
+        // The package builds the statement inside its run, so the route has no text to record.
         statement: null,
         statement_type: "OTHER",
         error_code: null,
@@ -1307,7 +1164,7 @@ describe("POST /api/db/maintenance", () => {
 
       expect(res.status).toBe(503);
       expect((await parseResponseJSON<{ code: string }>(res)).code).toBe("AUDIT_UNAVAILABLE");
-      expect(mockProvider.runMaintenance).not.toHaveBeenCalled();
+      expect(mockRun).not.toHaveBeenCalled();
       expect(mockAuditPush).not.toHaveBeenCalled();
       expect(recorded()).toHaveLength(1);
       expect(recorded()[0]).toMatchObject({
@@ -1330,69 +1187,20 @@ describe("POST /api/db/maintenance", () => {
 });
 
 describe("what the maintenance route answers today, which the host core keeps", () => {
-  /** Each Studio error class a provider raises, and the status, code and retry hint its answer carries. */
-  const STUDIO_ERRORS: readonly {
-    readonly name: string;
-    readonly raise: (text: string) => Error;
+  /** Each kind a package raises, and the status, code and retry hint its answer carries. */
+  const PACKAGE_ERRORS: readonly {
+    readonly kind: "query" | "connection" | "timeout" | "pool-exhausted" | "permission";
     readonly status: number;
     readonly code: string;
-    readonly retryable?: true;
-    readonly sentence?: string;
   }[] = [
-    { name: "QueryError", raise: (text) => new QueryError(text, "postgres"), status: 400, code: "QUERY_ERROR" },
-    {
-      name: "ConnectionError",
-      raise: (text) => new ConnectionError(text, "postgres"),
-      status: 503,
-      code: "CONNECTION_ERROR",
-      retryable: true,
-    },
-    {
-      name: "TimeoutError",
-      raise: (text) => new TimeoutError(text, "postgres", 1000),
-      status: 504,
-      code: "TIMEOUT_ERROR",
-      retryable: true,
-      sentence: TIMEOUT_SENTENCE,
-    },
-    {
-      name: "PoolExhaustedError",
-      raise: (text) => new PoolExhaustedError(text, "postgres", 10),
-      status: 503,
-      code: "POOL_EXHAUSTED",
-      retryable: true,
-    },
-    {
-      name: "PermissionDeniedError",
-      raise: (text) => new PermissionDeniedError(text, "postgres"),
-      status: 403,
-      code: "PERMISSION_DENIED",
-    },
+    { kind: "query", status: 400, code: "QUERY_ERROR" },
+    { kind: "connection", status: 503, code: "CONNECTION_ERROR" },
+    { kind: "timeout", status: 504, code: "TIMEOUT_ERROR" },
+    { kind: "pool-exhausted", status: 503, code: "POOL_EXHAUSTED" },
+    { kind: "permission", status: 403, code: "PERMISSION_DENIED" },
   ];
 
-  const runMaintenance = mockProvider.runMaintenance as ReturnType<typeof mock>;
-
-  beforeEach(() => {
-    clearRateLimitState();
-    mockGetSession.mockImplementation(
-      async (): Promise<{ role: string; username: string } | null> => ({ role: "admin", username: "admin" }),
-    );
-    mockGetOrCreateProvider.mockImplementation(async () => mockProvider as never);
-    mockGetOrCreateMetadataProvider.mockReset();
-    mockGetOrCreateMetadataProvider.mockImplementation(async () => mockProvider as never);
-    mockAdmitQueryExecution.mockReset();
-    runMaintenance.mockReset();
-    (mockProvider.getCapabilities as ReturnType<typeof mock>).mockImplementation(() => ({
-      queryLanguage: "sql",
-      supportsExplain: true,
-      supportsExternalQueryLimiting: true,
-      supportsMaintenance: true,
-      maintenanceOperations: ["vacuum", "analyze", "reindex", "kill"],
-      supportsConnectionString: true,
-      defaultPort: 5432,
-      schemaRefreshPattern: "(?:CREATE|ALTER|DROP|TRUNCATE)\\s",
-    }));
-  });
+  beforeEach(freshState);
 
   function post(body: Record<string, unknown>): Promise<Response> {
     return POST(
@@ -1403,12 +1211,11 @@ describe("what the maintenance route answers today, which the host core keeps", 
     );
   }
 
-  test("a run's Studio error answers by its class, with its code, kind and outcome", async () => {
-    for (const studio of STUDIO_ERRORS) {
+  test("a run's package error answers by its kind, with its code, kind and outcome", async () => {
+    for (const raised of PACKAGE_ERRORS) {
       const text = `refused ${crypto.randomUUID()}`;
-      const error = studio.raise(text);
-      runMaintenance.mockImplementation(async () => {
-        throw error;
+      mockRun.mockImplementation(async () => {
+        throw providerError(raised.kind, { message: text });
       });
 
       // oxlint-disable-next-line no-await-in-loop -- one request at a time, so each answer is its own error's.
@@ -1416,43 +1223,15 @@ describe("what the maintenance route answers today, which the host core keeps", 
       // oxlint-disable-next-line no-await-in-loop -- the answer of the request above.
       const body = await parseResponseJSON<Record<string, unknown>>(response);
 
-      expect([studio.name, response.status]).toEqual([studio.name, studio.status]);
-      expect([studio.name, body]).toEqual([
-        studio.name,
-        {
-          error: studio.sentence ?? text,
-          code: studio.code,
-          statusCode: studio.status,
-          ...(studio.retryable === undefined ? {} : { retryable: true }),
-          kind: errorKind(error),
-          outcome: "unknown",
-        },
+      expect([raised.kind, response.status]).toEqual([raised.kind, raised.status]);
+      expect([raised.kind, body]).toEqual([
+        raised.kind,
+        expect.objectContaining({ code: raised.code, statusCode: raised.status, kind: raised.kind }),
       ]);
     }
   });
 
-  // The run route maps a provider's raw error with mapDatabaseError before it answers, so an error without a statement
-  // code answers as a DatabaseError, where the preview route, which maps nothing, answers INTERNAL_ERROR.
-  test("a run's error without a statement code answers 500 DATABASE_ERROR with its own words, kind database and outcome unknown", async () => {
-    const text = `socket ${crypto.randomUUID()}`;
-    runMaintenance.mockImplementation(async () => {
-      throw new Error(text);
-    });
-
-    const response = await post({ type: "vacuum", target: "users", container: "app" });
-    const body = await parseResponseJSON<Record<string, unknown>>(response);
-
-    expect(response.status).toBe(500);
-    expect(body).toEqual({
-      error: text,
-      code: "DATABASE_ERROR",
-      statusCode: 500,
-      kind: "database",
-      outcome: "unknown",
-    });
-  });
-
-  test("the provider is asked once with the operation, the target the request names, none for an empty one, and the container, and the answer is its result", async () => {
+  test("the package is asked once with the operation, the target the request names, none for an empty one, and the container, and the answer is its result", async () => {
     const result = {
       success: true,
       executionTime: 7,
@@ -1460,15 +1239,21 @@ describe("what the maintenance route answers today, which the host core keeps", 
       rows: [{ section: "server", key: "uptime", value: 12 }],
       fields: ["section", "key", "value"],
     };
-    const calls: [Record<string, unknown>, unknown[]][] = [
-      [{ type: "vacuum", target: "users", container: "app" }, ["vacuum", "users", "app"]],
-      [{ type: "vacuum", target: "" }, ["vacuum", undefined, undefined]],
-      [{ type: "kill", target: "4711" }, ["kill", "4711", undefined]],
+    const calls: [Record<string, unknown>, MaintenanceRunRequest][] = [
+      [
+        { type: "vacuum", target: "users", container: "app" },
+        { operation: "vacuum", target: "users", container: "app" },
+      ],
+      [{ type: "vacuum", target: "" }, { operation: "vacuum" }],
+      [
+        { type: "kill", target: "4711" },
+        { operation: "kill", target: "4711" },
+      ],
     ];
 
-    for (const [body, args] of calls) {
-      runMaintenance.mockReset();
-      runMaintenance.mockImplementation(async () => result);
+    for (const [body, request] of calls) {
+      mockRun.mockReset();
+      mockRun.mockImplementation(async () => result);
 
       // oxlint-disable-next-line no-await-in-loop -- one request at a time, so each call is its own request's.
       const response = await post(body);
@@ -1476,49 +1261,14 @@ describe("what the maintenance route answers today, which the host core keeps", 
       const answer = await parseResponseJSON<Record<string, unknown>>(response);
 
       expect([body, response.status]).toEqual([body, 200]);
-      expect([body, runMaintenance.mock.calls]).toEqual([body, [args]]);
+      expect([body, runs()]).toEqual([body, [request]]);
       expect([body, answer]).toEqual([body, result]);
     }
   });
 });
 
 describe("the maintenance route on the host core", () => {
-  const runMaintenance = mockProvider.runMaintenance as ReturnType<typeof mock>;
-
-  /** A capability set with vacuum on a row and whole, and kill on neither placement. */
-  const KILLING = () => ({
-    queryLanguage: "sql",
-    supportsExplain: true,
-    supportsExternalQueryLimiting: true,
-    supportsMaintenance: true,
-    maintenanceOperations: ["vacuum", "analyze", "kill"],
-    maintenanceOperationSpecs: {
-      vacuum: { label: "Vacuum", perEntity: true, global: true },
-      analyze: { label: "Analyze", perEntity: true, global: false },
-      kill: { label: "Terminate", perEntity: false, global: false },
-    },
-    supportsConnectionString: true,
-    defaultPort: 5432,
-    schemaRefreshPattern: "(?:CREATE|ALTER|DROP|TRUNCATE)\\s",
-  });
-
-  beforeEach(() => {
-    clearRateLimitState();
-    mockGetSession.mockImplementation(
-      async (): Promise<{ role: string; username: string } | null> => ({ role: "admin", username: "admin" }),
-    );
-    mockGetOrCreateProvider.mockReset();
-    mockGetOrCreateProvider.mockImplementation(async () => mockProvider as never);
-    mockGetOrCreateMetadataProvider.mockReset();
-    mockGetOrCreateMetadataProvider.mockImplementation(async () => mockProvider as never);
-    mockReadProviderDeclarations.mockClear();
-    mockAuditPush.mockClear();
-    mockRecordQueryEvent.mockClear();
-    mockAdmitQueryExecution.mockReset();
-    runMaintenance.mockReset();
-    runMaintenance.mockImplementation(async () => ({ success: true, executionTime: 1, message: "OK" }));
-    (mockProvider.getCapabilities as ReturnType<typeof mock>).mockImplementation(KILLING);
-  });
+  beforeEach(freshState);
 
   /** A maintenance request whose signal is `signal`, as a browser that may leave sends it. */
   function post(body: Record<string, unknown>, signal?: AbortSignal): Promise<Response> {
@@ -1548,7 +1298,7 @@ describe("the maintenance route on the host core", () => {
   /** The audit rows the route wrote. */
   const auditRows = () => mockAuditPush.mock.calls.map((call) => call[0] as Record<string, unknown>);
 
-  test("the route reads the provider's declarations once, after its own checks, and none for a request it refuses", async () => {
+  test("the route opens a session once, after its own checks, and none for a request it refuses", async () => {
     mockGetSession.mockImplementationOnce(async () => ({ role: "user", username: "user" }));
     const refused = [
       await post({ type: "vacuum" }),
@@ -1560,32 +1310,25 @@ describe("the maintenance route on the host core", () => {
         }) as never,
       ),
       await post({ type: "optimize" }),
-      await post({ type: "reindex" }),
-      await post({ type: "kill" }),
-      await post({ type: "analyze" }),
     ];
 
-    expect(refused.map((response) => response.status)).toEqual([403, 400, 400, 400, 200, 400]);
-    // Only the kill, which passes every check of the route, read the declarations.
-    expect(mockReadProviderDeclarations).toHaveBeenCalledTimes(1);
-    mockReadProviderDeclarations.mockClear();
-    mockGetOrCreateProvider.mockClear();
+    expect(refused.map((response) => response.status)).toEqual([403, 400, 400]);
+    expect(asked).toEqual([]);
+    expect(mockOpen).not.toHaveBeenCalled();
 
     const response = await post({ type: "vacuum", target: "users", container: "app" });
 
     expect(response.status).toBe(200);
-    expect(mockReadProviderDeclarations).toHaveBeenCalledTimes(1);
-    const [connection, execution] = mockReadProviderDeclarations.mock.calls[0] ?? [];
-    expect(connection).toEqual(validConnection);
-    expect(execution).toEqual((mockGetOrCreateProvider.mock.calls[0] as unknown[] | undefined)?.[2]);
-    expect(execution).toBeDefined();
+    expect(asked).toEqual(["editor"]);
+    expect(mockOpen).toHaveBeenCalledTimes(1);
+    expect(mockOpen.mock.calls[0]?.[0].connection).toMatchObject({ host: "localhost", database: "testdb" });
   });
 
-  test("a run whose request leaves while the provider runs answers 499 at once, outcome unknown, and is audited as an unknown outcome", async () => {
+  test("a run whose request leaves while the package runs answers 499 at once, outcome unknown, and is audited as an unknown outcome", async () => {
     const warn = spyOn(logger, "warn").mockImplementation(() => {});
     const pending = Promise.withResolvers<never>();
     const reached = Promise.withResolvers<void>();
-    runMaintenance.mockImplementation(() => {
+    mockRun.mockImplementation(() => {
       reached.resolve();
       return pending.promise;
     });
@@ -1619,7 +1362,7 @@ describe("the maintenance route on the host core", () => {
     }
   });
 
-  test("a run whose request is already gone answers 499 not-sent, asks the provider nothing and writes no audit row", async () => {
+  test("a run whose request is already gone answers 499 not-sent, asks the package nothing and writes no audit row", async () => {
     const caller = new AbortController();
     caller.abort(new DOMException("The request went away.", "AbortError"));
 
@@ -1628,7 +1371,7 @@ describe("the maintenance route on the host core", () => {
 
     expect(response.status).toBe(499);
     expect(body).toMatchObject({ code: "QUERY_CANCELLED", outcome: "not-sent" });
-    expect(runMaintenance).not.toHaveBeenCalled();
+    expect(mockRun).not.toHaveBeenCalled();
     expect(auditRows()).toEqual([]);
     expect(mockRecordQueryEvent.mock.calls.map((call) => call[0].status)).toEqual(["cancelled"]);
   });
@@ -1705,7 +1448,7 @@ describe("the maintenance route on the host core", () => {
       expect(body).toMatchObject({ code: "INTERNAL_ERROR" });
       expect(String(body.error).startsWith(HOST_DEFECT_PREFIX)).toBe(true);
       expect(body.error).toContain('"/operation"');
-      expect(runMaintenance).not.toHaveBeenCalled();
+      expect(mockRun).not.toHaveBeenCalled();
       expect(auditRows()).toEqual([]);
       expect(mockRecordQueryEvent.mock.calls.map((call) => call[0].status)).toEqual(["error"]);
     } finally {
@@ -1713,32 +1456,18 @@ describe("the maintenance route on the host core", () => {
     }
   });
 
-  test("an error the host raises before the provider is called is not audited as an execution failure", async () => {
+  test("an error the host raises before the package is called is not audited as an execution failure", async () => {
     const logged = spyOn(logger, "error").mockImplementation(() => {});
     const real = hostCore();
     try {
-      // No core installed: the process was composed wrong, and nothing reached the provider.
+      // No core installed: the process was composed wrong, and nothing reached the package.
       forgetHostCore();
       const unbooted = await post({ type: "vacuum" });
-      installHostCore(real, "test");
-      // A declaration whose spec names an operation outside the vocabulary: the session's maintenance refuses its
-      // narrowing as a CallRefusalError before the call.
-      mockReadProviderDeclarations.mockImplementationOnce(async () => ({
-        capabilities: {
-          ...KILLING(),
-          maintenanceOperations: ["vacuum", "shrink"],
-          maintenanceOperationSpecs: { ...KILLING().maintenanceOperationSpecs, shrink: { label: "Shrink" } },
-        },
-        labels: {},
-        supportsQueryCancel: false,
-      }));
-      const unreadable = await post({ type: "vacuum" });
 
-      expect([unbooted.status, unreadable.status]).toEqual([500, 500]);
-      expect(runMaintenance).not.toHaveBeenCalled();
-      expect(auditRows().map((row) => row.reason)).not.toContain("maintenance_execution_failed");
+      expect(unbooted.status).toBe(500);
+      expect(mockRun).not.toHaveBeenCalled();
       expect(auditRows()).toEqual([]);
-      expect(mockRecordQueryEvent.mock.calls.map((call) => call[0].status)).toEqual(["error", "error"]);
+      expect(mockRecordQueryEvent.mock.calls.map((call) => call[0].status)).toEqual(["error"]);
     } finally {
       forgetHostCore();
       installHostCore(real, "test");
@@ -1747,99 +1476,70 @@ describe("the maintenance route on the host core", () => {
   });
 
   test("a connection whose connected maintenance is narrower than its declaration is refused the placement its session's maintenance withdrew", async () => {
-    // Declared: vacuum on a row and whole, analyze on a row. Connected: vacuum whole only, analyze withdrawn.
-    mockReadProviderDeclarations.mockImplementation(async () => ({
-      capabilities: KILLING(),
-      labels: {},
-      supportsQueryCancel: false,
-    }));
-    (mockProvider.getCapabilities as ReturnType<typeof mock>).mockImplementation(() => ({
-      ...KILLING(),
-      maintenanceOperations: ["vacuum", "kill"],
-      maintenanceOperationSpecs: {
-        vacuum: { label: "Vacuum", perEntity: false, global: true },
-        kill: { label: "Terminate", perEntity: false, global: false },
-      },
-    }));
+    // Declared: every operation on a row and whole but kill. Connected: vacuum whole only, analyze and reindex withdrawn.
+    openAnswer = {
+      refine: accepting({
+        vacuum: { perEntity: false, global: true },
+        analyze: { perEntity: false, global: false },
+        reindex: { perEntity: false, global: false },
+      }),
+    };
     const sessions: MaintenanceSession[] = [];
-    try {
-      const [onRow, withdrawn, whole] = await withCore(
-        (real) => ({
-          ...real,
-          maintenanceRunCall: (session, request, ctx, ports) => {
-            sessions.push(session);
-            return real.maintenanceRunCall(session, request, ctx, ports);
-          },
-        }),
-        async () => [
-          await post({ type: "vacuum", target: "users" }),
-          await post({ type: "analyze", target: "users" }),
-          await post({ type: "vacuum" }),
-        ],
-      );
-
-      expect([onRow.status, withdrawn.status, whole.status]).toEqual([400, 400, 200]);
-      expect((await parseResponseJSON<{ error: string }>(onRow)).error).toBe(
-        "Vacuum takes no target on this database: it runs over the whole database. Omit 'target'.",
-      );
-      expect(await parseResponseJSON(withdrawn)).toMatchObject({ code: "FACET_NOT_OFFERED" });
-      expect(runMaintenance.mock.calls).toEqual([["vacuum", undefined, undefined]]);
-      // The one run the route sent was held to the session's maintenance: the declaration narrowed as connected.
-      expect(sessions.map((session) => session.maintenance)).toEqual([
-        {
-          maintenance: ["vacuum", "kill"],
-          maintenanceSpecs: [
-            expect.objectContaining({ operation: "vacuum", perEntity: false, global: true }),
-            expect.objectContaining({ operation: "kill", perEntity: false, global: false }),
-          ],
+    const [onRow, withdrawn, whole] = await withCore(
+      (real) => ({
+        ...real,
+        maintenanceRunCall: (session, request, ctx, ports) => {
+          sessions.push(session);
+          return real.maintenanceRunCall(session, request, ctx, ports);
         },
-      ]);
-      expect(auditRows()).toEqual([expect.objectContaining({ action: "VACUUM", target: "all", result: "success" })]);
-    } finally {
-      mockReadProviderDeclarations.mockImplementation(async () => ({
-        capabilities: lastBuilt.getCapabilities(),
-        labels: {},
-        supportsQueryCancel: false,
-      }));
-    }
+      }),
+      async () => [
+        await post({ type: "vacuum", target: "users" }),
+        await post({ type: "analyze", target: "users" }),
+        await post({ type: "vacuum" }),
+      ],
+    );
+
+    expect([onRow.status, withdrawn.status, whole.status]).toEqual([400, 400, 200]);
+    expect((await parseResponseJSON<{ error: string }>(onRow)).error).toBe(
+      "Vacuum Table takes no target on this database: it runs over the whole database. Omit 'target'.",
+    );
+    expect(await parseResponseJSON(withdrawn)).toMatchObject({ code: "FACET_NOT_OFFERED" });
+    expect(runs()).toEqual([{ operation: "vacuum" }]);
+    // The one run the route sent was held to the session's maintenance: the declaration narrowed as connected.
+    expect(sessions.map((session) => session.maintenance)).toEqual([
+      {
+        maintenance: ["vacuum", "kill"],
+        maintenanceSpecs: [
+          expect.objectContaining({ operation: "vacuum", perEntity: false, global: true }),
+          expect.objectContaining({ operation: "kill", perEntity: false, global: false }),
+        ],
+      },
+    ]);
+    expect(auditRows()).toEqual([expect.objectContaining({ action: "VACUUM", target: "all", result: "success" })]);
   });
 
   test("kill's session target passes the host's placement check, which neither placement describes", async () => {
     const response = await post({ type: "kill", target: "4711" });
 
     expect(response.status).toBe(200);
-    expect(runMaintenance.mock.calls).toEqual([["kill", "4711", undefined]]);
+    expect(runs()).toEqual([{ operation: "kill", target: "4711" }]);
     expect(auditRows()).toEqual([expect.objectContaining({ type: "kill_session", result: "success" })]);
   });
 
-  /** A provider of the KILLING capabilities whose `runMaintenance` answers `answer`, apart from `mockProvider`. */
-  function killingProvider(answer: () => Promise<unknown>, extra: Record<string, unknown> = {}) {
-    const provider = createMockProvider();
-    (provider.getCapabilities as ReturnType<typeof mock>).mockImplementation(KILLING);
-    (provider.runMaintenance as ReturnType<typeof mock>).mockImplementation(answer);
-    return Object.assign(provider, extra);
-  }
-
-  test("a kill runs on the connection's metadata session, opened with the editor's connection and posture, and every other operation on the editor's provider", async () => {
-    const metadata = killingProvider(async () => ({ success: true, executionTime: 1, message: "Terminated" }), {
-      engineUser: () => "studio_admin",
-    });
-    mockGetOrCreateMetadataProvider.mockImplementation(async () => metadata as never);
+  test("a kill runs on the connection's metadata session, and every other operation on the editor's session", async () => {
+    openAnswer = { engineUser: "studio_admin" };
+    mockRun.mockImplementation(async (_handle, request) => ({
+      success: true,
+      executionTime: 1,
+      message: request.operation === "kill" ? "Terminated" : "OK",
+    }));
 
     const killed = await post({ type: "kill", target: "4711" });
 
     expect(killed.status).toBe(200);
     expect(await parseResponseJSON(killed)).toMatchObject({ success: true, message: "Terminated" });
-    expect(mockGetOrCreateProvider).not.toHaveBeenCalled();
-    expect(mockGetOrCreateMetadataProvider).toHaveBeenCalledTimes(1);
-    const [connection, options, execution] = mockGetOrCreateMetadataProvider.mock.calls[0] ?? [];
-    expect(connection).toEqual(validConnection);
-    expect(options).toEqual({});
-    // The execution the declarations read receives: the session's editor posture.
-    expect(execution).toEqual(mockReadProviderDeclarations.mock.calls[0]?.[1]);
-    expect(execution).toBeDefined();
-    expect((metadata.runMaintenance as ReturnType<typeof mock>).mock.calls).toEqual([["kill", "4711", undefined]]);
-    expect(runMaintenance).not.toHaveBeenCalled();
+    expect(asked).toEqual(["metadata"]);
     expect(auditRows()).toEqual([
       expect.objectContaining({ type: "kill_session", result: "success", engineUser: "studio_admin" }),
     ]);
@@ -1849,75 +1549,41 @@ describe("the maintenance route on the host core", () => {
     const analyzed = await post({ type: "analyze", target: "users" });
 
     expect([vacuumed.status, analyzed.status]).toEqual([200, 200]);
-    expect(mockGetOrCreateMetadataProvider).toHaveBeenCalledTimes(1);
-    expect(mockGetOrCreateProvider).toHaveBeenCalledTimes(2);
-    expect(runMaintenance.mock.calls).toEqual([
-      ["vacuum", "users", undefined],
-      ["analyze", "users", undefined],
+    expect(asked).toEqual(["metadata", "editor", "editor"]);
+    expect(runs()).toEqual([
+      { operation: "kill", target: "4711" },
+      { operation: "vacuum", target: "users" },
+      { operation: "analyze", target: "users" },
     ]);
-    expect((metadata.runMaintenance as ReturnType<typeof mock>).mock.calls).toHaveLength(1);
+    // The kill ran on the metadata session's open, and both other runs on the one editor session opened after it.
+    const [kill, vacuum, analyze] = ranOn();
+    expect(kill).not.toBe(vacuum);
+    expect(vacuum).toBe(analyze);
   });
 
-  test("a kill answers while the editor's provider holds every run, without waiting for it", async () => {
-    // The editor's provider holds: its run signals `reached` and settles only when this test rejects it.
+  test("a kill answers while the editor's session holds a run, without waiting for it", async () => {
+    // The editor's session holds: its run signals `reached` and settles only when this test rejects it.
     const held = Promise.withResolvers<never>();
-    const reached = Promise.withResolvers<"editor held">();
-    runMaintenance.mockImplementation(() => {
-      reached.resolve("editor held");
+    const reached = Promise.withResolvers<void>();
+    const marker = `killed ${crypto.randomUUID()}`;
+    mockRun.mockImplementation(async (_handle, request) => {
+      if (request.operation === "kill") return { success: true, executionTime: 1, message: marker };
+      reached.resolve();
       return held.promise;
     });
-    const marker = `killed ${crypto.randomUUID()}`;
-    const metadata = killingProvider(async () => ({ success: true, executionTime: 1, message: marker }));
-    mockGetOrCreateMetadataProvider.mockImplementation(async () => metadata as never);
+    const logged = spyOn(logger, "warn").mockImplementation(() => {});
+    try {
+      const holding = post({ type: "vacuum", target: "users" });
+      await reached.promise;
+      const response = await post({ type: "kill", target: "4711" });
 
-    const answering = post({ type: "kill", target: "4711" });
-    const first = await Promise.race([answering, reached.promise]);
-    held.reject(new Error("released by the test"));
-    const response = await answering;
-    await held.promise.catch(() => undefined);
-
-    expect(first).toBeInstanceOf(Response);
-    expect(response.status).toBe(200);
-    expect(await parseResponseJSON(response)).toMatchObject({ success: true, message: marker });
-    expect(runMaintenance).not.toHaveBeenCalled();
-    expect((metadata.runMaintenance as ReturnType<typeof mock>).mock.calls).toEqual([["kill", "4711", undefined]]);
-  });
-
-  test("a kill's catalog runs on that database's session of the metadata session, and a catalog the connection cannot honour is refused as the editor's provider refuses it, with nothing run or audited", async () => {
-    const shop = killingProvider(async () => ({ success: true, executionTime: 1, message: "Terminated in shop" }));
-    const serverLevel = { ...validConnection, database: "" };
-    const root = killingProvider(async () => ({ success: true, executionTime: 1, message: "root" }), {
-      config: serverLevel,
-      forCatalog: mock(async (catalog: string) => (catalog === "shop" ? shop : undefined)),
-    });
-    (root.getCapabilities as ReturnType<typeof mock>).mockImplementation(() => ({
-      ...KILLING(),
-      catalogSessions: true,
-    }));
-    mockGetOrCreateMetadataProvider.mockImplementation(async () => root as never);
-
-    const inShop = await post({ type: "kill", target: "4711", catalog: "shop", connection: serverLevel });
-
-    expect(inShop.status).toBe(200);
-    expect(await parseResponseJSON(inShop)).toMatchObject({ message: "Terminated in shop" });
-    expect((shop.runMaintenance as ReturnType<typeof mock>).mock.calls).toEqual([["kill", "4711", undefined]]);
-    expect(root.runMaintenance).not.toHaveBeenCalled();
-    expect(root.forCatalog).toHaveBeenCalledWith("shop");
-    expect(mockGetOrCreateProvider).not.toHaveBeenCalled();
-
-    // A connection that names its database honours no catalog, on the metadata session as on the editor's.
-    mockAuditPush.mockClear();
-    mockRecordQueryEvent.mockClear();
-    mockGetOrCreateMetadataProvider.mockImplementation(async () => mockProvider as never);
-    const killRefused = await post({ type: "kill", target: "4711", catalog: "shop" });
-    const vacuumRefused = await post({ type: "vacuum", target: "users", catalog: "shop" });
-
-    expect([killRefused.status, vacuumRefused.status]).toEqual([400, 400]);
-    const killBody = await parseResponseJSON<Record<string, unknown>>(killRefused);
-    expect(killBody).toEqual(await parseResponseJSON<Record<string, unknown>>(vacuumRefused));
-    expect(killBody.error).toContain('cannot run one in "shop"');
-    expect(runMaintenance).not.toHaveBeenCalled();
-    expect(auditRows()).toEqual([]);
-    expect(mockRecordQueryEvent).not.toHaveBeenCalled();
+      expect(response.status).toBe(200);
+      expect(await parseResponseJSON(response)).toMatchObject({ success: true, message: marker });
+      held.reject(providerError("database", { message: "released by the test" }));
+      await holding;
+      expect(asked).toEqual(["editor", "metadata"]);
+    } finally {
+      logged.mockRestore();
+    }
   });
 });

@@ -17,7 +17,6 @@ const scalar = (value: unknown) => `<${typeof value === "string" ? value : JSON.
 
 describe("typedLiteral: when nothing is typed", () => {
   test("reads a declared type that is not a string as no declaration", () => {
-    expect(typedLiteral([1], 42, "postgres", scalar)).toBeUndefined();
     // A planted engine stating array, map and row call forms: its writer is reached under a declared type, so the two
     // values that are not a string answer undefined because they are no declaration.
     const composite = plantedSqlEngine({
@@ -38,29 +37,8 @@ describe("typedLiteral: when nothing is typed", () => {
   });
 });
 
-describe("typedLiteral: postgres", () => {
-  test("falls back for an object that is not an interval, a point or a circle", () => {
-    expect(typedLiteral({ days: 1, weeks: 2 }, "interval", "postgres", scalar)).toBeUndefined();
-    expect(typedLiteral({ days: "1" }, "interval", "postgres", scalar)).toBeUndefined();
-    expect(typedLiteral({ x: 1, y: "2" }, "point", "postgres", scalar)).toBeUndefined();
-    expect(typedLiteral({ x: 1, y: 2 }, "circle", "postgres", scalar)).toBeUndefined();
-    expect(typedLiteral({ x: 1, y: 2 }, "box", "postgres", scalar)).toBeUndefined();
-    expect(typedLiteral("1 day", "interval", "postgres", scalar)).toBeUndefined();
-  });
-
-  test("writes an element it has no text form for as JSON", () => {
-    expect(typedLiteral([{ weeks: 1 }, 1.5], "interval[]", "postgres", scalar)).toBe(`'{"{\\"weeks\\":1}","1.5"}'`);
-  });
-
-  test("writes every json or jsonb element as JSON, a string included", () => {
-    // `pg` JSON.parses each element, so the document "hello" arrives as the string hello.
-    expect(typedLiteral(["hello", 1, null], "jsonb[]", "postgres", scalar)).toBe(`'{"\\"hello\\"","1",NULL}'`);
-  });
-
-  test("reads the declared type whatever its case and spacing", () => {
-    expect(typedLiteral([1], "  INTEGER[] ", "postgres", scalar)).toBe(`'{"1"}'`);
-  });
-});
+// PostgreSQL's typed writer, its interval, point and array forms, left with its move into its provider package
+// (#3177), whose INSERT export writes no typed literal (gap postgres/exportTypedLiterals).
 
 /**
  * DuckDB's export row as its provider package's catalog entry serves it (packages/provider-duckdb): its composite

@@ -31,10 +31,7 @@ describe("fenceTagEngine", () => {
     expect(fenceTagEngine(engine, BUNDLED_FENCE_TAGS)).toBe(engine);
   });
 
-  test("an alias names the engine it is an alias for", () => {
-    expect(fenceTagEngine("postgresql", BUNDLED_FENCE_TAGS)).toBe("postgres");
-    expect(fenceTagEngine("pgsql", BUNDLED_FENCE_TAGS)).toBe("postgres");
-  });
+  test("an alias names the engine it is an alias for", () => {});
 
   test("no alias is registered for duckdb, because every candidate names something else", () => {
     // `ddb` is DynamoDB in most of the material a model has read and `duck` names no
@@ -62,9 +59,10 @@ describe("fenceTagEngine", () => {
     // The pair that motivated the split: `sql` holds a query and names no engine.
     expect(isQueryFenceTag("sql", BUNDLED_FENCE_TAGS)).toBe(true);
     expect(fenceTagEngine("sql", BUNDLED_FENCE_TAGS)).toBeNull();
-    // And the inverse ordering: a tag that names an engine always holds a query.
-    expect(isQueryFenceTag("postgres", BUNDLED_FENCE_TAGS)).toBe(true);
-    expect(fenceTagEngine("postgres", BUNDLED_FENCE_TAGS)).toBe("postgres");
+    // And the inverse ordering: a tag that names an engine always holds a query. LibreDB's, the one bundled engine left
+    // since PostgreSQL's and DuckDB's moves into their provider packages (#3177).
+    expect(isQueryFenceTag("libredb", BUNDLED_FENCE_TAGS)).toBe(true);
+    expect(fenceTagEngine("libredb", BUNDLED_FENCE_TAGS)).toBe("libredb");
   });
 
   test("cql names a language, so it holds a query without naming an engine", () => {

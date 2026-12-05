@@ -646,22 +646,22 @@ jobs:
           bun tests/live/governance-live-check.ts
 
       - name: PostgreSQL agent read-only live check
-        # The agent's PostgreSQL read-only profile against a real server, through the production factory
-        # and the resolved agent role: a write and a multi-command string must both be refused. The
-        # integration suite proves the same rules against a mock, which cannot see a pg driver or server
-        # change. The script starts and removes its own container, on a host port Docker picks.
-        run: bun tests/live/postgres-read-only-live.ts
+        # The agent's PostgreSQL read-only profile against a real server, through the provider package's
+        # session opened as the agent role under the read-only policy: a write and a multi-command string
+        # must both be refused. The package's suite proves the same rules against a mock, which cannot see
+        # a pg driver or server change. The script starts and removes its own container, on a host port
+        # Docker picks.
+        run: bun packages/provider-postgres/tests/live/postgres-read-only-live.ts
 
       - name: PostgreSQL held-session live check
-        # A session the server ends while the provider holds its client (a terminated backend, an
-        # idle-in-transaction timeout) must reach the caller as a named error. Under Bun and then
-        # under Node, bundled with `bun build --target=node` so the `@/` alias is resolved, because
-        # the two runtimes report an error raised in a socket handler differently. Each run starts
-        # and removes its own container.
+        # A session the server ends while the provider package's session holds its client (a terminated
+        # backend, an idle-in-transaction timeout) must reach the caller as a named error. Under Bun and
+        # then under Node, bundled with `bun build --target=node`, because the two runtimes report an
+        # error raised in a socket handler differently. Each run starts and removes its own container.
         run: |
-          bun tests/live/postgres-held-session-live.ts
+          bun packages/provider-postgres/tests/live/postgres-held-session-live.ts
           OUT="$(mktemp -d)"
-          bun build tests/live/postgres-held-session-live.ts --target=node --outfile "$OUT/live.mjs"
+          bun build packages/provider-postgres/tests/live/postgres-held-session-live.ts --target=node --outfile "$OUT/live.mjs"
           node "$OUT/live.mjs"
           rm -rf "$OUT"
 

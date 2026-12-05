@@ -15,7 +15,6 @@ import * as sdkRows from "@libredb/provider-sdk/rows";
 import * as sdkSql from "@libredb/provider-sdk/sql";
 import * as sdkVector from "@libredb/provider-sdk/vector";
 import { SHARED_SQL_WRITING_FUNCTIONS } from "@libredb/provider-sdk/sql";
-import * as catalogRows from "@/lib/agent/catalog-rows";
 import * as primitives from "@/lib/agent/composed-sql-primitives";
 import * as canonicalJson from "@/lib/db/canonical-json";
 import * as consoleBounds from "@/lib/db/console/bounds";
@@ -130,10 +129,6 @@ describe("core's shared helpers are the SDK's", () => {
   test("core's composed statement primitives and catalog rows module are the SDK's", () => {
     for (const name of ["AgentComposedSqlError", "MAX_CATALOG_SELECTOR_LENGTH"]) {
       const same = (primitives as Record<string, unknown>)[name] === (sdkAgent as Record<string, unknown>)[name];
-      expect({ name, same }).toEqual({ name, same: true });
-    }
-    for (const name of ["attach", "emptyTable", "markPrimary", "numeric", "qualified", "text", "truthy"]) {
-      const same = (catalogRows as Record<string, unknown>)[name] === (sdkAgent as Record<string, unknown>)[name];
       expect({ name, same }).toEqual({ name, same: true });
     }
     // Core's by-type equalsClause writes the clause the SDK's writes with the literal writer core's row names.

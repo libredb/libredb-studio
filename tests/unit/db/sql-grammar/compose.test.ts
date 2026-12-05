@@ -14,13 +14,11 @@ import { describe, expect, test } from "bun:test";
 import type { GrammarFacts } from "@libredb/provider-sdk/manifest";
 import { BUNDLED_SQL_TEXT } from "@/lib/db/engine-catalog/sql-text.generated";
 import type { SqlTextEntry } from "@/lib/db/engine-catalog/projection";
-import { POSTGRES_FORMAT_SEGMENT, POSTGRES_READ_QUOTED_QUALIFIER } from "@/lib/db/providers/sql/postgres-sql-grammar";
 import { canonicalJsonText } from "@/lib/db/canonical-json";
 import { servedEngineRecord } from "@/lib/db/server-catalog";
 import { byCodeUnit, composeSqlGrammar, SQL_GRAMMAR, SQL_GRAMMAR_FUNCTIONS } from "@/lib/db/sql-grammar";
 import { resolveSqlGrammar } from "@/lib/sql/grammar";
 import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
-import { censusOf } from "../../../helpers/engine-census";
 
 const IDS = Object.keys(BUNDLED_SQL_TEXT) as BundledEngineId[];
 
@@ -36,11 +34,17 @@ const REQUIRED_FACTS = [
   "trailingLimitClauses",
 ];
 
-/** Postgres's entry with its grammar replaced by `grammar` over postgres's own. */
-function postgresWith(grammar: Partial<GrammarFacts>): SqlTextEntry {
-  const postgres = BUNDLED_SQL_TEXT.postgres;
-  return { ...postgres, grammar: { ...postgres.grammar, ...grammar } };
+/**
+ * LibreDB's entry with its grammar replaced by `grammar` over LibreDB's own. LibreDB rather than PostgreSQL, which
+ * moved into its provider package (#3177): no other engine Studio bundles is free to stand in.
+ */
+function libredbWith(grammar: Partial<GrammarFacts>): SqlTextEntry {
+  const libredb = BUNDLED_SQL_TEXT.libredb;
+  return { ...libredb, grammar: { ...libredb.grammar, ...grammar } };
 }
+
+/** A trailing limit clause no bundled engine declares, planted on LibreDB's entry for the compile cases. */
+const PLANTED_CLAUSE = { source: "\\s+WITH\\s+ACME\\s+HINT\\s*$", flags: "i" } as const;
 
 /** Whether `value` is frozen with every object under it, a RegExp left as it is. */
 function frozenThrough(value: unknown): boolean {
@@ -76,8 +80,8 @@ describe("Studio's SQL grammar, composed from the declarations", () => {
 
   test("a grammar fact at the reading its absence has is left out, and every other fact is the declaration's", () => {
     const absent = composeSqlGrammar(
-      "postgres",
-      postgresWith({
+      "libredb",
+      libredbWith({
         tripleQuotedStrings: false,
         backtickBackslashEscapes: false,
         dollarTags: true,
@@ -126,14 +130,14 @@ describe("Studio's SQL grammar, composed from the declarations", () => {
       confirmConfigKeys: [],
       explainExecutesWithAnalyze: true,
     };
-    const composed = composeSqlGrammar("postgres", postgresWith(stated), SQL_GRAMMAR_FUNCTIONS);
+    const composed = composeSqlGrammar("libredb", libredbWith(stated), SQL_GRAMMAR_FUNCTIONS);
     const facts = Object.fromEntries(
       Object.entries(composed.grammar).filter(([fact]) => fact !== "trailingLimitClauses"),
     );
     expect<unknown>(facts).toEqual({
-      hash: "code",
-      bracket: "subscript",
-      blockComment: "nesting",
+      hash: "comment-unless-operator",
+      bracket: "quoted-identifier",
+      blockComment: "flat",
       alternateQuoting: false,
       doubleSlashComment: false,
       backslashAlwaysEscapes: false,
@@ -162,29 +166,30 @@ describe("Studio's SQL grammar, composed from the declarations", () => {
     }
     // A record at its absent reading in another member order is left out, and one that states words is kept.
     const reversed = composeSqlGrammar(
-      "postgres",
-      postgresWith({ completionWords: { functions: [], keywords: [] } as GrammarFacts["completionWords"] }),
+      "libredb",
+      libredbWith({ completionWords: { functions: [], keywords: [] } as GrammarFacts["completionWords"] }),
       SQL_GRAMMAR_FUNCTIONS,
     );
     expect(Object.hasOwn(reversed.grammar, "completionWords")).toBe(false);
     const words = composeSqlGrammar(
-      "postgres",
-      postgresWith({ completionWords: { functions: ["NOW"], keywords: [] } as GrammarFacts["completionWords"] }),
+      "libredb",
+      libredbWith({ completionWords: { functions: ["NOW"], keywords: [] } as GrammarFacts["completionWords"] }),
       SQL_GRAMMAR_FUNCTIONS,
     );
     expect(words.grammar.completionWords).toEqual({ functions: ["NOW"], keywords: [] });
   });
 
   test("each trailing limit clause is compiled once, when its row is composed", () => {
-    const declared = BUNDLED_SQL_TEXT.postgres.grammar.trailingLimitClauses;
-    const clauses = SQL_GRAMMAR.postgres.grammar.trailingLimitClauses;
-    expect(clauses.map((clause) => ({ source: clause.source, flags: clause.flags }))).toEqual([...declared]);
+    const entry = libredbWith({ trailingLimitClauses: [PLANTED_CLAUSE] });
+    const row = composeSqlGrammar("libredb", entry, SQL_GRAMMAR_FUNCTIONS);
+    const clauses = row.grammar.trailingLimitClauses;
+    expect(clauses.map((clause) => ({ source: clause.source, flags: clause.flags }))).toEqual([PLANTED_CLAUSE]);
     expect(clauses.every((clause) => clause instanceof RegExp)).toBe(true);
     // The same objects on every read, so the limiter's cache of anchored patterns compiles each once.
-    expect(resolveSqlGrammar("postgres").trailingLimitClauses[0]).toBe(clauses[0]);
-    expect(SQL_GRAMMAR.postgres.grammar.trailingLimitClauses).toBe(clauses);
+    expect(row.grammar.trailingLimitClauses[0]).toBe(clauses[0]);
+    expect(resolveSqlGrammar("libredb").trailingLimitClauses).toBe(SQL_GRAMMAR.libredb.grammar.trailingLimitClauses);
     // A composition compiles its own.
-    const again = composeSqlGrammar("postgres", BUNDLED_SQL_TEXT.postgres, SQL_GRAMMAR_FUNCTIONS);
+    const again = composeSqlGrammar("libredb", entry, SQL_GRAMMAR_FUNCTIONS);
     expect(again.grammar.trailingLimitClauses[0]).not.toBe(clauses[0]);
     expect(again.grammar.trailingLimitClauses[0]).toEqual(clauses[0]);
   });
@@ -197,7 +202,13 @@ describe("Studio's SQL grammar, composed from the declarations", () => {
       expect(Object.isFrozen(row.grammar.trailingLimitClauses)).toBe(true);
     }
     // A clause is a RegExp, left unfrozen: its lastIndex is the engine's to write.
-    expect(Object.isFrozen(SQL_GRAMMAR.postgres.grammar.trailingLimitClauses[0])).toBe(false);
+    const planted = composeSqlGrammar(
+      "libredb",
+      libredbWith({ trailingLimitClauses: [PLANTED_CLAUSE] }),
+      SQL_GRAMMAR_FUNCTIONS,
+    );
+    expect(Object.isFrozen(planted.grammar.trailingLimitClauses)).toBe(true);
+    expect(Object.isFrozen(planted.grammar.trailingLimitClauses[0])).toBe(false);
   });
 
   test("a function name Studio holds none for is refused by name at its slot, a name it holds only at another slot included", () => {
@@ -209,14 +220,13 @@ describe("Studio's SQL grammar, composed from the declarations", () => {
         SQL_GRAMMAR_FUNCTIONS,
       ),
     ).toThrow('libredb names the function "formatSegment", which Studio holds no function for.');
-    const postgres = BUNDLED_SQL_TEXT.postgres;
     expect(() =>
       composeSqlGrammar(
-        "postgres",
-        { ...postgres, completion: { formatSegment: "readQuotedQualifier", readQuotedQualifier: null } },
+        "libredb",
+        { ...libredb, completion: { formatSegment: "readQuotedQualifier", readQuotedQualifier: null } },
         SQL_GRAMMAR_FUNCTIONS,
       ),
-    ).toThrow('postgres names the function "readQuotedQualifier", which Studio holds no function for.');
+    ).toThrow('libredb names the function "readQuotedQualifier", which Studio holds no function for.');
   });
 
   test("Studio's grammar function table holds exactly the functions the committed declarations and the legacy records' granted redactions name, each at its own slot", () => {
@@ -247,19 +257,14 @@ describe("Studio's SQL grammar, composed from the declarations", () => {
     expect(tableNames(SQL_GRAMMAR_FUNCTIONS.quotedQualifierReaders)).toEqual(
       named((id) => BUNDLED_SQL_TEXT[id].completion.readQuotedQualifier),
     );
-    // Each name bound to the function its module exports for that engine and slot, as the engine's census names it.
+    // PostgreSQL's completion quoting was the table's last binding: it left with PostgreSQL for its provider package
+    // (#3177), which names none, so the table binds no function now and every slot is empty.
     const bound = Object.values(SQL_GRAMMAR_FUNCTIONS).flatMap((slot) =>
       Object.entries(slot as Readonly<Record<string, Readonly<Record<string, unknown>> | undefined>>).flatMap(
-        ([id, functions]) => Object.entries(functions ?? {}).map(([name, value]) => ({ id, name, value })),
+        ([id, functions]) => Object.entries(functions ?? {}).map(([name]) => ({ id, name })),
       ),
     );
-    expect(bound.length).toBeGreaterThan(0);
-    for (const { id, name, value } of bound) {
-      expect({ id, name, bound: value === censusOf(id).namedFunctions[name] }).toEqual({ id, name, bound: true });
-      expect({ id, name, type: typeof value }).toEqual({ id, name, type: "function" });
-    }
-    expect(SQL_GRAMMAR.postgres.completion.formatSegment).toBe(POSTGRES_FORMAT_SEGMENT);
-    expect(SQL_GRAMMAR.postgres.completion.readQuotedQualifier).toBe(POSTGRES_READ_QUOTED_QUALIFIER);
+    expect(bound).toEqual([]);
     expect(frozenThrough(SQL_GRAMMAR_FUNCTIONS)).toBe(true);
   });
 });

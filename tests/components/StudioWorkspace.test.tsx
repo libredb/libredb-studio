@@ -4,13 +4,15 @@ import { mock } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { setupFramerMotionMock } from "../helpers/mock-monaco";
 import { plantedEditorEngine } from "../helpers/planted-editor-engine";
+import { publishedLibraryPackageEngines } from "../helpers/planted-client-catalog";
 
 // Setup heavy library mocks before the component is imported
 setupFramerMotionMock();
 
 // The published library's build carries one planted package engine whose editor facts are its own (a query dialect,
 // request templates and a tab editor's Monaco id generated at run time), as the library's stage step lists the package
-// engines a build carries, so the catalog the workspace renders in serves it beside the bundled engines. The editor is
+// engines a build carries, so the catalog the workspace renders in serves it beside the bundled engines and the engines
+// of the packages the distribution lists (PostgreSQL's among them, the type of this file's connections). The editor is
 // mocked below, so the generated Monaco id is read and never registered.
 const PLANTED = (() => {
   const { engine, capabilities } = plantedEditorEngine();
@@ -20,7 +22,7 @@ const PLANTED = (() => {
   return { engine: { ...engine, client: { ...engine.client, editor } } as typeof engine, capabilities };
 })();
 mock.module("@/workspace/library-package-engines", () => ({
-  LIBRARY_PACKAGE_ENGINES: Object.freeze([PLANTED.engine]),
+  LIBRARY_PACKAGE_ENGINES: Object.freeze([...publishedLibraryPackageEngines(), PLANTED.engine]),
 }));
 
 // ---- Module-level prop capture for child components ----

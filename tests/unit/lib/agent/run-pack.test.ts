@@ -1,8 +1,8 @@
-import { describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { legacyAgentEngine } from "../../../helpers/legacy-agent-engine";
 import { DEFAULT_STATEMENT_LANGUAGE, statementFamilyOf } from "@/lib/agent/languages/client";
 import { engineFamily } from "@/lib/agent/languages/engines/client";
-import { engineServerDialect, engineServerOverlay, runServerPack } from "@/lib/agent/languages/engines/server";
+import { engineServerOverlay, runServerPack } from "@/lib/agent/languages/engines/server";
 import { LIBREDBKV_SERVER_PACK } from "@/lib/agent/languages/libredbkv/server";
 import { CURATED_CALL_LANGUAGE, languageServerPack } from "@/lib/agent/languages/server";
 import { SQL_SERVER_PACK } from "@/lib/agent/languages/sql/server";
@@ -13,6 +13,13 @@ import type { DatabaseType } from "@/lib/types";
 import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { legacyStatementLanguageTable } from "../../../helpers/legacy-register";
 import { AGENT_WORKFLOW_VARIANTS, BUNDLED_CLIENT_PACKS } from "../../../helpers/bundled-agent-registry";
+import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
+import { servingCommittedPackages } from "../../../helpers/committed-package-catalog";
+
+// PostgreSQL is served from its provider package (#3177), as boot admits it: each case reads its engine from the
+// package's committed manifest.
+beforeAll(() => installServerCatalog(servingCommittedPackages("provider-postgres")));
+afterAll(forgetServerCatalog);
 
 const statementLanguage = legacyStatementLanguageTable();
 
@@ -85,11 +92,8 @@ describe("runServerPack", () => {
     expect(runServerPack("libredbkv", "postgres")).toBe(LIBREDBKV_SERVER_PACK);
   });
 
-  test("an engine of the run's family carries its own dialect", () => {
-    expect((runServerPack(undefined, "postgres") as { dialect?: unknown }).dialect).toBe(
-      engineServerDialect("postgres"),
-    );
-  });
+  // An engine of the run's family carried its own overlay's dialect on PostgreSQL's legacy overlay: PostgreSQL moved
+  // into its provider package (#3177), and no legacy engine free to stand in has an overlay with a dialect.
 
   // Before the persisted language is read, so neither the SQL default nor another family's pack answers for a type
   // that names no provider (FND-1).

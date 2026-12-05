@@ -54,7 +54,7 @@ beforeAll(() => installHostCore(createHostCore(), "test"));
 afterAll(forgetHostCore);
 
 /** Postgres's record of the server's engine catalog: an engine whose statement language row states no text bound. */
-const POSTGRES = servedEngineRecord("postgres");
+const POSTGRES = servedEngineRecord("libredb");
 
 /** The limiter's rule as a SQL provider applies it: a bound of ours, unless the text carries its own LIMIT. */
 function limiter(sql: string, options: QueryPrepareOptions = {}): PreparedQuery {
@@ -88,7 +88,7 @@ const connectionWith = (fields: Partial<DatabaseConnection> = {}) =>
   ({
     id: "c1",
     name: "Prod",
-    type: "postgres",
+    type: "libredb",
     host: "db.internal",
     createdAt: new Date(0),
     ...fields,
@@ -369,7 +369,7 @@ describe("runEditorQuery", () => {
         };
       },
     };
-    const failing = new QueryError(`rollback failed ${crypto.randomUUID()}`, "postgres");
+    const failing = new QueryError(`rollback failed ${crypto.randomUUID()}`, "libredb");
     const ender = mock(async () => {
       throw failing;
     });
@@ -633,7 +633,7 @@ describe("runEditorQuery", () => {
         fake(resultOf(rowsOf(1)), {
           query: mock(() => failingStatement.promise),
           endOpenQueryTransaction: mock(async () => {
-            throw new QueryError(`rollback of ${secret} failed`, "postgres");
+            throw new QueryError(`rollback of ${secret} failed`, "libredb");
           }),
         }),
         failingStatement,
@@ -1146,7 +1146,7 @@ describe("runEditorQuery on the host core", () => {
       await started.promise;
       controller.abort();
       expect(await running.catch((error: unknown) => error)).toBeInstanceOf(QueryCancelledError);
-      fail(new QueryError(`relation ${secret} does not exist`, "postgres"));
+      fail(new QueryError(`relation ${secret} does not exist`, "libredb"));
 
       const args = await logged.promise;
       expect(args).toEqual([
@@ -1206,7 +1206,7 @@ describe("runEditorQuery on the host core", () => {
     const left = await leftRun(true);
     try {
       expect(left.answered).toBeInstanceOf(QueryCancelledError);
-      await left.settle(new QueryCancelledError("canceling statement due to user request", "postgres"));
+      await left.settle(new QueryCancelledError("canceling statement due to user request", "libredb"));
       expect(left.warned.filter((args) => args[0] === LATE_LINE)).toEqual([]);
     } finally {
       left.restore();
@@ -1216,7 +1216,7 @@ describe("runEditorQuery on the host core", () => {
   test("any other late failure is still logged: another error after the cancel, or a cancellation with no cancel sent", async () => {
     const afterCancel = await leftRun(true);
     try {
-      await afterCancel.settle(new QueryError("relation t does not exist", "postgres"));
+      await afterCancel.settle(new QueryError("relation t does not exist", "libredb"));
       expect(afterCancel.warned.filter((args) => args[0] === LATE_LINE)).toEqual([
         [LATE_LINE, { route: "left-route", kind: "query", code: "QUERY_ERROR" }],
       ]);
@@ -1225,7 +1225,7 @@ describe("runEditorQuery on the host core", () => {
     }
     const noCancel = await leftRun(false);
     try {
-      await noCancel.settle(new QueryCancelledError("The query was cancelled.", "postgres"));
+      await noCancel.settle(new QueryCancelledError("The query was cancelled.", "libredb"));
       expect(noCancel.warned.filter((args) => args[0] === LATE_LINE)).toEqual([
         [LATE_LINE, { route: "left-route", kind: "cancelled", code: "QUERY_CANCELLED" }],
       ]);
@@ -1243,7 +1243,7 @@ describe("runEditorQuery on the host core", () => {
         return new Promise<QueryResult>(() => {});
       }),
       cancelQuery: mock(async () => {
-        throw new ConnectionError(`connection to ${secret} refused`, "postgres");
+        throw new ConnectionError(`connection to ${secret} refused`, "libredb");
       }),
     });
     const logged = Promise.withResolvers<unknown[]>();
@@ -1303,7 +1303,7 @@ describe("the editor call's open wait", () => {
       );
       return aborted as boolean;
     };
-    const budgets: readonly (readonly [DatabaseType, number])[] = [["postgres", 70_000]];
+    const budgets: readonly (readonly [DatabaseType, number])[] = [["libredb", 70_000]];
 
     const seen = await Promise.all(
       budgets.map(async ([type, budget]) => [await abortedAt(type, budget - 1_000), await abortedAt(type, budget + 1)]),
@@ -1315,7 +1315,7 @@ describe("the editor call's open wait", () => {
   test("an open is handed the call's own wait, which the caller's leaving or the allowance ends", async () => {
     const opened = { opened: true };
     const seen: OpenWait[] = [];
-    const answered = await openWithinCall(new AbortController().signal, "postgres", async (wait) => {
+    const answered = await openWithinCall(new AbortController().signal, "libredb", async (wait) => {
       seen.push(wait);
       return opened;
     });
@@ -1323,7 +1323,7 @@ describe("the editor call's open wait", () => {
     expect(seen[0]?.signal.aborted).toBe(false);
 
     const caller = new AbortController();
-    const leaving = openWithinCall(caller.signal, "postgres", openUntilWaitEnds(seen)).catch((error: unknown) => error);
+    const leaving = openWithinCall(caller.signal, "libredb", openUntilWaitEnds(seen)).catch((error: unknown) => error);
     const reason = new Error(`left ${crypto.randomUUID()}`);
     caller.abort(reason);
     await leaving;
@@ -1332,7 +1332,7 @@ describe("the editor call's open wait", () => {
     // An opener that ignores its wait is answered as it is; the allowance had passed before it was called.
     const late = await openWithinCall(
       new AbortController().signal,
-      "postgres",
+      "libredb",
       async (wait) => {
         seen.push(wait);
         return opened;
@@ -1347,7 +1347,7 @@ describe("the editor call's open wait", () => {
 
   test("an open the caller left answers QueryCancelledError, not-sent", async () => {
     const caller = new AbortController();
-    const leaving = openWithinCall(caller.signal, "postgres", openUntilWaitEnds([])).catch((error: unknown) => error);
+    const leaving = openWithinCall(caller.signal, "libredb", openUntilWaitEnds([])).catch((error: unknown) => error);
     caller.abort(new DOMException("The request went away.", "AbortError"));
 
     const caught = await leaving;
@@ -1363,7 +1363,7 @@ describe("the editor call's open wait", () => {
     // (backlog PP392).
     const postgres = await openWithinCall(
       new AbortController().signal,
-      "postgres",
+      "libredb",
       openUntilWaitEnds([]),
       allowancePassed(70_000),
     ).catch((error: unknown) => error);
@@ -1382,9 +1382,9 @@ describe("the editor call's open wait", () => {
   });
 
   test("an open's own failure passes as the same object", async () => {
-    const refused = new ConnectionError(`refused by ${crypto.randomUUID()}`, "postgres");
+    const refused = new ConnectionError(`refused by ${crypto.randomUUID()}`, "libredb");
     markNotSent(refused);
-    const caught = await openWithinCall(new AbortController().signal, "postgres", async () => {
+    const caught = await openWithinCall(new AbortController().signal, "libredb", async () => {
       throw refused;
     }).catch((error: unknown) => error);
     expect(caught).toBe(refused);
@@ -1393,8 +1393,8 @@ describe("the editor call's open wait", () => {
     // A failure of its own after the caller left is still its own, not the caller's leaving.
     const caller = new AbortController();
     caller.abort(new DOMException("The request went away.", "AbortError"));
-    const own = new ConnectionError(`refused by ${crypto.randomUUID()}`, "postgres");
-    const ownCaught = await openWithinCall(caller.signal, "postgres", async () => {
+    const own = new ConnectionError(`refused by ${crypto.randomUUID()}`, "libredb");
+    const ownCaught = await openWithinCall(caller.signal, "libredb", async () => {
       throw own;
     }).catch((error: unknown) => error);
     expect(ownCaught).toBe(own);

@@ -78,23 +78,26 @@ describe("src/lib/db/connection-field-rules.ts", () => {
     // A planted form whose one rule is an optional field's format: null is no value, so the format is never read.
     const sentence = `Path prefix must be one lowercase segment (${randomUUID()}).`;
     const planted = {
-      ...CONNECTION_FORM.postgres,
-      connectionFields: [...CONNECTION_FORM.postgres.connectionFields, "apiPath" as const],
+      ...CONNECTION_FORM.libredb,
+      connectionFields: [...CONNECTION_FORM.libredb.connectionFields, "apiPath" as const],
       fieldRules: { apiPath: { format: { pattern: /^\/[a-z]+$/, sentence } } },
     };
-    expect(connectionFieldRefusal(planted, withFields("postgres", { apiPath: null }))).toBeUndefined();
+    expect(connectionFieldRefusal(planted, withFields("libredb", { apiPath: null }))).toBeUndefined();
     // A required field holding null is blank, so its required sentence answers, as the provider's does.
     // A secret's reading is unchanged: null is not text, so a required token is blank, to the dialog and to core.
     const tokenRequired = `Enter the token (${randomUUID()}).`;
+    // LibreDB's form with a password field, since PostgreSQL's, which these cases spread, moved into its provider
+    // package (#3177).
     const secretRules = {
-      ...CONNECTION_FORM.postgres,
+      ...CONNECTION_FORM.libredb,
+      connectionFields: [...CONNECTION_FORM.libredb.connectionFields, "password" as const],
       fieldRules: { password: { required: tokenRequired } },
     };
-    const tokenless = withFields("postgres", { password: null });
+    const tokenless = withFields("libredb", { password: null });
     expect(connectionFieldRefusal(secretRules, tokenless)).toBe(tokenRequired);
     expect(requiredSecretOf(secretRules, tokenless)).toBe(tokenRequired);
     // The control: a value that is text is still read by every check.
-    expect(connectionFieldRefusal(planted, withFields("postgres", { apiPath: "null" }))).toBe(sentence);
+    expect(connectionFieldRefusal(planted, withFields("libredb", { apiPath: "null" }))).toBe(sentence);
   });
 
   test("a required field left blank is met by a stand-in that is not blank by the field's own test, and by nothing else", () => {

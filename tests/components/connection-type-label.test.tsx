@@ -15,7 +15,14 @@ import {
 } from "@/lib/db/type-id-sentences";
 import { PACKAGE_ENGINE_ICON } from "@/lib/engine-presentation";
 import { renderWithEngineCatalog as render } from "../helpers/engine-catalog";
-import { PLANTED_REFUSAL_CODE, plantedClientCatalog } from "../helpers/planted-client-catalog";
+import {
+  PLANTED_REFUSAL_CODE,
+  plantedClientCatalog,
+  publishedEngine,
+  publishedPlantedClientCatalog,
+} from "../helpers/planted-client-catalog";
+import { legacyEngineIds } from "../helpers/shipped-engines";
+import { declaredIconComponent } from "@/components/icons/declared-icon";
 
 /** The markup `icon` draws as the label draws it. */
 function iconMarkup(icon: DBIcon): string {
@@ -40,10 +47,20 @@ describe("ConnectionTypeLabel", () => {
   });
 
   test("a bundled engine's label is its declared display name beside its own icon", () => {
+    const [id] = legacyEngineIds();
+    if (id === undefined) throw new Error("this build bundles no engine");
+    const { container } = render(<ConnectionTypeLabel type={id} />);
+    expect(container.textContent).toBe(`(${DB_UI_CONFIG[id].label})`);
+    expect(container.querySelector("svg")?.outerHTML).toBe(iconMarkup(DB_UI_CONFIG[id].icon));
+  });
+
+  test("a package engine that declares its icon draws its display name beside the declared icon", () => {
+    // PostgreSQL, served by its provider package, whose presentation states its icon's shapes.
+    const icon = publishedEngine("postgres").record.presentation?.icon;
+    if (icon === undefined) throw new Error("PostgreSQL's package declares no icon");
     const { container } = render(<ConnectionTypeLabel type="postgres" />);
-    expect(container.textContent).toBe(`(${DB_UI_CONFIG.postgres.label})`);
     expect(container.textContent).toBe("(PostgreSQL)");
-    expect(container.querySelector("svg")?.outerHTML).toBe(iconMarkup(DB_UI_CONFIG.postgres.icon));
+    expect(container.querySelector("svg")?.outerHTML).toBe(iconMarkup(declaredIconComponent(icon)));
   });
 
   test("an engine only refused packages name is marked Unavailable with the server's sentence, which names no package", () => {
@@ -80,14 +97,14 @@ describe("UnavailableTypeMarker", () => {
   afterEach(() => cleanup());
 
   test("UnavailableTypeMarker draws nothing for a served package engine and the marker for every refused type", () => {
-    const planted = plantedClientCatalog(["acmeview"], ["acmeviewgone"]);
+    const planted = publishedPlantedClientCatalog(["acmeview"], ["acmeviewgone"]);
     const served = render(<UnavailableTypeMarker type="acmeview" />, { catalog: planted.client });
     expect(served.container.innerHTML).toBe("");
     served.unmount();
 
-    const bundled = render(<UnavailableTypeMarker type="postgres" />, { catalog: planted.client });
-    expect(bundled.container.innerHTML).toBe("");
-    bundled.unmount();
+    const postgres = render(<UnavailableTypeMarker type="postgres" />, { catalog: planted.client });
+    expect(postgres.container.innerHTML).toBe("");
+    postgres.unmount();
 
     const unknown = randomUUID();
     const cases: ReadonlyArray<readonly [unknown, string]> = [

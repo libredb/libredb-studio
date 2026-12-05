@@ -10,15 +10,18 @@
  * languages, so a module reading the held facts, the confirmation gate's among them, reaches no console code.
  */
 import type { EditorLanguageEntry } from "@/lib/db/engine-catalog/projection";
-import { BUNDLED_EDITOR_LANGUAGES } from "@/lib/db/engine-catalog/query-editor.generated";
+import { BUNDLED_DIALECT_EDITORS, BUNDLED_EDITOR_LANGUAGES } from "@/lib/db/engine-catalog/query-editor.generated";
 
 /**
  * The editor languages Studio holds of its own: Monaco's built-in `json`, the language of every JSON request, which no
- * one engine owns (its code is src/lib/db/editor-language/json.ts). Its facts are the ones every declaration speaking
- * it states, so Studio holds it whether or not a bundled declaration speaks it, and a provider package's engine
- * stating it is admitted.
+ * one engine owns (its code is src/lib/db/editor-language/json.ts), and `sql`, the language a tab of a type this
+ * release has no record for renders in (`editorLanguageForTabType`), whose code is src/lib/db/editor-language/sql.ts.
+ * Their facts are the ones every declaration speaking them states, so Studio holds them whether or not a bundled
+ * declaration speaks them, as none speaks `sql` since PostgreSQL's and DuckDB's moves into their provider packages
+ * (#3177), and a provider package's engine stating one is admitted.
  */
 const STUDIO_EDITOR_LANGUAGES = Object.freeze({
+  sql: Object.freeze({ accent: "border-hue-blue/40", console: false }),
   json: Object.freeze({ accent: "border-hue-cyan/40", console: false }),
 } satisfies Readonly<Record<string, EditorLanguageEntry>>);
 
@@ -44,3 +47,25 @@ export function composeHeldEditorLanguages<Bundled extends string, Own extends s
 
 /** Every editor language Studio holds, by Monaco id: the bundled declarations' and Studio's own. */
 export const HELD_EDITOR_LANGUAGES = composeHeldEditorLanguages(BUNDLED_EDITOR_LANGUAGES, STUDIO_EDITOR_LANGUAGES);
+
+/**
+ * Every tab type's editor Studio holds, by tab type: the bundled declarations' and Studio's own `sql` tab, which renders
+ * in Studio's own `sql` language and is the tab type a connection whose capabilities name no other takes
+ * (`resolveTabType`). No bundled declaration states it since PostgreSQL's and DuckDB's moves into their provider
+ * packages (#3177), so Studio holds it here, and the server catalog's `tab-type` set rule (./server-catalog-compose.ts)
+ * refuses a package stating it in another editor rather than every package stating it.
+ *
+ * @throws {Error} Naming the tab type, where a bundled declaration states Studio's own tab type in another editor.
+ */
+export const HELD_DIALECT_EDITORS: Readonly<Record<string, Readonly<{ monacoId: string }>>> = (() => {
+  const own = Object.freeze({ sql: Object.freeze({ monacoId: "sql" }) });
+  for (const [tabType, editor] of Object.entries(own)) {
+    const bundled = (BUNDLED_DIALECT_EDITORS as Readonly<Record<string, { monacoId: string }>>)[tabType];
+    if (bundled !== undefined && bundled.monacoId !== editor.monacoId) {
+      throw new Error(
+        `The tab type ${JSON.stringify(tabType)} is Studio's own, and a bundled declaration states it in another editor.`,
+      );
+    }
+  }
+  return Object.freeze({ ...BUNDLED_DIALECT_EDITORS, ...own });
+})();

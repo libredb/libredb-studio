@@ -58,7 +58,9 @@ describe("readsSqlText against each provider's queryLanguage", () => {
   test("the counts: the census modules' SQL text engines read sql, but the recorded exception, and are the grammar rows that read SQL text", async () => {
     const languages = await queryLanguages();
     const sqlText = SHIPPED_DATABASE_TYPES.filter((type) => censusOf(type).sqlTextCoverage);
-    expect(sqlText.length).toBeGreaterThan(EXCEPTIONS.length);
+    // LibreDB, the recorded exception, is the one SQL text engine left since PostgreSQL's and DuckDB's moves (#3177), so
+    // no engine reads sql on the legacy path (backlog PP398).
+    expect(sqlText.length).toBe(EXCEPTIONS.length);
     expect([...languages.values()].filter((language) => language === "sql").length).toBe(
       sqlText.length - EXCEPTIONS.length,
     );

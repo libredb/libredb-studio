@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach, setSystemTime, spyOn } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, setSystemTime, spyOn } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "path";
@@ -6,16 +6,8 @@ import { type DatabaseConnection, LITERAL_SEED_FILE } from "@/lib/types";
 import type { ManagedConnection } from "@/lib/seed/types";
 import { postgresService, writeDiscoveryExport, type DiscoveryExportFixture } from "../../helpers/discovery-fixture";
 import { randomUUID } from "node:crypto";
-import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
-import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { LEGACY_STAND_IN } from "../../helpers/fake-legacy-provider";
-import {
-  admittedFor,
-  admittedManifest,
-  packageRow,
-  withCatalog,
-  withOperatorOnlyFields,
-} from "../../helpers/package-catalog";
+import { admittedFor, admittedManifest, packageRow, withOperatorOnlyFields } from "../../helpers/package-catalog";
 import {
   admittedConnection,
   grantedSnapshot,
@@ -42,6 +34,21 @@ import { logger } from "@/lib/logger";
 import { resetLiteralModeNotices, resetPlaintextWarnings } from "@/lib/seed/credential-resolver";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
 import { recordGovernanceFailure, recordGovernanceSnapshot, resetGovernanceState } from "@/lib/governance/state";
+import { forgetServerCatalog, installServerCatalog, type ServerCatalog } from "@/lib/db/server-catalog";
+import {
+  servingCommittedPackages,
+  servingCommittedPackagesBeside,
+  withCatalogInPlaceOf,
+} from "../../helpers/committed-package-catalog";
+
+// PostgreSQL is served from its provider package (#3177), as boot admits it: each case reads its engine from the
+// package's committed manifest.
+beforeAll(() => installServerCatalog(servingCommittedPackages("provider-postgres")));
+afterAll(forgetServerCatalog);
+
+/** Runs `read` with `catalog` installed in place of this file's PostgreSQL catalog, which is installed again after. */
+const inPlaceOfFileCatalog = <T>(catalog: ServerCatalog, read: () => T | Promise<T>): Promise<T> =>
+  withCatalogInPlaceOf(() => servingCommittedPackages("provider-postgres"), catalog, read);
 
 describe("resolve-connection", () => {
   beforeEach(() => {
@@ -353,12 +360,11 @@ describe("resolve-connection", () => {
       admittedManifest(OPERATOR_ONLY_ENGINE, withOperatorOnlyFields(OPERATOR_ONLY_FIELDS)),
     );
     const granted = OPERATOR_ONLY_FIELDS.map((field) => ({ field, class: "identity" as const }));
-    return composeServerCatalog(
+    // Beside PostgreSQL's package, which serves the seed file's connections (#3177).
+    return servingCommittedPackagesBeside(
       [pkg],
-      [],
-      STUDIO_GRANT_REGISTER.withPackageRows([
-        packageRow(pkg, OPERATOR_ONLY_ENGINE, { connectionFieldClasses: granted }),
-      ]),
+      [packageRow(pkg, OPERATOR_ONLY_ENGINE, { connectionFieldClasses: granted })],
+      "provider-postgres",
     );
   };
   for (const field of OPERATOR_ONLY_FIELDS) {
@@ -375,7 +381,7 @@ describe("resolve-connection", () => {
           createdAt: new Date(),
         } as unknown as DatabaseConnection;
         // oxlint-disable-next-line no-await-in-loop -- each refusal is read before the next request.
-        const refused = await withCatalog(operatorOnlyCatalog(), () =>
+        const refused = await inPlaceOfFileCatalog(operatorOnlyCatalog(), () =>
           resolveServedConnection({ connection: conn }, { role: "admin", username: "test" }).then(
             () => null,
             (error: unknown) => error,
@@ -395,7 +401,7 @@ describe("resolve-connection", () => {
         [field]: written,
         createdAt: new Date(),
       } as unknown as DatabaseConnection;
-      const { connection, fields } = await withCatalog(operatorOnlyCatalog(), async () => {
+      const { connection, fields } = await inPlaceOfFileCatalog(operatorOnlyCatalog(), async () => {
         const resolved = await resolveServedConnection({ connection: conn }, { role: "admin", username: "test" });
         return { connection: resolved.connection, fields: providerFields(LEGACY_STAND_IN.type) };
       });
@@ -413,7 +419,7 @@ describe("resolve-connection", () => {
       createdAt: new Date(),
     } as unknown as DatabaseConnection;
     // Settled by a plain await inside the catalog's lifetime, then asserted.
-    const refused = await withCatalog(operatorOnlyCatalog(), () =>
+    const refused = await inPlaceOfFileCatalog(operatorOnlyCatalog(), () =>
       resolveServedConnection({ connection: conn }, { role: "admin", username: "test" }).then(
         () => null,
         (error: unknown) => error,
@@ -434,7 +440,7 @@ describe("resolve-connection", () => {
       acmeKeyPath: "/run/secrets/client.key",
       createdAt: new Date(),
     } as unknown as DatabaseConnection;
-    const { connection: resolved } = await withCatalog(operatorOnlyCatalog(), () =>
+    const { connection: resolved } = await inPlaceOfFileCatalog(operatorOnlyCatalog(), () =>
       resolveServedConnection({ connection: claimed }, { role: "user", username: "test" }),
     );
     const result = resolved as unknown as Readonly<Record<string, unknown>>;
@@ -728,7 +734,9 @@ describe("resolve-connection with discovered connections", () => {
   });
 
   // The marker is set in code only. A seed file that writes `literal: true` on its own connection is not the
-  // discovery source, so that connection is listed without the field and its ${vault:...} is still resolved.
+  // discovery source, so that connection is listed without the field and its ${vault:...} is still resolved. The
+  // connection is the embedded store's: the seed schema of a provider package's engine, PostgreSQL's since #3177,
+  // refuses every member its declaration does not name, `literal` among them, so the case needs a legacy engine.
   it("ignores a literal key written in the seed file: no marker is listed and Vault is still read", async () => {
     const seedFile = path.join(scratch, "seed-with-literal-key.json");
     writeFileSync(
@@ -739,7 +747,7 @@ describe("resolve-connection with discovered connections", () => {
           {
             id: "file-literal",
             name: "File seed that asks to be literal",
-            type: "postgres",
+            type: "libredb",
             host: "file-pg.internal",
             password: VAULT_REFERENCE,
             roles: ["admin"],

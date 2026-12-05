@@ -710,6 +710,7 @@ export const EXCEPTIONS: readonly Exception[] = [
   { file: "src/lib/types.ts", ids: ["oracle"], line: '| "oracle"', reason: PUBLISHED_UNION },
   { file: "src/lib/types.ts", ids: ["db2"], line: '| "db2"', reason: PUBLISHED_UNION },
   { file: "src/lib/types.ts", ids: ["duckdb"], line: '| "duckdb"', reason: PUBLISHED_UNION },
+  { file: "src/lib/types.ts", ids: ["postgres"], line: '| "postgres"', reason: PUBLISHED_UNION },
 ];
 
 const GOVERNANCE_STORE =

@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import {
   isPlanRefusal,
   PLAN_NO_STATEMENT_MARKER,
@@ -11,6 +11,20 @@ import type { AgentInventory } from "@/lib/agent/types";
 import { clientFenceTags } from "@/lib/catalog/client-fence-tags";
 import { BUNDLED_FENCE_TAGS, bundledDraftConnection } from "../../../helpers/bundled-fence-tags";
 import { plantedSqlEngine } from "../../../helpers/planted-sql-engine";
+import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
+import { servingCommittedPackages } from "../../../helpers/committed-package-catalog";
+import { publishedClientCatalog } from "../../../helpers/planted-client-catalog";
+
+// PostgreSQL is served from its provider package (#3177), as boot admits it: each case reads its engine from the
+// package's committed manifest.
+beforeAll(() => installServerCatalog(servingCommittedPackages("provider-postgres")));
+afterAll(forgetServerCatalog);
+
+/**
+ * The published catalog's fence tags: the bundled engines' and those of every package the distribution lists, so
+ * PostgreSQL's id and aliases, which its package declares (#3177), name it.
+ */
+const PUBLISHED_FENCE_TAGS = clientFenceTags(publishedClientCatalog());
 
 /**
  * The statement a plan run drafted, made a fact rather than a parse (the plan-mode
@@ -89,7 +103,7 @@ describe("the drafted statement is read out of the closing prose", () => {
         "",
         "It reads one table.",
       ].join("\n"),
-      BUNDLED_FENCE_TAGS,
+      PUBLISHED_FENCE_TAGS,
     );
 
     expect(draft).toEqual({ kind: "statement", sql: "SELECT title FROM film;", tag: "postgres" });
@@ -164,7 +178,7 @@ describe("the drafted statement is read out of the closing prose", () => {
         "SELECT title FROM film;",
         "```",
       ].join("\n"),
-      BUNDLED_FENCE_TAGS,
+      PUBLISHED_FENCE_TAGS,
     );
 
     expect(draft).toEqual({ kind: "statement", sql: "SELECT title FROM film;", tag: "postgres" });
@@ -256,7 +270,7 @@ describe("the drafted statement is read out of the closing prose", () => {
   test("an alias that names the connection's engine is this run's deliverable", () => {
     const draft = readPlanStatement(
       ["```postgresql", "SELECT 1;", "```"].join("\n"),
-      BUNDLED_FENCE_TAGS,
+      PUBLISHED_FENCE_TAGS,
       bundledDraftConnection("postgres"),
     );
 
@@ -277,7 +291,7 @@ describe("the drafted statement is read out of the closing prose", () => {
   test("a conflicting block does not hide the run's real one", () => {
     const draft = readPlanStatement(
       ["```oracle", "SELECT 1;", "```", "", "```postgres", "SELECT 2;", "```"].join("\n"),
-      BUNDLED_FENCE_TAGS,
+      PUBLISHED_FENCE_TAGS,
       bundledDraftConnection("postgres"),
     );
 

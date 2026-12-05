@@ -5,9 +5,8 @@ import { cleanup, fireEvent, screen } from "@testing-library/react";
 import { MotionGlobalConfig } from "framer-motion";
 
 import { ConnectionModal } from "@/components/ConnectionModal";
-import { getDBConfig, isFileBased, offersSshTunnel, sslPanelOffered } from "@/lib/db-ui-config";
-import { EXTERNAL_DATABASE_TYPES } from "@/lib/db/compatibility";
-import { bundledClientCatalog, renderWithEngineCatalog as render } from "../helpers/engine-catalog";
+import { engineConnectionForm, isFileBased, offersSshTunnel, sslPanelOffered } from "@/lib/db-ui-config";
+import { defaultClientCatalog, renderWithEngineCatalog as render } from "../helpers/engine-catalog";
 import { plantedClientCatalog } from "../helpers/planted-client-catalog";
 import { pemArmour } from "../helpers/pem-armour";
 
@@ -24,6 +23,10 @@ MotionGlobalConfig.skipAnimations = true;
 afterEach(cleanup);
 
 type Field = HTMLInputElement | HTMLTextAreaElement;
+
+/** The catalog the dialog renders in (the published one) and the ids of its external engines, in its order. */
+const CATALOG = defaultClientCatalog();
+const EXTERNAL_TYPES = CATALOG.engines.filter(({ client }) => client.location === "external").map(({ id }) => id);
 
 /** A field is secret when it is masked, holds PEM text, or holds a URI that can carry a password. */
 function isSecret(field: Field): boolean {
@@ -84,25 +87,27 @@ describe("the connection dialog's secret fields turn spell checking, autocorrect
     expect(offending(found)).toEqual([]);
   });
 
-  test.each([...EXTERNAL_DATABASE_TYPES])("on %s", (type) => {
+  // Every external engine the catalog the dialog renders in serves, a provider package's among them.
+  test.each(EXTERNAL_TYPES)("on %s", (type) => {
     renderDialog();
     const found = new Map<string, Field>();
-    const button = screen.queryByRole("button", { name: getDBConfig(type).label });
+    const form = engineConnectionForm(CATALOG, type);
+    const button = screen.queryByRole("button", { name: form.label });
     if (!button) return;
     fireEvent.click(button);
     collect(found);
-    if (getDBConfig(type).showConnectionStringToggle) {
+    if (form.showConnectionStringToggle) {
       fireEvent.click(screen.getByRole("button", { name: "Connection String" }));
       collect(found);
       fireEvent.click(screen.getByRole("button", { name: "Host / Port" }));
     }
-    if (!isFileBased(getDBConfig(type))) {
-      if (sslPanelOffered(getDBConfig(type))) {
+    if (!isFileBased(form)) {
+      if (sslPanelOffered(form)) {
         if (!screen.queryByRole("button", { name: "verify-full" })) clickIfPresent("SSL / TLS");
         fireEvent.click(screen.getByRole("button", { name: "verify-full" }));
         collect(found);
       }
-      if (offersSshTunnel(bundledClientCatalog(), type)) {
+      if (offersSshTunnel(CATALOG, type)) {
         if (!screen.queryByText("Enable SSH Tunnel")) clickIfPresent("SSH Tunnel");
         const enable = screen.getByRole("checkbox", { name: "Enable SSH Tunnel" }) as HTMLInputElement;
         if (!enable.checked) fireEvent.click(enable);

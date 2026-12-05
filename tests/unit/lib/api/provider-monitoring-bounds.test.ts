@@ -62,8 +62,8 @@ const child = boundedChild({
     const never = () => new Promise<never>(() => {});
     const queryTimeout = 1_000;
     const provider = {
-      type: "postgres",
-      config: { id: "c1", name: "Prod", type: "postgres", host: "db", queryTimeout },
+      type: "libredb",
+      config: { id: "c1", name: "Prod", type: "libredb", host: "db", queryTimeout },
       getOverview: never,
       getPerformanceMetrics: never,
       getSlowQueries: never,
@@ -102,7 +102,7 @@ const child = boundedChild({
       const monitoring = deps.providerMonitoring(
         target,
         deps.packageAnswers(
-          deps.servedEngineRecord("postgres"),
+          deps.servedEngineRecord("libredb"),
           deps.providerTextScrub(provider.config, "any"),
           "bounds",
         ),

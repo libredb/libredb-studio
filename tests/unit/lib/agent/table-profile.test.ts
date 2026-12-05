@@ -1,5 +1,5 @@
-import { describe, expect, test } from "bun:test";
-import { AGENT_REQUIREMENT_ENGINES } from "@/lib/agent/agent-manifest";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { servedAvailabilityTables } from "@/lib/agent/languages/server";
 import { engineServerDialect } from "@/lib/agent/languages/engines/server";
 import {
   DIGIT_RUN_LENGTH,
@@ -12,6 +12,13 @@ import {
 import { inspectAgentStatement } from "@/lib/db/operations/statement-guard";
 import type { ColumnSchema } from "@/lib/types";
 import type { AgentInventoryObject } from "@/lib/agent/types";
+import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
+import { servingCommittedPackagesWithFunctions } from "../../../helpers/committed-package-catalog";
+
+// PostgreSQL is served from its provider package (#3177), as boot admits it: each case reads its engine from the
+// package's committed manifest, and its overlay's functions from the package's function table.
+beforeAll(async () => installServerCatalog(await servingCommittedPackagesWithFunctions("provider-postgres")));
+afterAll(forgetServerCatalog);
 
 /**
  * Bounded per-table profiling (#330 T3).
@@ -27,10 +34,14 @@ const column = (name: string, type = "text"): ColumnSchema => ({ name, type, nul
 
 const COLUMNS: ColumnSchema[] = [column("id", "integer"), column("email", "character varying"), column("status")];
 
-/** The engines whose dialect composes a table profile, read from the legacy dialect registry rather than listed. */
-const PROFILING = AGENT_REQUIREMENT_ENGINES["sql-catalog"].filter(
-  (type) => engineServerDialect(type).profileComposition !== "unsupported",
-);
+/**
+ * The engines whose dialect composes a table profile, read from the served catalog's requirement tables rather than
+ * listed, a package engine's dialect from its record, read when a case runs.
+ */
+const profiling = () =>
+  [...servedAvailabilityTables().requirementEngines["sql-catalog"]].filter(
+    (type) => engineServerDialect(type).profileComposition !== "unsupported",
+  );
 
 describe("the composed statement", () => {
   test.each(["postgres"] as const)("%s: passes the same statement guard a model-drafted read does", (dialect) => {
@@ -84,8 +95,9 @@ describe("the composed statement", () => {
   });
 
   test("both shape tests still project a count and nothing else on every dialect", () => {
-    expect(PROFILING.length).toBeGreaterThan(0);
-    for (const dialect of PROFILING) {
+    const engines = profiling();
+    expect(engines).toContain("postgres");
+    for (const dialect of engines) {
       const sql = composeTableProfile(dialect, { segments: ["t"], depth: "pattern" }, COLUMNS);
       const projection = sql.slice("SELECT ".length, sql.indexOf(" FROM "));
 

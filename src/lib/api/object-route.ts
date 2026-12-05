@@ -1032,8 +1032,9 @@ export function offeredSourceEdits(
  * was the only engine that had landed; the day-one set grew and the count was re-measured
  * rather than the digit bumped, because what it counts is what the paragraph is for.
  *
- * The day-one producer of `edit` in core is `PostgresProvider.readObjectSource` in `providers/sql/postgres.ts`,
- * gated on `kindAcceptsSourceEdits(capabilities, kind)`. Provider packages produce it too: Trino's for a function in
+ * No legacy provider produces `edit` now: the day-one producer, PostgreSQL's `readObjectSource`, moved into its
+ * provider package (`PostgresSession.readObjectSource` in `packages/provider-postgres/src/session.ts`), gated on
+ * `kindAcceptsSourceEdits(capabilities, kind)` over its manifest's object model. Provider packages produce it: Trino's for a function in
  * `packages/provider-trino/src/object-calls.ts` (its source read gated on `spec.acceptsSourceEdits === true`, the
  * same fact read through its manifest's object model), and etcd's for a key in `packages/provider-etcd/src/objects.ts`, and
  * an engine whose provider produces `edit` holds the same gates and bound in its own tests. Every producer sits on the
@@ -1070,7 +1071,7 @@ export function offeredSourceEdits(
  *
  * THE BOUND, on both sides of the same constant. `POST` in `edit-plan/route.ts` refuses a SUBMITTED text
  * longer than `EDIT_CHARACTER_LIMIT`, and every builder that produces `edit` refuses a READ definition
- * longer than it inside `buildObjectEdit`, as `PostgresProvider.buildObjectEdit` in `providers/sql/postgres.ts` does,
+ * longer than it inside `buildObjectEdit`, as `PostgresSession.buildObjectEdit` in `packages/provider-postgres/src/session.ts` does,
  * and Trino's package refuses one inside its edit plan (`packages/provider-trino/src/object-calls.ts`). The second is what closes the class rather
  * than narrowing it: a plan is minted only from the build's own read, so a definition the pane could only have shown
  * truncated never reaches a plan at all, whatever the client POSTs. A provider package's plan is held to the same

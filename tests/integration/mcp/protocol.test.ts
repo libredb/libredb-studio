@@ -91,7 +91,7 @@ afterAll(() => {
 });
 
 const TOOL_NAMES = registeredMcpToolNames();
-/** The admin token's list: this file seeds a planted SQL and a legacy SQL connection offered to admins. */
+/** The admin token's list: this file seeds a planted SQL connection and a legacy LibreDB one offered to admins. */
 const LISTED = listedMcpToolNames(new Set([planted.sql.id, LEGACY_STAND_IN.type]));
 const legacyInitialize = (protocolVersion: string) =>
   legacyPost(
@@ -292,15 +292,18 @@ describe("the server factory", () => {
 });
 
 describe("a cancel of a running call", () => {
+  // The `slow` seed's engine is LibreDB's, read by run_libredb_read: no bundled engine is served by run_read_query since
+  // PostgreSQL's and DuckDB's moves into their provider packages (#3177).
   const slowCall = {
-    name: "run_read_query",
-    arguments: { connection_id: "seed:slow", sql: "SELECT answer FROM answers" },
+    name: "run_libredb_read",
+    arguments: { connection_id: "seed:slow", statement: "get answer" },
   };
   const failedRunEvents = () =>
     getServerAuditBuffer()
       .getAll()
       .filter(
-        (event) => event.action === "run_read_query" && event.result === "failure" && event.reason === "mcp_cancelled",
+        (event) =>
+          event.action === "run_libredb_read" && event.result === "failure" && event.reason === "mcp_cancelled",
       );
 
   test("in the modern era reaches the handler through the request's signal, and no answer is delivered", async () => {
@@ -406,14 +409,19 @@ describe("an error answer's record", () => {
 });
 
 describe("the cells of an answer", () => {
-  /** One run_read_query call through the SDK's own client, answered as the client reads it. */
+  /**
+   * One statement tool call through the SDK's own client, answered as the client reads it: run_read_query on the planted
+   * SQL engine's `shop`, and run_libredb_read on the fake legacy provider's `slow`, whose engine is LibreDB's since
+   * PostgreSQL's and DuckDB's moves (#3177).
+   */
   const callRows = async (connection: string, sql: string, extra: Record<string, unknown> = {}) => {
     const session = await connectClient(serve);
     try {
-      return await session.client.callTool({
-        name: "run_read_query",
-        arguments: { connection_id: connection, sql, ...extra },
-      });
+      return await session.client.callTool(
+        connection === "seed:slow"
+          ? { name: "run_libredb_read", arguments: { connection_id: connection, statement: sql, ...extra } }
+          : { name: "run_read_query", arguments: { connection_id: connection, sql, ...extra } },
+      );
     } finally {
       await session.close();
     }
@@ -428,7 +436,7 @@ describe("the cells of an answer", () => {
   const lastRunEvent = () =>
     getServerAuditBuffer()
       .getAll()
-      .filter((event) => event.action === "run_read_query")
+      .filter((event) => event.action === "run_read_query" || event.action === "run_libredb_read")
       .at(-1);
 
   test("a BLOB and infinite REAL cell reach the client as bytes and nf tagged values", async () => {
@@ -472,7 +480,7 @@ describe("the cells of an answer", () => {
       lookalike: { $: "x", v: 1 },
       absent: undefined,
     };
-    const result = await withLegacyRows([row], () => callRows("seed:slow", "SELECT answer FROM answers"));
+    const result = await withLegacyRows([row], () => callRows("seed:slow", "get answer"));
     expect(result.isError ?? false).toBe(false);
     const rows = (result.structuredContent as { rows: unknown }).rows;
     expect(rows).toEqual([
@@ -537,7 +545,7 @@ describe("the cells of an answer", () => {
   test("a class instance, with or without toJSON, a typed array, a Map and an invalid Date each refuse the answer by name behind the notice, with its record", async () => {
     for (const [, make, kind] of outsideTheCodec) {
       // oxlint-disable-next-line no-await-in-loop -- each case swaps the fake legacy provider's rows and reads the last audit event, so the cases run one at a time.
-      const result = await withLegacyRows([{ c: make() }], () => callRows("seed:slow", "SELECT answer FROM answers"));
+      const result = await withLegacyRows([{ c: make() }], () => callRows("seed:slow", "get answer"));
       expectRefused(result, kind, "/0/c");
     }
   });
@@ -545,7 +553,7 @@ describe("the cells of an answer", () => {
   test("a document nested deeper than MAX_VALUE_DEPTH refuses the answer by the depth rule", async () => {
     let doc: unknown = 1;
     for (let level = 0; level < 300; level++) doc = { a: doc };
-    const result = await withLegacyRows([{ c: doc }], () => callRows("seed:slow", "SELECT answer FROM answers"));
+    const result = await withLegacyRows([{ c: doc }], () => callRows("seed:slow", "get answer"));
     // The host core measures each row in the value codec's form as it pages the answer, so its refusal comes first, at
     // the cell's place in the row read positionally: the row is the first of the arrays and objects the bound counts.
     expectRefused(
@@ -557,9 +565,7 @@ describe("the cells of an answer", () => {
 
   test("a value in a row past max_rows is never encoded", async () => {
     const rows = [{ c: 1 }, { c: new Point(1, 2) }, { c: 3 }];
-    const result = await withLegacyRows(rows, () =>
-      callRows("seed:slow", "SELECT answer FROM answers", { max_rows: 1 }),
-    );
+    const result = await withLegacyRows(rows, () => callRows("seed:slow", "get answer", { max_rows: 1 }));
     expect(result.isError ?? false).toBe(false);
     expect(result.structuredContent).toMatchObject({ rows: [{ c: 1 }], row_count: 1, truncated_by: "max_rows" });
   });

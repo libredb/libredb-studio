@@ -83,7 +83,7 @@ const connectionWith = (fields: Partial<DatabaseConnection> = {}) =>
   ({
     id: "c1",
     name: "Prod",
-    type: "postgres",
+    type: "libredb",
     host: "db.internal",
     createdAt: new Date(0),
     ...fields,
@@ -291,7 +291,7 @@ describe("the transaction facade's calls", () => {
   });
 
   test("a COMMIT or ROLLBACK the provider fails answers its error by reference and the state read at once after it", async () => {
-    const commitFailure = new QueryError(marker(), "postgres");
+    const commitFailure = new QueryError(marker(), "libredb");
     const rollbackFailure = new Error(marker());
     const committing = transactional();
     committing.open = true;
@@ -335,7 +335,7 @@ describe("the transaction facade's calls", () => {
       throw new Error(marker());
     });
     failingRead.provider.isInTransaction.mockImplementation(() => {
-      throw new QueryError(`server closed the connection ${secret}`, "postgres");
+      throw new QueryError(`server closed the connection ${secret}`, "libredb");
     });
     const warned: unknown[][] = [];
     const warn = spyOn(logger, "warn").mockImplementation((...args: unknown[]) => {
@@ -428,7 +428,7 @@ describe("the transaction facade's calls", () => {
       await statement.reached;
       controller.abort();
       const outcome = await running;
-      statement.answer.reject(new QueryError(marker(), "postgres"));
+      statement.answer.reject(new QueryError(marker(), "libredb"));
       await logged.promise;
 
       expect(outcome.kind).toBe("unanswered");
@@ -447,7 +447,7 @@ describe("the transaction facade's calls", () => {
   });
 
   test("a statement inside the transaction the provider fails or the host refuses answers its error, not-sent before the call", async () => {
-    const failure = new QueryError(marker(), "postgres");
+    const failure = new QueryError(marker(), "libredb");
     const fx = transactional();
     fx.open = true;
     fx.provider.queryInTransaction.mockImplementation(async () => {

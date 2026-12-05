@@ -58,6 +58,19 @@ function withSaslEngine<T>(read: () => T): T {
 }
 
 /**
+ * `read` answered while a catalog serving the PostgreSQL provider package's committed manifest is installed, which is
+ * forgotten after: PostgreSQL is served from its package since #3177.
+ */
+function withPostgresPackage<T>(read: () => T): T {
+  installServerCatalog(servingCommittedPackages("provider-postgres"));
+  try {
+    return read();
+  } finally {
+    forgetServerCatalog();
+  }
+}
+
+/**
  * `read` answered while a catalog serving the Apache Cassandra provider package's committed manifest is installed,
  * which is forgotten after: the engine whose connections carry core's local data centre field.
  */
@@ -73,7 +86,7 @@ function withCassandraPackage<T>(read: () => T): T {
 const baseConn: SeedConnection = {
   id: "test",
   name: "Test",
-  type: "postgres",
+  type: "libredb",
   host: "localhost",
   roles: ["*"],
 };
@@ -217,15 +230,14 @@ describe("filterByRoles: engine-specific fields", () => {
           [
             {
               ...baseConn,
-              type: "postgres",
-              port: 5432,
+              type: "libredb",
               apiKeyId: `key-id-${randomUUID()}`,
               apiKeySecret: randomUUID(),
             },
           ],
           ["user"],
         ),
-      ).toThrow('Seed connection "test" of type "postgres" carries an Acme Key API key pair.');
+      ).toThrow('Seed connection "test" of type "libredb" carries an Acme Key API key pair.');
     });
   });
   it("carries a connection's schema through to the managed connection", () => {
@@ -297,8 +309,21 @@ describe("filterByRoles: engine-specific fields", () => {
 
   it("carries a connection's consent to a cleartext password through (#786)", () => {
     // Dropped here, the provider would refuse a seed whose file did set the consent.
-    const [managed] = filterByRoles([{ ...baseConn, type: "postgres", port: 5432, allowInsecureAuth: true }], ["user"]);
-    const [none] = filterByRoles([{ ...baseConn, type: "postgres", port: 5432 }], ["user"]);
+    // Db2's, served from its provider package, whose manifest declares the consent: a package engine's connection
+    // carries only the fields its manifest declares, and PostgreSQL's, the type these cases read before its move into
+    // its package (#3177), declares none.
+    const withDb2 = <T>(read: () => T): T => {
+      installServerCatalog(servingCommittedPackages("provider-db2"));
+      try {
+        return read();
+      } finally {
+        forgetServerCatalog();
+      }
+    };
+    const [managed] = withDb2(() =>
+      filterByRoles([{ ...baseConn, type: "db2", port: 50000, allowInsecureAuth: true }], ["user"]),
+    );
+    const [none] = withDb2(() => filterByRoles([{ ...baseConn, type: "db2", port: 50000 }], ["user"]));
 
     expect(managed.allowInsecureAuth).toBe(true);
     expect(none.allowInsecureAuth).toBeUndefined();
@@ -500,11 +525,11 @@ describe("projectSeedConnection: the agent credential grant it reads", () => {
   const pair = { agentUser: "agent_reader", agentPassword: "${AGENT_PASSWORD}" };
 
   it("the projection reads the superseding fields from the engine record its type names", () => {
-    const db2 = { ...baseConn, type: "postgres" as const, password: randomUUID(), ...pair };
-    // Studio's grant, read with nothing installed: postgres's legacy row names no superseding field.
-    expect(projectSeedConnection(db2, ["admin"]).agentUser).toBe("agent_reader");
+    const postgres = { ...baseConn, type: "postgres" as never, password: randomUUID(), ...pair };
+    // The grant of PostgreSQL's record, served from its provider package since #3177: it names no superseding field.
+    expect(withPostgresPackage(() => projectSeedConnection(postgres, ["admin"]).agentUser)).toBe("agent_reader");
 
-    const catalog = withEngineRecord(composeServerCatalog([], [], STUDIO_GRANT_REGISTER), "postgres", (engine) => ({
+    const catalog = withEngineRecord(servingCommittedPackages("provider-postgres"), "postgres", (engine) => ({
       ...engine,
       grants: Object.freeze({
         ...engine.grants,
@@ -513,7 +538,7 @@ describe("projectSeedConnection: the agent credential grant it reads", () => {
     }));
     installServerCatalog(catalog);
     try {
-      expect(() => projectSeedConnection(db2, ["admin"])).toThrow(
+      expect(() => projectSeedConnection(postgres, ["admin"])).toThrow(
         'Seed connection "test" carries an agent credential beside password, which the postgres provider signs in with in preference to a user and password.',
       );
     } finally {
@@ -614,9 +639,9 @@ describe("projectSeedConnection", () => {
       composeServerCatalog([pkg], [], STUDIO_GRANT_REGISTER.withPackageRows([packageRow(pkg, "acmekeypair")])),
     );
     try {
-      expect(() =>
-        projectSeedConnection({ ...baseConn, type: "postgres", apiKeyId: `key-id-${randomUUID()}` }, ["admin"]),
-      ).toThrow('Seed connection "test" of type "postgres" carries an Acme Key API key pair.');
+      expect(() => projectSeedConnection({ ...baseConn, apiKeyId: `key-id-${randomUUID()}` }, ["admin"])).toThrow(
+        'Seed connection "test" of type "libredb" carries an Acme Key API key pair.',
+      );
     } finally {
       forgetServerCatalog();
     }

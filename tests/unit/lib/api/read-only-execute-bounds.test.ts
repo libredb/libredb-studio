@@ -39,8 +39,8 @@ const child = boundedChild({
   runCase: async (deps: ChildDeps) => {
     deps.installHostCore(deps.createHostCore(), "test");
     const provider = {
-      type: "postgres",
-      config: { id: "c1", name: "Prod", type: "postgres", host: "db" },
+      type: "libredb",
+      config: { id: "c1", name: "Prod", type: "libredb", host: "db" },
       queryReadOnly: () => new Promise<never>(() => {}),
     } as unknown as DatabaseProvider;
     let held = 0;
@@ -48,7 +48,7 @@ const child = boundedChild({
       await deps.runReadOnlyExecute(
         { form: "provider", provider },
         {
-          type: "postgres",
+          type: "libredb",
           statement: "SELECT 1",
           budget: { statementTimeoutMs: 50, maxResultRows: 200, maxResultBytes: 262144 },
           caller: new AbortController().signal,

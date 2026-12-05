@@ -1,6 +1,13 @@
 import { describe, expect, test } from "bun:test";
-import { resolveSqlGrammar } from "@/lib/sql/grammar";
 import { classifySelectPrefix, hasDataModifyingStatement } from "@/lib/explain/select-prefix";
+import { publishedServerCatalog } from "../../../helpers/planted-client-catalog";
+
+/** PostgreSQL's grammar, as its provider package's served record states it (#3177): it nests block comments. */
+const POSTGRES_GRAMMAR = (() => {
+  const grammar = publishedServerCatalog().engines.get("postgres")?.statementGrammar;
+  if (grammar === null || grammar === undefined) throw new Error("the published catalog serves no PostgreSQL grammar");
+  return grammar;
+})();
 
 describe("classifySelectPrefix", () => {
   test.each<[string, string]>([
@@ -93,10 +100,10 @@ describe("classifySelectPrefix", () => {
     const hiddenWrite = "/* a /* b */ SELECT 1 */ DELETE FROM users";
 
     expect(classifySelectPrefix(hiddenWrite)).toBe("select");
-    expect(classifySelectPrefix(hiddenWrite, resolveSqlGrammar("postgres"))).toBeNull();
+    expect(classifySelectPrefix(hiddenWrite, POSTGRES_GRAMMAR)).toBeNull();
 
     const read = "/* a /* b */ x */ SELECT 1";
-    expect(classifySelectPrefix(read, resolveSqlGrammar("postgres"))).toBe("select");
+    expect(classifySelectPrefix(read, POSTGRES_GRAMMAR)).toBe("select");
   });
 
   /**

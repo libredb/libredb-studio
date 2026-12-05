@@ -293,6 +293,15 @@ describe("HOST_PATTERN", () => {
 });
 
 describe("mapToSeedConnection (spec section 9.4)", () => {
+  // MySQL and PostgreSQL are served from their provider packages (#3177 for PostgreSQL), as a deployment bundles them.
+  beforeEach(() => {
+    installServerCatalog(servingCommittedPackages("provider-mysql", "provider-postgres"));
+  });
+
+  afterEach(() => {
+    forgetServerCatalog();
+  });
+
   const forced: Pick<SeedConnection, "group" | "ssl" | "managed" | "roles"> = {
     group: "CapRover",
     ssl: { mode: "disable" },
@@ -355,25 +364,20 @@ describe("mapToSeedConnection (spec section 9.4)", () => {
     ["img-captain-db1:3", "MySQL-compatible"],
   ])("maps %s as root on the mysql schema, by the MySQL provider package's seed schema", (image, label) => {
     const svc = service(image, { MYSQL_ROOT_PASSWORD: "rootpw" });
-    installServerCatalog(servingCommittedPackages("provider-mysql"));
-    try {
-      expect(mapToSeedConnection(svc, matchOf(svc))).toEqual({
-        ok: true,
-        connection: {
-          id: "caprover-app1",
-          name: `app1 (${label})`,
-          type: "mysql",
-          host: "srv-captain--app1",
-          port: 3306,
-          user: "root",
-          password: "rootpw",
-          database: "mysql",
-          ...forced,
-        },
-      });
-    } finally {
-      forgetServerCatalog();
-    }
+    expect(mapToSeedConnection(svc, matchOf(svc))).toEqual({
+      ok: true,
+      connection: {
+        id: "caprover-app1",
+        name: `app1 (${label})`,
+        type: "mysql",
+        host: "srv-captain--app1",
+        port: 3306,
+        user: "root",
+        password: "rootpw",
+        database: "mysql",
+        ...forced,
+      },
+    });
   });
 
   it("skips MySQL without MYSQL_ROOT_PASSWORD", () => {
@@ -683,6 +687,15 @@ describe("mapToSeedConnection: a Redis-family service no package serves as mappe
 });
 
 describe("mapToSeedConnection: hosts and invalid connections", () => {
+  // MySQL and PostgreSQL are served from their provider packages (#3177 for PostgreSQL), as a deployment bundles them.
+  beforeEach(() => {
+    installServerCatalog(servingCommittedPackages("provider-mysql", "provider-postgres"));
+  });
+
+  afterEach(() => {
+    forgetServerCatalog();
+  });
+
   /**
    * Review focus (Task 3): a non-CapRover service on the network can have a name CapRover would
    * never produce. It is skipped with a reason, and the call never throws.
@@ -731,6 +744,15 @@ describe("mapToSeedConnection: hosts and invalid connections", () => {
 });
 
 describe("mapToSeedConnection: forced fields", () => {
+  // MySQL and PostgreSQL are served from their provider packages (#3177 for PostgreSQL), as a deployment bundles them.
+  beforeEach(() => {
+    installServerCatalog(servingCommittedPackages("provider-mysql", "provider-postgres"));
+  });
+
+  afterEach(() => {
+    forgetServerCatalog();
+  });
+
   it("forces managed, the admin role, TLS off, no MCP, no read-only mode and no connection string", () => {
     const raw = JSON.stringify({
       version: 1,
@@ -777,16 +799,11 @@ describe("mapToSeedConnection: forced fields", () => {
       service("postgres:16", { POSTGRES_PASSWORD: "pw" }),
       service("mariadb:11", { MYSQL_ROOT_PASSWORD: "pw" }),
     ];
-    installServerCatalog(servingCommittedPackages("provider-mysql"));
-    try {
-      for (const svc of services) {
-        const result = mapToSeedConnection(svc, matchOf(svc));
-        if (!result.ok) throw new Error(result.reason);
-        expect(result.connection).toMatchObject({ managed: true, roles: ["admin"], ssl: { mode: "disable" } });
-        expect("mcp" in result.connection).toBe(false);
-      }
-    } finally {
-      forgetServerCatalog();
+    for (const svc of services) {
+      const result = mapToSeedConnection(svc, matchOf(svc));
+      if (!result.ok) throw new Error(result.reason);
+      expect(result.connection).toMatchObject({ managed: true, roles: ["admin"], ssl: { mode: "disable" } });
+      expect("mcp" in result.connection).toBe(false);
     }
   });
 });

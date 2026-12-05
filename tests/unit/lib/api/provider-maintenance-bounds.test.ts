@@ -52,17 +52,17 @@ const child = boundedChild({
     deps.installHostCore(deps.createHostCore(), "test");
     const queryTimeout = 1_000;
     const declared = { maintenanceOperations: ["vacuum"], maintenanceOperationSpecs: {} };
-    const config = { id: "c", name: "c", type: "postgres", createdAt: new Date(0), queryTimeout } as const;
+    const config = { id: "c", name: "c", type: "libredb", createdAt: new Date(0), queryTimeout } as const;
     // A provider whose maintenance run never settles.
     const provider = {
-      type: "postgres",
+      type: "libredb",
       config,
       getCapabilities: () => ({ supportsMaintenance: true, ...declared }),
       runMaintenance: () => new Promise<never>(() => {}),
     } as never;
     const maintenance = deps.providerMaintenance(
       deps.providerMaintenanceTarget(provider, declared as never),
-      deps.packageAnswers(deps.servedEngineRecord("postgres"), deps.providerTextScrub(config, "any"), "bounds"),
+      deps.packageAnswers(deps.servedEngineRecord("libredb"), deps.providerTextScrub(config, "any"), "bounds"),
       new AbortController().signal,
       // The run's deadline, the statement timeout plus the slack, ends 50 ms from now.
       () => Date.now() - queryTimeout - deps.EXECUTE_SLACK_MS + 50,

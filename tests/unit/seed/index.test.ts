@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach, setSystemTime, spyOn } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, setSystemTime, spyOn } from "bun:test";
 import * as fs from "fs";
 import * as fsPromises from "fs/promises";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -27,6 +27,13 @@ import {
   type PlantedDeclaredSample,
 } from "../../helpers/planted-declared-sample";
 import { seedSamples } from "../../helpers/sample-seeding";
+import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
+import { servingCommittedPackages } from "../../helpers/committed-package-catalog";
+
+// PostgreSQL is served from its provider package (#3177), as boot admits it: each case reads its engine from the
+// package's committed manifest.
+beforeAll(() => installServerCatalog(servingCommittedPackages("provider-postgres")));
+afterAll(forgetServerCatalog);
 
 const FIXTURES = path.resolve(__dirname, "../../fixtures/seed-connections");
 const SAMPLE_SEED_ID = "libredb-embedded-sample";

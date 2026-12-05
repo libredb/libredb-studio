@@ -35,7 +35,7 @@ function secretResponse(password: string): Response {
 const baseConn: SeedConnection = {
   id: "test",
   name: "Test",
-  type: "postgres",
+  type: "libredb",
   host: "localhost",
   roles: ["*"],
 };

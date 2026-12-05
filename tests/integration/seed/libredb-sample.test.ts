@@ -2,13 +2,21 @@
  * The built-in LibreDB sample, through the sample service: its enablement, which follows LIBREDB_ENABLED_PROVIDERS
  * like every sample, and a copy of its committed asset as the engine opens it.
  */
-import { describe, test, expect, afterEach } from "bun:test";
+import { beforeAll, afterAll, describe, test, expect, afterEach } from "bun:test";
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
 import { open, catalog, kv } from "@libredb/libredb";
 import { copySampleAsset } from "@/lib/seed/sample-copy";
 import { SAMPLES, sampleAssetPath, sampleEnabled, type SampleSpec } from "@/lib/seed/samples";
+import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
+import { servingCommittedPackages } from "../../helpers/committed-package-catalog";
+
+// PostgreSQL, the connection type the cases here name, is served by its provider package (#3177), so the file installs
+// the catalog serving it.
+const fileCatalog = () => servingCommittedPackages("provider-postgres");
+beforeAll(() => installServerCatalog(fileCatalog()));
+afterAll(forgetServerCatalog);
 
 const ROOT = path.resolve(import.meta.dir, "../../..");
 const tmpDirs: string[] = [];

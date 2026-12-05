@@ -8,6 +8,7 @@ import { renderHookWithEngineCatalog as renderHook } from "../helpers/engine-cat
 import { mockGlobalFetch, restoreGlobalFetch } from "../helpers/mock-fetch";
 import { installStandInVocabulary, STAND_IN_TYPE } from "../helpers/stand-in-vocabulary";
 import { storage } from "@/lib/storage";
+import { publishedClientCatalog } from "../helpers/planted-client-catalog";
 
 import { useQueryExecution } from "@/hooks/use-query-execution";
 import type { DatabaseConnection, QueryTab } from "@/lib/types";
@@ -27,6 +28,10 @@ import type { DatabaseConnection, QueryTab } from "@/lib/types";
 // already uses the real predicate). This one covers the other path: a script
 // whose reading cannot be resolved must reach the dialog rather than the server,
 // with nothing between the gate and the assertion.
+
+// PostgreSQL is served from its provider package (#3177), so the hook reads it from the published catalog, the bundled
+// engines and the listed packages, as GET /api/engines answers it.
+const catalog = publishedClientCatalog();
 
 const connection: DatabaseConnection = {
   id: "gate-pg-1",
@@ -90,7 +95,7 @@ describe("useQueryExecution: the real safety gate", () => {
    */
   test("opens the dialog for a write hidden behind an unresolvable literal", async () => {
     const fetchMock = mockGlobalFetch({});
-    const { result } = renderHook(() => useQueryExecution(params()));
+    const { result } = renderHook(() => useQueryExecution(params()), { catalog });
 
     const hidden = "SELECT '\\';\nUPDATE t SET x = 1";
     await act(async () => {
@@ -110,7 +115,7 @@ describe("useQueryExecution: the real safety gate", () => {
     const fetchMock = mockGlobalFetch({
       "/api/db/query": { ok: true, json: { rows: [{ id: 1 }], fields: ["id"], rowCount: 1, executionTime: 3 } },
     });
-    const { result } = renderHook(() => useQueryExecution(params()));
+    const { result } = renderHook(() => useQueryExecution(params()), { catalog });
 
     await act(async () => {
       await result.current.executeQuery("SELECT 'a\\nb' FROM t");
@@ -134,7 +139,7 @@ describe("useQueryExecution: the real safety gate", () => {
     ["a nested comment that never closes", "/* outer /* inner */ DROP TABLE users"],
   ])("opens the dialog for a destructive statement behind %s", async (_label, hidden) => {
     const fetchMock = mockGlobalFetch({});
-    const { result } = renderHook(() => useQueryExecution(params()));
+    const { result } = renderHook(() => useQueryExecution(params()), { catalog });
 
     await act(async () => {
       await result.current.executeQuery(hidden);
@@ -151,7 +156,7 @@ describe("useQueryExecution: the real safety gate", () => {
    */
   test("opens the dialog for a destructive statement behind a comment", async () => {
     const fetchMock = mockGlobalFetch({});
-    const { result } = renderHook(() => useQueryExecution(params()));
+    const { result } = renderHook(() => useQueryExecution(params()), { catalog });
 
     const annotated = "-- cleanup\nDROP TABLE users";
     await act(async () => {
@@ -172,7 +177,7 @@ describe("useQueryExecution: the real safety gate", () => {
     try {
       const fetchMock = mockGlobalFetch({});
       const standIn = { ...params(), activeConnection: { ...connection, id: "gate-stand-in-1", type: STAND_IN_TYPE } };
-      const { result } = renderHook(() => useQueryExecution(standIn));
+      const { result } = renderHook(() => useQueryExecution(standIn), { catalog });
 
       await act(async () => {
         await result.current.executeQuery("DROP TABLE t");

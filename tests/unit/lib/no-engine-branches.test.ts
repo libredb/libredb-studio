@@ -65,13 +65,9 @@ export interface Debt extends Listed {
 }
 
 const DISPLAY_ORDER = "display order only";
-const INBOUND = "an inbound mapping from an outside name to a type id";
-const STORAGE_BACKEND = "the storage backend `STORAGE_PROVIDER` names, not an engine";
 const COMPATIBILITY = "a total per-engine compatibility table, compile-enforced over the bundled ids";
 const FIELDS = "the UI-free connection field table, compile-enforced over the bundled ids";
 const CONTRACT = "an engine contract's index, which collects the row each engine declares beside its provider";
-const DEFAULT_ENGINE =
-  "a view with no connection open names the product's default connection type, the one constant that names it";
 
 /** The registries of spec 5.6, which stay. */
 export const REGISTRIES: readonly Listed[] = [
@@ -218,12 +214,6 @@ export const REGISTRIES: readonly Listed[] = [
   },
   {
     path: "src/lib/db/connection-string/index.ts",
-    declaration: "CONNECTION_STRING_PASTE_ORDER",
-    count: 1,
-    reason: "the order the parser offers a paste to the rows that read one, the one place that order is kept",
-  },
-  {
-    path: "src/lib/db/connection-string/index.ts",
     declaration: "pasteRows",
     count: 1,
     reason: "the parameter type of the connection string index it is handed, which holds no row here",
@@ -233,18 +223,6 @@ export const REGISTRIES: readonly Listed[] = [
     declaration: "ENGINE_URI_SCHEMES",
     count: 1,
     reason: "the scheme of each row that has one, built from the connection string index",
-  },
-  {
-    path: "src/lib/db/execution-ui/explain-request.ts",
-    declaration: "explainRequestEngine",
-    count: 1,
-    reason: DEFAULT_ENGINE,
-  },
-  {
-    path: "src/lib/schema-diff/migration-generator.ts",
-    declaration: "generateMigrationSQL",
-    count: 1,
-    reason: DEFAULT_ENGINE,
   },
   {
     path: "src/lib/db/connection-form.ts",
@@ -298,13 +276,6 @@ export const REGISTRIES: readonly Listed[] = [
     count: 1,
     reason: "each engine's icon and identity colour, joined to the UI-free form data of src/lib/db/connection-form.ts",
   },
-  { path: "src/lib/seed/discovery-fingerprint.ts", declaration: "IMAGE_ENGINES", count: 1, reason: INBOUND },
-  {
-    path: "src/lib/seed/discovery-fingerprint.ts",
-    declaration: "credentialsOf",
-    count: 1,
-    reason: "an inbound mapping of a container image's env names, owned by the discovery spec",
-  },
   {
     path: "src/lib/seed/samples.ts",
     declaration: "SAMPLES",
@@ -320,12 +291,6 @@ export const REGISTRIES: readonly Listed[] = [
       "the statements and paging clause run_read_query names for each engine, a total table compile-enforced over the bundled ids",
   },
   {
-    path: "src/lib/governance/config.ts",
-    declaration: "ALLOWED_ENGINES_DEFAULT",
-    count: 1,
-    reason: "a policy default, not engine behaviour",
-  },
-  {
     path: "vscode-extension/src/backend/channel.ts",
     declaration: "HELD_BACK",
     count: 1,
@@ -334,39 +299,7 @@ export const REGISTRIES: readonly Listed[] = [
 ];
 
 /** A spelling of a type id that names something else. */
-export const FALSE_POSITIVES: readonly Listed[] = [
-  {
-    path: "src/lib/storage/provider-type.ts",
-    declaration: "getStorageProviderType",
-    count: 1,
-    reason: STORAGE_BACKEND,
-  },
-  { path: "src/lib/storage/factory.ts", declaration: "getStorageProvider", count: 1, reason: STORAGE_BACKEND },
-  {
-    path: "src/lib/agent/config.ts",
-    declaration: "resolveAgentAvailability",
-    count: 1,
-    reason: "the agent ledger's storage backend, not an engine",
-  },
-  {
-    path: "src/lib/config/auth-preflight.ts",
-    declaration: "verifyStorageSchemaAtBoot",
-    count: 1,
-    reason: STORAGE_BACKEND,
-  },
-  {
-    path: "src/lib/governance/config.ts",
-    declaration: "governanceSource",
-    count: 2,
-    reason: "the governance source setting, which names where policy is stored",
-  },
-  {
-    path: "src/lib/seed/discovery-fingerprint.ts",
-    declaration: "user",
-    count: 1,
-    reason: "the PostgreSQL image's default role name `postgres`, when POSTGRES_USER is unset",
-  },
-];
+export const FALSE_POSITIVES: readonly Listed[] = [];
 
 /** Every branch of spec 2.6 not yet moved, with the PR that moves it. */
 export const DEBT: readonly Debt[] = [

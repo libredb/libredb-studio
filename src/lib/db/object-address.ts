@@ -9,7 +9,7 @@
  *
  *  - the flat schema reading drops the DEFAULT container and keeps the rest, so SQL Server's
  *    `packages/provider-mssql/src/session.ts` strips `dbo.`, DuckDB's package `src/introspect.ts` strips `main.`,
- *    Couchbase's package `src/keyspace.ts` strips `_default.` and `postgres.ts` strips `public.`;
+ *    Couchbase's package `src/keyspace.ts` strips `_default.` and PostgreSQL's package `src/session.ts` strips `public.`;
  *  - `packages/provider-trino/src/introspect.ts` spells every flat name `schema.table` against a
  *    `[catalog, schema, table]` path, with no default case at all;
  *  - a foreign key's `referencedTable`, which each provider spells in its own dialect;

@@ -3,9 +3,9 @@ import "../setup-dom";
 import { describe, expect, mock, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { act } from "@testing-library/react";
-import { bundledClientCatalog, renderHookWithEngineCatalog as renderHook } from "../helpers/engine-catalog";
+import { defaultClientCatalog, renderHookWithEngineCatalog as renderHook } from "../helpers/engine-catalog";
 import { type EditableEngine, SASL_MECHANISMS } from "../helpers/package-catalog";
-import { plantedClientCatalog, withGrants } from "../helpers/planted-client-catalog";
+import { publishedPlantedClientCatalog, withGrants } from "../helpers/planted-client-catalog";
 
 import { useConnectionForm } from "@/hooks/use-connection-form";
 import type { ClientCatalog } from "@/lib/catalog/client-catalog";
@@ -26,7 +26,8 @@ function renderForm(editConnection: DatabaseConnection | null = null, catalog?: 
     () => useConnectionForm({ isOpen: true, onClose: () => {}, onConnect, editConnection, onTestConnection }),
     catalog === undefined ? {} : { catalog },
   );
-  // A new connection names no engine until one is chosen (M-91): these start from PostgreSQL's form.
+  // A new connection names no engine until one is chosen (M-91): these start from PostgreSQL's form, which its provider
+  // package serves in every catalog here (each planted one is planted beside the published engines).
   if (editConnection === null) act(() => view.result.current.setType("postgres"));
   return { ...view, onConnect, onTestConnection };
 }
@@ -48,7 +49,7 @@ function withSignInSelect(engine: EditableEngine): void {
 
 /** The bundled catalog beside {@link SELECT_ENGINE}, as the browser reads it. */
 function selectCatalog(): ClientCatalog {
-  return plantedClientCatalog([SELECT_ENGINE], [], { [SELECT_ENGINE]: withSignInSelect }).client;
+  return publishedPlantedClientCatalog([SELECT_ENGINE], [], { [SELECT_ENGINE]: withSignInSelect }).client;
 }
 
 /** A planted package engine that takes core's region field after its credential. */
@@ -56,7 +57,7 @@ const REGION_ENGINE = "acmeimportregion";
 
 /** The bundled catalog beside {@link REGION_ENGINE}, as the browser reads it. */
 function regionCatalog(): ClientCatalog {
-  return plantedClientCatalog([REGION_ENGINE], [], {
+  return publishedPlantedClientCatalog([REGION_ENGINE], [], {
     [REGION_ENGINE]: (engine) => {
       engine.connection.fields = ["host", "port", "user", "password", "region"];
     },
@@ -71,7 +72,7 @@ const SERVICE_ENGINE = "acmeimportservice";
 
 /** The bundled catalog beside {@link SERVICE_ENGINE}, as the browser reads it. */
 function serviceCatalog(): ClientCatalog {
-  return plantedClientCatalog([SERVICE_ENGINE], [], {
+  return publishedPlantedClientCatalog([SERVICE_ENGINE], [], {
     [SERVICE_ENGINE]: (engine) => {
       engine.connection.fields = ["host", "port", "user", "password", "database", "serviceName"];
       engine.connection.dialog = {
@@ -87,7 +88,7 @@ const AUTH_DB_ENGINE = "acmeimportauthdb";
 
 /** The bundled catalog beside {@link AUTH_DB_ENGINE}, as the browser reads it. */
 function authDbCatalog(): ClientCatalog {
-  return plantedClientCatalog([AUTH_DB_ENGINE], [], {
+  return publishedPlantedClientCatalog([AUTH_DB_ENGINE], [], {
     [AUTH_DB_ENGINE]: (engine) => {
       engine.connection.fields = ["host", "port", "user", "password", "database", "authSource"];
       engine.connection.dialog = {
@@ -103,7 +104,7 @@ const KEY_PAIR_ENGINE = "acmeimportkeypair";
 
 /** The bundled catalog beside {@link KEY_PAIR_ENGINE}, as the browser reads it. */
 function keyPairCatalog(): ClientCatalog {
-  return plantedClientCatalog([KEY_PAIR_ENGINE], [], {
+  return publishedPlantedClientCatalog([KEY_PAIR_ENGINE], [], {
     [KEY_PAIR_ENGINE]: (engine) => {
       engine.connection.fields = ["host", "port", "user", "password", "apiKeyId", "apiKeySecret"];
     },
@@ -115,7 +116,7 @@ const DATA_CENTRE_ENGINE = "acmeimportdatacentre";
 
 /** The bundled catalog beside {@link DATA_CENTRE_ENGINE}, as the browser reads it. */
 function dataCentreCatalog(): ClientCatalog {
-  return plantedClientCatalog([DATA_CENTRE_ENGINE], [], {
+  return publishedPlantedClientCatalog([DATA_CENTRE_ENGINE], [], {
     [DATA_CENTRE_ENGINE]: (engine) => {
       engine.connection.fields = ["host", "port", "user", "password", "database", "localDataCenter"];
       engine.connection.dialog = {
@@ -131,7 +132,7 @@ const FILE_ENGINE = "acmeimportfile";
 
 /** The bundled catalog beside {@link FILE_ENGINE}, as the browser reads it. */
 function fileCatalog(): ClientCatalog {
-  return plantedClientCatalog([FILE_ENGINE], [], {
+  return publishedPlantedClientCatalog([FILE_ENGINE], [], {
     [FILE_ENGINE]: (engine) => {
       const connection = engine.connection as Record<string, unknown>;
       connection.fields = ["database"];
@@ -335,7 +336,7 @@ describe("useConnectionForm: applyImported fills a new connection", () => {
     // A guarded grant, so the form writes the mode it keeps.
     const { result, onConnect } = renderForm(
       null,
-      withGrants(bundledClientCatalog(), "postgres", { writeReach: "guarded" }),
+      withGrants(defaultClientCatalog(), "postgres", { writeReach: "guarded" }),
     );
     act(() => result.current.setReadOnly(true));
     act(() => result.current.setSkipObjectScan(true));
@@ -497,7 +498,7 @@ describe("useConnectionForm: applyImported refuses an entry and fills nothing", 
   // engine that does: no legacy engine takes it.
   test("the consent to send a password without TLS, on a type that takes it", () => {
     const consenting = "acmeformconsent";
-    const catalog = plantedClientCatalog([consenting], [], {
+    const catalog = publishedPlantedClientCatalog([consenting], [], {
       [consenting]: (engine) => {
         (engine.connection.fields as string[]).push("allowInsecureAuth");
       },

@@ -41,7 +41,7 @@ mock.module(LEGACY_STAND_IN.module, () => ({
  *
  * The engine granted a local file that a case builds is the legacy stand-in (tests/helpers/fake-legacy-provider.ts), its
  * provider module mounted with the fake legacy provider and its record crafted to open a local file (`FILED`) inside
- * `withCatalog`, build by build; outside it the same engine is Studio's own record, an engine that opens no file. The
+ * `withCatalog`, build by build, or crafted to open none (`UNFILED`) for the engine that opens no file. The
  * fake opens no file, so a case reads the file core admitted (`ADMITTED_FILE`). The mount is the fake's module with a
  * build that records the host the legacy adapter's open hands it, so a case reads the root of a state directory
  * planted on the stand-in's record (`STATED`) as core decided it.
@@ -84,6 +84,12 @@ const STAND_IN = LEGACY_STAND_IN.type;
 
 /** Studio's catalog with the stand-in's record crafted to open a local file, its other grants its own. */
 const FILED = craftedCatalog({ [STAND_IN]: { opensLocalFile: true } });
+
+/**
+ * Studio's catalog with the stand-in's record crafted to open no file: the engine that opens no file, a networked one's
+ * record, which PostgreSQL's legacy record was until it moved into its provider package (#3177).
+ */
+const UNFILED = craftedCatalog({ [STAND_IN]: { opensLocalFile: false } });
 
 /** A state directory planted on the stand-in's record, its variable named for this file alone and unset by it. */
 const STATE_DIRECTORY = Object.freeze({ name: "acme-state", environment: "ACME_WORKING_DIRECTORY_STATE_ROOT" });
@@ -179,10 +185,10 @@ describe("the first provider built takes the storage location, whatever its engi
     storageLocation();
   });
 
-  // The postgres row is built on Studio's own record, an engine that opens no file; the other row and the refused
+  // The networked row is the stand-in under `UNFILED`, an engine that opens no file; the other row and the refused
   // target are the stand-in under `FILED`.
   test.each([
-    ["a postgres connection", false, { type: "postgres", host: "127.0.0.1", port: 1, database: "app" }],
+    ["a networked connection", false, { type: STAND_IN, host: "127.0.0.1", port: 1, database: "app" }],
     ["a :memory: connection of an engine granted a local file", true, { type: STAND_IN, database: ":memory:" }],
   ] as const)(
     "after %s is built first and the working directory changes, a connection to the storage database is still refused",
@@ -190,7 +196,7 @@ describe("the first provider built takes the storage location, whatever its engi
       process.chdir(first);
       forgetStorageLocation();
       const build = () => createDatabaseProvider(connection(fields.type, fields as Partial<DatabaseConnection>));
-      await (granted ? withCatalog(FILED, build) : build());
+      await withCatalog(granted ? FILED : UNFILED, build);
       process.chdir(later);
       const refused = await withCatalog(FILED, () =>
         createDatabaseProvider(connection(STAND_IN, { database: path.join(first, "data", "libredb-storage.db") })).then(

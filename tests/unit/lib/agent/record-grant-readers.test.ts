@@ -25,6 +25,7 @@ import { type AdmittedForCatalog, composeServerCatalog } from "@/lib/db/server-c
 import { assertStatementsReviewed } from "@/lib/db/statement-review";
 import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
 import type { DatabaseType } from "@/lib/types";
+import { servingCommittedPackages } from "../../../helpers/committed-package-catalog";
 import {
   admittedFor,
   admittedManifest,
@@ -59,17 +60,23 @@ function expectNotReviewed(error: unknown, type: string): void {
 
 describe("the agent readers of a grant", () => {
   test("each agent reader answers the engine record's installed grant, not Studio's table", async () => {
-    // Studio's grants, read with nothing installed: what each crafted grant below differs from.
-    expect(agentEnginePack("postgres").id).toBe("sql");
+    // Studio's grants, read with nothing installed, and PostgreSQL's, served from its provider package since #3177:
+    // what each crafted grant below differs from.
+    const servingPostgres = servingCommittedPackages("provider-postgres");
+    expect(await withCatalog(servingPostgres, () => agentEnginePack("postgres").id)).toBe("sql");
     expect(RUN_HEADER_VOCABULARY.hasReading("libredb")).toBe(true);
     expect(agentReadingsOf("libredb").length).toBeGreaterThan(0);
     expect(thrownBy(() => assertStatementsReviewed("libredb"))).toBeNull();
     // No legacy engine is unreviewed since Snowflake's move, so no crafted grant opens one (backlog PP392).
 
-    const catalog = craftedCatalog({
-      postgres: { statementLanguage: null },
-      libredb: { agentExecution: false, agentReadings: Object.freeze([]) },
-    });
+    const catalog = craftedCatalog(
+      {
+        postgres: { statementLanguage: null },
+        libredb: { agentExecution: false, agentReadings: Object.freeze([]) },
+      },
+      {},
+      servingPostgres,
+    );
     await withCatalog(catalog, () => {
       expect(thrownBy(() => agentEnginePack("postgres"))).toEqual(
         new Error("no engine pack for postgres: Studio grants it no statement language"),

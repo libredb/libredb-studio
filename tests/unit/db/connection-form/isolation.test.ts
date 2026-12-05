@@ -22,7 +22,11 @@ const GOLDEN_DIR = join(import.meta.dir, "golden");
 const FIXTURES = join(import.meta.dir, "fixtures.tsx");
 const ENGINE_CATALOG_HELPER = join(ROOT, "tests/helpers/engine-catalog.tsx");
 const PLANTED_CATALOG_HELPER = join(ROOT, "tests/helpers/planted-client-catalog.ts");
-const GROUPS = separatingGroups(FORM_KEYS);
+/**
+ * `separatingGroups` of one engine is no group at all, and LibreDB is the one bundled form left since PostgreSQL's and
+ * DuckDB's moves into their provider packages (#3177), so it is replaced alone (backlog PP398).
+ */
+const GROUPS = FORM_KEYS.length === 1 ? [[...FORM_KEYS]] : separatingGroups(FORM_KEYS);
 /** The child that renders each id's own replaced form: the first group holding it, the two halves of the lowest bit. */
 const OWN_FORM_GROUPS = new Set([0, 1]);
 

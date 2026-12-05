@@ -11,6 +11,7 @@ import { editorLanguageOfTabType, executionUiOf, languageAccent, tabTypeOf } fro
 import { NO_CONNECTION_EXECUTION_UI } from "@/lib/db/execution-ui/no-connection";
 import { bundledClientCatalog } from "../../../helpers/engine-catalog";
 import { craftedCatalog, engineIn } from "../../../helpers/planted-editor-engine";
+import { publishedClientCatalog } from "../../../helpers/planted-client-catalog";
 import { valueImportClosure, valueImportsOf } from "../../../helpers/value-import-closure";
 
 /** The editor's per-engine fact readers this change moves onto the catalog entry. */
@@ -75,22 +76,20 @@ describe("the editor's entry readers", () => {
   });
 
   test("a catalog stating two Monaco ids for one tab type, or two accents for one Monaco id, is refused by name", () => {
-    // No two bundled engines state one tab type since DuckDB's move into its provider package, so LibreDB's entry is
-    // crafted to state PostgreSQL's tab type, Monaco id and accent; LibreDB's own Monaco id and accent are the others.
-    const base = bundledClientCatalog();
-    const first = base.engines.find((engine) => engine.id === "postgres");
-    const otherLanguage = base.engines.find((engine) => engine.id === "libredb");
-    if (first === undefined || otherLanguage === undefined)
-      throw new Error("the bundled catalog serves no postgres or libredb");
-    expect(otherLanguage.client.editor.tabEditor.monacoId).not.toBe(first.client.editor.tabEditor.monacoId);
-    expect(otherLanguage.client.editor.language.accent).not.toBe(first.client.editor.language.accent);
-    const second = otherLanguage;
-    const bundled = craftedCatalog(base, (catalog) => {
-      const editor = engineIn(catalog, second.id).client.editor;
-      editor.tabType = first.client.editor.tabType;
-      editor.tabEditor.monacoId = first.client.editor.tabEditor.monacoId;
-      editor.language.accent = first.client.editor.language.accent;
-    });
+    // The published catalog, the bundled engines and every package the distribution lists: no tab type is stated by two
+    // bundled engines since PostgreSQL moved into its provider package (#3177).
+    const bundled = publishedClientCatalog();
+    const first = bundled.engines.find((engine) =>
+      bundled.engines.some((other) => other !== engine && other.client.editor.tabType === engine.client.editor.tabType),
+    );
+    const second = bundled.engines.find(
+      (other) => other !== first && other.client.editor.tabType === first?.client.editor.tabType,
+    );
+    if (first === undefined || second === undefined) throw new Error("no tab type is stated by two published engines");
+    const otherLanguage = bundled.engines.find(
+      (engine) => engine.client.editor.tabEditor.monacoId !== first.client.editor.tabEditor.monacoId,
+    );
+    if (otherLanguage === undefined) throw new Error("every published engine states one Monaco id");
 
     const twoLanguages = craftedCatalog(bundled, (catalog) => {
       engineIn(catalog, second.id).client.editor.tabEditor.monacoId = otherLanguage.client.editor.tabEditor.monacoId;

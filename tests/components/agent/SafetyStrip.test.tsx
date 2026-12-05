@@ -11,7 +11,6 @@ import { SafetyStrip } from "@/components/agent/SafetyStrip";
 import { type AgentPosture, type AgentPostureTone, agentPosture } from "@/lib/agent/posture";
 import { getDBConfig } from "@/lib/db-ui-config";
 import type { DatabaseType } from "@/lib/types";
-import { legacyRegisterEngines } from "../../helpers/legacy-register";
 
 /**
  * The standing safety strip: one always-visible row saying what the SELECTED MODE does
@@ -36,9 +35,6 @@ import { legacyRegisterEngines } from "../../helpers/legacy-register";
 
 afterEach(cleanup);
 
-/** The engines whose legacy row of the grant register grants agent execution, in catalog order. */
-const AGENT_EXECUTION = legacyRegisterEngines("agentExecution");
-
 /** Studio's engines and the planted agent package engines, as the browser reads them. */
 const SERVER = agentPackageCatalog();
 const CATALOG = clientCatalogOf(SERVER.engines, SERVER.unavailable, agentRailOfRecords(SERVER.engines));
@@ -51,13 +47,15 @@ const UNSUPPORTED_ENGINE = AGENT_PACKAGE_ENGINES.BARE as DatabaseType;
 const UNSUPPORTED_LABEL = "Acme Agent Bare";
 
 /**
- * An engine it does, so this file cannot pin a tone the gate no longer produces: PostgreSQL, whose SQL a hand-over
- * widens, since LibreDB, first in catalog order after DuckDB's move into its provider package, hands over none.
+ * An engine it does, so this file cannot pin a tone the gate no longer produces: the planted package engine its register
+ * grants SQL and agent execution, whose SQL a hand-over widens. PostgreSQL stood here until its move into its provider
+ * package (#3177), and LibreDB, the one legacy engine left, hands over none.
  */
-const SUPPORTED_ENGINE: DatabaseType = (() => {
-  const engine = AGENT_EXECUTION.find((type) => type === "postgres");
-  if (engine === undefined) throw new Error("the legacy register grants PostgreSQL no agent execution");
-  return engine;
+const SUPPORTED_ENGINE = AGENT_PACKAGE_ENGINES.EXECUTING as DatabaseType;
+const SUPPORTED_LABEL = (() => {
+  const engine = CATALOG.engines.find(({ id }) => id === SUPPORTED_ENGINE);
+  if (engine === undefined) throw new Error(`the planted catalog serves no ${SUPPORTED_ENGINE}`);
+  return engine.client.displayName;
 })();
 
 interface StripCase {
@@ -73,7 +71,13 @@ const BLOCKED: StripCase = { mode: "agent", engine: UNSUPPORTED_ENGINE, handover
 const UNRESOLVED: StripCase = { mode: "agent", engine: null, handover: false };
 
 const labelFor = (engine: DatabaseType | null): string =>
-  engine === null ? "" : engine === UNSUPPORTED_ENGINE ? UNSUPPORTED_LABEL : getDBConfig(engine).label;
+  engine === null
+    ? ""
+    : engine === UNSUPPORTED_ENGINE
+      ? UNSUPPORTED_LABEL
+      : engine === SUPPORTED_ENGINE
+        ? SUPPORTED_LABEL
+        : getDBConfig(engine).label;
 
 const postureFor = (input: StripCase): AgentPosture =>
   agentPosture({
@@ -108,6 +112,7 @@ describe("SafetyStrip on a connection that was refused", () => {
         handover={false}
         refusedHere={refusal}
       />,
+      { catalog: CATALOG },
     );
     expect(refused.getByTestId("agent-safety-headline").textContent).toBe("Refused on this connection");
     expect(refused.getByTestId("agent-safety-claim").textContent).toContain(refusal);
@@ -115,6 +120,7 @@ describe("SafetyStrip on a connection that was refused", () => {
 
     const plain = render(
       <SafetyStrip mode="agent" engine={SUPPORTED_ENGINE} engineLabel={labelFor(SUPPORTED_ENGINE)} handover={false} />,
+      { catalog: CATALOG },
     );
     expect(plain.getByTestId("agent-safety-headline").textContent).toBe("Reads only");
   });

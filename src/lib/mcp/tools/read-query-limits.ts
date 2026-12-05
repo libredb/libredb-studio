@@ -249,7 +249,7 @@ export function fenceRefusalText(code: string, type: DatabaseType): string {
 export function profileRefusalText(message: string, engines: string, tool: string): string {
   // #1462: inspect_schema runs under the same role-checking profile on PostgreSQL, so
   // it is not true that inspect_schema works on every engine; and an ExecutionProfileError
-  // message (postgres.ts's assertAgentRoleIsUnprivileged) already ends in a period, so
+  // message (packages/provider-postgres/src/session.ts's assertAgentRoleIsUnprivileged) already ends in a period, so
   // appending unconditionally produced a double period. Strip any trailing ones first.
   const sentence = message.replace(/\.+$/, "");
   return `${tool} cannot run on this connection: ${sentence}. It runs on ${engines}.`;

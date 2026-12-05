@@ -4,7 +4,7 @@
  * before a provider reads it: the seed schema, the seed filter, the credential resolver, the storage classification,
  * the cache key and the agent's connection identity.
  */
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { generateKeyPairSync } from "node:crypto";
 import { connectionIdentity } from "@/lib/agent/context-snapshot";
 import { providerCacheKey } from "@/lib/db/provider-cache-key";
@@ -13,16 +13,23 @@ import { resolveConnectionCredentials } from "@/lib/seed/credential-resolver";
 import { SeedConnectionSchema, type SeedConnection } from "@/lib/seed/types";
 import { CONNECTION_FIELDS } from "@/lib/storage/connection-secrets";
 import type { DatabaseConnection } from "@/lib/types";
+import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
+import { servingCommittedPackages } from "../../../helpers/committed-package-catalog";
+
+// PostgreSQL is served from its provider package (#3177), as boot admits it: each case reads its engine from the
+// package's committed manifest.
+beforeAll(() => installServerCatalog(servingCommittedPackages("provider-postgres")));
+afterAll(forgetServerCatalog);
 
 // The type is any shipped one: no layer below the dialog gates these fields on the type.
 const base: DatabaseConnection = {
   id: "acct",
   name: "Account",
-  type: "postgres",
+  type: "libredb",
   host: "myorg-myaccount",
   createdAt: new Date(0),
 };
-const seed: SeedConnection = { id: "s", name: "S", type: "postgres", host: "myorg-myaccount", roles: ["*"] };
+const seed: SeedConnection = { id: "s", name: "S", type: "libredb", host: "myorg-myaccount", roles: ["*"] };
 const PEM = generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey.export({
   type: "pkcs8",
   format: "pem",

@@ -65,13 +65,17 @@ export interface FakeProvider extends DatabaseProvider {
   readonly calls: unknown[][];
 }
 
-/** A postgres-typed fake answering three rows to any query, with no cancelQuery, endOpenQueryTransaction or forCatalog. */
+/**
+ * A legacy provider double answering three rows to any query, with no cancelQuery, endOpenQueryTransaction or
+ * forCatalog, typed as LibreDB, the legacy stand-in: a legacy provider's type names a legacy engine, and PostgreSQL,
+ * which this double was typed as, moved into its provider package (#3177).
+ */
 export function fakeProvider(over: ProviderSurface = {}): FakeProvider {
   const calls: unknown[][] = [];
   const surface: Record<string, unknown> = {
-    type: "postgres",
+    type: "libredb",
     // What the provider was built from: the host reads its statement timeout, the connection's or Studio's default.
-    config: { id: "fake", name: "Fake", type: "postgres", createdAt: new Date(0) },
+    config: { id: "fake", name: "Fake", type: "libredb", createdAt: new Date(0) },
     getCapabilities: () => CAPS,
     getLabels: () => LABELS,
     prepareQuery: limiter,

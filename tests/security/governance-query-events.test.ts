@@ -9,13 +9,21 @@
  * nothing under `none`, the statement with every literal replaced by `?` under `redacted`, and under `full` the
  * statement and the error text with the value after PASSWORD or IDENTIFIED BY and the userinfo of every URI masked.
  */
-import { describe, expect, test } from "bun:test";
+import { beforeAll, afterAll, describe, expect, test } from "bun:test";
 import { QUERY_EVENT_COLUMNS } from "@/lib/governance/contract";
 import { buildQueryEvent, queryEventStart } from "@/lib/query-events/build";
 import type { QueryEventInput, QueryEventPolicy, StatementCapture } from "@/lib/query-events/types";
 import type { DatabaseType } from "@/lib/types";
+import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
+import { servingCommittedPackages } from "../helpers/committed-package-catalog";
 
 /** Recognisable on sight as test values; no row may carry one. */
+
+// PostgreSQL, the connection type the cases here name, is served by its provider package (#3177), so the file installs
+// the catalog serving it.
+const fileCatalog = () => servingCommittedPackages("provider-postgres");
+beforeAll(() => installServerCatalog(fileCatalog()));
+afterAll(forgetServerCatalog);
 const BIND_VALUE = "example-only-bind-value-4711";
 const RESULT_VALUE = "example-only-result-cell-0815";
 const CONNECTION_PASSWORD = "example-only-connection-password";

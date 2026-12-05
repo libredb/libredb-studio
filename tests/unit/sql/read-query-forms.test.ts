@@ -11,7 +11,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import type { HostPaging } from "@/lib/db/host-paging";
 import { type EngineId, servedEngineRecord } from "@/lib/db/server-catalog";
-import { composeReadQueryForms, READ_QUERY_FORMS, readQueryFormsOf } from "@/lib/sql/read-query-forms";
+import { composeReadQueryForms, readQueryFormsOf } from "@/lib/sql/read-query-forms";
 import { plantedClientCatalog } from "../../helpers/planted-client-catalog";
 
 const SCHEMA_FILE = path.resolve(
@@ -49,7 +49,6 @@ describe("composeReadQueryForms", () => {
       paging: "LIMIT n OFFSET m",
       pagesWithOffset: true,
     });
-    expect(READ_QUERY_FORMS.postgres).toMatchObject({ paging: "LIMIT n OFFSET m", pagesWithOffset: true });
     expect("rowLimit" in (composeReadQueryForms({ statements }, { clause: "limit-offset" }) ?? {})).toBe(false);
     // No declared forms, or no paging Studio writes: none.
     expect(composeReadQueryForms(undefined, { clause: "limit-offset" })).toBeNull();

@@ -180,8 +180,10 @@ describe("the paste order", () => {
 
 describe("each fixture text is claimed by exactly one row", () => {
   test("the fixtures were read", () => {
-    expect(PARSE_FIXTURES.length).toBeGreaterThan(45);
-    expect(DETECT_FIXTURES.length).toBeGreaterThan(10);
+    // Five and more each since PostgreSQL's paste cases, the most of any engine's, left the parser's tests with its
+    // move into its provider package (#3177).
+    expect(PARSE_FIXTURES.length).toBeGreaterThan(5);
+    expect(DETECT_FIXTURES.length).toBeGreaterThan(5);
   });
 
   test("every pasted fixture has one claimant or a declared pair, and the first is the engine it parsed as", () => {
@@ -201,9 +203,12 @@ describe("each fixture text is claimed by exactly one row", () => {
   });
 
   test("a planted row that claims another engine's scheme fails by name", () => {
-    const thief = planted("trino", false, (text) => text.startsWith("postgres"));
-    expect(claimants([...CONNECTION_STRING_PASTES, thief], "postgres://h/d", "claims").undeclared).toEqual([
-      "postgres, trino",
+    // The owner is planted too: PostgreSQL's row, which these cases stole from, left with PostgreSQL for its provider
+    // package (#3177), and no other bundled row is free to stand in.
+    const owner = planted("acmeowner" as DatabaseType, false, (text) => text.startsWith("acmeowner://"));
+    const thief = planted("trino", false, (text) => text.startsWith("acmeowner"));
+    expect(claimants([...CONNECTION_STRING_PASTES, owner, thief], "acmeowner://h/d", "claims").undeclared).toEqual([
+      "acmeowner, trino",
     ]);
   });
 
@@ -227,6 +232,18 @@ describe("the Paste URL box's formats", () => {
     expect(CONNECTION_STRING_PASTES.filter(({ paste }) => paste.formats.length === 0).map(({ type }) => type)).toEqual(
       [],
     );
+  });
+
+  test("the box's list is the rows' formats in the order the engine picker lists them, and nothing else", () => {
+    const listed = inPickerOrder(LEGACY_ENGINES.values()).flatMap(
+      ({ id }) => connectionStringFor(id).paste?.formats ?? [],
+    );
+    const text = pasteFormatsText(LEGACY_ENGINES.values());
+    expect(text).toBe(listed.join(", "));
+    expect(listed.toSorted()).toEqual(CONNECTION_STRING_PASTES.flatMap(({ paste }) => paste.formats).toSorted());
+    // No bundled engine names a paste format since PostgreSQL's moved into its provider package (#3177), so the list is
+    // empty; a served engine's formats join it by the picker's order, below.
+    expect(text).toBe("");
   });
 
   test("a served engine the paste parser holds no row for names no format", () => {
@@ -267,8 +284,9 @@ describe("the Paste URL box's declared formats", () => {
     const after = pasteFormatsText(ordered.slice(at + 1));
 
     expect(at).toBeGreaterThan(-1);
-    // A bundled engine's formats stand beside the planted one's, on whichever side the picker's order puts them.
-    expect(`${before}${after}`).not.toBe("");
+    // No bundled engine names a format since PostgreSQL's moved into its provider package (#3177), so the planted
+    // engine's formats are the whole list; a bundled engine's would stand on whichever side the picker's order puts them.
+    expect(`${before}${after}`).toBe("");
     expect(pasteFormatsText(client.engines)).toBe(
       [before, "acmeurlform://, acmeurlform+tls://", after].filter((part) => part !== "").join(", "),
     );
@@ -277,7 +295,7 @@ describe("the Paste URL box's declared formats", () => {
 
 /**
  * The type ids and schemes a source text spells as a string literal, import and export specifiers aside, and each type
- * id it spells as a name, such as a registry row read as `CONNECTION_STRING.postgres`.
+ * id it spells as a name, such as a registry row read as `CONNECTION_STRING.libredb`.
  */
 function engineLiterals(path: string, text: string): string[] {
   const ids = new Set<string>(IDS);
@@ -374,19 +392,13 @@ describe("the parser names no engine", () => {
   test("the scan finds a type id, a scheme, a template scheme and a registry row read by name, and skips module specifiers", () => {
     const planted = [
       'import { x } from "@/lib/db/providers/sql/postgres-connection-string";',
-      'const a = "postgres";',
+      'const a = "libredb";',
       'if (text.startsWith("rediss://")) return null;',
       "const b = `jdbc:sc://${host}`;",
       'const c = "keypair";',
-      "if (CONNECTION_STRING.postgres.paste.claims(text)) return null;",
+      "if (CONNECTION_STRING.libredb.paste.claims(text)) return null;",
       "const { libredb } = CONNECTION_STRING;",
     ].join("\n");
-    expect(engineLiterals("planted.ts", planted)).toEqual([
-      "postgres",
-      "rediss://",
-      "jdbc:sc://",
-      "postgres",
-      "libredb",
-    ]);
+    expect(engineLiterals("planted.ts", planted)).toEqual(["libredb", "rediss://", "jdbc:sc://", "libredb", "libredb"]);
   });
 });

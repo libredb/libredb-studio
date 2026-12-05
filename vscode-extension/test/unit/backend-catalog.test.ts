@@ -1,14 +1,11 @@
 import assert from "node:assert/strict";
 import { engineCatalog } from "../../src/backend/engine-catalog";
+import { committedPackageCatalog } from "../fakes/package-catalog";
 import { BackendCatalog, listsEngine } from "../../src/host/backend-catalog";
 import type { EngineCatalog } from "../../src/protocol";
-import { committedPackageCatalog } from "../fakes/package-catalog";
 
-/**
- * Two external engines enabled: PostgreSQL's legacy record and DuckDB's, served from its provider package since its move
- * out of the legacy records.
- */
-const CATALOG: EngineCatalog = engineCatalog(committedPackageCatalog("provider-duckdb").engines, [
+/** Two external engines enabled, PostgreSQL's and DuckDB's, each served from its committed provider package. */
+const CATALOG: EngineCatalog = engineCatalog(committedPackageCatalog("provider-postgres", "provider-duckdb").engines, [
   "postgres",
   "duckdb",
 ]);

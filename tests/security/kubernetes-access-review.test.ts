@@ -24,6 +24,14 @@ import { KUBERNETES_REVIEWED_ROLE } from "@/lib/seed/roles";
 import type { ManagedConnection } from "@/lib/seed/types";
 import { type FakeKubernetesApi, startFakeKubernetesApi } from "../helpers/kubernetes-access/fake-api";
 import { CONNECTION_ROUTES, PROVIDER_ROUTES } from "./helpers/provider-routes";
+import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
+import { servingCommittedPackages } from "../helpers/committed-package-catalog";
+
+// PostgreSQL, the connection type the cases here name, is served by its provider package (#3177), so the file installs
+// the catalog serving it.
+const fileCatalog = () => servingCommittedPackages("provider-postgres");
+beforeAll(() => installServerCatalog(fileCatalog()));
+afterAll(forgetServerCatalog);
 
 const FIXTURES = path.resolve(import.meta.dir, "../fixtures/seed-connections");
 const ISSUER = "https://rancher.example.com/oidc";
@@ -270,7 +278,10 @@ describe("with the Kubernetes access review on, the review is the only way to a 
       const handler = await postHandler("db/provider-meta");
       const response = await handler(post("db/provider-meta", { connectionId: "seed:k8s-cnpg-orders" }));
       expect(response.status).toBe(200);
-      expect(providersBuilt(log)).toBe(1);
+      // PostgreSQL's provider package (#3177) answers its declarations unbuilt, so the control is its answer, which
+      // only a connection that reached the factory carries.
+      expect(((await response.json()) as { engine: { id: string } }).engine.id).toBe("postgres");
+      expect(providersBuilt(log)).toBe(0);
     } finally {
       log.mockRestore();
     }

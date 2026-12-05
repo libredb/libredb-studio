@@ -13,9 +13,10 @@ import { act } from "@testing-library/react";
 import { useConnectionForm } from "@/hooks/use-connection-form";
 import type { DatabaseConnection } from "@/lib/types";
 import { renderHookWithEngineCatalog as renderHook } from "../helpers/engine-catalog";
-import { DECLARING_ENGINE, declaredFieldsCatalog } from "../helpers/planted-declared-fields";
+import { DECLARING_ENGINE, publishedDeclaredFieldsCatalog } from "../helpers/planted-declared-fields";
 
-const CATALOG = declaredFieldsCatalog();
+/** The planted engine beside the published engines, so a switch to PostgreSQL's served engine is one the form takes. */
+const CATALOG = publishedDeclaredFieldsCatalog();
 
 /** A new form's declared values: the select at its absent value, every other box empty. */
 const STARTS = { tenantRegion: "eu", tenantPhrase: "", routeMap: "", viewNote: "", planNote: "" };

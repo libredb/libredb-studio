@@ -17,11 +17,9 @@ export const BUNDLED_QUERY_DIALECTS = Object.freeze({
 /** Each tab type's editor language, `editor.language.monacoId`, read by `DIALECT_EDITORS` (CONTRACT.md, M-77). */
 export const BUNDLED_DIALECT_EDITORS = Object.freeze({
   libredb: Object.freeze({ monacoId: "libredb" }),
-  sql: Object.freeze({ monacoId: "sql" }),
 });
 
 /** Each editor language's accent, console and console, tokenizer and completion data, read by `EDITOR_LANGUAGES`. */
 export const BUNDLED_EDITOR_LANGUAGES = Object.freeze({
   libredb: Object.freeze({ accent: "border-hue-violet/40", console: false }),
-  sql: Object.freeze({ accent: "border-hue-blue/40", console: false }),
 });

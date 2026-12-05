@@ -83,11 +83,6 @@ const OFFSET_LIMIT = "OFFSET m LIMIT n";
  * row is frozen to its leaves (`frozenRows`), as every record is; every other reader reads the record.
  */
 export const READ_QUERY_FORMS: Readonly<Record<BundledEngineId, ReadQueryForms | null>> = frozenRows({
-  postgres: {
-    statements: "a SELECT (a WITH is fine), VALUES, TABLE, or EXPLAIN without ANALYZE",
-    paging: LIMIT_OFFSET,
-    pagesWithOffset: true,
-  },
   libredb: null,
 } satisfies Record<BundledEngineId, ReadQueryForms | null>);
 

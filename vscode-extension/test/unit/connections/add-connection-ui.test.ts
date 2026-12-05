@@ -36,7 +36,7 @@ import { committedPackageCatalog } from "../../fakes/package-catalog";
 
 // SQL Server and MongoDB, two of the four v0 engines, are served from their provider packages, as boot serves them.
 const CATALOG: EngineCatalog = engineCatalog(
-  committedPackageCatalog("provider-mssql", "provider-mongodb", "provider-mysql").engines,
+  committedPackageCatalog("provider-postgres", "provider-mssql", "provider-mongodb", "provider-mysql").engines,
   ["postgres", "mssql", "mysql", "mongodb"],
 );
 const UNREADABLE_PASTE = unreadablePaste(CATALOG.pasteFormats);

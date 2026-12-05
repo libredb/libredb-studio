@@ -78,7 +78,7 @@ import type { ClientCatalog } from "@/lib/catalog/client-catalog";
 import { unavailableTypeSentence } from "@/lib/db/type-id-sentences";
 
 const { OperationsTab } = await import("@/components/admin/tabs/OperationsTab");
-const { PLANTED_REFUSAL_CODE, plantedClientCatalog } = await import("../../helpers/planted-client-catalog");
+const { PLANTED_REFUSAL_CODE, publishedPlantedClientCatalog } = await import("../../helpers/planted-client-catalog");
 
 const P: DatabaseConnection = {
   id: "p",
@@ -330,7 +330,8 @@ describe("the Operations tab and a connection whose type names no provider (FND-
   });
 
   test("a pick of a connection whose engine only refused packages name is refused with the server's sentence, never that no provider is installed", () => {
-    const catalog = plantedClientCatalog([], [GONE]).client;
+    // Refused beside the published engines, so the PostgreSQL connection the tab holds is one the catalog serves.
+    const catalog = publishedPlantedClientCatalog([], [GONE]).client;
     const name = `Acme ${randomUUID()}`;
     const gone = { ...P, id: "g", name, type: GONE } as unknown as DatabaseConnection;
     const { openConnections, getByRole, connectionTrigger } = renderTab([gone, P], null, catalog);

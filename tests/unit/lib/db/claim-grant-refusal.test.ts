@@ -29,7 +29,7 @@ describe("the open refusal of an engine whose claims no grant covers", () => {
     expect(thrown).toBeInstanceOf(DatabaseConfigError);
     expect((thrown as DatabaseConfigError).message).toBe(UNGRANTED_SINGLE_WRITER_FILE_SENTENCE);
     expect((thrown as DatabaseConfigError).provider).toBe("libredb");
-    expect(() => assertClaimsGranted(legacyProviderEngine("postgres"))).not.toThrow();
+    expect(() => assertClaimsGranted(legacyProviderEngine("libredb"))).not.toThrow();
     // The bundled records refuse no shipped engine.
     for (const type of SHIPPED_DATABASE_TYPES) {
       expect(() => assertClaimsGranted(legacyProviderEngine(type))).not.toThrow();

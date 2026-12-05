@@ -10,38 +10,50 @@ import {
 import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import type { DatabaseConnection } from "@/lib/types";
 import { checkLocalFile } from "../../../src/backend/local-file";
-import { opensFile, PACKAGE_ENGINE, plantedPackageCatalog } from "../../fakes/package-catalog";
+import { committedPackageCatalog, opensFile, PACKAGE_ENGINE, plantedPackageCatalog } from "../../fakes/package-catalog";
 
 const createdAt = new Date(0);
-/** A PostgreSQL connection naming `database`, a file under `GRANTING`, where its record grants a local file. */
-const postgresFile = (database?: string): DatabaseConnection => ({
-  id: "s",
-  name: "s",
-  type: "postgres",
-  database,
-  createdAt,
-});
 const trusted = { allowExternalFileAccess: true };
 const restricted = { allowExternalFileAccess: false };
 
 /**
- * The legacy adapter's records with PostgreSQL's record crafted to grant a local file, so a PostgreSQL connection is
- * checked as a file-opening engine's is. The child installs no catalog, so its legacy records answer; a case that reads
- * this one installs it and forgets it whatever happens (`withGrantingCatalog`).
+ * The first legacy engine whose record grants a local file, read from the legacy adapter's records by its grant, never
+ * by its id: a refusal names a legacy record's connection type, which only a legacy engine's record shows. PostgreSQL,
+ * whose record these cases crafted to grant one, moved into its provider package (#3177); the legacy branch leaves
+ * with the last legacy engine (backlog PP398).
  */
-function grantingCatalog(): ServerCatalog {
+const LEGACY_FILE: EngineRecord = (() => {
+  const engine = [...LEGACY_ENGINES.values()].find(({ grants }) => grants.opensLocalFile);
+  if (engine === undefined) throw new Error("no legacy engine's record grants a local file");
+  return engine;
+})();
+
+/** A connection of `LEGACY_FILE`'s engine naming `database`, the file its record grants. */
+const legacyFile = (database?: string): DatabaseConnection => ({
+  id: "s",
+  name: "s",
+  type: LEGACY_FILE.id as DatabaseConnection["type"],
+  database,
+  createdAt,
+});
+
+/**
+ * The legacy adapter's records with `LEGACY_FILE`'s record crafted to grant no local file, so its connection is left
+ * alone as a server engine's is. The child installs no catalog, so its legacy records answer; a case that reads this one
+ * installs it and forgets it whatever happens (`withCatalog`).
+ */
+function grantingNoneCatalog(): ServerCatalog {
   const engines = new Map(LEGACY_ENGINES);
-  const engine = LEGACY_ENGINES.get("postgres") as EngineRecord;
   engines.set(
-    "postgres",
-    Object.freeze({ ...engine, grants: Object.freeze({ ...engine.grants, opensLocalFile: true }) }),
+    LEGACY_FILE.id,
+    Object.freeze({ ...LEGACY_FILE, grants: Object.freeze({ ...LEGACY_FILE.grants, opensLocalFile: false }) }),
   );
   return { engines, unavailable: new Map() };
 }
 
-/** `read`'s answer with `grantingCatalog()` installed, forgotten again whatever `read` does. */
-function withGrantingCatalog<T>(read: () => T): T {
-  installServerCatalog(grantingCatalog());
+/** `read`'s answer with `catalog` installed, forgotten again whatever `read` does. */
+function withCatalog<T>(catalog: ServerCatalog, read: () => T): T {
+  installServerCatalog(catalog);
   try {
     return read();
   } finally {
@@ -60,69 +72,54 @@ function refusalOf(connection: DatabaseConnection, posture = trusted): DatabaseC
   }
 }
 
+const RELATIVE = `Enter the ${LEGACY_FILE.displayName} database file as an absolute path: a relative path resolves inside the extension's own folder, which an update replaces.`;
+const RESTRICTED = `Restricted Mode: LibreDB opens no ${LEGACY_FILE.displayName} database until you trust this workspace.`;
+
 describe("checkLocalFile", () => {
   it("lets an absolute path through in a trusted workspace", () => {
-    assert.equal(
-      withGrantingCatalog(() => refusalOf(postgresFile("/home/you/app.db"))),
-      undefined,
-    );
+    assert.equal(refusalOf(legacyFile("/home/you/app.db")), undefined);
   });
 
   it("lets an in-memory database through, named or left empty", () => {
-    withGrantingCatalog(() => {
-      assert.equal(refusalOf(postgresFile(":memory:")), undefined);
-      assert.equal(refusalOf(postgresFile("")), undefined);
-      assert.equal(refusalOf(postgresFile()), undefined);
-    });
+    assert.equal(refusalOf(legacyFile(":memory:")), undefined);
+    assert.equal(refusalOf(legacyFile("")), undefined);
+    assert.equal(refusalOf(legacyFile()), undefined);
   });
 
   it("refuses a relative path, which would resolve inside the extension's own folder", () => {
-    withGrantingCatalog(() => {
-      const refused = refusalOf(postgresFile("app.db"));
-      assert.equal(
-        refused?.message,
-        "Enter the PostgreSQL database file as an absolute path: a relative path resolves inside the extension's own folder, which an update replaces.",
-      );
-      assert.equal(refused?.provider, "postgres");
-      assert.ok(refusalOf(postgresFile("./data/app.db")));
-    });
+    const refused = refusalOf(legacyFile("app.db"));
+    assert.equal(refused?.message, RELATIVE);
+    assert.equal(refused?.provider, LEGACY_FILE.id);
+    assert.ok(refusalOf(legacyFile("./data/app.db")));
   });
 
   it("refuses every file-opening connection in Restricted Mode, in-memory included, naming workspace trust", () => {
-    withGrantingCatalog(() => {
-      for (const database of ["/home/you/app.db", ":memory:"]) {
-        assert.equal(
-          refusalOf(postgresFile(database), restricted)?.message,
-          "Restricted Mode: LibreDB opens no PostgreSQL database until you trust this workspace.",
-        );
-      }
-    });
+    for (const database of ["/home/you/app.db", ":memory:"]) {
+      assert.equal(refusalOf(legacyFile(database), restricted)?.message, RESTRICTED);
+    }
     assert.equal(serverCatalogInstalled(), false);
   });
 
   it("leaves an engine that reaches a server alone, whatever its database field and the workspace's trust", () => {
+    // PostgreSQL, served by its provider package, whose record grants no local file.
     const postgres: DatabaseConnection = { id: "p", name: "p", type: "postgres", database: "app", createdAt };
-    assert.equal(refusalOf(postgres), undefined);
-    assert.equal(refusalOf(postgres, restricted), undefined);
+    withCatalog(committedPackageCatalog("provider-postgres"), () => {
+      assert.equal(refusalOf(postgres), undefined);
+      assert.equal(refusalOf(postgres, restricted), undefined);
+    });
   });
 
   it("reads the connection's record's grant: an engine whose record grants a local file is checked, and one whose record grants none is left alone", () => {
-    // One connection type under two records: the crafted one that grants a local file, and the legacy adapter's own,
-    // which the child reads when no catalog is installed and which grants none. Only the record differs.
-    const postgres = postgresFile("app.db");
-    withGrantingCatalog(() => {
-      assert.equal(
-        refusalOf(postgres)?.message,
-        "Enter the PostgreSQL database file as an absolute path: a relative path resolves inside the extension's own folder, which an update replaces.",
-      );
-      assert.equal(
-        refusalOf(postgres, restricted)?.message,
-        "Restricted Mode: LibreDB opens no PostgreSQL database until you trust this workspace.",
-      );
+    // One connection type under two records: the legacy adapter's own, which the child reads when no catalog is
+    // installed and which grants a local file, and the crafted one that grants none. Only the record differs.
+    const connection = legacyFile("app.db");
+    assert.equal(refusalOf(connection)?.message, RELATIVE);
+    assert.equal(refusalOf(connection, restricted)?.message, RESTRICTED);
+    withCatalog(grantingNoneCatalog(), () => {
+      assert.equal(refusalOf(connection), undefined);
+      assert.equal(refusalOf(connection, restricted), undefined);
     });
     assert.equal(serverCatalogInstalled(), false);
-    assert.equal(refusalOf(postgres), undefined);
-    assert.equal(refusalOf(postgres, restricted), undefined);
   });
 
   it("a package engine granted a local file is refused a relative path and Restricted Mode, naming no provider", () => {

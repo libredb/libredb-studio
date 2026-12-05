@@ -102,7 +102,7 @@ import { legacyAgentEngine } from "../../helpers/legacy-agent-engine";
 import { fixtureEngineDeclaration } from "../../helpers/fixture-engine-declaration";
 import type { AgentCatalogKind, AgentPlanEstimate } from "@/lib/agent/composed-sql-primitives";
 import { enginesSupporting, engineClientPack, engineFamily } from "@/lib/agent/languages/engines/client";
-import { engineServerOverlay, runServerPack } from "@/lib/agent/languages/engines/server";
+import { engineServerDialect, engineServerOverlay, runServerPack } from "@/lib/agent/languages/engines/server";
 import { ENGINE_OVERRIDABLE_SERVER_MEMBERS } from "@/lib/agent/languages/overlay";
 import type { AgentEngineServerDialect, SqlServerDialect } from "@/lib/agent/languages/pack";
 import { languageServerPack } from "@/lib/agent/languages/server";
@@ -158,7 +158,13 @@ import { MONITORING_PANELS } from "@/lib/db/engine-facets/types";
 import { CURATED_OPERATION_KINDS } from "@/lib/db/operations/descriptors";
 import { assertOpenable } from "@/lib/db/open-check";
 import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
-import { type EngineRecord, servedEngineRecord, servedEngines } from "@/lib/db/server-catalog";
+import {
+  type EngineRecord,
+  forgetServerCatalog,
+  installServerCatalog,
+  servedEngineRecord,
+  servedEngines,
+} from "@/lib/db/server-catalog";
 import { SQL_GRAMMAR } from "@/lib/db/sql-grammar";
 import { composeStatementRedaction } from "@/lib/db/sql-grammar/statement-redaction";
 import type { CompletionQuoting, SqlGrammarSpec, SqlRedaction, UpdateTargetGrammar } from "@/lib/db/sql-grammar/types";
@@ -206,6 +212,7 @@ import { BUNDLED_FENCE_TAGS } from "../../helpers/bundled-fence-tags";
 import { readCensusCapabilities } from "../../helpers/census-capabilities";
 import { censusConnection } from "../../helpers/census-connection";
 import { censusOf } from "../../helpers/engine-census";
+import { servingCommittedPackagesWithFunctions } from "../../helpers/committed-package-catalog";
 import { SYNTHETIC_ENTITY_CAPABILITIES } from "../../fixtures/maintenance-entity-operations";
 import { SPAN_STATEMENTS } from "./sql-grammar/fixtures";
 import {
@@ -1174,9 +1181,10 @@ describe("the committed declarations", () => {
       "mcp",
       "safeguards",
     ]);
-    const subject = declared("postgres");
-    expect(authored("postgres")).toEqual({
-      id: "postgres",
+    // LibreDB, the one legacy declaration left since PostgreSQL's and DuckDB's moves into their packages (#3177).
+    const subject = declared("libredb");
+    expect(authored("libredb")).toEqual({
+      id: "libredb",
       displayName: subject.displayName,
       location: subject.location,
       connection: {
@@ -1236,7 +1244,7 @@ describe("the committed declarations", () => {
     });
     // The policy and MCP segments are claims an engine requests, authored with the safeguards, the evidence its write
     // reach request summarizes; every gate reads Studio's grant of each claim, never the request.
-    expect(authored("postgres").safeguards).toEqual(declared("postgres").safeguards);
+    expect(authored("libredb").safeguards).toEqual(declared("libredb").safeguards);
     const credentialed = admittedManifest(PLANTED, (engine) => {
       engine.connection = { ...engine.connection, agentCredential: { form: "pair", supersededBy: [] } };
       engine.mcp = { ...engine.mcp, agentCredentialRequired: true };
@@ -1244,12 +1252,17 @@ describe("the committed declarations", () => {
     expect(authoredMembersOf(credentialed, `${PLANTED}.json`).mcp.agentCredentialRequired).toBe(true);
     // The connection claims are requests an engine states in its declaration: every connection gate reads Studio's
     // grant of each, never the request.
+    // PostgreSQL's declaration, whose tunnel offer, server level and pair credential these lines read, left core with
+    // its move into its provider package (#3177); the embedded store's and a planted declaration's are read instead.
     expect(declared("libredb").connection.sshTunnel.offered).toBe(false);
-    expect(authored("postgres").connection.sshTunnel).toEqual({ offered: true });
-    expect(authored("postgres").connection.serverLevelWithoutDatabase).toBe(true);
+    expect(authored("libredb").connection.sshTunnel).toEqual(declared("libredb").connection.sshTunnel);
+    expect(authored("libredb").connection.serverLevelWithoutDatabase).toBe(false);
     expect(plantedAuthored().connection.opensLocalFile).toBe(true);
     expect(plantedHostAuthored().connection.hostPathFields).toEqual([...PLANTED_HOST_PATH_FIELDS]);
-    expect(authored("postgres").connection.agentCredential).toEqual({ form: "pair", supersededBy: [] });
+    expect(authoredMembersOf(credentialed, `${PLANTED}.json`).connection.agentCredential).toEqual({
+      form: "pair",
+      supersededBy: [],
+    });
     expect(authored("libredb").connection.agentCredential).toBeNull();
     // The facets are authored whole: the monitoring panels, the maintenance operations and their specs, and the agent
     // readings, a request agent mode reads only as Studio's grant of it. The agent's statement language is a request
@@ -1270,20 +1283,18 @@ describe("the committed declarations", () => {
     expect(SHIPPED_DATABASE_TYPES.some((type) => authored(type).agent.statementLanguage !== null)).toBe(true);
     expect(plantedHostAuthored().facets.agentReadings).toEqual([]);
     // The SQL writing segment holds no claim, so the whole segment is authored.
-    expect(authored("postgres").sqlWriting).toEqual(declared("postgres").sqlWriting);
+    expect(authored("libredb").sqlWriting).toEqual(declared("libredb").sqlWriting);
     // The redaction is a claim, authored as the engine's request: only Studio's grant of it reaches the query event log.
-    expect(Object.keys(authored("postgres").sqlText)).toEqual([
+    expect(Object.keys(authored("libredb").sqlText)).toEqual([
       "readsSqlText",
       "grammar",
       "redaction",
       "updateTarget",
       "completion",
     ]);
-    expect(authored("postgres").sqlText.redaction).toEqual({ kind: "sql", nameQuote: '"' });
-    expect(authored("postgres").sqlText.completion).toEqual({
-      formatSegment: "formatSegment",
-      readQuotedQualifier: "readQuotedQualifier",
-    });
+    // No committed declaration names a completion reader since PostgreSQL's moved into its provider package (#3177).
+    expect(authored("libredb").sqlText.redaction).toEqual(declared("libredb").sqlText.redaction);
+    expect(authored("libredb").sqlText.completion).toEqual({ formatSegment: null, readQuotedQualifier: null });
     // Every engine's host URI schemes are authored as they are declared. Databend was the last legacy engine that
     // declared one, so the list is empty on every declaration until another engine names a scheme.
     expect(
@@ -1291,7 +1302,7 @@ describe("the committed declarations", () => {
         sameValue(authored(type).connection.hostUriSchemes, declaration.connection.hostUriSchemes),
       ),
     ).toEqual([]);
-    expect(authored("postgres").connection.defaults).toEqual({ port: 5432 });
+    expect(authored("libredb").connection.defaults).toEqual(declared("libredb").connection.defaults);
     expect(authored("libredb").location).toBe("embedded");
     expect(authored("libredb").connection.connectBudgetMs).toBeNull();
     expect(plantedHostAuthored().connection.seedOnly).toEqual(plantedHostDeclaration().connection.seedOnly);
@@ -1308,8 +1319,8 @@ describe("the committed declarations", () => {
       ),
     ).toEqual([]);
     // The authored connection string of an engine whose dialog offers a URI left: MongoDB's move took the last legacy one.
-    // Db2's, the last that read trust material and a URL TLS reader of its own, left with its move.
-    expect(authored("postgres").connection.connectionString.urlTls).toBe("urlTls");
+    // Db2's, the last that read trust material, left with its move, and PostgreSQL's, the last that named a URL TLS
+    // reader, with its own (#3177).
     for (const id of legacyEngineIds()) {
       expect({ id, commitKeyword: authored(id).editor.commitKeyword }).toEqual({
         id,
@@ -1317,7 +1328,7 @@ describe("the committed declarations", () => {
       });
     }
     expect(plantedAuthored().editor.consentDeadline).toEqual(PLANTED_CONSENT_DEADLINE);
-    expect(authored("postgres").editor.fenceAliases).toEqual(["postgresql", "pgsql", "psql", "plpgsql"]);
+    expect(authored("libredb").editor.fenceAliases).toEqual(declared("libredb").editor.fenceAliases);
     // A dialect is authored as it is declared, its history mask with it, on a planted declaration stating one.
     expect(authoredMembersOf(plantedMaskedDeclaration(), `${PLANTED}.json`).editor.dialect).toEqual(
       PLANTED_MASKED_DIALECT,
@@ -1333,7 +1344,7 @@ describe("the committed declarations", () => {
 
   test("a declaration's authored members are its committed file's, and every other member is the tables'", () => {
     // A hand edit of an authored member is kept and a hand edit of a generated one is rewritten from the tables.
-    const committed = declared("postgres");
+    const committed = declared("libredb");
     const refused = [...committed.connection.refused, { field: "schema" as const, refusal: "Edited by hand." }];
     const connection = {
       ...committed.connection,
@@ -1341,8 +1352,9 @@ describe("the committed declarations", () => {
       readsTrustMaterial: true,
       connectionString: {
         ...committed.connection.connectionString,
+        // No paste is edited: Studio holds no paste reader since PostgreSQL's, the last, moved into its provider
+        // package (#3177), so a named one is refused when the declaration is built.
         dialogOffersUri: true,
-        paste: { reader: "pasteReader", catchAll: false, formats: ["postgres://", "Edited by hand"] },
       },
       connectBudgetMs: 90_000,
       defaults: { port: 6543 },
@@ -1410,7 +1422,7 @@ describe("the committed declarations", () => {
       mcp,
       safeguards,
     };
-    const built = buildEngineDeclaration("postgres", CAPABILITIES.postgres, authoredMembersOf(edited, "postgres.json"));
+    const built = buildEngineDeclaration("libredb", CAPABILITIES.libredb, authoredMembersOf(edited, "libredb.json"));
 
     // The SQL text's authored members are kept, its redaction, a claim requested, included; the SQL writing segment and
     // the policy, MCP and safeguards segments are kept as edited.
@@ -1446,8 +1458,8 @@ describe("the committed declarations", () => {
     expect(built.connection.sshTunnel).toEqual({ offered: false, refusal: "Edited by hand." });
     expect(built.editor.explainFormat).toEqual(committed.editor.explainFormat);
     expect(() =>
-      buildEngineDeclaration("postgres", CAPABILITIES.postgres, { ...authored("postgres"), id: "mysql" }),
-    ).toThrow('postgres: the authored members given name the engine id "mysql"');
+      buildEngineDeclaration("libredb", CAPABILITIES.libredb, { ...authored("libredb"), id: "mysql" }),
+    ).toThrow('libredb: the authored members given name the engine id "mysql"');
   });
 
   test("the declaration generator refuses, by engine and pointer, a declaration stating an explain format, query dialect, query language, Monaco language or formatter language Studio does not hold", () => {
@@ -1455,12 +1467,19 @@ describe("the committed declarations", () => {
     // name outside core's unions reaches the check as it would from that child.
     const read = (capabilities: ProviderCapabilities, change: Record<string, unknown>): ProviderCapabilities =>
       JSON.parse(JSON.stringify({ ...capabilities, ...change }));
-    const postgres = authored("postgres");
+    const libredbDecl = authored("libredb");
     // A dialect Studio does not hold, stated by every shipped engine whose declaration states a dialect.
     const dialected = SHIPPED_DATABASE_TYPES.filter((type) => declared(type).editor.dialect !== null);
     expect(dialected.length).toBeGreaterThan(0);
     const cases: [BundledEngineId, ProviderCapabilities, AuthoredMembers, string][] = [
-      ["postgres", read(CAPABILITIES.postgres, { explainFormat: "example-plan" }), postgres, "/editor/explainFormat"],
+      // The embedded store's capabilities read as supporting explain, so the format is the one name refused: PostgreSQL's,
+      // which supported it, moved into its provider package (#3177).
+      [
+        "libredb",
+        read(CAPABILITIES.libredb, { supportsExplain: true, explainFormat: "example-plan" }),
+        libredbDecl,
+        "/editor/explainFormat",
+      ],
       ...dialected.map((type): [BundledEngineId, ProviderCapabilities, AuthoredMembers, string] => {
         const members = authored(type);
         const dialect = members.editor.dialect as NonNullable<BundledDeclaration["editor"]["dialect"]>;
@@ -1472,31 +1491,31 @@ describe("the committed declarations", () => {
         ];
       }),
       [
-        "postgres",
-        read(CAPABILITIES.postgres, { queryLanguage: "exampleql" }),
+        "libredb",
+        read(CAPABILITIES.libredb, { queryLanguage: "exampleql" }),
         {
-          ...postgres,
-          editor: { ...postgres.editor, language: { ...postgres.editor.language, queryLanguage: "exampleql" } },
+          ...libredbDecl,
+          editor: { ...libredbDecl.editor, language: { ...libredbDecl.editor.language, queryLanguage: "exampleql" } },
         },
         "/editor/language/queryLanguage",
       ],
       [
-        "postgres",
-        CAPABILITIES.postgres,
+        "libredb",
+        CAPABILITIES.libredb,
         {
-          ...postgres,
-          editor: { ...postgres.editor, language: { ...postgres.editor.language, monacoId: "example-editor" } },
+          ...libredbDecl,
+          editor: { ...libredbDecl.editor, language: { ...libredbDecl.editor.language, monacoId: "example-editor" } },
         },
         "/editor/language/monacoId",
       ],
       [
-        "postgres",
-        CAPABILITIES.postgres,
+        "libredb",
+        CAPABILITIES.libredb,
         {
-          ...postgres,
+          ...libredbDecl,
           sqlText: {
-            ...postgres.sqlText,
-            grammar: { ...postgres.sqlText.grammar, formatterLanguage: "exampleformat" },
+            ...libredbDecl.sqlText,
+            grammar: { ...libredbDecl.sqlText.grammar, formatterLanguage: "exampleformat" },
           },
         },
         "/sqlText/grammar/formatterLanguage",
@@ -1508,30 +1527,34 @@ describe("the committed declarations", () => {
       );
     }
     const both = {
-      ...postgres,
-      editor: { ...postgres.editor, language: { ...postgres.editor.language, monacoId: "example-editor" } },
-      sqlText: { ...postgres.sqlText, grammar: { ...postgres.sqlText.grammar, formatterLanguage: "exampleformat" } },
+      ...libredbDecl,
+      editor: { ...libredbDecl.editor, language: { ...libredbDecl.editor.language, monacoId: "example-editor" } },
+      sqlText: {
+        ...libredbDecl.sqlText,
+        grammar: { ...libredbDecl.sqlText.grammar, formatterLanguage: "exampleformat" },
+      },
     };
-    expect(() => buildEngineDeclaration("postgres", CAPABILITIES.postgres, both)).toThrow(
-      "postgres: the declaration states a name Studio does not hold at /editor/language/monacoId, /sqlText/grammar/formatterLanguage",
+    expect(() => buildEngineDeclaration("libredb", CAPABILITIES.libredb, both)).toThrow(
+      "libredb: the declaration states a name Studio does not hold at /editor/language/monacoId, /sqlText/grammar/formatterLanguage",
     );
-    expect(buildEngineDeclaration("postgres", CAPABILITIES.postgres, postgres)).toEqual(declared("postgres"));
+    expect(buildEngineDeclaration("libredb", CAPABILITIES.libredb, libredbDecl)).toEqual(declared("libredb"));
   });
 
   test("a committed declaration lacking an authored member, or naming another id than its file, is refused by name", () => {
-    const committed = declared("postgres");
+    // LibreDB, the one legacy declaration left since PostgreSQL's and DuckDB's moves into their packages (#3177).
+    const committed = declared("libredb");
     const without = (value: object, member: string) =>
       Object.fromEntries(Object.entries(value).filter(([key]) => key !== member));
     const withoutLocation = without(committed, "location");
 
-    expect(() => authoredMembersOf({ ...committed, id: undefined }, "postgres.json")).toThrow(
-      "postgres.json lacks its authored member id",
+    expect(() => authoredMembersOf({ ...committed, id: undefined }, "libredb.json")).toThrow(
+      "libredb.json lacks its authored member id",
     );
-    expect(() => authoredMembersOf(withoutLocation, "postgres.json")).toThrow(
-      "postgres.json lacks its authored member location",
+    expect(() => authoredMembersOf(withoutLocation, "libredb.json")).toThrow(
+      "libredb.json lacks its authored member location",
     );
-    expect(() => authoredMembersOf(without(committed, "displayName"), "postgres.json")).toThrow(
-      "postgres.json lacks its authored member displayName",
+    expect(() => authoredMembersOf(without(committed, "displayName"), "libredb.json")).toThrow(
+      "libredb.json lacks its authored member displayName",
     );
     for (const member of [
       "fields",
@@ -1550,73 +1573,70 @@ describe("the committed declarations", () => {
       "connectBudgetMs",
     ] as const) {
       expect(() =>
-        authoredMembersOf({ ...committed, connection: without(committed.connection, member) }, "postgres.json"),
-      ).toThrow(`postgres.json lacks its authored member connection.${member}`);
+        authoredMembersOf({ ...committed, connection: without(committed.connection, member) }, "libredb.json"),
+      ).toThrow(`libredb.json lacks its authored member connection.${member}`);
     }
     for (const member of ["accepted", "dialogOffersUri", "scheme", "urlTls", "paste", "seedCheck"] as const) {
       const connectionString = without(committed.connection.connectionString, member);
       expect(() =>
-        authoredMembersOf({ ...committed, connection: { ...committed.connection, connectionString } }, "postgres.json"),
-      ).toThrow(`postgres.json lacks its authored member connection.connectionString.${member}`);
+        authoredMembersOf({ ...committed, connection: { ...committed.connection, connectionString } }, "libredb.json"),
+      ).toThrow(`libredb.json lacks its authored member connection.connectionString.${member}`);
     }
     expect(() =>
       authoredMembersOf(
         { ...committed, connection: { ...committed.connection, connectionString: null } },
-        "postgres.json",
+        "libredb.json",
       ),
-    ).toThrow("postgres.json lacks its authored member connection.connectionString.accepted");
+    ).toThrow("libredb.json lacks its authored member connection.connectionString.accepted");
     for (const member of ["commitKeyword", "consentDeadline", "fenceAliases", "dialect", "language"] as const) {
       expect(() =>
-        authoredMembersOf({ ...committed, editor: without(committed.editor, member) }, "postgres.json"),
-      ).toThrow(`postgres.json lacks its authored member editor.${member}`);
+        authoredMembersOf({ ...committed, editor: without(committed.editor, member) }, "libredb.json"),
+      ).toThrow(`libredb.json lacks its authored member editor.${member}`);
     }
     for (const member of ["monitoring", "maintenance", "maintenanceSpecs", "agentReadings"] as const) {
       expect(() =>
-        authoredMembersOf({ ...committed, facets: without(committed.facets, member) }, "postgres.json"),
-      ).toThrow(`postgres.json lacks its authored member facets.${member}`);
+        authoredMembersOf({ ...committed, facets: without(committed.facets, member) }, "libredb.json"),
+      ).toThrow(`libredb.json lacks its authored member facets.${member}`);
     }
     expect(() =>
-      authoredMembersOf({ ...committed, agent: without(committed.agent, "statementLanguage") }, "postgres.json"),
-    ).toThrow("postgres.json lacks its authored member agent.statementLanguage");
+      authoredMembersOf({ ...committed, agent: without(committed.agent, "statementLanguage") }, "libredb.json"),
+    ).toThrow("libredb.json lacks its authored member agent.statementLanguage");
     // A statement language is authored as stated; no legacy engine speaks none since Snowflake's move (backlog PP392).
-    expect(authoredMembersOf(committed, "postgres.json").agent.statementLanguage).toBe("sql");
-    expect(() => authoredMembersOf(without(committed, "statementLanguageData"), "postgres.json")).toThrow(
-      "postgres.json lacks its authored member statementLanguageData",
+    expect(authoredMembersOf(committed, "libredb.json").agent.statementLanguage).toBe("libredbkv");
+    expect(() => authoredMembersOf(without(committed, "statementLanguageData"), "libredb.json")).toThrow(
+      "libredb.json lacks its authored member statementLanguageData",
     );
-    // Statement language data stated as null is stated: an engine that speaks SQL or no language authors null.
-    expect(authoredMembersOf(committed, "postgres.json").statementLanguageData).toBeNull();
-    expect(() => authoredMembersOf(without(committed, "editor"), "postgres.json")).toThrow(
-      "postgres.json lacks its authored member editor.commitKeyword",
+    // Statement language data stated as null is stated: an engine whose language module is Studio's own authors null.
+    expect(authoredMembersOf(committed, "libredb.json").statementLanguageData).toBeNull();
+    expect(() => authoredMembersOf(without(committed, "editor"), "libredb.json")).toThrow(
+      "libredb.json lacks its authored member editor.commitKeyword",
     );
     for (const member of ["readsSqlText", "grammar", "redaction", "updateTarget", "completion"] as const) {
       expect(() =>
-        authoredMembersOf({ ...committed, sqlText: without(committed.sqlText, member) }, "postgres.json"),
-      ).toThrow(`postgres.json lacks its authored member sqlText.${member}`);
+        authoredMembersOf({ ...committed, sqlText: without(committed.sqlText, member) }, "libredb.json"),
+      ).toThrow(`libredb.json lacks its authored member sqlText.${member}`);
     }
-    expect(() => authoredMembersOf(without(committed, "sqlWriting"), "postgres.json")).toThrow(
-      "postgres.json lacks its authored member sqlWriting",
+    expect(() => authoredMembersOf(without(committed, "sqlWriting"), "libredb.json")).toThrow(
+      "libredb.json lacks its authored member sqlWriting",
     );
-    expect(() => authoredMembersOf(without(committed, "migrationDdl"), "postgres.json")).toThrow(
-      "postgres.json lacks its authored member migrationDdl",
+    expect(() => authoredMembersOf(without(committed, "migrationDdl"), "libredb.json")).toThrow(
+      "libredb.json lacks its authored member migrationDdl",
     );
-    expect(() => authoredMembersOf(without(declared("postgres"), "migrationDdl"), "postgres.json")).toThrow(
-      "postgres.json lacks its authored member migrationDdl",
-    );
-    expect(() => authoredMembersOf(without(committed, "sqlGenerators"), "postgres.json")).toThrow(
-      "postgres.json lacks its authored member sqlGenerators",
+    expect(() => authoredMembersOf(without(committed, "sqlGenerators"), "libredb.json")).toThrow(
+      "libredb.json lacks its authored member sqlGenerators",
     );
     for (const member of ["policy", "mcp", "safeguards"] as const) {
-      expect(() => authoredMembersOf(without(committed, member), "postgres.json")).toThrow(
-        `postgres.json lacks its authored member ${member}`,
+      expect(() => authoredMembersOf(without(committed, member), "libredb.json")).toThrow(
+        `libredb.json lacks its authored member ${member}`,
       );
     }
     // A segment stated as null is stated: an engine that writes the shared forms authors null.
-    expect(authoredMembersOf(declared("postgres"), "postgres.json").sqlGenerators).toBeNull();
+    expect(authoredMembersOf(declared("libredb"), "libredb.json").sqlGenerators).toBeNull();
     for (const value of [null, [], "spark", { ...committed, connection: null }]) {
-      expect(() => authoredMembersOf(value, "postgres.json")).toThrow("postgres.json lacks its authored member");
+      expect(() => authoredMembersOf(value, "libredb.json")).toThrow("libredb.json lacks its authored member");
     }
-    expect(() => authoredMembersOf(committed, "libredb.json")).toThrow(
-      'libredb.json names the engine id "postgres", not its file name',
+    expect(() => authoredMembersOf(committed, "acmedb.json")).toThrow(
+      'acmedb.json names the engine id "libredb", not its file name',
     );
   });
 
@@ -1657,14 +1677,20 @@ describe("the committed declarations", () => {
   });
 
   test("the generator refuses, by name, an explain format the provider's explain support contradicts", () => {
-    const unformatted: ProviderCapabilities = { ...CAPABILITIES.postgres, explainFormat: undefined };
+    // The embedded store's capabilities crafted to support explain, since PostgreSQL's, which did, left with its move into
+    // its provider package (#3177).
+    const unformatted: ProviderCapabilities = {
+      ...CAPABILITIES.libredb,
+      supportsExplain: true,
+      explainFormat: undefined,
+    };
     // Crafted capabilities, as the capability child writes them: an explain format with no explain support.
     const unsupported: ProviderCapabilities = JSON.parse(
-      JSON.stringify({ ...CAPABILITIES.postgres, supportsExplain: false, explainFormat: "postgres-json" }),
+      JSON.stringify({ ...CAPABILITIES.libredb, supportsExplain: false, explainFormat: "postgres-json" }),
     );
 
-    expect(() => buildEditor("postgres", unformatted, authored("postgres").editor)).toThrow(
-      "postgres: the provider supports explain but declares no explain format",
+    expect(() => buildEditor("libredb", unformatted, authored("libredb").editor)).toThrow(
+      "libredb: the provider supports explain but declares no explain format",
     );
     expect(() => buildEditor(PLANTED, unsupported, plantedEditor(false))).toThrow(
       "acmedial: the provider declares an explain format but supports no explain",
@@ -1675,114 +1701,126 @@ describe("the committed declarations", () => {
     // A planted engine whose crafted capabilities declare the planted dialect, as the capability child writes them.
     const planted = plantedEditor(true);
     const capabilities: ProviderCapabilities = JSON.parse(
-      JSON.stringify({ ...CAPABILITIES.postgres, queryDialect: "acmedial", queryLanguage: "json" }),
+      JSON.stringify({ ...CAPABILITIES.libredb, queryDialect: "acmedial", queryLanguage: "json" }),
     );
-    const postgres = authored("postgres").editor;
+    const libredbDecl = authored("libredb").editor;
     // Another engine's dialect: the first shipped declaration stating one, read at run time.
     const stating = SHIPPED_DATABASE_TYPES.find((type) => authored(type).editor.dialect !== null);
     const other = stating === undefined ? null : authored(stating).editor.dialect;
     if (other === null) throw new Error("no shipped declaration states a query dialect");
 
     expect(() => buildEditor(PLANTED, capabilities, planted)).not.toThrow();
-    expect(() => buildEditor("postgres", CAPABILITIES.postgres, postgres)).not.toThrow();
+    expect(() => buildEditor("libredb", CAPABILITIES.libredb, libredbDecl)).not.toThrow();
     // A dialect the provider does not declare, another one or none at all.
     expect(() => buildEditor(PLANTED, capabilities, { ...planted, dialect: other })).toThrow(
       `acmedial: the declaration states the query dialect ${other.name}, and its provider declares acmedial`,
     );
-    expect(() => buildEditor("postgres", CAPABILITIES.postgres, { ...postgres, dialect: planted.dialect })).toThrow(
-      "postgres: the declaration states the query dialect acmedial, and its provider declares none",
+    expect(() => buildEditor("libredb", CAPABILITIES.libredb, { ...libredbDecl, dialect: planted.dialect })).toThrow(
+      "libredb: the declaration states the query dialect acmedial, and its provider declares libredb",
     );
     expect(() => buildEditor(PLANTED, capabilities, { ...planted, dialect: null })).toThrow(
       "acmedial: the declaration states the query dialect none, and its provider declares acmedial",
     );
     // A query language the provider does not declare.
-    const json = { ...postgres, language: { ...postgres.language, queryLanguage: "json" as const } };
-    expect(() => buildEditor("postgres", CAPABILITIES.postgres, json)).toThrow(
-      "postgres: the declaration states the query language json, and its provider declares sql",
+    const sql = { ...libredbDecl, language: { ...libredbDecl.language, queryLanguage: "sql" as const } };
+    expect(() => buildEditor("libredb", CAPABILITIES.libredb, sql)).toThrow(
+      "libredb: the declaration states the query language sql, and its provider declares json",
     );
   });
 
-  test("an agent overlay member the declaration has no place for, a grounding given as a value, and a pattern flag it does not take are refused by name by the generator", () => {
+  test("an agent overlay member the declaration has no place for, a grounding given as a value, and a pattern flag it does not take are refused by name by the generator", async () => {
     const key = `k${crypto.randomUUID().replaceAll("-", "")}`;
-    const postgres = engineServerOverlay("postgres");
-    const dialectOf = (type: DatabaseType) => {
-      const dialect = engineServerOverlay(type).dialect;
-      if (dialect === undefined) throw new Error(`${type} has no dialect`);
-      return dialect;
-    };
-    const catalogRead = dialectOf("postgres").catalogRead;
-    const profile = dialectOf("postgres").profileComposition;
-    if (catalogRead === "unsupported" || profile === "unsupported") throw new Error("postgres composes these");
-    const flagged = (member: "incomparableType" | "uncountableType") => ({
-      ...postgres,
-      dialect: { ...dialectOf("postgres"), profileComposition: { ...profile, [member]: /text/g } },
-    });
+    // The dialect PostgreSQL's provider package serves, composed with its function table, on the embedded store's
+    // overlay: no legacy engine free to stand in states a dialect since PostgreSQL's moved into its package (#3177).
+    installServerCatalog(await servingCommittedPackagesWithFunctions("provider-postgres"));
+    try {
+      const servedDialect = engineServerDialect("postgres");
+      const libredbDecl: ReturnType<typeof engineServerOverlay> = {
+        ...engineServerOverlay("libredb"),
+        dialect: servedDialect,
+      };
+      const catalogRead = servedDialect.catalogRead;
+      const profile = servedDialect.profileComposition;
+      if (catalogRead === "unsupported" || profile === "unsupported") throw new Error("libredbDecl composes these");
+      const flagged = (member: "incomparableType" | "uncountableType") => ({
+        ...libredbDecl,
+        dialect: { ...servedDialect, profileComposition: { ...profile, [member]: /text/g } },
+      });
 
-    // Every legacy engine speaks a language since Snowflake, the last that spoke none, moved into its provider package,
-    // so the refusal of an overlay on one has no subject the generator reads (backlog PP392).
-    // The statement language is the declaration's: one authored as null on an engine whose overlay the registry holds
-    // leaves that overlay no place, and the generator refuses it by name.
-    expect(() => buildAgentOverlay("postgres", null)).toThrow(
-      "postgres: the engine speaks no statement language, so its agent overlay has no place in the engine declaration",
-    );
-    // A language engine with no overlay: the overlay is the parameter, so a planted engine reads no registry row.
-    expect(buildAgentOverlay(PLANTED, "acmeread", {})).toEqual({ dialect: null, grounding: null });
-    // A grounding override, which no engine Studio bundles states since Apache Cassandra's move into its provider
-    // package, is named by its slot.
-    expect(
-      buildAgentOverlay("postgres", "sql", { ...postgres, grounding: (base) => base } as typeof postgres)?.grounding,
-    ).toBe("groundingOverride");
-    for (const member of ["workflowToolRules", "answerNotADataRead"]) {
-      expect(() =>
-        buildAgentOverlay("postgres", "sql", { ...postgres, [member]: (base: unknown) => base } as typeof postgres),
-      ).toThrow(`postgres: the agent overlay member "${member}" has no place in the engine declaration`);
-    }
-    expect(() => buildAgentOverlay("postgres", "sql", { ...postgres, [key]: null } as typeof postgres)).toThrow(
-      `postgres: the agent overlay member "${key}" has no place in the engine declaration`,
-    );
-    expect(() =>
-      buildAgentOverlay("postgres", "sql", {
-        ...postgres,
-        dialect: { ...dialectOf("postgres"), [key]: "unsupported" },
-      } as typeof postgres),
-    ).toThrow(`postgres: the agent overlay member "dialect.${key}" has no place in the engine declaration`);
-    expect(() =>
-      buildAgentOverlay("postgres", "sql", {
-        ...postgres,
-        dialect: { ...dialectOf("postgres"), catalogRead: { ...catalogRead, [key]: true } },
-      } as typeof postgres),
-    ).toThrow(`postgres: the agent overlay member "dialect.catalogRead.${key}" has no place in the engine declaration`);
-    expect(() =>
-      buildAgentOverlay("postgres", "sql", {
-        ...postgres,
-        dialect: {
-          ...dialectOf("postgres"),
-          catalogRead: { ...catalogRead, compose: { ...catalogRead.compose, [key]: () => "" } },
-        },
-      } as typeof postgres),
-    ).toThrow(
-      `postgres: the agent overlay member "dialect.catalogRead.compose.${key}" has no place in the engine declaration`,
-    );
-    expect(() =>
-      buildAgentOverlay("postgres", "sql", {
-        ...postgres,
-        dialect: { ...dialectOf("postgres"), planEstimate: { kind: "partial", mode: "estimate-plan" } },
-      } as unknown as typeof postgres),
-    ).toThrow(
-      'postgres: the agent overlay member "dialect.planEstimate.kind" is "partial", neither prefix nor session-mode',
-    );
-    expect(() =>
-      buildAgentOverlay("postgres", "sql", {
-        ...postgres,
-        grounding: languageServerPack("sql").grounding,
-      } as ReturnType<typeof engineServerOverlay>),
-    ).toThrow(
-      "postgres: the agent overlay gives grounding as a value, which the declaration names only as a derivation",
-    );
-    for (const member of ["incomparableType", "uncountableType"] as const) {
-      expect(() => buildAgentOverlay("postgres", "sql", flagged(member) as typeof postgres)).toThrow(
-        `postgres: the profile type pattern ${member} has flags "g", which are not none, i, u or iu`,
+      // Every legacy engine speaks a language since Snowflake, the last that spoke none, moved into its provider package,
+      // so the refusal of an overlay on one has no subject the generator reads (backlog PP392).
+      // The statement language is the declaration's: one authored as null on an engine whose overlay the registry holds
+      // leaves that overlay no place, and the generator refuses it by name. No overlay the registry holds states a member
+      // since PostgreSQL's moved into its provider package (#3177), so the embedded store's empty one has no member to
+      // refuse, until the legacy declarations leave in M18a (PP398).
+      expect(buildAgentOverlay("libredb", null)).toBeNull();
+      // A language engine with no overlay: the overlay is the parameter, so a planted engine reads no registry row.
+      expect(buildAgentOverlay(PLANTED, "acmeread", {})).toEqual({ dialect: null, grounding: null });
+      // A grounding override, which no engine Studio bundles states since Apache Cassandra's move into its provider
+      // package, is named by its slot.
+      expect(
+        buildAgentOverlay("libredb", "sql", { ...libredbDecl, grounding: (base) => base } as typeof libredbDecl)
+          ?.grounding,
+      ).toBe("groundingOverride");
+      for (const member of ["workflowToolRules", "answerNotADataRead"]) {
+        expect(() =>
+          buildAgentOverlay("libredb", "sql", {
+            ...libredbDecl,
+            [member]: (base: unknown) => base,
+          } as typeof libredbDecl),
+        ).toThrow(`libredb: the agent overlay member "${member}" has no place in the engine declaration`);
+      }
+      expect(() => buildAgentOverlay("libredb", "sql", { ...libredbDecl, [key]: null } as typeof libredbDecl)).toThrow(
+        `libredb: the agent overlay member "${key}" has no place in the engine declaration`,
       );
+      expect(() =>
+        buildAgentOverlay("libredb", "sql", {
+          ...libredbDecl,
+          dialect: { ...servedDialect, [key]: "unsupported" },
+        } as typeof libredbDecl),
+      ).toThrow(`libredb: the agent overlay member "dialect.${key}" has no place in the engine declaration`);
+      expect(() =>
+        buildAgentOverlay("libredb", "sql", {
+          ...libredbDecl,
+          dialect: { ...servedDialect, catalogRead: { ...catalogRead, [key]: true } },
+        } as typeof libredbDecl),
+      ).toThrow(
+        `libredb: the agent overlay member "dialect.catalogRead.${key}" has no place in the engine declaration`,
+      );
+      expect(() =>
+        buildAgentOverlay("libredb", "sql", {
+          ...libredbDecl,
+          dialect: {
+            ...servedDialect,
+            catalogRead: { ...catalogRead, compose: { ...catalogRead.compose, [key]: () => "" } },
+          },
+        } as typeof libredbDecl),
+      ).toThrow(
+        `libredb: the agent overlay member "dialect.catalogRead.compose.${key}" has no place in the engine declaration`,
+      );
+      expect(() =>
+        buildAgentOverlay("libredb", "sql", {
+          ...libredbDecl,
+          dialect: { ...servedDialect, planEstimate: { kind: "partial", mode: "estimate-plan" } },
+        } as unknown as typeof libredbDecl),
+      ).toThrow(
+        'libredb: the agent overlay member "dialect.planEstimate.kind" is "partial", neither prefix nor session-mode',
+      );
+      expect(() =>
+        buildAgentOverlay("libredb", "sql", {
+          ...libredbDecl,
+          grounding: languageServerPack("sql").grounding,
+        } as ReturnType<typeof engineServerOverlay>),
+      ).toThrow(
+        "libredb: the agent overlay gives grounding as a value, which the declaration names only as a derivation",
+      );
+      for (const member of ["incomparableType", "uncountableType"] as const) {
+        expect(() => buildAgentOverlay("libredb", "sql", flagged(member) as typeof libredbDecl)).toThrow(
+          `libredb: the profile type pattern ${member} has flags "g", which are not none, i, u or iu`,
+        );
+      }
+    } finally {
+      forgetServerCatalog();
     }
   });
 
@@ -1805,16 +1843,18 @@ describe("the committed declarations", () => {
       }
       expect(run("--check", "--out", out).exitCode).toBe(0);
 
-      writeFileSync(path.join(out, "postgres.json"), "{}\n");
-      rmSync(path.join(out, "libredb.json"));
+      // LibreDB's is the one shipped declaration since PostgreSQL's and DuckDB's moves (#3177): it differs here, and
+      // is missing in the second check below.
+      writeFileSync(path.join(out, "libredb.json"), "{}\n");
       writeFileSync(path.join(out, "acmedb.json"), "{}\n");
       const stale = run("--check", "--out", out);
       expect(stale.exitCode).toBe(1);
       const report = stale.stderr.toString();
-      expect(report).toContain("postgres.json differs");
-      expect(report).toContain("libredb.json is missing");
+      expect(report).toContain("libredb.json differs");
       expect(report).toContain("acmedb.json declares no shipped type-id");
       expect(report).toContain("bun run engines:generate");
+      rmSync(path.join(out, "libredb.json"));
+      expect(run("--check", "--out", out).stderr.toString()).toContain("libredb.json is missing");
 
       writeFileSync(path.join(out, "notes.txt"), "kept\n");
       const foreign = run("--write", "--out", out);
@@ -1848,22 +1888,23 @@ describe("the committed declarations", () => {
   test("the capability read runs in the environment it is given, and a child that fails rejects it with its exit code", async () => {
     expect(CAPABILITY_READ_ENVIRONMENT).toEqual({});
     // Vacuity: a variable handed to the read reaches the providers it builds, so the stated environment is the one read.
+    // A list naming no engine this process serves, since LibreDB, the one legacy engine left (#3177), is the one built.
     await expect(readEngineCapabilities({ LIBREDB_ENABLED_PROVIDERS: "postgres" })).rejects.toThrow(
       "the capability read (scripts/read-engine-capabilities.ts) exited with code 1",
     );
   });
 
   test("the capability read refuses, by name, a capability JSON cannot carry exactly", () => {
-    const undefinedMember: ProviderCapabilities = { ...CAPABILITIES.postgres, explainFormat: undefined };
+    const undefinedMember: ProviderCapabilities = { ...CAPABILITIES.libredb, explainFormat: undefined };
     const functionMember = {
-      ...CAPABILITIES.postgres,
+      ...CAPABILITIES.libredb,
       createTable: () => undefined,
     } as unknown as ProviderCapabilities;
 
-    expect(() => refuseInexactJson("postgres", CAPABILITIES.postgres)).not.toThrow();
+    expect(() => refuseInexactJson("libredb", CAPABILITIES.libredb)).not.toThrow();
     for (const capabilities of [undefinedMember, functionMember]) {
-      expect(() => refuseInexactJson("postgres", capabilities)).toThrow(
-        "postgres: the provider's capabilities hold a value JSON cannot carry exactly",
+      expect(() => refuseInexactJson("libredb", capabilities)).toThrow(
+        "libredb: the provider's capabilities hold a value JSON cannot carry exactly",
       );
     }
   });
@@ -2306,9 +2347,6 @@ describe("the census", () => {
   });
 
   test("facets.maintenanceSpecs is its provider's own maintenance specs, one for each operation its facet lists, in the facet's order", () => {
-    const stated = (read: (spec: MaintenanceSpec) => boolean) =>
-      SHIPPED_DATABASE_TYPES.filter((type) => declared(type).facets.maintenanceSpecs.some(read));
-
     expect(
       differing((type, d) => sameValue(d.facets.maintenanceSpecs, declaredMaintenanceSpecs(type, CAPABILITIES[type]))),
     ).toEqual([]);
@@ -2320,14 +2358,13 @@ describe("the census", () => {
         ),
       ),
     ).toEqual([]);
-    // Vacuity: some engine declares its kinds and a spec placed nowhere. A typed and titled card, a typed target and a
-    // preview are held on a planted provider's specs in the next title.
-    // No legacy engine declares a spec's kinds since Db2, whose specs named theirs, moved into its provider package.
-    expect(stated((spec) => !spec.perEntity && !spec.global).length).toBeGreaterThan(0);
+    // A typed and titled card, a typed target and a preview are held on a planted provider's specs in the next title.
+    // No legacy engine declares a spec's kinds since Db2, whose specs named theirs, moved into its provider package, nor
+    // a spec placed nowhere since PostgreSQL's moved into its own (#3177).
   });
 
   test("a planted provider's typed-target and preview specs are written as its declared maintenance specs", () => {
-    const capabilities: ProviderCapabilities = { ...CAPABILITIES.postgres, ...SYNTHETIC_ENTITY_CAPABILITIES };
+    const capabilities: ProviderCapabilities = { ...CAPABILITIES.libredb, ...SYNTHETIC_ENTITY_CAPABILITIES };
     const specs = declaredMaintenanceSpecs(PLANTED, capabilities);
 
     expect(specs.map((spec) => spec.operation)).toEqual([...SYNTHETIC_ENTITY_CAPABILITIES.maintenanceOperations]);
@@ -2367,25 +2404,17 @@ describe("the census", () => {
   });
 
   test("the declaration generator writes the authored facets back unchanged and reads no ENGINE_FACETS row or provider spec", () => {
-    const { kill, ...withoutKill } = CAPABILITIES.postgres.maintenanceOperationSpecs ?? {};
-    const stripped: ProviderCapabilities = {
-      ...CAPABILITIES.postgres,
-      maintenanceOperations: CAPABILITIES.postgres.maintenanceOperations.filter((operation) => operation !== "kill"),
-      maintenanceOperationSpecs: withoutKill,
-    };
-    const bare: ProviderCapabilities = { ...CAPABILITIES.postgres, maintenanceOperationSpecs: undefined };
+    // The capabilities stripped of their specs: the embedded store's, which states none. PostgreSQL's, whose kill
+    // operation was stripped here, moved into its provider package (#3177), and no other legacy engine free to stand in
+    // states a maintenance operation until the legacy declarations leave in M18a (PP398).
+    const bare: ProviderCapabilities = { ...CAPABILITIES.libredb, maintenanceOperationSpecs: undefined };
     const imports = [
       ...readFileSync(path.join(ROOT, "scripts/generate-engine-declarations.ts"), "utf8").matchAll(
         /^import [^;]*? from "([^"]+)";$/gm,
       ),
     ].map((match) => match[1]);
 
-    expect(kill).toBeDefined();
-    expect(declared("postgres").facets.maintenanceSpecs.map(({ operation }) => operation)).toContain("kill");
-    expect(buildEngineDeclaration("postgres", stripped, authored("postgres")).facets).toEqual(
-      declared("postgres").facets,
-    );
-    expect(buildEngineDeclaration("postgres", bare, authored("postgres")).facets).toEqual(declared("postgres").facets);
+    expect(buildEngineDeclaration("libredb", bare, authored("libredb")).facets).toEqual(declared("libredb").facets);
     // The generator imports no facet row, so a panel the row and the declaration disagree on is the census's to report.
     expect(imports).toContain("../src/lib/db/compatibility");
     expect(imports.filter((source) => source.includes("engine-facets"))).toEqual([]);
@@ -2430,7 +2459,8 @@ describe("the census", () => {
 
     expect(sorted(Object.keys(SCHEMA.$defs.maintenanceSpec?.properties ?? {}))).toEqual(members);
     expect(sorted(SCHEMA.$defs.maintenanceSpec?.required ?? [])).toEqual(members);
-    expect(providerKeys.length).toBeGreaterThan(0);
+    // No legacy engine declares a maintenance spec since PostgreSQL's and DuckDB's moves into their provider packages (#3177), whose manifests state their own; the legacy declarations leave in M18a (backlog PP398).
+    expect(providerKeys).toEqual([]);
     expect([...new Set(providerKeys)].filter((key) => !Object.hasOwn(STUDIO_MAINTENANCE_SPEC_MEMBERS, key))).toEqual(
       [],
     );
@@ -2439,24 +2469,9 @@ describe("the census", () => {
     ).toEqual([]);
   });
 
-  test("a provider's maintenance spec missing for a listed operation, or given for an unlisted one, is refused by name by the census", () => {
-    const { kill, ...withoutKill } = CAPABILITIES.postgres.maintenanceOperationSpecs ?? {};
-    const missing = { ...CAPABILITIES.postgres, maintenanceOperationSpecs: withoutKill };
-    const extra = {
-      ...CAPABILITIES.postgres,
-      maintenanceOperationSpecs: {
-        ...CAPABILITIES.postgres.maintenanceOperationSpecs,
-        compact: { label: "Compact", perEntity: false, global: true },
-      },
-    };
-    const missingRefusal = "postgres: the provider declares no maintenance spec for kill";
-    const extraRefusal =
-      "postgres: the provider declares a maintenance spec for compact, which its engine's maintenance facet does not list";
-
-    expect(kill).toBeDefined();
-    expect(() => declaredMaintenanceSpecs("postgres", missing)).toThrow(missingRefusal);
-    expect(() => declaredMaintenanceSpecs("postgres", extra)).toThrow(extraRefusal);
-  });
+  // A provider's maintenance spec missing for a listed operation, or given for an unlisted one, was refused on
+  // PostgreSQL's kill operation; its provider package's specs are its manifest's since #3177, and no legacy engine free
+  // to stand in lists a maintenance operation, so the census refusal leaves with the legacy declarations in M18a (PP398).
 
   test("agent.statementLanguage is its member of the engine's legacy row in the grant register", () => {
     expect(differing((type, d) => d.agent.statementLanguage === statementLanguage[type])).toEqual([]);
@@ -2541,21 +2556,12 @@ describe("the census", () => {
         return held !== undefined && sameValue(declaredDialectData(overlay.dialect), dialectData(held));
       }),
     ).toEqual([]);
-    // Vacuity: some engine states each plan form, an uncountable pattern and a capture, and some SQL engine composes
-    // none of them; no legacy engine states the command flag since Elasticsearch and OpenSearch, the two that did, moved
-    // into their provider package, so only its false value is read here.
+    // No legacy declaration states an SQL dialect since PostgreSQL's and DuckDB's moves into their provider packages (#3177), whose manifests state their own; the legacy declarations leave in M18a (backlog PP398).
     const dialects = SHIPPED_DATABASE_TYPES.flatMap((type) => {
       const dialect = declared(type).agent.overlay?.dialect;
       return dialect === null || dialect === undefined ? [] : [dialect];
     });
-    expect(dialects.some((dialect) => dialect.planEstimate?.kind === "prefix")).toBe(true);
-    // No engine Studio bundles states a session-mode estimate or an uncountable profile type since SQL Server moved into
-    // its provider package.
-    // Every legacy dialect states an estimate since Db2's, which stated none, moved into its provider package.
-    expect(dialects.some((dialect) => dialect.catalogRead?.commandShaped === false)).toBe(true);
-    expect(dialects.some((dialect) => dialect.catalogCapture !== null)).toBe(true);
-    // Every legacy dialect states a capture since DuckDB's, which stated none, moved into its provider package (backlog
-    // PP398).
+    expect(dialects).toEqual([]);
   });
 
   test("every engine's server facet, through runServerPack, is its family's with exactly the derivations its declaration names", () => {
@@ -2613,7 +2619,8 @@ describe("the census", () => {
     expect(sorted(enginesSupporting("catalogCapture"))).toEqual(
       supplying((dialect) => dialect.catalogCapture !== null),
     );
-    expect(catalog.length).toBeGreaterThan(0);
+    // No legacy declaration supplies a catalog read since PostgreSQL's and DuckDB's moves into their provider packages (#3177), whose manifests state their own; the legacy declarations leave in M18a (backlog PP398).
+    expect(catalog).toEqual([]);
   });
 
   test("each declaration's agent overlay holds exactly the members of the schema's overlay and SQL dialect", () => {
@@ -3025,8 +3032,8 @@ describe("the census", () => {
     expect(differing((type, d) => d.connection.connectionString.scheme === CONNECTION_STRING[type].scheme)).toEqual([]);
     // Vacuity: some legacy engines state a scheme, and not every one.
     const schemed = SHIPPED_DATABASE_TYPES.filter((type) => declared(type).connection.connectionString.scheme !== null);
-    expect(schemed.length).toBeGreaterThan(0);
-    expect(schemed.length).toBeLessThan(SHIPPED_DATABASE_TYPES.length);
+    // No legacy declaration states a scheme since PostgreSQL's, the last, moved into its provider package (#3177), until the legacy declarations leave in M18a (PP398).
+    expect(schemed).toEqual([]);
   });
 
   test("connection.connectionString names a URL TLS reader, a paste reader and a seed check exactly where the row has one, the paste with its catch-all and formats in order", () => {
@@ -3047,16 +3054,16 @@ describe("the census", () => {
       SHIPPED_DATABASE_TYPES.filter((type) => has(declared(type).connection.connectionString)).length;
 
     expect(differing(matches)).toEqual([]);
-    // Vacuity: each offer is stated by some legacy engine and not by every one, and some engine states none of them.
-    const some = (has: (offer: BundledDeclaration["connection"]["connectionString"]) => boolean): void => {
-      expect(count(has)).toBeGreaterThan(0);
-      expect(count(has)).toBeLessThan(SHIPPED_DATABASE_TYPES.length);
-    };
-    some((offer) => offer.paste !== null);
-    some((offer) => offer.urlTls !== null);
-    // No shipped declaration names a seed check since the last that did moved into its package.
+    // No legacy declaration states a paste, a URL TLS reader or a seed check since PostgreSQL's, the last, moved into its provider package (#3177), until the legacy declarations leave in M18a (PP398), so every one
+    // states none of them.
+    expect(count((offer) => offer.paste !== null)).toBe(0);
+    expect(count((offer) => offer.urlTls !== null)).toBe(0);
     expect(count((offer) => offer.seedCheck !== null)).toBe(0);
-    some((offer) => offer.scheme === null && offer.urlTls === null && offer.paste === null && offer.seedCheck === null);
+    expect(
+      count(
+        (offer) => offer.scheme === null && offer.urlTls === null && offer.paste === null && offer.seedCheck === null,
+      ),
+    ).toBe(SHIPPED_DATABASE_TYPES.length);
   });
 
   test("every function a connection string row holds is, through the census's own resolver, the very slot its declaration names", () => {
@@ -3083,10 +3090,8 @@ describe("the census", () => {
     };
 
     expect(differing(matches)).toEqual([]);
-    expect(resolveNamed("postgres", "urlTls")).toBe(CONNECTION_STRING.postgres.readTls);
-    expect((resolveNamed("postgres", "pasteReader") as ConnectionStringPaste).parse).toBe(
-      CONNECTION_STRING.postgres.paste?.parse as ConnectionStringPaste["parse"],
-    );
+    // No legacy declaration names a URL TLS or paste reader since PostgreSQL's, the last, moved into its provider package (#3177), until the legacy declarations leave in M18a (PP398), so no
+    // named slot is resolved here.
   });
 
   test("every function a connection string row holds is named by its engine's declaration", () => {
@@ -3095,10 +3100,8 @@ describe("the census", () => {
         sameValue(sorted(functionPaths(CONNECTION_STRING[type], "")), sorted(connectionStringSlotPaths(d))),
       ),
     ).toEqual([]);
-    // Some declaration names a connection string function, so the comparison above reads named slots.
-    expect(SHIPPED_DATABASE_TYPES.flatMap((type) => connectionStringSlotPaths(declared(type))).length).toBeGreaterThan(
-      0,
-    );
+    // No declaration names a connection string function since PostgreSQL's, the last, moved into its provider package (#3177), until the legacy declarations leave in M18a (PP398).
+    expect(SHIPPED_DATABASE_TYPES.flatMap((type) => connectionStringSlotPaths(declared(type)))).toEqual([]);
   });
 
   test("ENGINE_URI_SCHEMES is the scheme of each declaration that states one", () => {
@@ -3178,15 +3181,13 @@ describe("the census", () => {
       crypto.randomUUID(),
     ];
 
-    // Some declarations state a scheme and some do not, so the corpus holds a scheme URL and the walk reads both.
-    expect(schemes.length).toBeGreaterThan(0);
-    expect(schemes.length).toBeLessThan(SHIPPED_DATABASE_TYPES.length);
+    // No declaration states a scheme since PostgreSQL's, the last, moved into its provider package (#3177), until the legacy declarations leave in M18a (PP398), so the walk reads none.
+    expect(schemes).toEqual([]);
     expect(corpus.filter((text) => !Bun.deepEquals(parse(text), parseConnectionString(text)))).toEqual([]);
     expect(corpus.filter((text) => detect(text) !== detectConnectionStringType(text))).toEqual([]);
-    // Vacuity: every scheme URL parses, and more than half of the corpus parses, so the walk is compared on parses.
-    expect(schemes.filter((text) => parseConnectionString(text) === null)).toEqual([]);
-    // Fewer than half the corpus parses since Apache Spark's paste left with its move; the walk is still compared on parses.
-    expect(corpus.filter((text) => parseConnectionString(text) !== null).length).toBeGreaterThan(0);
+    // No text of the corpus parses since PostgreSQL's paste, the last legacy one, left with its move into its provider
+    // package (#3177), so the walk is compared on refusals alone until the legacy declarations leave in M18a (PP398).
+    expect(corpus.filter((text) => parseConnectionString(text) !== null)).toEqual([]);
   });
 
   test("every member of a connection string row has its member in the declaration", () => {
@@ -3229,14 +3230,14 @@ describe("the census", () => {
     const isRow = (d: BundledDeclaration, row: ExecutionUiSpec) =>
       d.editor.commitKeyword === row.commitKeyword && sameValue(d.editor.consentDeadline, row.consentDeadline);
     expect(differing((type, d) => isRow(d, EXECUTION_UI[type]))).toEqual([]);
-    // Vacuity: the fixture engine's declaration, postgres's with its own commit keyword and postgres's consent deadline,
-    // is not postgres's row, so the member is read and not taken as a constant.
-    const postgres = declared("postgres");
-    const fixture = fixtureEngineDeclaration(postgres);
-    const keywordOnly = { ...fixture, editor: { ...fixture.editor, consentDeadline: postgres.editor.consentDeadline } };
-    expect(keywordOnly.editor.commitKeyword).not.toBe(postgres.editor.commitKeyword);
-    expect(isRow(postgres, EXECUTION_UI.postgres)).toBe(true);
-    expect(isRow(keywordOnly, EXECUTION_UI.postgres)).toBe(false);
+    // Vacuity: the fixture engine's declaration, the embedded store's with its own commit keyword and the store's consent
+    // deadline, is not the store's row, so the member is read and not taken as a constant.
+    const libredb = declared("libredb");
+    const fixture = fixtureEngineDeclaration(libredb);
+    const keywordOnly = { ...fixture, editor: { ...fixture.editor, consentDeadline: libredb.editor.consentDeadline } };
+    expect(keywordOnly.editor.commitKeyword).not.toBe(libredb.editor.commitKeyword);
+    expect(isRow(libredb, EXECUTION_UI.libredb)).toBe(true);
+    expect(isRow(keywordOnly, EXECUTION_UI.libredb)).toBe(false);
   });
 
   test("executionUiFor answers, for every engine, the spec its declaration states", () => {
@@ -3391,7 +3392,8 @@ describe("the census", () => {
     // finds no strategy.
     const strategyOf = (format: string) => getExplainStrategy(EXPLAIN_FORMATS.find((held) => held === format));
 
-    expect(formats.length).toBeGreaterThan(0);
+    // No legacy declaration states an explain format since PostgreSQL's and DuckDB's moves into their provider packages (#3177), whose manifests state their own; the legacy declarations leave in M18a (backlog PP398).
+    expect(formats).toEqual([]);
     expect(formats.filter((format) => strategyOf(format)?.format !== format)).toEqual([]);
   });
 
@@ -3498,7 +3500,8 @@ describe("the census", () => {
     for (const member of ["doubleQuoteBackslashEscapes", "singleQuoteBackslashEscapes"] as const) {
       expect(facts.some((grammar) => grammar[member] === null)).toBe(true);
     }
-    expect(facts.some((grammar) => grammar.trailingLimitClauses.length > 1)).toBe(true);
+    // No legacy row declares a trailing limit clause since PostgreSQL's, the last, moved into its provider package
+    // (#3177), so the order of several is not read here.
   });
 
   test("a grammar read from the declaration reads every statement of the census corpus as the row's grammar does", () => {
@@ -3522,8 +3525,8 @@ describe("the census", () => {
         JSON.stringify(corpus.map((sql) => readings(sql, SQL_GRAMMAR[type].grammar))),
       ),
     );
-    // The legacy fleet shrinks with each move, so the vacuity is that the engines' readings still differ.
-    expect(answers.size).toBeGreaterThan(1);
+    // The legacy fleet shrank with each move to LibreDB alone, so no two engines' readings are left to differ since PostgreSQL's and DuckDB's moves into their provider packages (#3177), whose manifests state their own; the legacy declarations leave in M18a (backlog PP398).
+    expect(answers.size).toBe(1);
   });
 
   test("sqlText.redaction is the row's redaction", () => {
@@ -3531,12 +3534,12 @@ describe("the census", () => {
     expect(differing((type, d) => sameValue(d.sqlText.redaction, declaredRedaction(statementRedaction(type))))).toEqual(
       [],
     );
-    // Vacuity: both kinds a legacy declaration states are declared. A command reader is a provider package's alone,
-    // since no legacy engine reads its statements as commands, and one name quote is left among the legacy
-    // declarations since DuckDB's, which stated none, moved into its provider package (backlog PP398).
+    // A command reader is a provider package's alone, since no legacy engine reads its statements as commands, and no
+    // legacy declaration states a SQL redaction since PostgreSQL's and DuckDB's moves into their provider packages
+    // (#3177): LibreDB's states none, so only that kind is read here until the legacy declarations leave in M18a
+    // (backlog PP398).
     const redactions = SHIPPED_DATABASE_TYPES.map((type) => declared(type).sqlText.redaction);
-    expect(new Set(redactions.map(({ kind }) => kind)).size).toBe(2);
-    expect(new Set(redactions.flatMap((r) => (r.kind === "sql" ? [r.nameQuote] : []))).size).toBe(1);
+    expect([...new Set(redactions.map(({ kind }) => kind))]).toEqual(["none"]);
   });
 
   test("each declaration's SQL text claims are its legacy row's: readsSqlText, the exempt forms, the redaction and the grammar's SHA-256", () => {
@@ -3604,8 +3607,8 @@ describe("the census", () => {
         );
       }),
     ).toEqual([]);
-    expect(resolveNamed("postgres", "readQuotedQualifier")).toBe(SQL_GRAMMAR.postgres.completion.readQuotedQualifier);
-    expect(typeof resolveNamed("postgres", "readQuotedQualifier")).toBe("function");
+    // No legacy declaration names a completion reader since PostgreSQL's, the last, moved into its provider package (#3177), until the legacy declarations leave in M18a (PP398), so no named
+    // slot is resolved here.
   });
 
   test("every function a grammar row or a statement redaction holds is named by its engine's declaration", () => {
@@ -3766,10 +3769,12 @@ describe("the census", () => {
     // and one bare spelling is the most a legacy engine states since MySQL's move into its provider package, whose
     // manifest states its several.
     const facts = SHIPPED_DATABASE_TYPES.map((type) => declared(type).sqlWriting.export);
-    expect(facts.some((fact) => fact.bareSpelling.length > 0)).toBe(true);
-    expect(facts.some((fact) => fact.standsAlone.length > 1)).toBe(true);
+    // No legacy engine states a bare spelling, a standing-alone name or a non-finite literal other than NULL since
+    // PostgreSQL's and DuckDB's moves into their provider packages (#3177), whose manifests state theirs; the census
+    // holds them empty until the legacy declarations leave in M18a (backlog PP398).
+    expect(facts.filter((fact) => fact.standsAlone.length > 0)).toEqual([]);
     expect(facts.some((fact) => fact.insertForm === "select")).toBe(false);
-    expect(facts.some((fact) => Object.values(fact.nonFinite).some((literal) => literal !== "NULL"))).toBe(true);
+    expect(facts.filter((fact) => Object.values(fact.nonFinite).some((literal) => literal !== "NULL"))).toEqual([]);
   });
 
   test("sqlWriting.export.typeVocabulary is the row's, its bare type families grouped by kind and each pattern by its source and flags", () => {
@@ -3791,7 +3796,7 @@ describe("the census", () => {
       }),
     ).toEqual([]);
     // Vacuity: the families span several kinds and the patterns carry flags, so neither is read back as a constant.
-    const vocabulary = declared("postgres").sqlWriting.export.typeVocabulary;
+    const vocabulary = declared("libredb").sqlWriting.export.typeVocabulary;
     expect(TYPE_FAMILY_KINDS.filter((kind) => vocabulary.bareTypeFamily[kind].length > 0).length).toBeGreaterThan(3);
     expect(vocabulary.floatType.flags).toBe("i");
   });
@@ -3835,7 +3840,9 @@ describe("the census", () => {
     const names = SHIPPED_DATABASE_TYPES.flatMap((type) => sqlWritingNames(declared(type)));
     expect(names.length).toBeGreaterThan(0);
     expect(names.filter(([path, name]) => sharedAt(path, name)).length).toBeGreaterThan(0);
-    expect(names.filter(([path, name]) => slots[name]?.path === path).length).toBeGreaterThan(0);
+    // No legacy declaration names a slot's own function since PostgreSQL's typed literal left with its move (#3177;
+    // backlog PP398).
+    expect(names.filter(([path, name]) => slots[name]?.path === path)).toEqual([]);
   });
 
   test("every function an SQL writing row holds is named at its slot by its engine's declaration, and no slot the row leaves empty is named", () => {
@@ -3868,10 +3875,25 @@ describe("the census", () => {
    * cassandra/agentPlanningRules gaps); and the SQL generator quote, which MySQL's and Oracle's declarations named, and
    * the SQL generator select list, the temporal literal, the bound edit and the export's column writers, which Oracle's
    * declaration alone named until Oracle moved into its provider
-   * package, whose manifest states none of them. The census holds the list to exactly those slots, so it fails once a
-   * declaration names one again.
+   * package, whose manifest states none of them; and the placeholder, the typed literal, the CREATE TABLE key clauses and
+   * every written migration DDL statement, which PostgreSQL's and DuckDB's legacy rows filled until both moved into their
+   * provider packages (#3177), whose manifests name the shared functions instead (backlog PP398). The census holds the
+   * list to exactly those slots, so it fails once a declaration names one again.
    */
   const UNNAMED_SLOTS: readonly DeclaredSlotName[] = [
+    "placeholder",
+    "typedLiteral",
+    "createTablePrimaryKey",
+    "createTableForeignKey",
+    "columnDef",
+    "createIndex",
+    "dropIndex",
+    "addForeignKey",
+    "dropForeignKey",
+    "addColumn",
+    "dropColumn",
+    "modifyColumn",
+    "dropTable",
     "generatorQuote",
     "declareFromSample",
     "generatorTable",
@@ -3884,6 +3906,10 @@ describe("the census", () => {
     "temporalLiteral",
     "boundEdit",
     "columnWriters",
+    // The catalog read's retry: PostgreSQL's legacy overlay, the one that named it, moved into its provider package
+    // (#3177), whose manifest states none, since Studio binds no function at either slot (gap postgres/agentCatalogRetry).
+    "retryMatches",
+    "retryRewrite",
   ];
 
   test("every slot of the census's slot table is filled by some shipped row of its table, or named only by package engines' declarations, but the slots no shipped declaration names", () => {
@@ -4052,13 +4078,13 @@ describe("the census", () => {
         return ddl.tableDdl === "written" && ddl.createTable.kind === row.createTable.kind;
       }),
     ).toEqual([]);
-    // Vacuity: some engine writes its CREATE TABLE. None Studio bundles refuses it since Apache Cassandra's move into its
-    // provider package (UNNAMED_SLOTS).
+    // None Studio bundles refuses its CREATE TABLE since Apache Cassandra's move into its provider package (UNNAMED_SLOTS),
+    // and none writes one since PostgreSQL's and DuckDB's (#3177): LibreDB refuses table DDL whole (backlog PP398).
     const kinds = SHIPPED_DATABASE_TYPES.flatMap((type) => {
       const ddl = declared(type).migrationDdl;
       return ddl.tableDdl === "written" ? [ddl.createTable.kind] : [];
     });
-    expect(sorted([...new Set(kinds)])).toEqual(["written"]);
+    expect(kinds).toEqual([]);
   });
 
   test("every name a migration DDL declaration states is a shared function's vocabulary name or its member's slot, and Studio's migration DDL function table binds it there to the function the engine's row runs", () => {
@@ -4083,11 +4109,10 @@ describe("the census", () => {
     // them, some by a shared function's vocabulary name and the rest by the slot's own name.
     expect(sorted(MIGRATION_DDL_FUNCTION_PATHS)).toEqual(sorted(tablePaths("MIGRATION_DDL")));
     expect(sorted(Object.keys(MIGRATION_DDL_SLOT_KINDS))).toEqual(sorted(tablePaths("MIGRATION_DDL")));
+    // No legacy declaration names a migration DDL function since PostgreSQL's and DuckDB's moves into their provider
+    // packages (#3177): LibreDB refuses table DDL whole (backlog PP398).
     const names = SHIPPED_DATABASE_TYPES.flatMap((type) => migrationDdlNames(declared(type)));
-    expect(names.length).toBeGreaterThan(0);
-    expect(names.filter(([path, name]) => sharedAt(path, name)).length).toBeGreaterThan(0);
-    // No legacy declaration names a slot's own function since DuckDB's move into its provider package (backlog PP398).
-    expect(names.filter(([path, name]) => slots[name]?.path === path)).toEqual([]);
+    expect(names).toEqual([]);
   });
 
   test("every function a migration DDL row holds is named at its slot by its engine's declaration, and no slot the row leaves empty is named", () => {
@@ -4314,7 +4339,8 @@ describe("the census", () => {
     // provider package, so the console half is compared on rows that state none.
     const languages = SHIPPED_DATABASE_TYPES.map((type) => declared(type).editor.language);
     expect(sorted([...new Set(languages.map((language) => language.console))])).toEqual(["false"]);
-    expect(new Set(languages.map((language) => language.accent)).size).toBeGreaterThan(1);
+    // One accent is left since PostgreSQL's and DuckDB's moves (#3177; backlog PP398).
+    expect(new Set(languages.map((language) => language.accent)).size).toBe(1);
   });
 
   test("EDITOR_LANGUAGES and DIALECT_EDITORS are the editor language facts the declarations state, one per language and one per tab type", () => {
@@ -4335,9 +4361,10 @@ describe("the census", () => {
     expect(Object.fromEntries(Object.entries(tabTypes).map(([tabType, { monacoId }]) => [tabType, monacoId]))).toEqual(
       Object.fromEntries(Object.entries(DIALECT_EDITORS).map(([tabType, { monacoId }]) => [tabType, monacoId])),
     );
-    // Vacuity: the legacy declarations state more than one editor language and more than one tab type.
-    expect(Object.keys(languages).length).toBeGreaterThan(1);
-    expect(Object.keys(tabTypes).length).toBeGreaterThan(1);
+    // The legacy declarations state one editor language and one tab type, LibreDB's, since PostgreSQL's and DuckDB's
+    // moves into their provider packages (#3177; backlog PP398).
+    expect(Object.keys(languages)).toEqual(["libredb"]);
+    expect(Object.keys(tabTypes)).toEqual(["libredb"]);
   });
 
   test("every member of an editor language row and of a tab type's editor row has its member in the declaration, or stays browser code", () => {
@@ -4549,7 +4576,7 @@ describe("the census", () => {
       ...SEGMENT_CLAIMS,
       ...CONFIRMATION_GATE_CLAIMS,
     ];
-    const members = Object.keys(legacyEngineGrants("postgres"));
+    const members = Object.keys(legacyEngineGrants("libredb"));
     const named = Object.values(CLAIM_GRANTS).flat();
 
     expect(ungrantedClaims(claims, CLAIM_GRANTS, members, claimGrants)).toEqual([]);

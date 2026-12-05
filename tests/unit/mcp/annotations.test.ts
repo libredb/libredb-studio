@@ -3,7 +3,7 @@
  * whose metadata read changes state the engine keeps, and the helper that reads its grant by the engines a token
  * reaches.
  */
-import { describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { UnknownProviderError } from "@/lib/db/errors";
 import { unknownTypeSentence } from "@/lib/db/type-id";
@@ -11,6 +11,13 @@ import { MCP_READ_ONLY_ANNOTATIONS } from "@/lib/mcp/output";
 import { metadataReadAnnotations } from "@/lib/mcp/tools/annotations";
 import type { DatabaseType } from "@/lib/types";
 import { legacyRegisterTable } from "../../helpers/legacy-register";
+import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
+import { servingCommittedPackages } from "../../helpers/committed-package-catalog";
+
+// PostgreSQL is served from its provider package (#3177), as boot admits it: each case reads its engine from the
+// package's committed manifest.
+beforeAll(() => installServerCatalog(servingCommittedPackages("provider-postgres")));
+afterAll(forgetServerCatalog);
 
 const exposable = legacyRegisterTable("exposable");
 const metadataReadChangesState = legacyRegisterTable("metadataReadChangesState");
@@ -32,9 +39,8 @@ describe("metadataReadAnnotations", () => {
 
   test("answers the read-only hints for an empty reach and for a reach of engines whose rows are false", () => {
     expect(metadataReadAnnotations(new Set())).toBe(MCP_READ_ONLY_ANNOTATIONS);
-    // A reach of postgres, whose row is false: no other shipped type holds a false row since DuckDB's move into its
-    // provider package, so the reach of two has no second engine (backlog PP398).
-    expect(metadataReadChangesState.postgres).toBe(false);
+    // A reach of postgres, served from its provider package: no shipped type holds a false row since DuckDB's move into
+    // its provider package, so the reach of two has no second engine (backlog PP398).
     expect(metadataReadAnnotations(new Set<DatabaseType>(["postgres"]))).toBe(MCP_READ_ONLY_ANNOTATIONS);
   });
 

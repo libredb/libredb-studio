@@ -4,8 +4,9 @@
  *
  * Under tests/isolated because the fake is mounted with `mock.module()` on the legacy stand-in's provider module, which
  * the legacy adapter imports when it builds, and bun replaces a module for the whole process the runner gives this
- * file. The mount is not in tests/isolated/factory.test.ts because that file builds every legacy provider on mocked
- * drivers in its construction censuses. The SSH tunnel module is stood in for too: a close is recorded, a dial refused.
+ * file. The mount is not in tests/isolated/factory.test.ts because that file builds every legacy provider in its
+ * construction censuses and runs its engine-neutral cases on the real LibreDB provider. The SSH tunnel module is stood
+ * in for too: a close is recorded, a dial refused.
  *
  * The subclass below adds only what these cases read: the labels `readProviderDeclarations` reads, the context each
  * build was handed, and reads answered from the rows a case states per database and statement, a read of anything not
@@ -339,50 +340,9 @@ describe("getOrCreateProvider cache isolation", () => {
     expect(rows.rows).toHaveLength(1);
   });
 
-  test("two connections that differ only in their API key pair are never handed one provider", async () => {
-    // An Elasticsearch connection sends `Authorization: ApiKey` built from the pair in preference to
-    // its user and password, so the pair decides who it authenticates as, and `credentialDigest`
-    // frames both halves. The fields are inert on the fake: only the cache key can tell these records
-    // apart.
-    const password = randomUUID();
-    const [first, second, shared, swapped] = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
-    const record = (pair: Pick<DatabaseConnection, "apiKeyId" | "apiKeySecret"> = {}) =>
-      standIn({ id: "seed:search", database: "api-key-pair", user: "reader", password, ...pair });
-
-    const none = await getOrCreateProvider(record());
-    const paired = await getOrCreateProvider(record({ apiKeyId: first, apiKeySecret: shared }));
-    const otherId = await getOrCreateProvider(record({ apiKeyId: second, apiKeySecret: shared }));
-    const otherSecret = await getOrCreateProvider(record({ apiKeyId: first, apiKeySecret: swapped }));
-
-    expect(new Set([none, paired, otherId, otherSecret]).size).toBe(4);
-    // The control that the cache is still a cache: the same record asked for twice is one provider.
-    expect(await getOrCreateProvider(record({ apiKeyId: first, apiKeySecret: shared }))).toBe(paired);
-    expect(await getOrCreateProvider(record())).toBe(none);
-  });
-
-  test("two connections that differ only in their MongoDB auth database are never handed one provider", async () => {
-    // MongoDB looks the user up in `authSource`, so the same user and password under another auth
-    // database are another principal's record, and `credentialDigest` frames it. Inert on the fake,
-    // like the two fields above: only the cache key can tell these records apart.
-    const password = randomUUID();
-    const record = (authSource?: string) =>
-      standIn({
-        id: "seed:documents",
-        database: "auth-source",
-        user: "reader",
-        password,
-        ...(authSource === undefined ? {} : { authSource }),
-      });
-
-    const none = await getOrCreateProvider(record());
-    const admin = await getOrCreateProvider(record("admin"));
-    const app = await getOrCreateProvider(record("app"));
-
-    expect(new Set([none, admin, app]).size).toBe(3);
-    // The control that the cache is still a cache: the same record asked for twice is one provider.
-    expect(await getOrCreateProvider(record("app"))).toBe(app);
-    expect(await getOrCreateProvider(record())).toBe(none);
-  });
+  // The cases of two connections differing only in an API key pair or a MongoDB auth database left with PostgreSQL's
+  // move into its provider package (#3177): the legacy stand-in now receives neither field, so its provider's copy of
+  // the two records is one record, and the cache key frames what a provider receives.
 
   test("readOnly: false and an absent readOnly are one mode, so they are handed one provider (#1089)", async () => {
     // The fourth part of the cache key is spelled `read-only` for `true` alone, so a record saved before
@@ -786,7 +746,12 @@ describe("acquireExecutionProfileProvider", () => {
 
 test("a denied caller cannot borrow a cached administrator handle of an engine whose record reads the posture", async () => {
   const connection = standIn({ id: "postured-borrow" });
-  await withCatalog(POSTURED, async () => {
+  // Granted no single-writer file: the legacy stand-in, LibreDB since PostgreSQL moved into its provider package
+  // (#3177), is granted one, under which a request on the same file closes the record's other handle before it opens.
+  const shared = craftedCatalog({
+    [STAND_IN]: { readsFileAccessPosture: true, deniedFileAccessRefusal: DENIED, singleWriterFile: false },
+  });
+  await withCatalog(shared, async () => {
     const trusted = await getOrCreateProvider(connection, {}, { allowExternalFileAccess: true });
     await expect(getOrCreateProvider(connection, {}, { allowExternalFileAccess: false })).rejects.toThrow(DENIED);
     expect(trusted.isConnected()).toBe(true);

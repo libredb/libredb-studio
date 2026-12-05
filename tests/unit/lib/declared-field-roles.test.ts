@@ -297,8 +297,8 @@ describe("class and frames of a declared field", () => {
   });
 
   test("a connection of another engine holding the name is framed by none of them", async () => {
-    const other = { id: "pg", name: "PG", type: "postgres", host: "db", port: 5432, createdAt: new Date(0) };
-    const declared = servedEngineRecord("postgres").connection;
+    const other = { id: "pg", name: "PG", type: "libredb", host: "db", port: 5432, createdAt: new Date(0) };
+    const declared = servedEngineRecord("libredb").connection;
     const holding = { ...other, brokerPort: "5672" } as unknown as DatabaseConnection;
     const plain = other as DatabaseConnection;
     expect(await connectionFingerprint(holding, declared.fingerprintFields)).toBe(

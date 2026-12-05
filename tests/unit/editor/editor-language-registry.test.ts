@@ -639,7 +639,7 @@ describe("the formatters", () => {
   test("the SQL formatter refuses, by name, a formatter language sql-formatter does not format", () => {
     const sql = formatterForLanguage("sql");
     const typed = "select a from t";
-    const grammar = resolveSqlGrammar("postgres");
+    const grammar = resolveSqlGrammar("libredb");
 
     for (const language of ["exampleformat", "constructor"]) {
       expect(() => sql?.(typed, { ...grammar, formatterLanguage: language })).toThrow(

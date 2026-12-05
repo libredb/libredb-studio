@@ -5,9 +5,11 @@
  * `action: "query"`.
  *
  * The ungranted requests are planted, since no shipped declaration makes one: the two grammar claims are planted as a
- * declaration states them, in the generated SQL text the grammar is composed from: an exempt form is PostgreSQL's real entry
- * with `DELETE FROM` added to its `confirmExemptForms`, and a text-not-SQL claim is LibreDB's real entry with
- * `readsSqlText: false`. PostgreSQL's register row is planted to review no grammar, through the register's reader
+ * declaration states them, in the generated SQL text the grammar is composed from: an exempt form is LibreDB's real entry
+ * with `DELETE FROM` added to its `confirmExemptForms`, and a text-not-SQL claim is the same entry with
+ * `readsSqlText: false`, which its real register row reviews and does not grant. A grammar no row reviews is a planted
+ * package engine's, composed beside the legacy one with a register row that reviews no grammar (`unreviewedEngine`),
+ * since LibreDB is the one legacy engine left (#3177). The register is planted through its reader
  * (tests/helpers/planted-legacy-register.ts). Both modules are mocked before anything that reaches the grammar registry
  * or the grant reader is imported, because `SQL_GRAMMAR` and the legacy grants are composed from them when they load,
  * so this file imports only `bun:test` statically. Only what answers before a provider is replaced: the session, the
@@ -26,20 +28,39 @@ const { BUNDLED_SQL_TEXT } = await import("@/lib/db/engine-catalog/sql-text.gene
 mock.module("@/lib/db/engine-catalog/sql-text.generated", () => ({
   BUNDLED_SQL_TEXT: {
     ...BUNDLED_SQL_TEXT,
-    postgres: {
-      ...BUNDLED_SQL_TEXT.postgres,
-      grammar: { ...BUNDLED_SQL_TEXT.postgres.grammar, confirmExemptForms: [["DELETE", "FROM"]] },
+    libredb: {
+      ...BUNDLED_SQL_TEXT.libredb,
+      readsSqlText: false,
+      grammar: { ...BUNDLED_SQL_TEXT.libredb.grammar, confirmExemptForms: [["DELETE", "FROM"]] },
     },
-    libredb: { ...BUNDLED_SQL_TEXT.libredb, readsSqlText: false },
   },
 }));
 const { plantedRegisterReader } = await import("../../helpers/planted-legacy-register");
 const realRegister = { ...(await import("@libredb/grant-register")) };
 mock.module("@libredb/grant-register", () => ({
   ...realRegister,
-  readGrantRegister: plantedRegisterReader(realRegister, { postgres: { grammarSha256: null } }),
+  readGrantRegister: plantedRegisterReader(realRegister, {}),
 }));
-const { servedEngineRecord } = await import("@/lib/db/server-catalog");
+const { forgetServerCatalog, installServerCatalog, servedEngineRecord } = await import("@/lib/db/server-catalog");
+const { composeServerCatalog } = await import("@/lib/db/server-catalog-compose");
+const { LEGACY_ENGINE_IDS } = await import("@/lib/provider-host/legacy-adapter/identity");
+const { admittedFor, admittedManifest, generatedDigest, packageRow } = await import("../../helpers/package-catalog");
+const { plantedEngineId } = await import("../../helpers/generator-engine");
+const { randomUUID } = await import("node:crypto");
+
+/**
+ * The id of a planted SQL package engine whose register row reviews no grammar, and the server catalog serving it
+ * beside the legacy engine.
+ */
+function unreviewedEngine() {
+  const id = plantedEngineId();
+  const pkg = admittedFor(`acme-sql-${randomUUID()}`, admittedManifest(id), {
+    version: `1.0.0-m${randomUUID().replaceAll("-", "")}`,
+    digest: generatedDigest(),
+  });
+  const register = realRegister.parseGrantRegister([packageRow(pkg, id)], LEGACY_ENGINE_IDS);
+  return { id, catalog: composeServerCatalog([pkg], [], register) };
+}
 
 const { createMockProvider } = await import("../../helpers/mock-provider");
 const mockProvider = createMockProvider();
@@ -142,7 +163,7 @@ describe.each(ROUTES)("POST %s", (path, post, extra) => {
   }
 
   test("an exempt form the record does not list is answered 428 when asked, before any provider", async () => {
-    await expectAsked(await run("postgres", "DELETE FROM t", "ask"));
+    await expectAsked(await run("libredb", "DELETE FROM t", "ask"));
   });
 
   test("a text-not-sql claim the record does not list is answered 428 when asked, before any provider", async () => {
@@ -154,14 +175,21 @@ describe.each(ROUTES)("POST %s", (path, post, extra) => {
   });
 
   test("a grammar no register row reviews is answered 428 when asked, a read included, before any provider", async () => {
-    await expectAsked(await run("postgres", "SELECT 1", "ask"));
-    process.env.LIBREDB_RUN_CONFIRMATION = "required";
-    await expectAsked(await run("postgres", "SELECT 1"));
+    const { id, catalog } = unreviewedEngine();
+    expect(catalog.engines.get(id)?.grants.reviewedGrammar).toBe(false);
+    installServerCatalog(catalog);
+    try {
+      await expectAsked(await run(id, "SELECT 1", "ask"));
+      process.env.LIBREDB_RUN_CONFIRMATION = "required";
+      await expectAsked(await run(id, "SELECT 1"));
+    } finally {
+      forgetServerCatalog();
+    }
   });
 
   test("required mode answers 428 for each planted claim without the field", async () => {
     process.env.LIBREDB_RUN_CONFIRMATION = "required";
-    await expectAsked(await run("postgres", "DELETE FROM t"));
+    await expectAsked(await run("libredb", "DELETE FROM t"));
     await expectAsked(await run("libredb", "SELECT 1; DROP TABLE t"));
   });
 });

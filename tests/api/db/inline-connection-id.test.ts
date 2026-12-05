@@ -7,6 +7,13 @@ import { clearRateLimitState } from "@/lib/api/rate-limit";
 import { resetCache as resetSeedCache } from "@/lib/seed";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
+import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
+import { servingCommittedPackages } from "../../helpers/committed-package-catalog";
+
+// PostgreSQL, the connection type the cases here name, is served by its provider package (#3177), so the file installs
+// the catalog serving it.
+beforeAll(() => installServerCatalog(servingCommittedPackages("provider-postgres")));
+afterAll(forgetServerCatalog);
 
 /**
  * An inline connection without an id is answered 400 CONFIG_ERROR, "Connection ID is required", by
@@ -44,6 +51,7 @@ const { POST: healthPost } = await import("@/app/api/db/health/route");
 const { POST: multiQueryPost } = await import("@/app/api/db/multi-query/route");
 const { POST: testConnectionPost } = await import("@/app/api/db/test-connection/route");
 const { clearProviderCache, getProviderCacheStats } = await import("@/lib/db/factory");
+const { LEGACY_STAND_IN } = await import("../../helpers/fake-legacy-provider");
 
 const workDir = mkdtempSync(join(tmpdir(), "libredb-inline-id-"));
 const previousSeedConfigPath = process.env.SEED_CONFIG_PATH;
@@ -110,8 +118,13 @@ describe("an inline connection without an id is refused with 400 CONFIG_ERROR (#
     });
   }
 
+  // The provider's own `validate()` is a legacy provider's: a legacy engine's record, since PostgreSQL moved into its
+  // provider package (#3177).
   test("test-connection keeps the same 400 it already answered", async () => {
-    const { status, body } = await post(testConnectionPost as unknown as Handler, bodyWithoutId());
+    const legacy = bodyWithoutId();
+    const { status, body } = await post(testConnectionPost as unknown as Handler, {
+      connection: { ...(legacy.connection as Record<string, unknown>), type: LEGACY_STAND_IN.type },
+    });
     expect(status).toBe(400);
     expect(body.error).toBe("Connection ID is required");
     expect(body.code).toBe("CONFIG_ERROR");

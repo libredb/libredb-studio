@@ -229,9 +229,11 @@ describe("timeout_ms", () => {
       const timeout = tools.find((tool) => tool.name === name)?.inputSchema.properties?.timeout_ms;
       return { minimum: timeout?.minimum, maximum: timeout?.maximum };
     };
-    // run_read_query's facet raises no least, so its bounds are the shared ones.
+    // run_read_query's facet raises no least, so its bounds are the shared ones. The tool is listed only while an engine
+    // serves it, and no bundled engine does since PostgreSQL's and DuckDB's moves into their provider packages (#3177),
+    // so its bounds are read as the shared ones below (backlog PP398).
     expect((agentLanguageMcpFacets().sql as AgentLanguageMcpFacet).leastTimeout).toBeUndefined();
-    expect(bounds("inspect_schema")).toEqual(bounds("run_read_query"));
+    expect(tools.map((tool) => tool.name)).not.toContain("run_read_query");
     expect(bounds("inspect_schema")).toEqual({ minimum: 500, maximum: 30_000 });
     expect(tools.find((tool) => tool.name === "inspect_schema")?.inputSchema.properties?.timeout_ms?.default).toBe(
       30_000,

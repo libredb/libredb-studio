@@ -2278,10 +2278,10 @@ export function newQueryCallScope(): string {
  * A runtime shape check, the same one `POST /api/db/transaction` uses for the interactive
  * session: the method is optional on `DatabaseProvider` because only a provider that can
  * name the session its statements ran on can answer truthfully (`endOpenQueryTransaction`'s
- * declaration argues why). Of the legacy providers, `postgres` alone does implement
- * it, and DuckDB ends its scope in its provider package since its move; on the rest a caller leaves the handle exactly
- * as it found it, because inventing a rollback there would be guessing at another engine's state. Apache Spark, which
- * releases the scope's Spark session and answers `"none"`, ends its scope in its provider package
+ * declaration argues why). No legacy provider implements it now: PostgreSQL and DuckDB end their scope in their
+ * provider packages since their moves (`console.endScope`); on the rest a caller leaves the handle exactly as it found
+ * it, because inventing a rollback there would be guessing at another engine's state. Apache Spark, which releases
+ * the scope's Spark session and answers `"none"`, ends its scope in its provider package
  * since its move. Read by the legacy bridge alone, which offers `console.endScope` exactly where it
  * holds, so every caller that ends a run's scope asks the same provider the same question
  * (docs/providers/CONTRACT.md, clause C-60).
@@ -2461,9 +2461,9 @@ export interface DatabaseProvider {
    *
    * OPTIONAL, for the reason `queryReadOnly` is: only a provider that can name the session
    * its own `query()` ran on can answer truthfully, and a provider that cannot must say
-   * nothing rather than guess. Of the legacy providers, `postgres` alone does implement
-   * it: it is one of the engines D71 was measured on (its second and third, DuckDB and SQLite, each end their scope
-   * in their provider package since their move), and D75 walked every remaining type-id, added the
+   * nothing rather than guess. No legacy provider implements it now: the three engines D71 was measured on,
+   * PostgreSQL, DuckDB and SQLite, each end their scope in their provider package since their move, and D75 walked
+   * every remaining type-id, added the
    * one engine it could, which ends its scope in its provider package since its move too,
    * and wrote the absence down where it could not. Apache Spark, which releases the scope's
    * Spark session and answers `"none"` since Spark has no transaction across statements,
@@ -3412,8 +3412,8 @@ export interface ObjectKindSpec {
    * grant one it should not. Oracle's `sequence` is that one, and it is the case that settles the
    * whole question: same kind id as PostgreSQL's, opposite answer, because that provider gates on
    * the role in `OracleSession.describeObject()` (`packages/provider-oracle/src/session.ts`) and
-   * PostgreSQL gates on `RELKIND_BY_KIND` in `PostgresProvider.describeObject()`
-   * (`src/lib/db/providers/sql/postgres.ts`).
+   * PostgreSQL gates on `RELKIND_BY_KIND` in `PostgresSession.describeObject()`
+   * (`packages/provider-postgres/src/session.ts`).
    * A rule written above the providers is wrong for at least one engine whichever way it is
    * written, so the provider declares and nothing else decides.
    *
@@ -3610,7 +3610,7 @@ export interface DatabaseObject {
    * irrelevant to identity is wrong even where it round-trips through DDL. PostgreSQL's
    * `pg_get_function_identity_arguments()` is the obvious candidate and is the wrong one
    * for exactly that reason: measured on postgres:18 it answers
-   * `order_total(order_id integer)`. See `src/lib/db/providers/sql/postgres.ts` for the
+   * `order_total(order_id integer)`. See `packages/provider-postgres/src/session.ts` for the
    * expression that is used instead.
    */
   readonly path: readonly string[];
@@ -4117,7 +4117,7 @@ export type ObjectEditUnit =
  *
  * A `pinned` arm may NEVER be implemented with a bare `SET`. The pin is issued inside the same
  * implicit transaction as the write, which is what makes it invisible to the next borrower, and
- * `tests/integration/db/postgres-provider.test.ts` proves that by reading the setting back on the
+ * `packages/provider-postgres/tests/integration/postgres-provider.test.ts` proves that by reading the setting back on the
  * SAME cached provider after the apply. `pg_proc.proconfig` is NULL for a function that does not
  * declare its own `SET search_path`, so there is no catalog fact to restore and nothing to
  * restore it to: the pin is the answer, not a workaround for a missing restore.

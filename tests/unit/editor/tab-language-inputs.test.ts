@@ -168,7 +168,8 @@ describe("every bundled engine's editor facts", () => {
       expect(editorFactDifferences(catalog, capabilities)).toEqual([]);
 
       // The key sets: the tab types the engines state are the tab types Studio's editors hold, and their Monaco ids
-      // the languages Studio's code holds but those Studio holds of its own whatever engine speaks them.
+      // the languages Studio's code holds but those Studio holds of its own whatever engine speaks them: `sql`, which no
+      // bundled declaration states since PostgreSQL's and DuckDB's moves (#3177), and `json`.
       expect(new Set(catalog.engines.map((engine) => engine.client.editor.tabType))).toEqual(
         new Set(Object.keys(DIALECT_EDITORS)),
       );
@@ -177,7 +178,7 @@ describe("every bundled engine's editor facts", () => {
       );
       expect(
         Object.keys(EDITOR_LANGUAGES).filter((monacoId) => !Object.hasOwn(BUNDLED_EDITOR_LANGUAGES, monacoId)),
-      ).toEqual(["json"]);
+      ).toEqual(["sql", "json"]);
 
       // The comparison is not vacuous: one fact changed for one engine in a crafted copy fails by that engine and fact.
       const [first] = catalog.engines;

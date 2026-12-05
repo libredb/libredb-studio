@@ -1,6 +1,13 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import * as realAuth from "@/lib/auth";
 import { ALL_ROUTES, CONNECTION_ROUTES } from "../../security/helpers/provider-routes";
+import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
+import { servingCommittedPackages } from "../../helpers/committed-package-catalog";
+
+// PostgreSQL, the connection type the cases here name, is served by its provider package (#3177), so the file installs
+// the catalog serving it.
+beforeAll(() => installServerCatalog(servingCommittedPackages("provider-postgres")));
+afterAll(forgetServerCatalog);
 
 /**
  * An inline connection whose `type` is missing, empty or not a string, or a string that names no provider, is answered
@@ -255,8 +262,10 @@ describe("POST /api/admin/fleet-health", () => {
 
 describe("the control: the counter sees a build", () => {
   test("a well-formed record with no name is built by POST /api/db/provider-meta, which never connects", async () => {
+    // A legacy engine's record, since only the legacy adapter's open announces a build; PostgreSQL's record was the
+    // control until it moved into its provider package (#3177), whose engines are read from their record unbuilt.
     const { result, built } = await counted(() =>
-      answer("db/provider-meta", { connection: { ...RECORD, type: "postgres" } }),
+      answer("db/provider-meta", { connection: { ...RECORD, type: "libredb" } }),
     );
 
     expect(result.status).toBe(200);

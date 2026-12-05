@@ -24,8 +24,14 @@ import { logger } from "@/lib/logger";
 import { createHostCore, type HostCore } from "@/lib/provider-host/core/host-core";
 import type { HealthRecord } from "@/lib/provider-host/core/monitoring";
 import { forgetHostCore, hostCore, installHostCore } from "@/lib/provider-host/instance";
-import { servedEngineRecord } from "@/lib/db/server-catalog";
+import { forgetServerCatalog, installServerCatalog, servedEngineRecord } from "@/lib/db/server-catalog";
 import { editorEntryOf } from "../../helpers/editor-session-entry";
+import { servingCommittedPackages } from "../../helpers/committed-package-catalog";
+
+// PostgreSQL, the connection type the cases here name, is served by its provider package (#3177), so the file installs
+// the catalog serving it.
+beforeAll(() => installServerCatalog(servingCommittedPackages("provider-postgres")));
+afterAll(forgetServerCatalog);
 
 // ─── Mock provider ──────────────────────────────────────────────────────────
 const mockProvider = createMockProvider();
@@ -130,7 +136,6 @@ mock.module("@/lib/db/factory", () => ({
 
 // ─── Import route handlers AFTER mocking ────────────────────────────────────
 const { GET, POST } = await import("@/app/api/db/health/route");
-const { editorProvider } = await import("@/lib/api/editor-provider");
 
 // The route reads health through the process's host core (src/lib/provider-host/instance.ts), so this file composes
 // its own.
@@ -597,38 +602,7 @@ describe("the health route on the metadata session", () => {
     expect(editor.getHealth).not.toHaveBeenCalled();
   });
 
-  test("a health read's catalog reads on that database's session of the metadata session, and a catalog the connection cannot honour is refused in the editor's provider's words", async () => {
-    const serverLevel = { ...validConnection, database: "" };
-    const shop = createMockProvider();
-    const root = Object.assign(
-      createMockProvider({ config: serverLevel as never, capabilities: { catalogSessions: true } }),
-      { forCatalog: mock(async (catalog: string) => (catalog === "shop" ? shop : undefined)) },
-    );
-    mockGetOrCreateMetadataProvider.mockImplementation(async () => root as never);
-
-    const inShop = await check(serverLevel, "shop");
-
-    expect(inShop.status).toBe(200);
-    expect(root.forCatalog.mock.calls).toEqual([["shop"]]);
-    expect((shop.getHealth as Mocked).mock.calls).toEqual([[]]);
-    expect(root.getHealth).not.toHaveBeenCalled();
-    expect(mockGetOrCreateProvider).not.toHaveBeenCalled();
-
-    // A connection that names its database honours no catalog, on the metadata session as on the editor's.
-    const named = createMockProvider({ config: validConnection as never, capabilities: { catalogSessions: true } });
-    mockGetOrCreateMetadataProvider.mockImplementation(async () => named);
-    mockGetOrCreateProvider.mockImplementation(async () => named);
-    const refused = await check(validConnection, "shop");
-    const body = await parseResponseJSON<{ error: string }>(refused);
-    expect(named.getHealth).not.toHaveBeenCalled();
-    expect(mockGetOrCreateProvider).not.toHaveBeenCalled();
-
-    const editorRefusal = await editorProvider({ role: "admin" }, validConnection as never, "shop").then(
-      () => "no refusal",
-      (error: Error) => error.message,
-    );
-    expect(refused.status).toBe(400);
-    expect(body.error).toBe(editorRefusal);
-    expect(editorRefusal).toContain('cannot run one in "shop"');
-  });
+  // A catalog session was a legacy provider's declaration, which PostgreSQL's provider made; PostgreSQL moved into
+  // its provider package (#3177), whose record offers none, and no legacy engine left declares one, so the case of a
+  // health read in a catalog's session left with it.
 });

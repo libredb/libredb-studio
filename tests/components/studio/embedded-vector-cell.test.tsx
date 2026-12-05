@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { setupFramerMotionMock } from "../../helpers/mock-monaco";
+import { publishedLibraryPackageEngines } from "../../helpers/planted-client-catalog";
 
 setupFramerMotionMock();
 
@@ -91,7 +92,13 @@ mock.module("@/components/ui/context-menu", () => {
   };
 });
 
-import { StudioWorkspace } from "@/workspace/StudioWorkspace";
+// The library's build carries the packages the distribution lists, PostgreSQL's among them (the type of this file's
+// connections), so `LIBRARY_CATALOG` serves their engines; StudioWorkspace is imported after the mock and dynamically,
+// for the reason embedded-object-tree.test.tsx gives.
+mock.module("@/workspace/library-package-engines", () => ({
+  LIBRARY_PACKAGE_ENGINES: Object.freeze(publishedLibraryPackageEngines()),
+}));
+const { StudioWorkspace } = await import("@/workspace/StudioWorkspace");
 import type { WorkspaceObjectReader, WorkspaceQueryResult } from "@/workspace/types";
 import type { ProviderCapabilities } from "@/lib/db/types";
 

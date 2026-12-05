@@ -328,8 +328,9 @@ describe("the generators read the engine's catalog entry", () => {
     // moves into their provider packages (backlog PP395).
     expect(stated).toBeLessThan(catalog.engines.length);
 
-    // A crafted copy stating a quoting by a name Studio holds no function for is refused.
-    const source = catalog.engines.find(({ id }) => id === "postgres") as ClientEngine;
+    // A crafted copy stating a quoting by a name Studio holds no function for is refused: a planted SQL package
+    // engine's, since no bundled engine speaks SQL after PostgreSQL's and DuckDB's moves (#3177).
+    const source: ClientEngine = plantedSqlEngines().shared.engine;
     const crafted = structuredClone(source) as { -readonly [K in keyof ClientEngine]: ClientEngine[K] } & {
       client: { sqlGenerators: unknown };
     };

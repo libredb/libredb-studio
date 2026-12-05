@@ -40,7 +40,7 @@
  * - R8b: a property named by an engine id, with no exception: a total map keyed by every engine id belongs outside the
  *   boundary.
  * - R8c: any other identifier with a whole segment, or a run of adjacent segments, (split at `_` and at case changes,
- *   then lowercased) that is an engine id: `postgresThing` and `libreDbPlan` are, `redistribute` is not. An import or export specifier is no reference, as for
+ *   then lowercased) that is an engine id: `libredbThing` and `libreDbPlan` are, `redistribute` is not. An import or export specifier is no reference, as for
  *   R5c, so an imported name is read where the file uses it.
  * - R8d: a string literal or literal type that is an `ExplainFormat` id, or starts with an engine id and a `-`
  *   (`"postgres-json"`), and any identifier with a whole segment that is an engine's alias rather than its id (`PG_`):
@@ -212,7 +212,6 @@ const SHARED_ENTRIES = new Set(
  *   temporary: it marks B127, and the B127 fix removes it;
  * - the execution gate, whose review record is each engine record's `agentExecution` grant
  *   (`src/lib/db/claim-grants.ts`), outside the agent core, so it holds no entry here;
- * - `postgres` as the `@workflow` durable world, which is no `DatabaseType`;
  * - `libredb` as the MCP server's name in each client's configuration snippet, and as the first word of the MCP server's
  *   name, its token type and its VS Code input id, each of which names the product, not the engine.
  *
@@ -251,9 +250,6 @@ const ALLOWLIST: Readonly<Record<string, number>> = Object.freeze({
   [`${AGENT}/tools.ts#outcome: R5e "sql.table.profile"`]: 1,
   [`${AGENT}/tools.ts#profileTableTool: R5e "sql.table.profile"`]: 2,
   [`${AGENT}/investigation.ts#describePriorProgress: R5e "sql.table.profile"`]: 1,
-  [`${AGENT}/config.ts#AgentDurableBackend: R8a "postgres"`]: 1,
-  [`${AGENT}/config.ts#SANCTIONED_WORLD_TARGETS: R8a "postgres"`]: 1,
-  [`${AGENT}/config.ts#resolveAgentAvailability: R8a "postgres"`]: 1,
   [`${MCP}/client-config.ts#mcpClientConfigs: R8b libredb`]: 5,
   [`${MCP}/client-config.ts#MCP_VSCODE_INPUT_ID: R8d "libredb-mcp-token"`]: 1,
   [`${MCP}/server.ts#MCP_SERVER_NAME: R8d "libredb-studio-mcp"`]: 1,
@@ -431,8 +427,8 @@ const segmentsOf = (name: string): string[] =>
     .map((segment) => segment.toLowerCase());
 
 /**
- * True when a run of adjacent segments of `name` is an engine id: `postgresThing` holds `postgres` as one segment, and
- * `libreDbPlan` holds `libredb` across two, because an id is spelled in camel case across its own words too.
+ * True when a run of adjacent segments of `name` is an engine id: `libredbThing` holds `libredb` as one segment, and
+ * `libreDbPlan` holds it across two, because an id is spelled in camel case across its own words too.
  */
 const namesEngine = (name: string): boolean => {
   const segments = segmentsOf(name);
@@ -1034,12 +1030,14 @@ describe("every engine overlay is declared satisfies its overlay type", () => {
     expect(exported).toHaveLength(engineModules.length);
   });
 
+  // The cases below plant in LibreDB's overlay module, the one engine module left since PostgreSQL's and DuckDB's
+  // moves into their provider packages (#3177).
   test("an overlay that drops its satisfies fails R6", () => {
-    const postgres = `${LANGUAGES}/sql/engines/postgres.ts`;
-    const text = read(postgres);
-    const planted = { [postgres]: text.replace(' as const satisfies AgentEngineServerOverlay<"sql">', "") };
-    expect(planted[postgres]).not.toBe(text);
-    expect(overlayShapeFindings(planted)).toEqual([`${postgres}#POSTGRES_SERVER_OVERLAY: R6`]);
+    const libredb = `${LANGUAGES}/libredbkv/engines/libredb.ts`;
+    const text = read(libredb);
+    const planted = { [libredb]: text.replace(' as const satisfies AgentEngineServerOverlay<"libredbkv">', "") };
+    expect(planted[libredb]).not.toBe(text);
+    expect(overlayShapeFindings(planted)).toEqual([`${libredb}#LIBREDB_SERVER_OVERLAY: R6`]);
   });
 
   test("an overlay declared satisfies another type fails R6", () => {
@@ -1053,41 +1051,44 @@ describe("every engine overlay is declared satisfies its overlay type", () => {
   });
 
   test("an overlay declared without export and exported by name still fails R6", () => {
-    const postgres = `${LANGUAGES}/sql/engines/postgres.ts`;
-    const text = read(postgres);
+    const libredb = `${LANGUAGES}/libredbkv/engines/libredb.ts`;
+    const text = read(libredb);
     const planted = {
-      [postgres]: `${text
-        .replace("export const POSTGRES_SERVER_OVERLAY", "const POSTGRES_SERVER_OVERLAY")
-        .replace(' as const satisfies AgentEngineServerOverlay<"sql">', "")}\nexport { POSTGRES_SERVER_OVERLAY };\n`,
+      [libredb]: `${text
+        .replace("export const LIBREDB_SERVER_OVERLAY", "const LIBREDB_SERVER_OVERLAY")
+        .replace(
+          ' as const satisfies AgentEngineServerOverlay<"libredbkv">',
+          "",
+        )}\nexport { LIBREDB_SERVER_OVERLAY };\n`,
     };
-    expect(overlayShapeFindings(planted)).toEqual([`${postgres}#POSTGRES_SERVER_OVERLAY: R6`]);
+    expect(overlayShapeFindings(planted)).toEqual([`${libredb}#LIBREDB_SERVER_OVERLAY: R6`]);
   });
 
   test("an overlay name an export list gives to another module's overlay, a rename, or a pattern fails R6", () => {
-    const postgres = `${LANGUAGES}/sql/engines/postgres.ts`;
-    const text = read(postgres);
-    const plant = (code: string): Planted => ({ [postgres]: `${text}\n${code}\n` });
-    expect(overlayShapeFindings(plant("export { LIBREDB_SERVER_OVERLAY as POSTGRES_SERVER_OVERLAY };"))).toEqual([
-      `${postgres}#POSTGRES_SERVER_OVERLAY: R6`,
+    const libredb = `${LANGUAGES}/libredbkv/engines/libredb.ts`;
+    const text = read(libredb);
+    const plant = (code: string): Planted => ({ [libredb]: `${text}\n${code}\n` });
+    expect(overlayShapeFindings(plant("export { OTHER_SERVER_OVERLAY as ACME_SERVER_OVERLAY };"))).toEqual([
+      `${libredb}#ACME_SERVER_OVERLAY: R6`,
     ]);
     expect(overlayShapeFindings(plant('export { ORACLE_SERVER_OVERLAY } from "./oracle";'))).toEqual([
-      `${postgres}#ORACLE_SERVER_OVERLAY: R6`,
+      `${libredb}#ORACLE_SERVER_OVERLAY: R6`,
     ]);
     expect(overlayShapeFindings(plant("const { X_SERVER_OVERLAY } = {};"))).toEqual([
-      `${postgres}#X_SERVER_OVERLAY: R6`,
+      `${libredb}#X_SERVER_OVERLAY: R6`,
     ]);
     // A shaped overlay of the same file exported by a second name is still that declaration.
-    expect(overlayShapeFindings(plant("export { POSTGRES_SERVER_OVERLAY as COPY_SERVER_OVERLAY };"))).toEqual([]);
+    expect(overlayShapeFindings(plant("export { LIBREDB_SERVER_OVERLAY as COPY_SERVER_OVERLAY };"))).toEqual([]);
   });
 
   test("an engine module that re-exports everything from another fails R6", () => {
-    const postgres = `${LANGUAGES}/sql/engines/postgres.ts`;
-    const text = read(postgres);
-    expect(overlayShapeFindings({ [postgres]: `${text}\nexport * from "./oracle";\n` })).toEqual([
-      `${postgres}#<export *>: R6`,
+    const libredb = `${LANGUAGES}/libredbkv/engines/libredb.ts`;
+    const text = read(libredb);
+    expect(overlayShapeFindings({ [libredb]: `${text}\nexport * from "./oracle";\n` })).toEqual([
+      `${libredb}#<export *>: R6`,
     ]);
-    expect(overlayShapeFindings({ [postgres]: `${text}\nexport * as oracle from "./oracle";\n` })).toEqual([
-      `${postgres}#<export *>: R6`,
+    expect(overlayShapeFindings({ [libredb]: `${text}\nexport * as oracle from "./oracle";\n` })).toEqual([
+      `${libredb}#<export *>: R6`,
     ]);
   });
 
@@ -1103,9 +1104,9 @@ describe("every engine overlay is declared satisfies its overlay type", () => {
 describe("no core file declares a dialect table the engine overlays absorbed", () => {
   test("the real core sources hold R7, and the scan reads real declarations: the overlays hold one", () => {
     expect(absorbedFindings(coreFiles())).toEqual([]);
-    expect(absorbedFindings(sourcesUnder(LANGUAGES))).toEqual([
-      `${LANGUAGES}/sql/engines/postgres.ts#isMissingExtensionCatalogError: R7`,
-    ]);
+    // No engine overlay holds an absorbed name since PostgreSQL's, whose extension catalog error test was one, moved
+    // into its provider package (#3177); the planted cases below read the declarations.
+    expect(absorbedFindings(sourcesUnder(LANGUAGES))).toEqual([]);
   });
 
   test("an absorbed table declared again in the core fails R7", () => {
@@ -1320,15 +1321,14 @@ describe("planted violations yield exactly their findings", () => {
   });
 
   test("an engine id compared as a string fails R8a", () => {
-    const planted = plantInFunction(TOOLS, "readCatalog", 'if (context.connection.type === "postgres") {}');
-    expect(boundaryFindings(planted)).toEqual([`${TOOLS}#readCatalog: R8a "postgres"`]);
+    const planted = plantInFunction(TOOLS, "readCatalog", 'if (context.connection.type === "libredb") {}');
+    expect(boundaryFindings(planted)).toEqual([`${TOOLS}#readCatalog: R8a "libredb"`]);
   });
 
   test("an engine id as a property name fails R8b", () => {
     const posture = `${AGENT}/posture.ts`;
-    expect(boundaryFindings(prepend(posture, "const T = { postgres: 1, libredb: 2 };"))).toEqual([
+    expect(boundaryFindings(prepend(posture, "const T = { libredb: 1, acme: 2 };"))).toEqual([
       `${posture}#T: R8b libredb`,
-      `${posture}#T: R8b postgres`,
     ]);
     // A total map keyed by every engine id has no exemption either: the manifest declaring one fails once per key.
     const map = `const ENGINE_MAP = { ${SHIPPED_DATABASE_TYPES.map((type) => `${type}: null`).join(", ")} };`;
@@ -1340,8 +1340,8 @@ describe("planted violations yield exactly their findings", () => {
 
   test("an identifier with an engine id as a whole segment fails R8c, and one that only contains it does not", () => {
     const posture = `${AGENT}/posture.ts`;
-    expect(boundaryFindings(prepend(posture, "function postgresThing() {}"))).toEqual([
-      `${posture}#postgresThing: R8c postgresThing`,
+    expect(boundaryFindings(prepend(posture, "function libredbThing() {}"))).toEqual([
+      `${posture}#libredbThing: R8c libredbThing`,
     ]);
     expect(boundaryFindings(prepend(posture, "const redistribute = 1;"))).toEqual([]);
     // An engine id written in camel case across its own words is still that id: `libreDb` is `libredb`.
@@ -1429,15 +1429,17 @@ describe("planted violations yield exactly their findings", () => {
   });
 
   test("an engine id allowlisted once and written twice in its declaration fails R4 as a surplus", () => {
-    const config = `${AGENT}/config.ts`;
+    // The MCP token type, whose first word names the product: the durable world's "postgres", allowlisted once before,
+    // is no engine id the rule reads since PostgreSQL moved into its provider package (#3177).
+    const token = `${MCP}/token.ts`;
     const planted = {
-      [config]: read(config).replace(
-        '  "@workflow/world-postgres": "postgres",\n',
-        '  "@workflow/world-postgres": "postgres",\n  other: "postgres",\n',
+      [token]: read(token).replace(
+        'export const MCP_TOKEN_TYPE = "libredb-mcp+jwt";',
+        'export const MCP_TOKEN_TYPE = true ? "libredb-mcp+jwt" : "libredb-mcp+jwt";',
       ),
     };
     expect(boundaryFindings(planted)).toEqual([
-      `R4 surplus: ${config}#SANCTIONED_WORLD_TARGETS: R8a "postgres" (found 2, allowed 1)`,
+      `R4 surplus: ${token}#MCP_TOKEN_TYPE: R8d "libredb-mcp+jwt" (found 2, allowed 1)`,
     ]);
   });
 
@@ -1530,9 +1532,9 @@ describe("planted violations yield exactly their findings", () => {
 
   test("an engine module imported by the core fails R2", () => {
     const posture = `${AGENT}/posture.ts`;
-    const planted = prepend(posture, 'import { POSTGRES_SERVER_OVERLAY } from "./languages/sql/engines/postgres";');
+    const planted = prepend(posture, 'import { LIBREDB_SERVER_OVERLAY } from "./languages/libredbkv/engines/libredb";');
     // An import specifier is no reference, so R8c leaves the overlay's name to the reads of it.
-    expect(boundaryFindings(planted)).toEqual([`${posture}#<module>: R2 ${LANGUAGES}/sql/engines/postgres.ts`]);
+    expect(boundaryFindings(planted)).toEqual([`${posture}#<module>: R2 ${LANGUAGES}/libredbkv/engines/libredb.ts`]);
   });
 
   test("the engine server resolver imported by a client overlay fails the client tier", () => {
@@ -1561,19 +1563,21 @@ describe("planted violations yield exactly their findings", () => {
   }, 60_000);
 
   test("the execution tier imported by an engine server overlay fails the server tier and closes a cycle", () => {
-    const postgres = `${LANGUAGES}/sql/engines/postgres.ts`;
+    const overlay = `${LANGUAGES}/libredbkv/engines/libredb.ts`;
     const server = `${LANGUAGES}/engines/server.ts`;
     const generated = `${LANGUAGES}/engines/legacy-server-overlays.generated.ts`;
     const index = `${LANGUAGES}/sql/index.ts`;
     const profile = `${AGENT}/table-profile.ts`;
     const composed = `${AGENT}/composed-sql.ts`;
-    const toIndex = `${server} -> ${generated} -> ${postgres} -> ${index}`;
-    expect(layeringFindings(prepend(postgres, 'import "../index";'))).toEqual([
-      `R3 cycle: ${generated} -> ${postgres} -> ${index} -> ${TOOLS} -> ${server} -> ${generated}`,
+    const toIndex = `${server} -> ${generated} -> ${overlay} -> ${index}`;
+    // The embedded store's overlay, the one engine overlay of the legacy registry free to stand in since PostgreSQL's
+    // moved into its provider package (#3177), importing the SQL family's execution tier.
+    expect(layeringFindings(prepend(overlay, 'import "../../sql/index";'))).toEqual([
+      `R3 cycle: ${generated} -> ${overlay} -> ${index} -> ${TOOLS} -> ${server} -> ${generated}`,
       `R3 server: ${composed} reaches ${index} through ${composed} -> ${toIndex}`,
       `R3 server: ${AGENT}/context-snapshot.ts reaches ${index} through ${AGENT}/context-snapshot.ts -> ${toIndex}`,
       `R3 server: ${server} reaches ${index} through ${toIndex}`,
-      `R3 server: ${postgres} reaches ${index} through ${postgres} -> ${index}`,
+      `R3 server: ${overlay} reaches ${index} through ${overlay} -> ${index}`,
       `R3 server: ${AGENT}/schema-stats.ts reaches ${index} through ${AGENT}/schema-stats.ts -> ${toIndex}`,
       `R3 server: ${profile} reaches ${index} through ${profile} -> ${toIndex}`,
       `R3 server: ${TOOLS} reaches ${index} through ${TOOLS} -> ${toIndex}`,
@@ -1581,48 +1585,44 @@ describe("planted violations yield exactly their findings", () => {
   }, 60_000);
 
   test("a core reader of the resolver imported at run time by an engine overlay closes a cycle", () => {
-    const postgres = `${LANGUAGES}/sql/engines/postgres.ts`;
+    const overlay = `${LANGUAGES}/libredbkv/engines/libredb.ts`;
     const server = `${LANGUAGES}/engines/server.ts`;
     const generated = `${LANGUAGES}/engines/legacy-server-overlays.generated.ts`;
     const profile = `${AGENT}/table-profile.ts`;
-    expect(layeringFindings(prepend(postgres, 'import "../../../table-profile";'))).toEqual([
-      `R3 cycle: ${generated} -> ${postgres} -> ${profile} -> ${server} -> ${generated}`,
+    expect(layeringFindings(prepend(overlay, 'import "../../../table-profile";'))).toEqual([
+      `R3 cycle: ${generated} -> ${overlay} -> ${profile} -> ${server} -> ${generated}`,
     ]);
-    // The overlays read the core through type-only imports, which load nothing.
-    expect(read(postgres)).toContain('import type { AgentProfileComposition } from "../../../table-profile";');
+    // The overlays read the core through type-only imports, which load nothing; the embedded store's reads none.
   }, 60_000);
 
   test("the plan dispatcher imported at run time by an engine overlay closes a cycle", () => {
-    const postgres = `${LANGUAGES}/sql/engines/postgres.ts`;
+    const overlay = `${LANGUAGES}/libredbkv/engines/libredb.ts`;
     const server = `${LANGUAGES}/engines/server.ts`;
     const generated = `${LANGUAGES}/engines/legacy-server-overlays.generated.ts`;
     const composed = `${AGENT}/composed-sql.ts`;
-    expect(layeringFindings(prepend(postgres, 'import "../../../composed-sql";'))).toEqual([
-      `R3 cycle: ${composed} -> ${server} -> ${generated} -> ${postgres} -> ${composed}`,
+    expect(layeringFindings(prepend(overlay, 'import "../../../composed-sql";'))).toEqual([
+      `R3 cycle: ${composed} -> ${server} -> ${generated} -> ${overlay} -> ${composed}`,
     ]);
   }, 60_000);
 
   test("the statistics reader imported at run time by an engine overlay closes a cycle", () => {
-    const postgres = `${LANGUAGES}/sql/engines/postgres.ts`;
+    const overlay = `${LANGUAGES}/libredbkv/engines/libredb.ts`;
     const server = `${LANGUAGES}/engines/server.ts`;
     const generated = `${LANGUAGES}/engines/legacy-server-overlays.generated.ts`;
     const stats = `${AGENT}/schema-stats.ts`;
-    expect(layeringFindings(prepend(postgres, 'import "../../../schema-stats";'))).toEqual([
-      `R3 cycle: ${generated} -> ${postgres} -> ${stats} -> ${server} -> ${generated}`,
+    expect(layeringFindings(prepend(overlay, 'import "../../../schema-stats";'))).toEqual([
+      `R3 cycle: ${generated} -> ${overlay} -> ${stats} -> ${server} -> ${generated}`,
     ]);
     // The overlays read the reader's types through a type-only import, which loads nothing.
-    expect(read(postgres)).toContain(
-      'import type { AgentColumnEstimate, AgentStatisticsReading, AgentTableEstimate } from "../../../schema-stats";',
-    );
   }, 60_000);
 
   test("the grounding capture imported at run time by an engine overlay closes a cycle", () => {
-    const postgres = `${LANGUAGES}/sql/engines/postgres.ts`;
+    const overlay = `${LANGUAGES}/libredbkv/engines/libredb.ts`;
     const server = `${LANGUAGES}/engines/server.ts`;
     const generated = `${LANGUAGES}/engines/legacy-server-overlays.generated.ts`;
     const snapshot = `${AGENT}/context-snapshot.ts`;
-    expect(layeringFindings(prepend(postgres, 'import "../../../context-snapshot";'))).toEqual([
-      `R3 cycle: ${snapshot} -> ${server} -> ${generated} -> ${postgres} -> ${snapshot}`,
+    expect(layeringFindings(prepend(overlay, 'import "../../../context-snapshot";'))).toEqual([
+      `R3 cycle: ${snapshot} -> ${server} -> ${generated} -> ${overlay} -> ${snapshot}`,
     ]);
   }, 60_000);
 

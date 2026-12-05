@@ -9,8 +9,9 @@
  *
  * This census builds every shipped type-id through the real `createDatabaseProvider`, the function an embedder of
  * `@libredb/studio/providers` calls, from a record whose three tunnel secret fields hold markers, and walks the whole
- * provider for them. Two records per id: one whose tunnel is switched off and still carries its credentials, as a stored
- * connection does, and one shaped as the factory hands a tunnelled connection on. Nothing connects: each build is a
+ * provider for them, in a record whose tunnel is switched off and still carries its credentials, as a stored connection
+ * does; no legacy engine left takes a tunnel, so none is built as the factory hands a tunnelled connection on (#3177).
+ * Nothing connects: each build is a
  * dynamic import and a constructor (`tests/helpers/census-connection.ts`).
  */
 import { describe, expect, test } from "bun:test";
@@ -32,29 +33,12 @@ import {
 } from "@/lib/types";
 import { censusConnection } from "../helpers/census-connection";
 import { markersReachableFrom } from "../helpers/reachable-markers";
-import { legacyRegisterTable } from "../helpers/legacy-register";
-
-const sshTunnel = legacyRegisterTable("sshTunnel");
 
 const TUNNEL_MARKER_ONE = "not-a-real-tunnel-marker-7f3a";
 const TUNNEL_MARKER_TWO = "not-a-real-tunnel-marker-91c2";
 const TUNNEL_MARKER_THREE = "not-a-real-tunnel-marker-5d0e";
 const MARKERS = [TUNNEL_MARKER_ONE, TUNNEL_MARKER_TWO, TUNNEL_MARKER_THREE];
 const BASTION_FINGERPRINT = "SHA256:bm90LWEtcmVhbC1iYXN0aW9uLWZpbmdlcnByaW50";
-const FAR_END = { host: "db.internal", port: 5432 };
-const TAKES_A_TUNNEL = SHIPPED_DATABASE_TYPES.filter((type) => sshTunnel[type] === null);
-
-/**
- * The first engine of `TAKES_A_TUNNEL`, read at run time: its provider takes a tunnel, so a copy that dropped the
- * tunnel's `enabled` would build it without it. Kubernetes' move took the last bundled engine granted no write path,
- * so the case of a `readOnly` a copy would drop waits for a planted subject (backlog PP381).
- */
-const TUNNEL_TAKER: DatabaseType = (() => {
-  const type = TAKES_A_TUNNEL[0];
-  if (type === undefined) throw new Error("no shipped engine takes a tunnel");
-  return type;
-})();
-
 /** A tunnel with every field filled, a marker in each field the classification calls secret, and one unclassified key. */
 function tunnelWithMarkers(enabled: boolean): SSHTunnelConfig & { unclassified: string } {
   return {
@@ -81,19 +65,6 @@ function storedRecord(type: DatabaseType): MarkedConnection {
   const record: MarkedConnection = {
     ...censusConnection(type),
     sshTunnel: tunnelWithMarkers(false),
-    [LITERAL_SEED_FILE]: true,
-  };
-  return record;
-}
-
-/** The record as `tunnelledConnection` hands it on: the local endpoint, the far end, the tunnel switched on. */
-function tunnelledRecord(type: DatabaseType): MarkedConnection {
-  const record: MarkedConnection = {
-    ...censusConnection(type),
-    host: "127.0.0.1",
-    port: 40000,
-    sshTunnel: tunnelWithMarkers(true),
-    [TUNNEL_FAR_END]: FAR_END,
     [LITERAL_SEED_FILE]: true,
   };
   return record;
@@ -132,18 +103,9 @@ describe("no provider receives the SSH tunnel: it gets the route under core's ma
     },
   );
 
-  // Only the engines that take a tunnel: core refuses a tunnel that is on for the others before any build
-  // (the engine's legacy register row, tests/security/provider-tunnel-decisions.test.ts), so no provider of theirs is ever built
-  // from a tunnelled connection.
-  test.each(TAKES_A_TUNNEL)(
-    "%s built as the factory builds a tunnelled connection holds no sshTunnel, and the route under core's marker",
-    async (type) => {
-      const provider = await expectBuiltWithoutTunnelSecrets(tunnelledRecord(type), true);
-      expect(configOf(provider)[TUNNEL_FAR_END]).toEqual(FAR_END);
-      expect(provider.config.host).toBe("127.0.0.1");
-      expect(provider.config.port).toBe(40000);
-    },
-  );
+  // The cases of a tunnelled build, and of a tunnel whose enabled is a getter on an engine that takes one, left with
+  // PostgreSQL's legacy provider (#3177): no legacy engine left takes a tunnel, and a provider package engine's session
+  // is opened from the tunnel's outcome by the host core, which hands it no tunnel configuration.
 
   // Neither shape opens a tunnel in core, which reads its `enabled` as absent, so a provider built from it would connect
   // straight to the record's own address; the array would also carry its password to the provider.
@@ -160,25 +122,6 @@ describe("no provider receives the SSH tunnel: it gets the route under core's ma
       );
     },
   );
-
-  test("a tunnel whose enabled is a getter is refused rather than built without it", async () => {
-    class Tunnel {
-      host = "bastion.example";
-      port = 22;
-      username = "jump";
-      password = TUNNEL_MARKER_ONE;
-      get enabled(): boolean {
-        return true;
-      }
-    }
-    const record = {
-      ...censusConnection(TUNNEL_TAKER),
-      sshTunnel: new Tunnel(),
-    } as unknown as DatabaseConnection;
-    await expect(createDatabaseProvider(record)).rejects.toThrow(
-      "The connection's sshTunnel must be a plain object of data fields; no provider was built.",
-    );
-  });
 
   test("the census plants a marker in every field the classification calls secret", () => {
     // A fourth secret tunnel field fails here until the census plants a marker for it, so the walk above can never pass

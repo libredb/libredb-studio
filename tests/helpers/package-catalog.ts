@@ -306,7 +306,8 @@ function admittedFunctions(manifest: ProviderManifest, functions: ProviderFuncti
  * An admitted package named `name` serving `manifest`'s engines, as boot hands it to the composer: version 1.0.0, a
  * digest generated at run time and no exported function unless `options` names them, its function table copied as
  * admission copies one. It is an operator's package, `bundled` false, with a directory under `never-read/` that no
- * case reads, unless `options` states `bundled` or `directory` (null for a package the library's build composed).
+ * case reads, unless `options` states `bundled` or `directory` (null for a package the library's build composed). Its
+ * implementation is empty, so a session open fails, unless `options` hands the package's own (`impl`).
  */
 export function admittedFor(
   name: string,
@@ -315,6 +316,7 @@ export function admittedFor(
     readonly version?: string;
     readonly digest?: string;
     readonly functions?: ProviderFunctions;
+    readonly impl?: ProviderImpl<unknown>;
     readonly bundled?: boolean;
     readonly directory?: string | null;
   } = {},
@@ -329,7 +331,7 @@ export function admittedFor(
     record: Object.freeze({
       contract: "0.1",
       manifest,
-      impl: Object.freeze({}) as ProviderImpl<unknown>,
+      impl: options.impl ?? (Object.freeze({}) as ProviderImpl<unknown>),
       functions: admittedFunctions(manifest, options.functions ?? {}),
     }),
   });
@@ -429,16 +431,19 @@ export function kindWordsModel(kindWords: readonly { readonly kind: string }[]):
 
 /**
  * The loosest request of every claim the SDK's validator admits for an engine, each opposite its restrictive value:
- * postgres's agent segment and monitoring panels, read from its declaration, so its statement language is `sql`, with
+ * PostgreSQL's agent segment and monitoring panels, read from its provider package's committed manifest
+ * (packages/provider-postgres/libredb-provider.json), so its statement language is `sql`, with
  * its catalog read requested as a command, and an object model stating the kinds its catalog capture's kind words name
  * (`kindWordsModel`). The agent segment states its retry and its capture as null: Studio binds no function for a retry
  * (docs/providers/CONTRACT.md, clause M-68), which admission refuses a package stating, and an engine planted with these
  * claims exports no function table, so a capture builder it named would be refused as missing.
  */
 export function withLoosestClaims(engine: EditableEngine): void {
-  const postgres = JSON.parse(
-    readFileSync(path.join(REPOSITORY_ROOT, "src/lib/db/engine-declarations/postgres.json"), "utf8"),
-  ) as {
+  const postgres = (
+    JSON.parse(
+      readFileSync(path.join(REPOSITORY_ROOT, "packages/provider-postgres/libredb-provider.json"), "utf8"),
+    ) as { engines: unknown[] }
+  ).engines[0] as {
     agent: {
       overlay: {
         dialect: {
@@ -865,17 +870,19 @@ export function withEngineRecord(
 }
 
 /**
- * Studio's own catalog with the grants of each engine `changes` names replaced by its record's grants and the change,
- * and the statement grammar of each engine `statementGrammar` names replaced by the value named for it: a crafted
- * catalog, for the tests that hold a reader of a grant to the installed record rather than to Studio's tables.
+ * `base`, Studio's own catalog unless a case names one (a catalog serving a provider package's engine), with the grants
+ * of each engine `changes` names replaced by its record's grants and the change, and the statement grammar of each
+ * engine `statementGrammar` names replaced by the value named for it: a crafted catalog, for the tests that hold a
+ * reader of a grant to the installed record rather than to Studio's tables.
  *
- * @throws {Error} Naming the engine, for an engine Studio's catalog holds no record of.
+ * @throws {Error} Naming the engine, for an engine `base` holds no record of.
  */
 export function craftedCatalog(
   changes: Readonly<Record<string, Partial<EngineGrants>>>,
   statementGrammar: Readonly<Record<string, EngineRecord["statementGrammar"]>> = {},
+  base: ServerCatalog = composeServerCatalog([], [], STUDIO_GRANT_REGISTER),
 ): ServerCatalog {
-  let catalog = composeServerCatalog([], [], STUDIO_GRANT_REGISTER);
+  let catalog = base;
   for (const [id, change] of Object.entries(changes)) {
     catalog = withEngineRecord(catalog, id, (engine) => ({
       ...engine,

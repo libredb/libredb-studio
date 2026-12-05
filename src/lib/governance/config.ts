@@ -114,7 +114,7 @@ export function governanceMaxStalenessMs(): number {
 }
 
 /** The engines a governance install admits when `GOVERNANCE_ALLOWED_ENGINES` is unset. */
-const ALLOWED_ENGINES_DEFAULT: readonly string[] = Object.freeze(["postgres"]);
+const ALLOWED_ENGINES_DEFAULT: readonly string[] = Object.freeze([]);
 
 /** The shape of a Studio connection type id, which the contract's CHECK on `connections_v1.engine` enforces. */
 const ENGINE_ID = /^[a-z][a-z0-9]{0,31}$/;

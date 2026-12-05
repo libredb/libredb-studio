@@ -68,7 +68,7 @@ describe("SQL writing census", () => {
   });
 
   test("a member of the union reads its row", () => {
-    expect(sqlWritingFor("postgres")).toBe(SQL_WRITING.postgres);
+    expect(sqlWritingFor("libredb")).toBe(SQL_WRITING.libredb);
   });
 
   // Every legacy engine whose census says so declares the shared type-name words, and the
@@ -119,7 +119,6 @@ describe("SQL writing census", () => {
 // the bare names standing alone and the export hooks are each legacy engine's census
 // (tests/helpers/engine-census/).
 const TODAY_BARE_SPELLING: Readonly<Partial<Record<DatabaseType, Readonly<Record<string, string>>>>> = {
-  postgres: { bit: "bit varying" },
   mysql: { bit: "bit(64)", datetime: "datetime(6)", timestamp: "timestamp(6)", time: "time(6)" },
 };
 
@@ -215,17 +214,13 @@ describe("SQL export census", () => {
   });
 
   test("each census reading of the bare names standing alone is stated by some legacy engine", () => {
+    // "some" left with PostgreSQL's and DuckDB's moves into their provider packages (#3177; backlog PP398).
     const stated = new Set(legacyEngineIds().map((id) => censusOf(id).exportStandsAlone));
-    expect([...stated].sort()).toEqual(["none", "some"]);
+    expect([...stated].sort()).toEqual(["none"]);
   });
 
-  test.each(["postgres"] as const)("%s: writes the quoted non-finite words", (id) => {
-    expect(SQL_WRITING[id].export.nonFinite).toEqual({
-      NaN: "'NaN'",
-      Infinity: "'Infinity'",
-      "-Infinity": "'-Infinity'",
-    });
-  });
+  // The quoted non-finite words were PostgreSQL's and DuckDB's, and no legacy engine writes them since both moved into
+  // their packages; the legacy declaration machinery goes in M18a (backlog PP398).
 
   test("no bundled engine writes its INSERT as a SELECT, and every engine states one of the two forms", () => {
     // The one engine that wrote an INSERT ... SELECT moved into its package.
@@ -240,8 +235,11 @@ describe("SQL export census", () => {
     });
   }
 
-  test("the legacy engines define export hooks, so the walk above is not empty", () => {
-    expect(legacyEngineIds().filter((id) => censusOf(id).exportHooks.length > 0).length).toBeGreaterThan(0);
+  test("the walk above is not empty, and no legacy engine defines an export hook", () => {
+    // PostgreSQL's typed literal, the last legacy export hook, left with its move into its provider package (#3177;
+    // backlog PP398).
+    expect(legacyEngineIds().length).toBeGreaterThan(0);
+    expect(legacyEngineIds().filter((id) => censusOf(id).exportHooks.length > 0)).toEqual([]);
   });
 
   test.each([["no connection", NO_CONNECTION_SQL_WRITING]] as const)(

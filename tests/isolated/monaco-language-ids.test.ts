@@ -274,8 +274,11 @@ describe("the installed editor's language ids", () => {
       const registered = new Set([...basic, ...rich, ...core]);
 
       // The zero-iteration case of the loop below certifies NOTHING about the fleet, and a provider
-      // set that failed to build would produce exactly that, so it is refused by name.
-      if (declared.length === 0) {
+      // set that failed to build would produce exactly that, so it is refused by name. No legacy census states a
+      // source-bearing kind since PostgreSQL's and DuckDB's moves into their provider packages (#3177), so the fleet
+      // read here declares none and the count below is what holds it (backlog PP398).
+      const statedCount = legacyEngineIds().reduce((sum, type) => sum + censusOf(type).sourceDeclarations.length, 0);
+      if (declared.length === 0 && statedCount > 0) {
         throw new Error("the language guard inspected 0 declared languages, so it certifies nothing about the fleet");
       }
       // Every source-bearing kind the census modules state (each declares a sourceLanguage, which

@@ -46,7 +46,7 @@ mock.module("framer-motion", () => {
 
 import { describe, test, expect, beforeEach, afterEach } from "bun:test";
 import { fireEvent, cleanup } from "@testing-library/react";
-import { bundledClientCatalog, renderWithEngineCatalog as render } from "../../helpers/engine-catalog";
+import { defaultClientCatalog, renderWithEngineCatalog as render } from "../../helpers/engine-catalog";
 import { withGrants } from "../../helpers/planted-client-catalog";
 import React from "react";
 
@@ -537,7 +537,7 @@ describe("ConnectionItem", () => {
           onSelect={defaultOnSelect}
           onDelete={defaultOnDelete}
         />,
-        { catalog: withGrants(bundledClientCatalog(), "postgres", { writeReach: "none" }) },
+        { catalog: withGrants(defaultClientCatalog(), "postgres", { writeReach: "none" }) },
       );
 
       expect(getByText("Read-only").closest("[title]")?.getAttribute("title")).toBe(title);

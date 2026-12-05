@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, mock, spyOn } from "bun:test";
 import { copyFileSync, mkdtempSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import path from "path";
@@ -20,6 +20,13 @@ import {
 import { DEFAULT_SEED_CONFIG_PATH } from "@/lib/seed/sources/file";
 import { OperatorSourceError } from "@/lib/seed/sources/types";
 import { quoteTypeId, unknownTypeSentence } from "@/lib/db/type-id";
+import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
+import { servingCommittedPackages } from "../../helpers/committed-package-catalog";
+
+// PostgreSQL is served from its provider package (#3177), as boot admits it: each case reads its engine from the
+// package's committed manifest.
+beforeAll(() => installServerCatalog(servingCommittedPackages("provider-postgres")));
+afterAll(forgetServerCatalog);
 
 const FIXTURES = path.resolve(__dirname, "../../fixtures/seed-connections");
 const LOADED = "Seed config loaded";

@@ -2,7 +2,7 @@
  * The second reference engine of the agent evals (tests/isolated/fixtures/agent-eval-harness.ts): a planted provider
  * package SQL engine, written into a scratch providers directory and admitted through Studio's own boot admission
  * (tests/helpers/package-session-fixture.ts), so the eval scenarios also run on an engine a provider package serves and
- * not only on PostgreSQL's legacy provider.
+ * not only on PostgreSQL's.
  *
  * What the package states, it states here and nowhere else, and the evals read these constants rather than copying
  * them:
@@ -49,6 +49,7 @@ import {
 } from "../../helpers/package-session-fixture";
 import { plantedSqlAgent } from "../../helpers/planted-sql-agent";
 import { removeScratch, scratchDirectory } from "../../helpers/provider-artifacts";
+import { committedPackagesWithFunctions } from "../../helpers/committed-package-catalog";
 
 /** The package engine's id, a fixture word no engine of Studio's uses. */
 const EVAL_PACKAGE_ENGINE = "acmeevalsql";
@@ -174,8 +175,11 @@ const FUNCTIONS = Object.freeze({
   captureBuild,
 });
 
-/** A scripted engine's answer as the package's execute answers it: one rows source, in the answer's field order. */
-function asExecuteAnswer(result: QueryResult): ExecuteAnswer {
+/**
+ * A scripted engine's answer as a package's execute answers it: one rows source, in the answer's field order, counting
+ * the rows the answer counts (a driver counts an `EXPLAIN`'s plan as no rows) and stating its warnings.
+ */
+export function asExecuteAnswer(result: QueryResult): ExecuteAnswer {
   if (result.fields.length === 0 && result.rows.length > 0) {
     throw new Error("a scripted answer states rows but no fields, so the package could not name its cells");
   }
@@ -184,9 +188,14 @@ function asExecuteAnswer(result: QueryResult): ExecuteAnswer {
       rowsSource(
         result.fields.map((name) => ({ name })),
         result.rows.map((row) => result.fields.map((field) => row[field])),
+        result.rowCount,
       ),
     ],
-    warnings: [],
+    warnings: (result.warnings ?? []).map(({ message, code, severity }) => ({
+      message,
+      ...(code === undefined ? {} : { code }),
+      ...(severity === undefined ? {} : { severity }),
+    })),
     executionTimeMs: result.executionTime ?? 0,
     pageApplied: false,
   };
@@ -201,7 +210,8 @@ let admitted: { readonly providers: string; readonly engine: AdmittedEvalPackage
 
 /**
  * Writes the package into a scratch providers directory, admits it with its register row, installs the catalog it
- * composes, and reads its engine's declarations as a drive builds them (`agentEngineDeclarations`) for its connection
+ * composes beside PostgreSQL's committed provider package with its function table (the harness's other reference
+ * engine), and reads its engine's declarations as a drive builds them (`agentEngineDeclarations`) for its connection
  * (`EVAL_PACKAGE_CONNECTION`).
  *
  * @throws {Error} When this process already admitted it, or when the fixture is refused.
@@ -209,16 +219,21 @@ let admitted: { readonly providers: string; readonly engine: AdmittedEvalPackage
 export async function admitEvalPackageEngine(): Promise<void> {
   if (admitted !== undefined) throw new Error("admitEvalPackageEngine ran twice in one process: a test defect");
   const providers = scratchDirectory("studio-eval-package-");
-  const engines = await admitSessionPackages(providers, [PACKAGE], {
-    [EVAL_PACKAGE_ENGINE]: {
-      deniedFileAccessRefusal: null,
-      statementLanguage: "sql",
-      grammarSha256: declaredGrammarSha256(PACKAGE),
-      agentExecution: true,
-      readRootsRequired: false,
-      agentReadings: [...READINGS],
+  const engines = await admitSessionPackages(
+    providers,
+    [PACKAGE],
+    {
+      [EVAL_PACKAGE_ENGINE]: {
+        deniedFileAccessRefusal: null,
+        statementLanguage: "sql",
+        grammarSha256: declaredGrammarSha256(PACKAGE),
+        agentExecution: true,
+        readRootsRequired: false,
+        agentReadings: [...READINGS],
+      },
     },
-  });
+    await committedPackagesWithFunctions("provider-postgres"),
+  );
   const engine = engines.get(EVAL_PACKAGE_ENGINE);
   if (engine === undefined) throw new Error(`the eval package's engine ${EVAL_PACKAGE_ENGINE} was not admitted`);
   const declarations = await agentEngineDeclarations(engine, EVAL_PACKAGE_CONNECTION, {});

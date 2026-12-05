@@ -25,12 +25,12 @@ import {
 import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { connectionFieldRefusal } from "@/lib/db/connection-field-rules";
 import { CONNECTION_FORM } from "@/lib/db/connection-form";
-import { CONNECTION_STRING_PASTES, ENGINE_URI_SCHEMES } from "@/lib/db/connection-string";
+import { CONNECTION_STRING_PASTES } from "@/lib/db/connection-string";
 import { ENGINE_FACETS } from "@/lib/db/engine-facets";
 import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import { BUNDLED_FENCE_ALIASES } from "@/lib/db/engine-catalog/editor.generated";
 import { QUERY_LANGUAGE_TAB_TYPES } from "@/lib/db/engine-catalog/projection";
-import { HELD_EDITOR_LANGUAGES } from "@/lib/db/held-editor-languages";
+import { HELD_DIALECT_EDITORS, HELD_EDITOR_LANGUAGES } from "@/lib/db/held-editor-languages";
 import {
   BUNDLED_DIALECT_EDITORS,
   BUNDLED_EDITOR_LANGUAGES,
@@ -415,7 +415,7 @@ describe("the accessor", () => {
     expect([serverCatalogInstalled(), serverCatalogBooting()]).toEqual([false, true]);
     // Every lookup answers from the legacy records while the boot is pending, as with nothing installed.
     expect(servedEngines()).toBe(LEGACY_ENGINES);
-    expect(serverEngine("postgres").kind).toBe("served");
+    expect(serverEngine("libredb").kind).toBe("served");
     expect(() => beginServerCatalogBoot()).toThrow(
       "The server's engine catalog's boot has begun in this process already: boot composes the catalog once.",
     );
@@ -547,8 +547,8 @@ describe("one engine record for every engine", () => {
       ]);
       expect([id, Object.isFrozen(engine.maintenance)]).toEqual([id, true]);
     }
-    // Vacuity: a legacy engine offers maintenance, and one offers none.
-    expect(SHIPPED_DATABASE_TYPES.some((id) => servedRecord(id).maintenance.length > 0)).toBe(true);
+    // Vacuity: a legacy engine offers none. The one that offered maintenance left with PostgreSQL's and DuckDB's moves
+    // (#3177): LibreDB is the one legacy engine left (backlog PP398).
     expect(SHIPPED_DATABASE_TYPES.some((id) => servedRecord(id).maintenance.length === 0)).toBe(true);
 
     const raw = rawManifest("acmemaintlist");
@@ -1228,7 +1228,7 @@ describe("one engine record for every engine", () => {
 
   test("installing a catalog that lacks a legacy engine's record is a host defect, named", () => {
     const composed = composeServerCatalog([], [], STUDIO_GRANT_REGISTER);
-    const missing = SHIPPED_DATABASE_TYPES[1] as string;
+    const missing = SHIPPED_DATABASE_TYPES[0] as string;
     const engines = new Map(composed.engines);
     engines.delete(missing);
     expect(() => installServerCatalog({ engines, unavailable: composed.unavailable })).toThrow(
@@ -1249,7 +1249,7 @@ describe("one engine record for every engine", () => {
       `The server's engine catalog's record of ${JSON.stringify("acmeclaim")} offers a legacy provider, and the legacy adapter serves no engine of that id: a record offers a legacy provider exactly when its engine is a legacy engine.`,
     );
     expect(serverCatalogInstalled()).toBe(false);
-    const legacyId = SHIPPED_DATABASE_TYPES[1] as string;
+    const legacyId = SHIPPED_DATABASE_TYPES[0] as string;
     expect(() => installServerCatalog(withLegacyProviderOffers(composed, { [legacyId]: false }))).toThrow(
       `The server's engine catalog's record of the legacy engine ${JSON.stringify(legacyId)} offers no legacy provider: a record offers a legacy provider exactly when its engine is a legacy engine.`,
     );
@@ -1837,11 +1837,12 @@ describe("the set rules", () => {
     for (const order of permutations([bundledAlias, namesOther, named_])) {
       expect(named([...order, sharedA, sharedB, sameId, quiet])).toEqual(expected);
     }
-    // An alias that is a bundled engine id refuses the package, and so does a bundled alias.
+    // An alias that is a bundled engine id refuses the package, and so does a bundled alias: the embedded store's,
+    // the one bundled engine stating one since PostgreSQL's move into its provider package (#3177).
     const bundledAliasOnly = admittedFor(
       "acme-bundled-alias",
       admittedManifest("acmebundledalias", (engine) => {
-        (engine.editor as Record<string, unknown>).fenceAliases = ["pgsql"];
+        (engine.editor as Record<string, unknown>).fenceAliases = ["libredbkv"];
       }),
     );
     expect(named([bundledAliasOnly, quiet])).toEqual(["acme-bundled-alias 1.0.0 fence-alias"]);
@@ -2219,11 +2220,11 @@ describe("the set rules", () => {
 
   test("a package's dialect named as a bundled one with another row, or its tab type in another editor, is a catalog conflict", () => {
     // Every name a package states here is read from Studio's catalog at run time or generated.
-    type MonacoId = keyof typeof BUNDLED_EDITOR_LANGUAGES;
+    type MonacoId = keyof typeof HELD_EDITOR_LANGUAGES;
     const stating =
       (name: string, row: Record<string, unknown>, queryLanguage: string, monacoId: MonacoId) =>
       (engine: EditableEngine) => {
-        const facts = BUNDLED_EDITOR_LANGUAGES[monacoId];
+        const facts = HELD_EDITOR_LANGUAGES[monacoId];
         (engine.editor as Record<string, unknown>).dialect = {
           name,
           offersColumnProfiling: false,
@@ -2241,8 +2242,8 @@ describe("the set rules", () => {
           console: facts.console,
         };
       };
-    const editorOf = (tabType: string) =>
-      BUNDLED_DIALECT_EDITORS[tabType as keyof typeof BUNDLED_DIALECT_EDITORS].monacoId as MonacoId;
+    // Studio's held tab types: the `sql` tab is Studio's own since no bundled declaration states it (#3177).
+    const editorOf = (tabType: string) => HELD_DIALECT_EDITORS[tabType]?.monacoId as MonacoId;
     const refused = (packages: readonly AdmittedForCatalog[]) => {
       expect(() => composeServerCatalog(packages, [], STUDIO_GRANT_REGISTER)).toThrow(
         "the admitted packages still conflict",
@@ -2273,7 +2274,7 @@ describe("the set rules", () => {
     // A dialect of the package's own naming equal to a query language's tab type opens its tabs under that tab type,
     // so it must render them in the editor Studio's catalog renders that tab type in.
     const languageTab = QUERY_LANGUAGE_TAB_TYPES.sql;
-    const otherEditor = (Object.keys(BUNDLED_EDITOR_LANGUAGES) as MonacoId[]).find(
+    const otherEditor = (Object.keys(BUNDLED_EDITOR_LANGUAGES) as string[]).find(
       (monacoId) => monacoId !== editorOf(languageTab),
     ) as MonacoId;
     const otherTab = admittedFor(
@@ -2603,30 +2604,17 @@ describe("the set rules", () => {
       .map((format) => /^[a-z][a-z0-9+.-]*/.exec(format)?.[0])
       .filter((scheme): scheme is string => scheme !== undefined && paste.claims(`${scheme}://`));
 
-  test("a URL form's scheme a bundled paste reader claims, as its own or as an alias, refuses the package as paste-scheme", () => {
-    const canonical = new Set(Object.values(ENGINE_URI_SCHEMES));
-    const own = CONNECTION_STRING_PASTES.flatMap(({ paste }) => claimedSchemes(paste)).find((scheme) =>
-      canonical.has(scheme),
-    );
-    // No bundled reader claims a scheme as an alias since Snowflake's moved into its package, so only an own scheme is
-    // planted (backlog PP392).
-    expect(
-      CONNECTION_STRING_PASTES.filter(({ paste }) => !paste.catchAll)
-        .flatMap(({ paste }) => claimedSchemes(paste))
-        .filter((scheme) => !canonical.has(scheme)),
-    ).toEqual([]);
-    const quiet = admittedFor("acme-quiet", admittedManifest("acmequiet"));
-    for (const scheme of [own]) {
-      expect(scheme).toBeDefined();
-      const claimant = formPackage("acme-url-claimant", "acmeurlclaim", [`acmeurlclaim`, scheme as string]);
-      expect(named([claimant, quiet])).toEqual(["acme-url-claimant 1.0.0 paste-scheme"]);
-      expect(() => composeServerCatalog([claimant], [], STUDIO_GRANT_REGISTER)).toThrow(
-        "the admitted packages still conflict",
-      );
-    }
+  test("no bundled paste reader claims a scheme, and a paste-scheme refusal names the package and the rule without the scheme", () => {
+    // No bundled reader claims a scheme since PostgreSQL's moved into its provider package (#3177), Snowflake's alias
+    // before it (backlog PP392), so the bundled leg of the rule has no scheme to plant until the legacy declarations
+    // leave in M18a (PP398); two packages stating one scheme, below, hold the rule.
+    expect(CONNECTION_STRING_PASTES.flatMap(({ paste }) => claimedSchemes(paste))).toEqual([]);
     // The refusal names the package and the rule, and neither it nor its sentence holds the scheme.
     const [conflict] = catalogConflicts(
-      [formPackage("acme-url-own", "acmeurlown", [own as string])],
+      [
+        formPackage("acme-url-own", "acmeurlown", ["acmeurlshared"]),
+        formPackage("acme-url-twin", "acmeurltwin", ["acmeurlshared"]),
+      ],
       STUDIO_GRANT_REGISTER,
     );
     const refusal = catalogConflictRefusal(conflict as NonNullable<typeof conflict>, "paste-scheme");
@@ -2637,7 +2625,7 @@ describe("the set rules", () => {
       "1.0.0",
       "PROVIDER_CATALOG_CONFLICT: acme-url-own 1.0.0: it states a paste URL scheme a reader bundled with Studio claims or another package states",
     ]);
-    expect(`${JSON.stringify(conflict)} ${refusal.sentence}`).not.toContain(`${own}`);
+    expect(`${JSON.stringify(conflict)} ${refusal.sentence}`).not.toContain("acmeurlshared");
   });
 
   test("two packages whose URL forms list one scheme are both refused as paste-scheme, whatever the order", () => {
@@ -2650,16 +2638,17 @@ describe("the set rules", () => {
 
   test("a URL form listing a scheme no reader claims is kept, and a named reader is not read by the rule", () => {
     const form = formPackage("acme-url-kept", "acmeurlkept", ["acmeurlkept", "acmeurlkept+tls"]);
-    const bundledScheme = Object.values(ENGINE_URI_SCHEMES)[0] as string;
+    // The named reader lists the kept form's scheme: were the rule to read a named reader's formats, the two would
+    // conflict. No bundled scheme is left to list since PostgreSQL's moved into its provider package (#3177).
     const reader = admittedFor(
       "acme-url-reader",
       admittedManifest("acmeurlreader", (engine) => {
         engine.connection.connectionString = {
           accepted: true,
           dialogOffersUri: false,
-          scheme: bundledScheme,
+          scheme: "acmeurlreader",
           urlTls: null,
-          paste: { reader: "pasteReader", catchAll: true, formats: [`${bundledScheme}://`, "acmeurlkept://"] },
+          paste: { reader: "pasteReader", catchAll: true, formats: ["acmeurlreader://", "acmeurlkept://"] },
           seedCheck: null,
         };
       }),
@@ -3533,7 +3522,9 @@ describe("a package engine's register row", () => {
         .map(([id]) => id)
         .sort(),
     );
-    expect(formed.length).toBeGreaterThan(0);
+    // No legacy record states read query forms since PostgreSQL's and DuckDB's moves (#3177), so the walk reads the
+    // null rows alone (backlog PP398).
+    expect(formed).toEqual([]);
   });
 
   test("a host-paged engine whose execute serves the editor offers the unbounded page", () => {

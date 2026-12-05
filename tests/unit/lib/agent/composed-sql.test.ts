@@ -6,7 +6,6 @@ import {
 } from "@/lib/agent/composed-sql";
 import { AgentComposedSqlError, MAX_CATALOG_SELECTOR_LENGTH } from "@/lib/agent/composed-sql-primitives";
 import { engineServerDialect } from "@/lib/agent/languages/engines/server";
-import { withoutExtensionOwnershipTest } from "@/lib/agent/languages/sql/engines/postgres";
 import { agentReadSqlInput, inspectAgentStatement } from "@/lib/db/operations/statement-guard";
 import { AGENT_REQUIREMENT_ENGINES } from "@/lib/agent/agent-manifest";
 import { legacyAgentEngine } from "../../../helpers/legacy-agent-engine";
@@ -20,6 +19,7 @@ import { AGENT_WORKFLOW_VARIANTS, workflowAvailability } from "../../../helpers/
 import { censusOf } from "../../../helpers/engine-census";
 import { withCatalog } from "../../../helpers/package-catalog";
 import { plantedSqlOverlay } from "../../../helpers/planted-sql-overlay";
+import { PLANTED_ESTIMATE_PREFIX } from "../../../helpers/planted-sql-agent";
 import { legacyEngineIds } from "../../../helpers/shipped-engines";
 
 const statementLanguage = legacyStatementLanguageTable();
@@ -38,267 +38,28 @@ const statementLanguage = legacyStatementLanguageTable();
 
 const guardAccepts = (sql: string) => inspectAgentStatement(sql) === null;
 
-describe("composeCatalogRead — PostgreSQL", () => {
-  test("reads information_schema.columns and excludes the system schemas", () => {
-    const sql = composeCatalogRead("postgres", {});
+/**
+ * A planted provider package SQL engine stating an agent overlay, the engine of the cases of Studio's selector checks,
+ * literal quoting and estimating plan composition. PostgreSQL stood in for them until it moved into its provider
+ * package (#3177), where packages/provider-postgres/tests/unit/overlay.test.ts holds its own catalog reads and plan
+ * prefix against the legacy golden file; no SQL engine left on the legacy path is free to stand in.
+ */
+const PLANTED = plantedSqlOverlay();
 
-    expect(sql).toContain("information_schema.columns");
-    expect(sql).toContain("'pg_catalog'");
-    expect(sql).toContain("'information_schema'");
-  });
-
-  test("projects the column inventory a snapshot needs", () => {
-    const sql = composeCatalogRead("postgres", {});
-
-    for (const column of ["table_schema", "table_name", "column_name", "data_type", "is_nullable"]) {
-      expect(sql).toContain(column);
-    }
-  });
-
-  test("is accepted by the bounded-read guard", () => {
-    expect(inspectAgentStatement(composeCatalogRead("postgres", {}))).toBeNull();
-  });
-
-  test("is accepted by the descriptor's own input schema, selector or not", () => {
-    for (const selector of [{}, { schema: "public" }, { schema: "public", table: "orders" }]) {
-      const parsed = agentReadSqlInput.safeParse({ sql: composeCatalogRead("postgres", selector) });
-      expect(parsed.success, `selector ${JSON.stringify(selector)}`).toBe(true);
-    }
-  });
-
-  test("narrows on a schema selector", () => {
-    const sql = composeCatalogRead("postgres", { schema: "sales" });
-
-    expect(sql).toContain("table_schema = 'sales'");
-  });
-
-  test("narrows on a table selector", () => {
-    const sql = composeCatalogRead("postgres", { table: "orders" });
-
-    expect(sql).toContain("table_name = 'orders'");
-  });
-
-  test("orders the rows, so two identical inventories serialise identically", () => {
-    expect(composeCatalogRead("postgres", {})).toContain("ORDER BY");
-  });
-
-  test("aggregates the columns per table, one row per object (B52)", () => {
-    const sql = composeCatalogRead("postgres", {});
-
-    expect(sql).toContain("json_agg");
-    expect(sql).toContain("json_build_object");
-    expect(sql).toContain("GROUP BY table_schema, table_name");
-    expect(sql).toContain("ORDER BY ordinal_position");
-    // The projection is per table: the column names sit only inside the aggregated
-    // object, never as top-level select items.
-    expect(sql).not.toContain("column_name, data_type, is_nullable");
-  });
-
-  test("excludes the engine's own schemas the provider's browser already excludes (B76)", () => {
-    const sql = composeCatalogRead("postgres", {});
-
-    // The full engine-builtin list, not just pg_catalog/information_schema: a
-    // TimescaleDB chunk schema and Cloudberry's gp_toolkit are grounding noise too.
-    for (const schema of [
-      "pg_toast",
-      "mz_catalog",
-      "mz_unsafe",
-      "mz_catalog_unstable",
-      "rw_catalog",
-      "crdb_internal",
-      "pg_extension",
-      "_timescaledb_internal",
-      "gp_toolkit",
-      "pg_ext_aux",
-    ]) {
-      expect(sql, schema).toContain(`'${schema}'`);
-    }
-  });
-
-  test("excludes schemas an extension created, by ownership and not by name (B76)", () => {
-    const sql = composeCatalogRead("postgres", {});
-
-    expect(sql).toContain("pg_depend");
-    expect(sql).toContain("'pg_namespace'::regclass");
-    expect(sql).toContain("deptype = 'e'");
-  });
-
-  test("excludes relations an extension created, so AlloyDB's public extension views drop out (B76)", () => {
-    const sql = composeCatalogRead("postgres", {});
-
-    // The sharp case: no schema filter reaches an object installed into `public`.
-    expect(sql).toContain("(table_schema, table_name) NOT IN");
-    expect(sql).toContain("'pg_class'::regclass");
-    expect(sql).toContain("deptype = 'e'");
-  });
-
-  test("does not use a blanket table_type filter, so a user's own views survive (B76)", () => {
-    const sql = composeCatalogRead("postgres", {});
-
-    // A table_type filter would also drop the user's views. The ownership test
-    // drops only what an extension created.
-    expect(sql).not.toContain("table_type");
-  });
-
-  test("every PostgreSQL kind carries the relation ownership test (B76)", () => {
-    for (const kind of ["columns", "relations", "indexes", "statistics"] as const) {
-      const sql = composeCatalogRead("postgres", { kind });
-
-      // The relation test is the only thing in any composed statement that names
-      // `pg_class` ownership, so its presence is what pins the test to the kind.
-      expect(sql, kind).toContain("'pg_class'::regclass");
-      expect(sql, kind).toContain("deptype = 'e'");
-      expect(guardAccepts(sql), kind).toBe(true);
-    }
-  });
-
-  test("the extension ownership tests strip down to the fixed schema list (fallback for unprobed engines)", () => {
-    for (const kind of ["columns", "relations", "indexes", "statistics"] as const) {
-      const sql = composeCatalogRead("postgres", { kind });
-      const stripped = withoutExtensionOwnershipTest(sql);
-
-      // The ownership joins are gone, the fixed list remains, and the stripped
-      // statement is still one the bounded-read guard admits. `pg_extension` stays
-      // as a schema name in the fixed list (CockroachDB); the JOIN against it is
-      // what must disappear.
-      expect(stripped, kind).not.toContain("pg_depend");
-      expect(stripped, kind).not.toContain("regclass");
-      expect(stripped, kind).not.toContain("JOIN pg_extension");
-      expect(stripped, kind).toContain("'pg_catalog'");
-      expect(guardAccepts(stripped), kind).toBe(true);
-    }
-  });
-
-  test("stripping a statement without the ownership tests is a no-op", () => {
-    expect(withoutExtensionOwnershipTest("SELECT 1")).toBe("SELECT 1");
-  });
-});
+/** Runs `read` over the planted engine's id with its catalog installed. */
+const onPlanted = (read: (id: string) => void) => withCatalog(PLANTED.catalog, () => read(PLANTED.id));
 
 describe("composeCatalogRead — the relation and index inventories (#329 T8)", () => {
-  /**
-   * The foreign-key read leaves `information_schema` for `pg_constraint`, and every
-   * assertion below is a property measured on a live PostgreSQL 18 rather than a
-   * shape that reads well (#463):
-   *
-   *  - the three `information_schema` constraint views are restricted to constraints
-   *    on tables the role owns or holds a privilege on OTHER than `SELECT`, so the
-   *    `SELECT`-only role `docs/AGENT_DEMO.md` prescribes read an EMPTY graph:
-   *    measured on the seeded dvdrental as `libredb_agent`, 0 rows where
-   *    `pg_constraint WHERE contype = 'f'` holds 18, and 18 rows from this read.
-   *    `pg_constraint` asks only for `USAGE` on the schema.
-   *  - neither view exposes an ordinal, so a composite key came back as the
-   *    cross-product. `unnest(conkey, confkey) WITH ORDINALITY` pairs the two sides
-   *    by position, which is the only thing here that can.
-   *  - a constraint NAME is unique per table, not per schema, and the referenced
-   *    side could not be narrowed by table at all. A `pg_constraint` row carries
-   *    `conrelid` and `confrelid` and is never matched by name.
-   *
-   * Both defects compound, which is what the fixture pins: `kids(x, y) REFERENCES
-   * parents(a, b)` plus a SECOND constraint also named `fk_shared` on another table
-   * returned NINE rows from the old joins — three of them right, and `second` holding
-   * edges to a table its constraint never mentions — where this read returns exactly
-   * the three.
-   */
-  test("PostgreSQL reads foreign keys from pg_constraint, which a SELECT-only role can see", () => {
-    const sql = composeCatalogRead("postgres", { kind: "relations" });
-
-    expect(guardAccepts(sql)).toBe(true);
-    expect(sql).toContain("pg_constraint");
-    expect(sql).toContain("c.contype = 'f'");
-    // None of the three privilege-filtered views, on either side of the edge.
-    for (const view of ["table_constraints", "key_column_usage", "constraint_column_usage"]) {
-      expect(sql).not.toContain(view);
-    }
-    // The projection `buildPostgresTables` reads is unchanged, which is why the fold
-    // needed no edit: the same six names carry the new rows.
-    for (const projected of [
-      "table_schema",
-      "table_name",
-      "column_name",
-      "referenced_schema",
-      "referenced_table",
-      "referenced_column",
-    ]) {
-      expect(sql).toContain(projected);
-    }
-  });
-
-  test("a composite key is paired by ordinal, so two columns are two edges and not four", () => {
-    const sql = composeCatalogRead("postgres", { kind: "relations" });
-
-    // ONE unnest over BOTH arrays: two separate unnests would multiply again.
-    expect(sql).toContain("unnest(c.conkey, c.confkey) WITH ORDINALITY");
-    expect(sql).toContain("att.attrelid = c.conrelid AND att.attnum = k.attnum");
-    expect(sql).toContain("fatt.attrelid = c.confrelid AND fatt.attnum = k.fattnum");
-    expect(sql).toContain("ORDER BY rn.nspname, rel.relname, k.ord");
-  });
-
-  test("a constraint is identified by oid, so two same-named constraints cannot cross-match", () => {
-    const sql = composeCatalogRead("postgres", { kind: "relations" });
-
-    expect(sql).not.toContain("constraint_name");
-    expect(sql).toContain("rel.oid = c.conrelid");
-    expect(sql).toContain("frel.oid = c.confrelid");
-  });
-
-  test("PostgreSQL reads indexes from pg_index, carrying uniqueness and primary-key membership", () => {
-    const sql = composeCatalogRead("postgres", { kind: "indexes" });
-
-    expect(guardAccepts(sql)).toBe(true);
-    expect(sql).toContain("pg_index");
-    for (const projected of ["index_name", "is_unique", "is_primary", "column_name"]) {
-      expect(sql).toContain(projected);
-    }
-  });
-
-  /**
-   * The expression case, measured on the same live server (#463).
-   *
-   * `indkey` stores 0 for an expression, which no `pg_attribute` row matches, so the
-   * inner join dropped `CREATE INDEX ix_expr ON t (lower(name))` from the inventory
-   * entirely and returned `(status, lower(name))` carrying only `status`. Unnesting
-   * `indkey` WITH ORDINALITY gives every key POSITION a row, and
-   * `pg_get_indexdef(indexrelid, n, true)` names what sits in that position — which
-   * is the shape the SQLite side already produces, where `parseSqliteIndexDdl` keeps
-   * an expression's written form in the same column list as the plain names.
-   *
-   * `att.attname` still wins where there is one, and that is not decoration:
-   * `pg_get_indexdef` emits an identifier as PostgreSQL would have to write it, so a
-   * mixed-case column comes back as `"userId"` with the quotes in it — measured — and
-   * that string matches no name in the column inventory, which is what
-   * `markPrimary` and the index's column list are compared against.
-   */
-  test("an expression index reaches the inventory with its expression, not as a missing index", () => {
-    const sql = composeCatalogRead("postgres", { kind: "indexes" });
-
-    expect(guardAccepts(sql)).toBe(true);
-    expect(sql).toContain("unnest(ix.indkey) WITH ORDINALITY");
-    // LEFT, so an expression's position survives having no attribute row.
-    expect(sql).toContain("LEFT JOIN pg_attribute att");
-    expect(sql).toContain("COALESCE(att.attname, pg_get_indexdef(ix.indexrelid, k.ord::int, true))");
-    expect(sql).toContain("ORDER BY n.nspname, t.relname, i.relname, k.ord");
-  });
-
-  test("both PostgreSQL inventories narrow on the same selectors as the column one", () => {
-    for (const kind of ["relations", "indexes"] as const) {
-      const sql = composeCatalogRead("postgres", { kind, schema: "sales", table: "orders" });
-
-      expect(sql, kind).toContain("'sales'");
-      expect(sql, kind).toContain("'orders'");
-      expect(guardAccepts(sql), kind).toBe(true);
-    }
-  });
-
-  test("every kind on every served dialect is a statement the guard admits", () => {
-    const served = AGENT_REQUIREMENT_ENGINES["sql-composers"];
-    expect(served.length).toBeGreaterThan(0);
-    for (const dialect of served) {
+  test("every kind on every served dialect is a statement the guard admits", () =>
+    // No legacy engine composes since PostgreSQL's and DuckDB's moves into their provider packages (#3177), so the
+    // served dialect read here is the planted package engine's (backlog PP398).
+    onPlanted((id) => {
+      expect(AGENT_REQUIREMENT_ENGINES["sql-composers"]).toEqual([]);
       for (const kind of ["columns", "relations", "indexes", "statistics"] as const) {
-        const sql = composeCatalogRead(dialect, { kind });
-        expect(agentReadSqlInput.safeParse({ sql }).success, `${dialect}/${kind}`).toBe(true);
+        const sql = composeCatalogRead(id, { kind });
+        expect(agentReadSqlInput.safeParse({ sql }).success, `${id}/${kind}`).toBe(true);
       }
-    }
-  });
+    }));
 
   test("an unserved dialect is refused for every kind, never composed on a guess", () => {
     for (const kind of ["columns", "relations", "indexes", "statistics"] as const) {
@@ -306,15 +67,16 @@ describe("composeCatalogRead — the relation and index inventories (#329 T8)", 
     }
   });
 
-  test("a hostile selector is quoted on the relation and index reads too", () => {
-    for (const kind of ["relations", "indexes"] as const) {
-      const sql = composeCatalogRead("postgres", { kind, table: "orders'; DROP TABLE users --" });
+  test("a hostile selector is quoted on the relation and index reads too", () =>
+    onPlanted((id) => {
+      for (const kind of ["relations", "indexes"] as const) {
+        const sql = composeCatalogRead(id, { kind, table: "orders'; DROP TABLE users --" });
 
-      expect(inspectAgentStatement(sql), kind).toBeNull();
-      expect(sql, kind).toContain("''");
-    }
-    expect(() => composeCatalogRead("postgres", { kind: "indexes", table: "a\\" })).toThrow(AgentComposedSqlError);
-  });
+        expect(inspectAgentStatement(sql), kind).toBeNull();
+        expect(sql, kind).toContain("''");
+      }
+      expect(() => composeCatalogRead(id, { kind: "indexes", table: "a\\" })).toThrow(AgentComposedSqlError);
+    }));
 });
 
 /**
@@ -328,52 +90,13 @@ describe("composeCatalogRead — the relation and index inventories (#329 T8)", 
  * table reads as silence.
  */
 describe("composeCatalogRead — the statistics inventory", () => {
-  test("PostgreSQL reads the estimates the catalog already holds, and computes nothing", () => {
-    const sql = composeCatalogRead("postgres", { kind: "statistics" });
+  test("a hostile selector is quoted here too", () =>
+    onPlanted((id) => {
+      const sql = composeCatalogRead(id, { kind: "statistics", table: "orders'; DROP TABLE users --" });
 
-    expect(guardAccepts(sql)).toBe(true);
-    expect(sql).toContain("pg_class");
-    expect(sql).toContain("reltuples");
-    expect(sql).toContain("pg_stats");
-    expect(sql).toContain("n_distinct");
-    expect(sql).toContain("null_frac");
-    // A scan is the thing this composition exists to avoid; COUNT is how it would
-    // arrive, and ANALYZE is how the estimates would be refreshed (a write).
-    expect(sql.toUpperCase()).not.toContain("COUNT(");
-    expect(sql.toUpperCase()).not.toContain("ANALYZE");
-  });
-
-  test("PostgreSQL keeps a never-analysed table in the inventory rather than dropping it", () => {
-    // The LEFT JOIN is the whole mechanism: pg_stats holds no row for a table that
-    // was never ANALYZEd, so an inner join would omit it and the reader could not
-    // distinguish "no statistics" from "table not there".
-    expect(composeCatalogRead("postgres", { kind: "statistics" })).toContain("LEFT JOIN pg_stats");
-  });
-
-  test("PostgreSQL emits n_distinct raw, leaving the negative-ratio conversion to the reader", () => {
-    const sql = composeCatalogRead("postgres", { kind: "statistics" });
-
-    // pg_stats.n_distinct is negative when it expresses a ratio of the row count.
-    // Converting it here would put a derived number on the wire under the same name
-    // as the raw one, and the reader could no longer label the result as derived.
-    expect(sql).not.toContain("CASE");
-    expect(sql).toContain("s.n_distinct AS n_distinct");
-  });
-
-  test("PostgreSQL narrows on the same selectors as every other kind", () => {
-    const sql = composeCatalogRead("postgres", { kind: "statistics", schema: "sales", table: "orders" });
-
-    expect(sql).toContain("n.nspname = 'sales'");
-    expect(sql).toContain("c.relname = 'orders'");
-    expect(guardAccepts(sql)).toBe(true);
-  });
-
-  test("a hostile selector is quoted here too", () => {
-    const sql = composeCatalogRead("postgres", { kind: "statistics", table: "orders'; DROP TABLE users --" });
-
-    expect(inspectAgentStatement(sql)).toBeNull();
-    expect(sql).toContain("''");
-  });
+      expect(inspectAgentStatement(sql)).toBeNull();
+      expect(sql).toContain("''");
+    }));
 
   test("an unserved dialect is refused with UNSUPPORTED_DIALECT rather than composed on a guess", () => {
     for (const dialect of ["libredb"] as const) {
@@ -389,10 +112,6 @@ describe("composeCatalogRead — the statistics inventory", () => {
 });
 
 describe("composeStatisticsAvailabilityProbe", () => {
-  test("PostgreSQL needs none, because absence is already expressed in the read itself", () => {
-    expect(composeStatisticsAvailabilityProbe("postgres")).toBeNull();
-  });
-
   test("an unserved dialect is refused rather than answered with null", () => {
     try {
       composeStatisticsAvailabilityProbe("libredb");
@@ -405,60 +124,66 @@ describe("composeStatisticsAvailabilityProbe", () => {
 });
 
 describe("composeCatalogRead — a hostile selector becomes a literal, never statement text", () => {
-  test("a quote in a selector cannot close the literal", () => {
-    const sql = composeCatalogRead("postgres", { table: "orders'; DROP TABLE users --" });
+  test("a quote in a selector cannot close the literal", () =>
+    onPlanted((id) => {
+      const sql = composeCatalogRead(id, { table: "orders'; DROP TABLE users --" });
 
-    expect(inspectAgentStatement(sql)).toBeNull();
-    expect(sql).toContain("''");
-  });
+      expect(inspectAgentStatement(sql)).toBeNull();
+      expect(sql).toContain("''");
+    }));
 
-  test("the composed statement stays a single bounded read under an injection attempt", () => {
-    for (const table of ["a'--", "a''", "a';SELECT 1;--", "a\nb", "a/*b*/c", "a;b"]) {
-      const sql = composeCatalogRead("postgres", { table });
-      expect(inspectAgentStatement(sql), `table ${JSON.stringify(table)}`).toBeNull();
-    }
-  });
+  test("the composed statement stays a single bounded read under an injection attempt", () =>
+    onPlanted((id) => {
+      for (const table of ["a'--", "a''", "a';SELECT 1;--", "a\nb", "a/*b*/c", "a;b"]) {
+        const sql = composeCatalogRead(id, { table });
+        expect(inspectAgentStatement(sql), `table ${JSON.stringify(table)}`).toBeNull();
+      }
+    }));
 
-  test("a backslash in a selector is refused rather than quoted", () => {
-    // Quoting alone is not enough for this one character: the dialect-less span
-    // reader the guard uses treats a backslash as an escape inside a single-quoted
-    // literal, so `'a\'` never closes. Verified below, so the refusal is pinned to
-    // the reason it exists rather than to a preference.
-    expect(inspectAgentStatement(`SELECT 1 FROM t WHERE n = ${quoteLiteral("a\\", "postgres")}`)).toBe(
-      "UNDETERMINABLE_TEXT",
-    );
+  test("a backslash in a selector is refused rather than quoted", () =>
+    onPlanted((id) => {
+      // Quoting alone is not enough for this one character: the dialect-less span
+      // reader the guard uses treats a backslash as an escape inside a single-quoted
+      // literal, so `'a\'` never closes. Verified below, so the refusal is pinned to
+      // the reason it exists rather than to a preference.
+      expect(inspectAgentStatement(`SELECT 1 FROM t WHERE n = ${quoteLiteral("a\\", undefined)}`)).toBe(
+        "UNDETERMINABLE_TEXT",
+      );
 
-    for (const table of ["a\\", "a\\'; DROP TABLE users --"]) {
+      for (const table of ["a\\", "a\\'; DROP TABLE users --"]) {
+        try {
+          composeCatalogRead(id, { table });
+          throw new Error(`expected a refusal for ${JSON.stringify(table)}`);
+        } catch (error) {
+          expect(error).toBeInstanceOf(AgentComposedSqlError);
+          expect((error as AgentComposedSqlError).reasonCode).toBe("INVALID_SELECTOR");
+        }
+      }
+    }));
+
+  test("refuses a blank selector rather than composing a tautology", () =>
+    onPlanted((id) => {
+      expect(() => composeCatalogRead(id, { table: "   " })).toThrow(AgentComposedSqlError);
+      expect(() => composeCatalogRead(id, { table: "" })).toThrow(AgentComposedSqlError);
+    }));
+
+  test("refuses a selector longer than any engine's identifier limit", () =>
+    onPlanted((id) => {
+      const tooLong = "t".repeat(MAX_CATALOG_SELECTOR_LENGTH + 1);
+
+      expect(() => composeCatalogRead(id, { table: tooLong })).toThrow(AgentComposedSqlError);
+      expect(guardAccepts(composeCatalogRead(id, { table: "t".repeat(MAX_CATALOG_SELECTOR_LENGTH) }))).toBe(true);
+    }));
+
+  test("the blank refusal carries the INVALID_SELECTOR code", () =>
+    onPlanted((id) => {
       try {
-        composeCatalogRead("postgres", { table });
-        throw new Error(`expected a refusal for ${JSON.stringify(table)}`);
+        composeCatalogRead(id, { table: " " });
+        throw new Error("expected a refusal");
       } catch (error) {
-        expect(error).toBeInstanceOf(AgentComposedSqlError);
         expect((error as AgentComposedSqlError).reasonCode).toBe("INVALID_SELECTOR");
       }
-    }
-  });
-
-  test("refuses a blank selector rather than composing a tautology", () => {
-    expect(() => composeCatalogRead("postgres", { table: "   " })).toThrow(AgentComposedSqlError);
-    expect(() => composeCatalogRead("postgres", { schema: "" })).toThrow(AgentComposedSqlError);
-  });
-
-  test("refuses a selector longer than any engine's identifier limit", () => {
-    const tooLong = "t".repeat(MAX_CATALOG_SELECTOR_LENGTH + 1);
-
-    expect(() => composeCatalogRead("postgres", { table: tooLong })).toThrow(AgentComposedSqlError);
-    expect(guardAccepts(composeCatalogRead("postgres", { table: "t".repeat(MAX_CATALOG_SELECTOR_LENGTH) }))).toBe(true);
-  });
-
-  test("the blank refusal carries the INVALID_SELECTOR code", () => {
-    try {
-      composeCatalogRead("postgres", { table: " " });
-      throw new Error("expected a refusal");
-    } catch (error) {
-      expect((error as AgentComposedSqlError).reasonCode).toBe("INVALID_SELECTOR");
-    }
-  });
+    }));
 });
 
 describe("composeCatalogRead — dialects this milestone does not serve", () => {
@@ -479,45 +204,35 @@ describe("composeCatalogRead — dialects this milestone does not serve", () => 
 });
 
 describe("composeEstimatingExplain", () => {
-  test("PostgreSQL gets the estimating form, never the executing one", () => {
-    const sql = composeEstimatingExplain("postgres", "SELECT id FROM orders").sql;
+  // The composing engine of the next two cases is the planted package engine's: no legacy engine composes since
+  // PostgreSQL's and DuckDB's moves into their provider packages (#3177; backlog PP398).
+  test("every composed form is accepted by the plan-inspection input contract", () =>
+    onPlanted((id) => {
+      const sql = composeEstimatingExplain(id, "SELECT id FROM orders").sql;
+      expect(agentReadSqlInput.safeParse({ sql }).success, id).toBe(true);
+    }));
 
-    expect(sql).toBe("EXPLAIN (FORMAT JSON) SELECT id FROM orders");
-    expect(sql.toUpperCase()).not.toContain("ANALYZE");
-    expect(sql.toUpperCase()).not.toContain("ANALYSE");
-  });
+  test("a CTE is explainable on every composing engine", () =>
+    onPlanted((id) => {
+      const sql = composeEstimatingExplain(id, "WITH t AS (SELECT 1 AS n) SELECT n FROM t").sql;
+      expect(agentReadSqlInput.safeParse({ sql }).success, id).toBe(true);
+    }));
 
-  test("every composed form is accepted by the plan-inspection input contract", () => {
-    const composing = AGENT_REQUIREMENT_ENGINES["sql-composers"];
-    expect(composing.length).toBeGreaterThan(0);
-    for (const dialect of composing) {
-      const sql = composeEstimatingExplain(dialect, "SELECT id FROM orders").sql;
-      expect(agentReadSqlInput.safeParse({ sql }).success, dialect).toBe(true);
-    }
-  });
+  test("a write the model smuggled in is refused by the guard rather than explained", () =>
+    onPlanted((id) => {
+      const sql = composeEstimatingExplain(id, "DROP TABLE users").sql;
+      const parsed = agentReadSqlInput.safeParse({ sql });
 
-  test("a CTE is explainable on every composing engine", () => {
-    const composing = AGENT_REQUIREMENT_ENGINES["sql-composers"];
-    expect(composing.length).toBeGreaterThan(0);
-    for (const dialect of composing) {
-      const sql = composeEstimatingExplain(dialect, "WITH t AS (SELECT 1 AS n) SELECT n FROM t").sql;
-      expect(agentReadSqlInput.safeParse({ sql }).success, dialect).toBe(true);
-    }
-  });
+      expect(parsed.success).toBe(false);
+      expect(inspectAgentStatement(sql)).toBe("SIDE_EFFECT_KEYWORD");
+    }));
 
-  test("a write the model smuggled in is refused by the guard rather than explained", () => {
-    const sql = composeEstimatingExplain("postgres", "DROP TABLE users").sql;
-    const parsed = agentReadSqlInput.safeParse({ sql });
+  test("an ANALYZE the model wrote itself is still refused for the estimating descriptor", () =>
+    onPlanted((id) => {
+      const sql = composeEstimatingExplain(id, "SELECT id FROM orders; ANALYZE").sql;
 
-    expect(parsed.success).toBe(false);
-    expect(inspectAgentStatement(sql)).toBe("SIDE_EFFECT_KEYWORD");
-  });
-
-  test("an ANALYZE the model wrote itself is still refused for the estimating descriptor", () => {
-    const sql = composeEstimatingExplain("postgres", "SELECT id FROM orders; ANALYZE").sql;
-
-    expect(agentReadSqlInput.safeParse({ sql }).success).toBe(false);
-  });
+      expect(agentReadSqlInput.safeParse({ sql }).success).toBe(false);
+    }));
 
   test("refuses a blank statement rather than composing a bare EXPLAIN", () => {
     expect(() => composeEstimatingExplain("postgres", "   ")).toThrow(AgentComposedSqlError);
@@ -541,14 +256,15 @@ describe("composeEstimatingExplain", () => {
     asked for the plan of a statement and named the operation twice. This layer already
     trims whitespace without asking.
   */
-  test("a statement the model already prefixed with the estimating EXPLAIN is not double-prefixed", () => {
-    expect(composeEstimatingExplain("postgres", "EXPLAIN SELECT id FROM orders").sql).toBe(
-      "EXPLAIN (FORMAT JSON) SELECT id FROM orders",
-    );
-    expect(composeEstimatingExplain("postgres", "EXPLAIN (FORMAT JSON) SELECT id FROM orders").sql).toBe(
-      "EXPLAIN (FORMAT JSON) SELECT id FROM orders",
-    );
-  });
+  test("a statement the model already prefixed with the estimating EXPLAIN is not double-prefixed", () =>
+    onPlanted((id) => {
+      expect(composeEstimatingExplain(id, "EXPLAIN SELECT id FROM orders").sql).toBe(
+        `${PLANTED_ESTIMATE_PREFIX} SELECT id FROM orders`,
+      );
+      expect(composeEstimatingExplain(id, `${PLANTED_ESTIMATE_PREFIX} SELECT id FROM orders`).sql).toBe(
+        `${PLANTED_ESTIMATE_PREFIX} SELECT id FROM orders`,
+      );
+    }));
 
   /*
     The prefixes the strip removes are the engines' own declared ones (`planEstimate.prefix`), not a list the composer
@@ -568,7 +284,10 @@ describe("composeEstimatingExplain", () => {
         ? [estimate.prefix]
         : [];
     });
-    expect(declared.length).toBeGreaterThan(0);
+    // No legacy census states a prefix since PostgreSQL's and DuckDB's moves into their provider packages (#3177), so
+    // both sides are empty here; a package engine's declared prefix is stripped on every engine, held by
+    // tests/unit/lib/agent/restated-prefix-derivation.test.ts (backlog PP398).
+    expect(declared).toEqual([]);
     expect(new Set(stripped)).toEqual(new Set(declared));
     for (const type of composing) {
       for (const prefix of stripped) {
@@ -579,12 +298,13 @@ describe("composeEstimatingExplain", () => {
     }
   });
 
-  test("EXPLAIN ANALYZE is left alone, because it asks to EXECUTE", () => {
-    // A different request, and one this run may not make. Stripping it would quietly turn a
-    // refused execution into an accepted estimate — the guard that refuses it must still see
-    // it. Composing here is what puts the word in front of the policy layer.
-    expect(composeEstimatingExplain("postgres", "EXPLAIN ANALYZE SELECT id FROM orders").sql).toContain("ANALYZE");
-  });
+  test("EXPLAIN ANALYZE is left alone, because it asks to EXECUTE", () =>
+    onPlanted((id) => {
+      // A different request, and one this run may not make. Stripping it would quietly turn a
+      // refused execution into an accepted estimate — the guard that refuses it must still see
+      // it. Composing here is what puts the word in front of the policy layer.
+      expect(composeEstimatingExplain(id, "EXPLAIN ANALYZE SELECT id FROM orders").sql).toContain("ANALYZE");
+    }));
 
   /*
     An engine with no `EXPLAIN` keyword and no statement prefix that produces an estimating
@@ -612,23 +332,23 @@ describe("composeEstimatingExplain", () => {
     });
   });
 
-  test("the prefix engines ask for execution, because their prefix IS the plan request", () => {
-    const prefixing = AGENT_REQUIREMENT_ENGINES["sql-composers"].filter((type) => {
-      const estimate = engineServerDialect(type).planEstimate;
-      return estimate !== "unsupported" && estimate.kind === "prefix";
-    });
-    expect(prefixing.length).toBeGreaterThan(0);
-    for (const dialect of prefixing) {
-      expect(composeEstimatingExplain(dialect, "SELECT id FROM orders").mode, dialect).toBe("execute");
-    }
-  });
+  test("the prefix engines ask for execution, because their prefix IS the plan request", () =>
+    // The planted package engine's prefix: no legacy engine states one since PostgreSQL's and DuckDB's moves (#3177).
+    onPlanted((id) => {
+      const estimate = engineServerDialect(id).planEstimate;
+      expect(estimate !== "unsupported" && estimate.kind === "prefix").toBe(true);
+      expect(composeEstimatingExplain(id, "SELECT id FROM orders").mode, id).toBe("execute");
+    }));
 
   test("a prefix the model wrote is still stripped on a session-mode engine, which has no prefix of its own", async () => {
     // The strip is about what the MODEL wrote, not about what this layer adds: a model
     // that prefixed `EXPLAIN` on an engine whose grammar has no such word would otherwise
     // send it to the server as part of the statement.
+    // Beside the planted prefix engine, whose declared `EXPLAIN` prefix is what the strip reads: no legacy engine
+    // declares one since PostgreSQL's and DuckDB's moves into their provider packages (#3177).
     const planted = sessionModeEstimate();
-    await withCatalog(planted.catalog, () => {
+    const both = { ...planted.catalog, engines: new Map([...planted.catalog.engines, ...PLANTED.catalog.engines]) };
+    await withCatalog(both, () => {
       expect(composeEstimatingExplain(planted.id, "EXPLAIN SELECT id FROM orders").sql).toBe("SELECT id FROM orders");
     });
   });
@@ -660,11 +380,12 @@ describe("composeEstimatingExplain", () => {
     });
   });
 
-  test("a statement that merely mentions explain in a value is untouched", () => {
-    expect(composeEstimatingExplain("postgres", "SELECT 'EXPLAIN' AS word FROM orders").sql).toBe(
-      "EXPLAIN (FORMAT JSON) SELECT 'EXPLAIN' AS word FROM orders",
-    );
-  });
+  test("a statement that merely mentions explain in a value is untouched", () =>
+    onPlanted((id) => {
+      expect(composeEstimatingExplain(id, "SELECT 'EXPLAIN' AS word FROM orders").sql).toBe(
+        `${PLANTED_ESTIMATE_PREFIX} SELECT 'EXPLAIN' AS word FROM orders`,
+      );
+    }));
 });
 
 // DuckDB's arms, which ran each composed statement against a real embedded DuckDB, moved with its overlay into its
@@ -710,99 +431,6 @@ describe("the composers are reachable, which is the defect that put this file he
       }
       expect(() => composeEstimatingExplain(dialect, "SELECT 1"), dialect).not.toThrow(AgentComposedSqlError);
     }
-  });
-});
-
-/**
- * The kind, selected by the statement rather than bought with a fourth read (#789).
- *
- * The fakes the agent suites drive dispatch on statement CONTENT, so a behavioural
- * assertion cannot see a change to the statement itself (ruling 5b): a projection that
- * stopped selecting `relkind` would leave every consumer's rows exactly as the fixture
- * wrote them and every one of those suites green. These pin the text.
- */
-describe("composeCatalogRead — the PostgreSQL column read carries what each relation IS", () => {
-  test("projects relkind, joined from pg_class by namespace and name", () => {
-    const sql = composeCatalogRead("postgres", {});
-
-    expect(sql).toContain("kc.relkind AS relkind");
-    expect(sql).toContain("LEFT JOIN pg_catalog.pg_class kc ON kc.relnamespace = kn.oid");
-    // Grouped by it as well, or the aggregate below refuses the statement outright.
-    expect(sql).toContain("GROUP BY table_schema, table_name, kc.relkind");
-  });
-
-  test("both joins are LEFT joins, so an engine without the row loses the KIND and not the table", () => {
-    // The driver serves PostgreSQL-wire engines nobody here has run. An inner join would
-    // drop a relation whose `pg_class` row is missing out of the whole inventory, and a
-    // missing table is the absence #414 measured; a missing relkind is an unknown kind,
-    // which this path already knows how to say.
-    const sql = composeCatalogRead("postgres", {});
-
-    expect(sql).toContain("LEFT JOIN pg_catalog.pg_namespace kn ON kn.nspname::text = table_schema::text");
-    // Nothing in the statement joins a catalog any other way.
-    expect(/(?<!LEFT )JOIN pg_catalog\./.test(sql)).toBe(false);
-  });
-
-  test("the join comparisons are cast to text, which is the one shape that holds either way", () => {
-    // `information_schema` identifiers are a domain over `name` on PostgreSQL 12 and
-    // later and over `character varying` before it.
-    const sql = composeCatalogRead("postgres", {});
-
-    expect(sql).toContain("kn.nspname::text = table_schema::text");
-    expect(sql).toContain("kc.relname::text = table_name::text");
-  });
-
-  test("the statement still satisfies the M1 input guard with the join in it", () => {
-    expect(guardAccepts(composeCatalogRead("postgres", { kind: "columns" }))).toBe(true);
-  });
-
-  test("and the extension-ownership rewrite still strips both tests from it", () => {
-    // `withoutExtensionOwnershipTest` anchors on the two subqueries by text. The join
-    // sits between the FROM and the WHERE, so it must survive a rewrite that removes
-    // them — and both of its own aliases must be left alone.
-    const repaired = withoutExtensionOwnershipTest(composeCatalogRead("postgres", {}));
-
-    expect(repaired).not.toContain("pg_depend");
-    expect(repaired).toContain("kc.relkind AS relkind");
-    expect(repaired).toContain("LEFT JOIN pg_catalog.pg_class kc");
-    expect(guardAccepts(repaired)).toBe(true);
-  });
-});
-
-describe("composeCatalogRead — the agent's exclusion set cannot drift from the provider's (B76)", () => {
-  const quotedNames = (block: string | undefined): string[] =>
-    block === undefined ? [] : [...block.matchAll(/"([^"]+)"/g)].map((match) => match[1]);
-
-  const readSource = (relativePath: string): string => readFileSync(join(process.cwd(), relativePath), "utf8");
-
-  test("POSTGRES_SYSTEM_SCHEMAS is the same list the provider ships", () => {
-    const providerSchemas = quotedNames(
-      /const SYSTEM_SCHEMAS = \[([\s\S]*?)\] as const;/.exec(readSource("src/lib/db/providers/sql/postgres.ts"))?.[1],
-    );
-    const agentSchemas = quotedNames(
-      /const POSTGRES_SYSTEM_SCHEMAS = \[([\s\S]*?)\] as const;/.exec(
-        readSource("src/lib/agent/languages/sql/engines/postgres.ts"),
-      )?.[1],
-    );
-
-    // Non-vacuity first: a regex that stops matching silently turns both lists
-    // empty and the assertion below into a tautology.
-    expect(providerSchemas.length).toBeGreaterThan(0);
-    expect(agentSchemas).toEqual(providerSchemas);
-  });
-
-  test("the extension-owned schema query is the provider's, verbatim", () => {
-    const providerQuery = /const EXTENSION_OWNED_SCHEMAS_SQL =([\s\S]*?);/.exec(
-      readSource("src/lib/db/providers/sql/postgres.ts"),
-    )?.[1];
-    const agentQuery = /const POSTGRES_EXTENSION_OWNED_SCHEMAS_SQL =([\s\S]*?);/.exec(
-      readSource("src/lib/agent/languages/sql/engines/postgres.ts"),
-    )?.[1];
-
-    const normalize = (query: string | undefined): string => (query ?? "").replace(/\s+/g, " ").trim();
-
-    expect(normalize(providerQuery).length).toBeGreaterThan(0);
-    expect(normalize(agentQuery)).toBe(normalize(providerQuery));
   });
 });
 

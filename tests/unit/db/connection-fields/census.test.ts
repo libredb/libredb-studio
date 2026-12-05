@@ -100,7 +100,6 @@ describe("the connection-field records (src/lib/db/connection-fields.ts)", () =>
   });
 
   test("rows keep today's lists, in order", () => {
-    expect(CONNECTION_FIELDS.postgres).toEqual(["host", "port", "user", "password", "database"]);
     expect(CONNECTION_FIELDS.libredb).toEqual(["database"]);
   });
 

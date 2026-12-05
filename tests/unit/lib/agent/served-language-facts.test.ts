@@ -266,7 +266,7 @@ describe("the server's client facts of a statement language", () => {
     const reads: readonly (readonly [string, () => unknown])[] = [
       ["servedClientPacks", () => servedClientPacks()],
       ["servedAvailabilityTables", () => servedAvailabilityTables()],
-      ["grantedAgentLanguage", () => grantedAgentLanguage("postgres")],
+      ["grantedAgentLanguage", () => grantedAgentLanguage("libredb")],
       ["runHeaderRefusal", () => runHeaderRefusal({ mode: "planning", statementLanguage: "sql" })],
     ];
     const refusals = (kind: new () => Error) =>

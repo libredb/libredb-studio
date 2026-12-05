@@ -38,12 +38,6 @@ export function tunnelRoute(tunnel: SSHTunnelConfig | undefined): string {
 }
 
 /**
- * The fingerprint fields of an engine that declares none: what a legacy provider framing its own config passes to
- * {@link connectionFingerprint}, since it holds no engine record.
- */
-export const NO_DECLARED_FIELDS: readonly string[] = Object.freeze([]);
-
-/**
  * A digest of the SERVER a plan was built against, and NEVER of the connection's id (#789 Phase 3).
  *
  * MEASURED, `resolveServedConnection()` in `src/lib/seed/resolve-connection.ts` returns a non-seed inline
@@ -77,9 +71,9 @@ export const NO_DECLARED_FIELDS: readonly string[] = Object.freeze([]);
  * `2dedca1a0ad45abdfb01427f0e1df3130e59617c5658058cbcf4852297f888c7` on both sides.
  *
  * - `connectionString` OVERRIDES the field-by-field form outright and is not merged with it.
- *   `PostgresProvider.buildPoolConfig()` in `src/lib/db/providers/sql/postgres.ts` returns
- *   `{ ...baseConfig, connectionString }` and never reaches the `host`/`port`/`user`/`database`
- *   branch below it. URI handling is also in
+ *   `postgresPoolConfig()` in PostgreSQL's provider package (packages/provider-postgres/src/connection.ts)
+ *   returns the base configuration with `connectionString` and never reaches the
+ *   `host`/`port`/`user`/`database` branch below it. URI handling is also in
  *   `mysqlPoolConfig()` in MySQL's provider package (`uri`),
  *   `connectString()` in Oracle's provider package (`packages/provider-oracle/src/connection.ts`),
  *   `admittedFileConnection()` in `src/lib/db/provider-files.ts` (SQLite's file),
@@ -166,9 +160,9 @@ export const NO_DECLARED_FIELDS: readonly string[] = Object.freeze([]);
  * order, as the tagged part `<name>=<value>`: the form and the place core framed RabbitMQ's AMQP port in, so a
  * connection framed through its engine's declaration keeps the digest it had. The provider cache key frames a declared
  * field as `<name>=<JSON value>` instead (`declaredKeyPart` in ./provider-cache-key), a frame with no earlier bytes to
- * keep. A legacy provider that frames its own config holds no engine record and passes {@link NO_DECLARED_FIELDS};
- * `tests/unit/lib/db/connection-fingerprint.test.ts` holds that no engine such a provider serves declares a fingerprint
- * field, so the route's digest and the provider's never differ by one.
+ * keep. No legacy provider frames its own config now: PostgreSQL's, the last that sealed its own edit plan with an
+ * empty field list, moved into its provider package, whose plans the edit routes seal with the engine record's
+ * fields.
  */
 export async function connectionFingerprint(
   connection: EngineConnection & WithTunnelFarEnd & WithTunnelRoute,

@@ -62,7 +62,13 @@ import type { UserPayload } from "@/lib/auth";
 import { forgetHostCore, hostCore, installHostCore } from "@/lib/provider-host/instance";
 import { providerSourceTarget, type SessionTarget, type TreeTarget } from "@/lib/api/session-target";
 import type { ObjectsSession } from "@/lib/provider-host/core/objects";
-import { servedEngineRecord } from "@/lib/db/server-catalog";
+import { forgetServerCatalog, installServerCatalog, servedEngineRecord } from "@/lib/db/server-catalog";
+import { servingCommittedPackages } from "../helpers/committed-package-catalog";
+
+// PostgreSQL, the connection type the cases here name, is served by its provider package (#3177), so the file installs
+// the catalog serving it.
+beforeAll(() => installServerCatalog(servingCommittedPackages("provider-postgres")));
+afterAll(forgetServerCatalog);
 
 // NOTE: the mocks below are inline rather than in a shared helper, and the request is built by
 // `createMockRequest` with the session supplied by a mocked `@/lib/auth`. That is the ONE pattern
@@ -105,7 +111,7 @@ const mockResolveConnection = mock(async (body: Record<string, unknown>): Promis
   if (!body.connection && !body.connectionId) {
     throw new SeedConnectionError("Either connection or connectionId is required", 400);
   }
-  return body.connection ?? { id: "seed-1", name: "Seeded", type: "postgres" };
+  return body.connection ?? { id: "seed-1", name: "Seeded", type: LEGACY_STAND_IN.type };
 });
 
 /**
@@ -230,6 +236,11 @@ const OBJECT_ROUTE_DIR = path.resolve(import.meta.dir, "../..", "src/app/api/db/
 // ============================================================================
 
 const connection = { id: "test-1", name: "Test DB", type: "postgres", host: "localhost", database: "testdb" };
+/**
+ * The same connection on the legacy stand-in's engine, for the cases of the legacy bridge's sessions over a provider
+ * double: PostgreSQL moved into its provider package (#3177), whose record the bridge does not serve.
+ */
+const legacyRecordConnection = { ...connection, type: LEGACY_STAND_IN.type };
 
 const SCHEMA_LEVEL: ContainerLevelSpec = { id: "schema", label: "Schema", labelPlural: "Schemas" };
 const CATALOG_LEVEL: ContainerLevelSpec = { id: "catalog", label: "Catalog", labelPlural: "Catalogs" };
@@ -595,7 +606,7 @@ describe("POST /api/db/objects/counts", () => {
 
     expect(response.status).toBe(400);
     expect(await parseResponseJSON<Record<string, string>>(response)).toEqual({
-      error: 'postgres accepts "container" as [schema], received ["app","nested"]',
+      error: `${LEGACY_STAND_IN.type} accepts "container" as [schema], received ["app","nested"]`,
       outcome: "not-sent",
     });
     expect(countObjects).toHaveBeenCalledTimes(0);
@@ -748,7 +759,8 @@ describe("POST /api/db/objects/counts", () => {
 
   test("an engine with no container level accepts only the empty container", async () => {
     const countObjects = mock(async () => ({}));
-    activeProvider = objectProvider({ type: "postgres", containerLevels: [], countObjects });
+    // LibreDB's record, the one legacy engine left (#3177), under a double that declares no container level.
+    activeProvider = objectProvider({ type: "libredb", containerLevels: [], countObjects });
 
     const named = await countsRoute.POST(
       createMockRequest("/api/db/objects/counts", {
@@ -758,7 +770,7 @@ describe("POST /api/db/objects/counts", () => {
     );
     expect(named.status).toBe(400);
     expect(await parseResponseJSON<Record<string, string>>(named)).toEqual({
-      error: 'postgres accepts "container" as empty, received ["main"]',
+      error: 'libredb accepts "container" as empty, received ["main"]',
       outcome: "not-sent",
     });
     expect(countObjects).toHaveBeenCalledTimes(0);
@@ -1052,7 +1064,7 @@ describe("POST /api/db/objects/describe", () => {
   // An object dropped between the listing and the expand has TWO answers in the shipped fleet, and
   // the pair below is pinned so a later reader cannot assume either one is THE behaviour.
   // PostgreSQL checks for a zero-row catalog answer and raises `No detail row for ...`
-  // (`describeObject` in `src/lib/db/providers/sql/postgres.ts`); oracle, mysql and couchbase have no such check
+  // (its session's describe, packages/provider-postgres/src/session.ts); oracle, mysql and couchbase have no such check
   // and answer three empty arrays, couchbase because a rejected INFER is deliberately not an error
   // (`inferColumns` in `packages/provider-couchbase/src/introspect.ts`). Both cases are driven
   // through DOUBLES over one missing path and are never asserted as a count of engines.
@@ -2333,7 +2345,7 @@ describe("POST /api/db/objects/source", () => {
 
     expect(response.status).toBe(200);
     const [part] = (await parseResponseJSON<ObjectSourceDocument>(response)).parts;
-    expect(part.label).toBe("postgres");
+    expect(part.label).toBe(activeProvider.type);
   });
 
   test("refuses a kind that declares no source, naming the engine and the kind", async () => {
@@ -3156,6 +3168,7 @@ describe("the connection's scrub on the object routes", () => {
  * phase would go red for it (#789).
  */
 describe("the context the handler hands run", () => {
+  const connection = legacyRecordConnection;
   const probeRoute = "api/db/objects/probe";
   const post = (body: unknown) =>
     createMockRequest(`/${probeRoute}`, { method: "POST", body }) as never as Parameters<typeof handleObjectRequest>[0];
@@ -3166,7 +3179,7 @@ describe("the context the handler hands run", () => {
     // what the context carries: only the resolution answers the seeded record, and only that record
     // holds the password, so a scrub built from the body would hold no form of it.
     const password = crypto.randomUUID();
-    const resolved = { id: "seed-1", name: "Seeded", type: "postgres", password };
+    const resolved = { id: "seed-1", name: "Seeded", type: LEGACY_STAND_IN.type, password };
     mockResolveConnection.mockResolvedValueOnce(resolved);
     const response = await handleObjectRequest(
       post({ connectionId: "seed-1" }),
@@ -3788,6 +3801,7 @@ describe("the tree routes on the host core", () => {
 // ============================================================================
 
 describe("the tree routes on the metadata session", () => {
+  const connection = legacyRecordConnection;
   /** The session the mocked guard answers, which every route derives its execution context from. */
   const ADMIN = { role: "admin", username: "admin" } as unknown as UserPayload;
 

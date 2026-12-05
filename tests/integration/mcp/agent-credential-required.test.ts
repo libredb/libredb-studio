@@ -1,28 +1,33 @@
 /**
- * An engine MCP reads only under a seed's own agent credential, refused without one at load and at open.
+ * An engine MCP reads only under a seed's own agent credential, refused without one at open.
  *
  * Studio's grant of the claim names no engine this file can rely on, so this file grants it to Postgres, with the
- * shipped rows unchanged. The seed schema at load and the MCP context at open both read the grant from the
- * engine record the connection's type names (`servedEngineRecord` in src/lib/db/server-catalog.ts), so each case that
- * must read it installs Studio's own catalog with Postgres's record granting the claim around the step that reads it,
- * and forgets it in `finally`. So a refusal either one stopped making is a failure here.
+ * shipped rows unchanged. PostgreSQL is served from its provider package (#3177), whose implementation this file
+ * replaces with one whose open records the user it was opened as and stops (`stoppedOpenImpl`), so every case reads
+ * the catalog serving that package. The MCP context at open reads the grant from the engine record the connection's
+ * type names (`servedEngineRecord` in src/lib/db/server-catalog.ts), so the case that must read it installs that
+ * catalog with Postgres's record granting the claim around the step that reads it, and the file's catalog again after.
+ * So a refusal it stopped making is a failure here.
  *
- * The load is the seed file's: the schema refuses it by name. The open is MCP's: a connection that was loaded while the
+ * The open is MCP's: a connection that was loaded while the
  * record did not grant the claim is still in the seed cache when the record grants it, which is a connection loaded
- * past the schema, and both tools are driven against it through /api/mcp with a token minted at run time. The Postgres
- * open is stubbed, so a refusal that came too late shows up as an open.
+ * past the schema, and both tools are driven against it through /api/mcp with a token minted at run time. The package's
+ * open is stood in for, so a refusal that came too late shows up as an open.
  */
-import { afterAll, afterEach, beforeEach, describe, expect, spyOn, test, beforeAll } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { afterAll, afterEach, beforeEach, describe, expect, test, beforeAll } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as route from "@/app/api/mcp/route";
-import { PostgresProvider } from "@/lib/db/providers/sql/postgres";
-import { serverCatalogInstalled } from "@/lib/db/server-catalog";
+import { forgetServerCatalog, installServerCatalog, type ServerCatalog } from "@/lib/db/server-catalog";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
-import { SeedConfigSchema } from "@/lib/seed/types";
-import { craftedCatalog, withCatalog } from "../../helpers/package-catalog";
+import { craftedCatalog } from "../../helpers/package-catalog";
+import {
+  servingCommittedPackageOver,
+  stoppedOpenImpl,
+  withCatalogInPlaceOf,
+} from "../../helpers/committed-package-catalog";
 import { pinMcpTestEnvironment, resetMcpTestState, writeSeedFile } from "../../helpers/mcp-fixtures";
 import { connectClient, routeServe } from "../../helpers/mcp-harness";
 import { mintTestToken, useMcpChannel } from "../../helpers/mcp-token";
@@ -30,10 +35,28 @@ import { mintTestToken, useMcpChannel } from "../../helpers/mcp-token";
 beforeAll(() => installHostCore(createHostCore(), "test"));
 afterAll(forgetHostCore);
 
+let opened: unknown[] = [];
+let served: ServerCatalog | undefined;
+const fileCatalog = (): ServerCatalog => {
+  if (served === undefined) throw new Error("the file's catalog is not composed: its beforeAll did not run");
+  return served;
+};
+beforeAll(async () => {
+  served = await servingCommittedPackageOver(
+    "provider-postgres",
+    stoppedOpenImpl((ctx) => {
+      opened.push(ctx.connection.user);
+      return new Error("the test stopped the open here");
+    }),
+  );
+  installServerCatalog(served);
+});
+afterAll(forgetServerCatalog);
+
 const STAND_IN_PASSWORD = ["not", "a", "real", "password"].join("-");
 
-/** Studio's own catalog with Postgres's record granting the claim. */
-const requiredOnPostgres = () => craftedCatalog({ postgres: { agentCredentialRequired: true } });
+/** The file's catalog with Postgres's record granting the claim. */
+const requiredOnPostgres = () => craftedCatalog({ postgres: { agentCredentialRequired: true } }, {}, fileCatalog());
 
 pinMcpTestEnvironment();
 
@@ -47,8 +70,6 @@ interface ToolAnswer {
 
 let session: Awaited<ReturnType<typeof connectClient>> | null = null;
 let restoreChannel: () => void = () => {};
-let opened: unknown[] = [];
-const spies: { mockRestore(): void }[] = [];
 
 async function call(name: string, args: Record<string, unknown>): Promise<ToolAnswer> {
   session ??= await connectClient(serve, { token: await mintTestToken() });
@@ -65,20 +86,11 @@ function seedWithoutAgentCredential(): string {
 beforeEach(() => {
   restoreChannel = useMcpChannel();
   opened = [];
-  spies.push(
-    spyOn(PostgresProvider.prototype, "connect").mockImplementation(async function (
-      this: InstanceType<typeof PostgresProvider>,
-    ) {
-      opened.push(this.config.user);
-      throw new Error("the test stopped the open here");
-    }),
-  );
 });
 
 afterEach(async () => {
   await session?.close();
   session = null;
-  for (const spy of spies.splice(0)) spy.mockRestore();
   process.env.SEED_CACHE_TTL_MS = "0";
   restoreChannel();
   await resetMcpTestState();
@@ -89,28 +101,9 @@ afterAll(() => {
 });
 
 describe("an engine the registry reads only under an agent credential", () => {
-  test("refuses the seed file at load, by name, at mcp", async () => {
-    const path = seedWithoutAgentCredential();
-
-    const parsed = await withCatalog(requiredOnPostgres(), () =>
-      SeedConfigSchema.safeParse(JSON.parse(readFileSync(path, "utf8"))),
-    );
-
-    expect(serverCatalogInstalled()).toBe(false);
-
-    expect(parsed.error?.issues.map((issue) => [issue.path.join("."), issue.message])).toEqual([
-      [
-        "connections.0.mcp",
-        'Seed connection "warehouse" sets mcp: true on postgres without a read credential of its own (agentUser and agentPassword): MCP reads this engine only under that credential, whose grants are what bound what it reads. Set agentUser and agentPassword to a read credential, or remove mcp from this connection.',
-      ],
-    ]);
-  });
-
-  test("admits the same file while the row is false, so the refusal is the row's", () => {
-    const path = seedWithoutAgentCredential();
-
-    expect(SeedConfigSchema.safeParse(JSON.parse(readFileSync(path, "utf8"))).success).toBe(true);
-  });
+  // The load's refusal and its control left with PostgreSQL's legacy provider (#3177): the refusal is
+  // `SeedConnectionSchema`'s (`refuseMcpWithoutAgentCredential` in src/lib/seed/types.ts), whose rules a provider
+  // package engine's entry is not parsed by, so on the package only the open's refusal below holds.
 
   test("refuses the open of a connection loaded past the schema, in both tools, in Studio's words", async () => {
     const refusal =
@@ -120,11 +113,10 @@ describe("an engine the registry reads only under an agent credential", () => {
     const listed = await call("list_connections", {});
     expect(JSON.stringify(listed)).toContain("seed:warehouse");
 
-    const [inspected, read] = await withCatalog(requiredOnPostgres(), async () => [
+    const [inspected, read] = await withCatalogInPlaceOf(fileCatalog, requiredOnPostgres(), async () => [
       await call("inspect_schema", { connection_id: "seed:warehouse" }),
       await call("run_read_query", { connection_id: "seed:warehouse", sql: "SELECT 1" }),
     ]);
-    expect(serverCatalogInstalled()).toBe(false);
 
     expect(inspected).toMatchObject({ isError: true, content: [{ type: "text", text: refusal }] });
     expect(read.isError).toBe(true);

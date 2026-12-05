@@ -1028,7 +1028,7 @@ export class DuckDBSession {
   /**
    * A maintenance target as a schema-qualified, quoted identifier. A bare name is
    * resolved into `main`, DuckDB's default schema; `schema.table` is quoted part by
-   * part. Mirrors `postgres.ts`'s `qualifyMaintenanceTarget`.
+   * part. Mirrors `packages/provider-postgres/src/session.ts`'s `qualifyMaintenanceTarget`.
    */
   private qualifyMaintenanceTarget(target: string, container?: string): string {
     // A caller-supplied container is authoritative: `main` is only the fallback for a name

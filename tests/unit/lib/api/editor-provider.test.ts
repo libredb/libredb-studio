@@ -1,4 +1,4 @@
-import { describe, expect, mock, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
@@ -103,12 +103,19 @@ const {
 } = await import("@/lib/api/editor-provider");
 const { providerSourceTarget, providerTreeTarget } = await import("@/lib/api/session-target");
 
-const connection = { id: "c", name: "c", type: "postgres", host: "h", database: "" } as DatabaseConnection;
+const connection = { id: "c", name: "c", type: "libredb", host: "h", database: "" } as DatabaseConnection;
+
+// The record is the embedded store's, the legacy stand-in since PostgreSQL's move into its provider package (#3177),
+// crafted to be granted a session per database, as PostgreSQL's legacy row was: no legacy engine left declares one.
+const { forgetServerCatalog, installServerCatalog } = await import("@/lib/db/server-catalog");
+const { craftedCatalog } = await import("../../../helpers/package-catalog");
+beforeAll(() => installServerCatalog(craftedCatalog({ libredb: { serverLevelAtCatalogChoice: true } })));
+afterAll(forgetServerCatalog);
 const session = (role: string) => ({ role });
 
 function providerOf(capabilities: Record<string, unknown>, sessions: Record<string, DatabaseProvider> = {}) {
   return {
-    type: "postgres",
+    type: "libredb",
     config: connection,
     getCapabilities: () => capabilities,
     forCatalog: async (catalog: string) => sessions[catalog],
@@ -154,7 +161,7 @@ describe("editorProvider", () => {
 
 /** What the query route runs one statement on, for any record: the editor's session of the record, opened once. */
 describe("editorTarget", () => {
-  const legacyEngine = { id: "postgres", offers: { legacyProvider: true } } as unknown as EngineRecord;
+  const legacyEngine = { id: "libredb", offers: { legacyProvider: true } } as unknown as EngineRecord;
   const packageEngine = { id: "acmeps", offers: { legacyProvider: false } } as unknown as EngineRecord;
   const packageConnection = { id: "p", name: "p", type: "acmeps", queryTimeout: 1234 } as unknown as EngineConnection;
   /** A provider package's session entry, its session and environment stand-ins the case reads back by reference. */

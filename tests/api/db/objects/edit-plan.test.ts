@@ -257,7 +257,7 @@ describe("POST /api/db/objects/edit-plan", () => {
   });
 
   test("a connection carrying a seal field its engine does not receive is sealed and verified on the provider's copy", async () => {
-    // PostgreSQL receives no `schema` (providerFields in src/lib/db/provider-connection.ts), so the provider frames its
+    // LibreDB receives no `schema` (providerFields in src/lib/db/provider-connection.ts), so the provider frames its
     // seal without it, and the route frames the same copy of the connection this request resolved.
     mockResolveConnection.mockResolvedValueOnce({ ...CONNECTION, schema: "elsewhere" });
     const response = await POST(request(VALID));

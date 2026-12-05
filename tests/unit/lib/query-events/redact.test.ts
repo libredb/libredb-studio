@@ -1,11 +1,16 @@
-import { describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { parseGrantRegister, type RegisterGrants } from "@libredb/grant-register";
 import { redactUriCredentials } from "@/lib/audit";
 import { grammarSha256 } from "@/lib/db/grammar-digest";
-import type { EngineRecord } from "@/lib/db/server-catalog";
+import {
+  type EngineRecord,
+  forgetServerCatalog,
+  installServerCatalog,
+  type ServerCatalog,
+} from "@/lib/db/server-catalog";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
 import {
@@ -21,11 +26,11 @@ import { refusalOf, refusalThrownBy } from "../../../helpers/outside-the-union";
 import {
   admittedFor,
   admittedManifest,
-  craftedCatalog,
   generatedDigest,
   packageRow,
-  withCatalog,
+  withEngineRecord,
 } from "../../../helpers/package-catalog";
+import { servingCommittedPackages, withCatalogInPlaceOf } from "../../../helpers/committed-package-catalog";
 import { commandRedactionRecord, echoing, type PlantedRedactionRow } from "../../../helpers/planted-redaction-readers";
 import { counting } from "../../../helpers/planted-request-readers";
 import { withBatchScript, withHashComment, withProceduralScript } from "../../../helpers/planted-sql-grammar";
@@ -70,6 +75,27 @@ const LITERAL_FORMS = [
   "hash-comment",
 ];
 const SQL_ENGINES: readonly DatabaseType[] = ["postgres"];
+
+/**
+ * The catalog serving PostgreSQL from its provider package's committed manifest, as boot admits it since its move
+ * (#3177), installed for every case: its grammar and its granted redaction are the record's.
+ */
+const servingPostgres = () => servingCommittedPackages("provider-postgres");
+beforeAll(() => installServerCatalog(servingPostgres()));
+afterAll(forgetServerCatalog);
+
+/** {@link servingPostgres} with PostgreSQL's grants changed by `changes`, and its grammar replaced where one is given. */
+function craftedPostgres(changes: Partial<EngineRecord["grants"]>, grammar?: EngineRecord["statementGrammar"]) {
+  return withEngineRecord(servingPostgres(), "postgres", (engine) => ({
+    ...engine,
+    grants: Object.freeze({ ...engine.grants, ...changes }),
+    ...(grammar === undefined ? {} : { statementGrammar: grammar }),
+  }));
+}
+
+/** Runs `read` with `catalog` installed in place of this file's PostgreSQL catalog, which is installed again after. */
+const inPlaceOfFileCatalog = <T>(catalog: ServerCatalog, read: () => T | Promise<T>): Promise<T> =>
+  withCatalogInPlaceOf(servingPostgres, catalog, read);
 
 /**
  * The record of a planted SQL package engine whose grammar runs a script in batches and quotes a name in brackets, and
@@ -299,7 +325,7 @@ describe("redactStatement", () => {
     const text = `SELECT '${literal}'`;
     const refusal =
       'The engine "postgres" holds no register row\'s review of its grammar, so the query event log keeps none of its text, and a caller handed its text to the redactor: a host defect.';
-    await withCatalog(craftedCatalog({ postgres: { reviewedGrammar: false } }), () => {
+    await inPlaceOfFileCatalog(craftedPostgres({ reviewedGrammar: false }), () => {
       expect(() => redactStatement(text, "postgres")).toThrow(refusal);
       expect(() => maskCredentials(text, "postgres")).toThrow(refusal);
       // The control: an engine whose grammar its row reviewed is read, not refused; LibreDB's grant keeps none of its
@@ -318,13 +344,13 @@ describe("redactStatement", () => {
       'The engine "postgres"\'s record grants a grammar its register row reviewed but holds no grammar: a host defect, since an engine that states no SQL text requests no grammar digest for a row to review.';
     const unreviewed =
       'The engine "postgres" holds no register row\'s review of its grammar, so the query event log keeps none of its text, and a caller handed its text to the redactor: a host defect.';
-    await withCatalog(craftedCatalog({}, { postgres: null }), () => {
+    await inPlaceOfFileCatalog(craftedPostgres({}, null), () => {
       expect(() => redactStatement(text, "postgres")).toThrow(refusal);
       expect(() => maskCredentials(text, "postgres")).toThrow(refusal);
       // The control: an engine whose record holds its grammar is read, LibreDB's as one mark.
       expect(redactStatement(text, "libredb").statement).toBe("?");
     });
-    await withCatalog(craftedCatalog({ postgres: { reviewedGrammar: false } }, { postgres: null }), () => {
+    await inPlaceOfFileCatalog(craftedPostgres({ reviewedGrammar: false }, null), () => {
       expect(() => redactStatement(text, "postgres")).toThrow(unreviewed);
       expect(() => maskCredentials(text, "postgres")).toThrow(unreviewed);
     });

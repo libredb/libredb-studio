@@ -116,7 +116,6 @@ import type {
 } from "@libredb/provider-sdk/manifest";
 import type { MonitoringPanel } from "@/lib/db/engine-facets/types";
 import type { ProviderConnection } from "@/lib/db/provider-connection";
-import type { PostgresProvider } from "@/lib/db/providers/sql/postgres";
 import type { QueryCancelProvider } from "@/lib/db/query-cancel";
 import type {
   ActiveSession,
@@ -202,6 +201,7 @@ import type {
 } from "@/lib/types";
 import type { getAppVersion } from "@/lib/app-version";
 import { ADMITTED_FILE, ADMITTED_HOST_PATHS, LITERAL_SEED_FILE, TUNNEL_FAR_END, TUNNEL_ROUTE } from "@/lib/types";
+import { committedPackageEngineDeclaration } from "../../helpers/committed-package-catalog";
 
 const ROOT = path.resolve(import.meta.dir, "../../..");
 const SCHEMA = JSON.parse(
@@ -715,10 +715,12 @@ type MonitoringProvider = Pick<
 >;
 
 /**
- * The pool statistics the pool-stats route reads by presence: no `DatabaseProvider` member declares it, so its census is
- * typed over one implementer's own class, and the answer below is held to each implementer's.
+ * The pool statistics the pool-stats route reads by presence: no `DatabaseProvider` member declares it, and no legacy
+ * provider implements it since PostgreSQL's, the last, moved into its provider package (#3177), so its census is typed
+ * over the shape the legacy bridge reads by presence (`PoolStatsReader` in src/lib/provider-host/legacy-bridge.ts),
+ * the SDK's answer.
  */
-type PoolStatsReader = Pick<PostgresProvider, "getPoolStats">;
+type PoolStatsReader = { getPoolStats(): SdkPoolStats };
 
 /** Why the dashboard's orchestration of the panels stays with the host. */
 const PANEL_ORCHESTRATION_REASON =
@@ -852,6 +854,15 @@ function engineDeclarations(): EngineDeclaration[] {
     .sort()
     .map((name) => JSON.parse(readFileSync(path.join(DECLARATIONS_DIRECTORY, name), "utf8")) as EngineDeclaration);
 }
+
+/**
+ * The declarations whose maintenance specs the census walks: the legacy ones, and DuckDB's as its provider package's
+ * manifest states it, since no legacy declaration states a spec after PostgreSQL's and DuckDB's moves (#3177).
+ */
+const SPEC_DECLARATIONS: readonly EngineDeclaration[] = [
+  ...engineDeclarations(),
+  committedPackageEngineDeclaration("provider-duckdb", "duckdb") as unknown as EngineDeclaration,
+];
 
 /** A declaration's spec in Studio's form, each member the declaration writes as null or false left out. */
 function studioSpec(spec: MaintenanceSpec): MaintenanceOperationSpec {
@@ -1533,7 +1544,7 @@ describe("the call surface census", () => {
         SdkHealthInfo["activeConnections"],
         Awaited<ReturnType<MonitoringProvider["getHealth"]>>["activeConnections"]
       >,
-      Mutual<SdkPoolStats, ReturnType<PostgresProvider["getPoolStats"]>>,
+      Mutual<SdkPoolStats, ReturnType<PoolStatsReader["getPoolStats"]>>,
     ] = [true, true, true, true, true, true, true, true, true];
     const requests: [
       Mutual<
@@ -1609,7 +1620,7 @@ describe("the call surface census", () => {
         { pid: 4711, user: "app", database: "orders", state: "active", query: "select 1", duration: "1s" },
       ],
     };
-    const pool: ReturnType<PostgresProvider["getPoolStats"]> = { total: 5, max: 10, idle: 2, active: 3, waiting: 0 };
+    const pool: ReturnType<PoolStatsReader["getPoolStats"]> = { total: 5, idle: 2, active: 3, waiting: 0 };
     const sdkAnswers: [
       Form<"overview">,
       Form<"performance">,
@@ -1689,7 +1700,7 @@ describe("the call surface census", () => {
       if (items.some((item) => item.operation === "kill")) vacuity.namesKill += 1;
     };
 
-    for (const declaration of engineDeclarations()) {
+    for (const declaration of SPEC_DECLARATIONS) {
       for (const answer of PLACEMENT_ANSWERS) {
         const placed = `${answer.perEntity ? "row" : "no row"} and ${answer.global ? "whole database" : "no whole database"}`;
         for (const spec of declaration.facets.maintenanceSpecs) {
@@ -1710,15 +1721,13 @@ describe("the call surface census", () => {
     expect(differing).toEqual([]);
     // Every placement of every spec, and every operation at once per placement, of every declaration: counted from the
     // declarations, so the floor moves with the fleet, and at least one spec is walked.
-    const specs = engineDeclarations().reduce(
-      (sum, declaration) => sum + declaration.facets.maintenanceSpecs.length,
-      0,
-    );
+    const specs = SPEC_DECLARATIONS.reduce((sum, declaration) => sum + declaration.facets.maintenanceSpecs.length, 0);
     expect(specs).toBeGreaterThan(0);
-    expect(vacuity.runs).toBe((specs + engineDeclarations().length) * PLACEMENT_ANSWERS.length);
+    expect(vacuity.runs).toBe((specs + SPEC_DECLARATIONS.length) * PLACEMENT_ANSWERS.length);
     expect(vacuity.withdrawsOperation).toBeGreaterThan(0);
     expect(vacuity.withdrawsPlacement).toBeGreaterThan(0);
-    expect(vacuity.namesKill).toBeGreaterThan(0);
+    // No shipped spec names the kill operation since PostgreSQL's move into its provider package (#3177).
+    expect(vacuity.namesKill).toBe(0);
   });
 
   test("a bridged session's maintenance is narrowMaintenance's answer for every shipped spec and every placement a connected server accepts", () => {
@@ -1746,7 +1755,7 @@ describe("the call surface census", () => {
       if (items.some((item) => item.operation === "kill")) vacuity.namesKill += 1;
     };
 
-    for (const declaration of engineDeclarations()) {
+    for (const declaration of SPEC_DECLARATIONS) {
       for (const answer of PLACEMENT_ANSWERS) {
         const placed = `${answer.perEntity ? "row" : "no row"} and ${answer.global ? "whole database" : "no whole database"}`;
         for (const spec of declaration.facets.maintenanceSpecs) {
@@ -1767,15 +1776,13 @@ describe("the call surface census", () => {
     expect(differing).toEqual([]);
     // Every placement of every spec, and every operation at once per placement, of every declaration: counted from the
     // declarations, so the floor moves with the fleet, and at least one spec is walked.
-    const specs = engineDeclarations().reduce(
-      (sum, declaration) => sum + declaration.facets.maintenanceSpecs.length,
-      0,
-    );
+    const specs = SPEC_DECLARATIONS.reduce((sum, declaration) => sum + declaration.facets.maintenanceSpecs.length, 0);
     expect(specs).toBeGreaterThan(0);
-    expect(vacuity.runs).toBe((specs + engineDeclarations().length) * PLACEMENT_ANSWERS.length);
+    expect(vacuity.runs).toBe((specs + SPEC_DECLARATIONS.length) * PLACEMENT_ANSWERS.length);
     expect(vacuity.withdrawsOperation).toBeGreaterThan(0);
     expect(vacuity.withdrawsPlacement).toBeGreaterThan(0);
-    expect(vacuity.namesKill).toBeGreaterThan(0);
+    // No shipped spec names the kill operation since PostgreSQL's move into its provider package (#3177).
+    expect(vacuity.namesKill).toBe(0);
   });
 
   test("the context's shared shapes are Studio's own", () => {

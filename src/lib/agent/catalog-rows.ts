@@ -1,26 +1,14 @@
 /**
- * Reading a catalog statement's rows back into tables (#1821): the cell readers that tolerate
- * what each driver returns, and the mutable table index an engine's row builder fills.
+ * Reading a catalog statement's rows back into tables (#1821): the types a capture reads and fills.
  *
- * A leaf on purpose, importing only the SDK, so an engine module that turns its own catalog rows
- * into an inventory takes these without importing `context-snapshot.ts`. The whole module is the SDK's own
- * (`@libredb/provider-sdk/agent`), re-exported, so a provider package's capture builder reads its rows and fills its
- * tables with the same functions and types as Studio's own engine overlays.
+ * A leaf on purpose, importing only the SDK, so the snapshot and the language packs take these without importing
+ * `context-snapshot.ts`. The types are the SDK's own (`@libredb/provider-sdk/agent`), re-exported; the cell readers
+ * and the table index an engine's row builder fills are the SDK's too, which a provider package's capture builder
+ * imports from there. No engine overlay of Studio's own reads catalog rows now: PostgreSQL's, the last, moved into its
+ * provider package.
  */
 
-export {
-  attach,
-  type CapturedTable,
-  type CatalogRows,
-  type ComposedKindResolver,
-  emptyTable,
-  markPrimary,
-  numeric,
-  qualified,
-  type TableIndex,
-  text,
-  truthy,
-} from "@libredb/provider-sdk/agent";
+export type { CapturedTable, ComposedKindResolver } from "@libredb/provider-sdk/agent";
 
 /**
  * How one dialect's inventory is read: which catalog kinds to ask for, and how to
@@ -53,7 +41,7 @@ export {
  * declared kind id. So the map's right-hand side is copied from the provider's own
  * mapping and pinned to it by a source test, the same way `POSTGRES_SYSTEM_SCHEMAS` is:
  *
- *  - PostgreSQL: `postgres.ts`'s `COUNTS_RELATION_ARM` is the CASE its own counts and
+ *  - PostgreSQL: `packages/provider-postgres/src/session.ts`'s `COUNTS_RELATION_ARM` is the CASE its own counts and
  *    listings are taken from, so a relation this path calls a `view` is the one its
  *    object browser draws under Views.
  *  - SQLite: `sqlite_schema.type` carries exactly the four words SQLite's provider package declares as

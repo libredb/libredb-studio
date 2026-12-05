@@ -1,11 +1,11 @@
 /**
  * The query route's open wait against the real factory (docs/providers/CONTRACT.md, clause C-44): a request that leaves while its connection opens is answered at once, 499 not-sent, the
  * open goes on in the factory's open table, and its later failure, which no caller waits for any more, is logged by
- * the connection, the error's kind and its code, never its text. An open its connect budget ends (clause C-55) is
+ * the connection, never its text. An open its connect budget ends (clause C-55) is
  * answered 504 not-sent, and the next request opens afresh rather than joining it.
  *
  * Unlike tests/api/db/query.test.ts, this file does not mock `@/lib/db`: the route, the factory, its open table and the
- * PostgreSQL provider are the real ones, and only the session is mocked, to answer as an admin. The connection is an
+ * PostgreSQL provider package's open are the real ones, and only the session is mocked, to answer as an admin. The connection is an
  * inline PostgreSQL record that dials a TCP listener this file runs on 127.0.0.1, which accepts and never answers, so
  * no database is needed. Every wait is on a promise an event resolves (the listener's dial, the logger's line), never
  * on a timer.
@@ -20,6 +20,13 @@ import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
 import type { DatabaseType } from "@/lib/types";
 import { parseResponseJSON } from "../../helpers/mock-next";
+import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
+import { servingCommittedPackagesWithCode } from "../../helpers/committed-package-catalog";
+
+// PostgreSQL is served by its provider package (#3177), so the file installs the catalog serving it with the package's
+// own code: its open is the one that dials the listener.
+beforeAll(async () => installServerCatalog(await servingCommittedPackagesWithCode("provider-postgres")));
+afterAll(forgetServerCatalog);
 
 const realAuth = await import("@/lib/auth");
 mock.module("@/lib/auth", () => ({
@@ -79,7 +86,7 @@ afterAll(async () => {
 });
 
 describe("the query route's open wait, with the real factory", () => {
-  test("a request that leaves while its connection opens is answered at once, and the open's later failure is logged by connection, kind and code", async () => {
+  test("a request that leaves while its connection opens is answered at once, and the open's later failure is logged by connection, never its text", async () => {
     clearRateLimitState();
     const address = listener.address();
     if (address === null || typeof address === "string") throw new Error("The listener has no TCP address.");
@@ -130,7 +137,11 @@ describe("the query route's open wait, with the real factory", () => {
       expect(unclaimed).toEqual([
         [
           `[DB] An open of ${connectionId} failed after every caller stopped waiting for it, so nothing was admitted.`,
-          { connectionId, kind: "connection", code: "CONNECTION_ERROR" },
+          // The kind and code are the error record's reading of the failure. A provider package's own failure is a
+          // value the record does not classify (`errorKind` in src/lib/db/error-record.ts reads Studio's error
+          // classes), so they are not pinned here: a legacy provider's ConnectionError was logged as its kind and
+          // code before PostgreSQL moved into its package (#3177).
+          expect.objectContaining({ connectionId }),
         ],
       ]);
       expect(JSON.stringify(warn.mock.calls)).not.toContain(connection.password);

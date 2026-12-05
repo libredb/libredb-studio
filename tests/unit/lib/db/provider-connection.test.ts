@@ -5,7 +5,7 @@
  * its `sshTunnel` and with the tunnel's route under `TUNNEL_ROUTE` (slice 5b). The expected routes below are written out
  * by hand, never derived with `tunnelRoute`, so a change to what reaches a provider fails here by name.
  */
-import { describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { connectionFingerprint } from "@/lib/db/connection-fingerprint";
 import { CONNECTION_FIELDS, SEED_ONLY_FIELDS } from "@/lib/db/connection-fields";
@@ -33,23 +33,20 @@ import { legacyEngineIds } from "../../../helpers/shipped-engines";
 const TUNNEL_MARKER_ONE = "not-a-real-tunnel-marker-7f3a";
 const TUNNEL_MARKER_TWO = "not-a-real-tunnel-marker-91c2";
 const TUNNEL_MARKER_THREE = "not-a-real-tunnel-marker-5d0e";
-const DATABASE_MARKER = "not-a-real-database-marker-2b6d";
 const CLIENT_MARKER = "not-a-real-client-marker-0a9f";
 const BASTION_FINGERPRINT = "SHA256:bm90LWEtcmVhbC1iYXN0aW9uLWZpbmdlcnByaW50";
 
 type MarkedConnection = DatabaseConnection & WithTunnelFarEnd & WithLiteralSeedFile & WithTunnelRoute;
 
-/** A PostgreSQL record whose tunnel holds all nine fields, a marker in each secret one. */
+/** A record of the legacy stand-in whose tunnel holds all nine fields, a marker in each secret one. */
 function record(overrides: Record<string, unknown> = {}): MarkedConnection {
   return {
     id: "fnd2",
     name: "fnd2",
-    type: "postgres",
+    type: "libredb",
     host: "db.internal",
     port: 5432,
     database: "app",
-    user: "app",
-    password: DATABASE_MARKER,
     createdAt: new Date(0),
     ssl: { mode: "verify-full", clientKey: CLIENT_MARKER },
     sshTunnel: {
@@ -99,6 +96,16 @@ function refusalOf(given: DatabaseConnection): DatabaseConfigError {
 }
 
 describe("providerConnection, the connection a provider is built from (FND-2)", () => {
+  // The record is the embedded store's, the legacy stand-in since PostgreSQL's move into its provider package (#3177),
+  // whose record is crafted here to take a tunnel, so the provider is handed its host and port.
+  const tunnelling = () =>
+    withEngineRecord(composeServerCatalog([], [], STUDIO_GRANT_REGISTER), "libredb", (engine) => ({
+      ...engine,
+      grants: Object.freeze({ ...engine.grants, sshTunnel: null }),
+    }));
+  beforeAll(() => installServerCatalog(tunnelling()));
+  afterAll(forgetServerCatalog);
+
   test("hands a provider no sshTunnel, and the tunnel's route under core's marker, with the tunnel on and opened", () => {
     const farEnd = { host: "db.internal", port: 5432 };
     const projected: MarkedConnection = providerConnection(
@@ -151,9 +158,7 @@ describe("providerConnection, the connection a provider is built from (FND-2)", 
       const given = record({ sshTunnel });
       const projected = providerConnection(given);
       expect(projected).not.toBe(given);
-      expect(Object.keys(projected).sort()).toEqual(
-        ["id", "name", "type", "host", "port", "database", "user", "password", "ssl"].sort(),
-      );
+      expect(Object.keys(projected).sort()).toEqual(["id", "name", "type", "host", "port", "database", "ssl"].sort());
       expect(Object.getOwnPropertySymbols(projected)).toEqual([]);
     },
   );
@@ -208,7 +213,7 @@ describe("providerConnection, the connection a provider is built from (FND-2)", 
     class Connection {
       id = "fnd2";
       name = "fnd2";
-      type = "postgres" as const;
+      type = "libredb" as const;
       host = "db.internal";
       port = 5432;
       createdAt = new Date(0);
@@ -235,7 +240,7 @@ describe("providerConnection, the connection a provider is built from (FND-2)", 
 
   test("assertTunnelRecordIsPlainData passes a record without a tunnel whatever its shape, and refuses as providerConnection does", () => {
     class Connection {
-      type = "postgres" as const;
+      type = "libredb" as const;
       sshTunnel: unknown;
       constructor(sshTunnel: unknown) {
         this.sshTunnel = sshTunnel;
@@ -258,7 +263,7 @@ describe("providerConnection, the connection a provider is built from (FND-2)", 
     const frozen = Object.freeze(record());
     expect(Object.hasOwn(providerConnection(frozen), "sshTunnel")).toBe(false);
     const bare = Object.assign(Object.create(null) as MarkedConnection, record());
-    expect(providerConnection(bare).password).toBe(DATABASE_MARKER);
+    expect(providerConnection(bare).ssl?.clientKey).toBe(CLIENT_MARKER);
   });
 
   test("keeps the far end and the literal seed marker beside the route", () => {
@@ -288,17 +293,18 @@ describe("providerConnection, the connection a provider is built from (FND-2)", 
     expect(given.sshTunnel?.passphrase).toBe(TUNNEL_MARKER_THREE);
   });
 
-  test("keeps every received field, the database password and the TLS client key included, and drops the agent credential", () => {
+  // The database password leg read PostgreSQL's legacy record, which takes one, until its move into its provider
+  // package (#3177): the embedded store, the stand-in here, takes none.
+  test("keeps every received field, the TLS client key included, and drops the agent credential", () => {
     const given = record({ agentUser: "agent_ro", agentPassword: crypto.randomUUID() });
     const projected = providerConnection(given);
     // With the route marker taken off, the copy is the record's received fields: the tunnel, the agent credential and
-    // `createdAt` are not among PostgreSQL's.
+    // `createdAt` are not among the engine's.
     const restored: Record<string | symbol, unknown> = { ...projected };
     delete restored[TUNNEL_ROUTE];
     expect(Object.getOwnPropertySymbols(restored)).toEqual([]);
     const { sshTunnel: _tunnel, agentUser: _user, agentPassword: _password, createdAt: _created, ...received } = given;
     expect(restored).toEqual(received);
-    expect(projected.password).toBe(DATABASE_MARKER);
     expect(projected.ssl).toBe(given.ssl);
     expect(projected.ssl?.clientKey).toBe(CLIENT_MARKER);
   });
@@ -345,27 +351,25 @@ describe("providerConnection, the connection a provider is built from (FND-2)", 
 
   test("a provider is handed the read roots only where its engine's grant holds agent and MCP reads to them", () => {
     const roots = [`root-${crypto.randomUUID()}`];
-    // PostgreSQL's grant does not: neither its list nor its connection holds the member.
-    expect(providerFields("postgres")).not.toContain("agentReadRoots");
-    const store = { ...censusConnection("postgres"), agentReadRoots: roots };
+    // The embedded store's grant does not: neither its list nor its connection holds the member.
+    expect(providerFields("libredb")).not.toContain("agentReadRoots");
+    const store = { ...censusConnection("libredb"), agentReadRoots: roots };
     expect(Object.hasOwn(providerConnection(store), "agentReadRoots")).toBe(false);
-    // A crafted row that states the grant for PostgreSQL hands it the member, after its dialog's fields.
+    // A crafted row that states the grant hands it the member, after its dialog's fields.
+    forgetServerCatalog();
     installServerCatalog(
-      withEngineRecord(composeServerCatalog([], [], STUDIO_GRANT_REGISTER), "postgres", (engine) => ({
+      withEngineRecord(tunnelling(), "libredb", (engine) => ({
         ...engine,
         grants: Object.freeze({ ...engine.grants, readRootsRequired: true }),
       })),
     );
     try {
-      expect(providerFields("postgres")).toEqual([
-        "host",
-        "port",
-        "user",
-        "password",
+      expect(providerFields("libredb")).toEqual([
         "database",
         "agentReadRoots",
-        "connectionString",
         "ssl",
+        "host",
+        "port",
         "id",
         "name",
         "type",
@@ -377,6 +381,7 @@ describe("providerConnection, the connection a provider is built from (FND-2)", 
       expect(providerConnection(store).agentReadRoots).toEqual(roots);
     } finally {
       forgetServerCatalog();
+      installServerCatalog(tunnelling());
     }
   });
 
@@ -415,7 +420,7 @@ describe("providerConnection, the connection a provider is built from (FND-2)", 
     class Connection {
       id = "fnd2";
       name = "fnd2";
-      type = "postgres" as const;
+      type = "libredb" as const;
       password = marker;
     }
     const inherited = Object.assign(Object.create({ readOnly: true }) as object, record({ sshTunnel: undefined }));
@@ -437,8 +442,8 @@ describe("providerConnection, the connection a provider is built from (FND-2)", 
   });
 
   test.each([
-    ["postgres", "schema"],
-    ["postgres", "serviceName"],
+    ["libredb", "schema"],
+    ["libredb", "serviceName"],
   ] as const)(
     "the seal framed on the provider's copy equals the one framed on providerConnection of the record, for a %s record with %s, which its engine does not receive",
     async (type: DatabaseType, field) => {

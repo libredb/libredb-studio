@@ -75,11 +75,13 @@ describe("every shipped provider's per-row maintenance controls (R46 C3)", () =>
     expect(surfacesOf(provider.getCapabilities(), provider.getLabels())).toEqual(censusOf(type).maintenanceSurface);
   });
 
-  test("some, not all, of the legacy engines offer per-row controls on the two tabs and on the row menus", () => {
+  test("no legacy engine offers per-row controls on the two tabs or on the row menus", () => {
+    // PostgreSQL's and DuckDB's per-row controls left with their moves into their provider packages (#3177); LibreDB
+    // offers none, and the planted providers below read the offering side (backlog PP398).
     const rows = legacyEngineIds().map((type) => censusOf(type).maintenanceSurface);
+    expect(rows.length).toBeGreaterThan(0);
     for (const offering of [rows.filter((row) => row.tabs !== ""), rows.filter((row) => row.tree !== "")]) {
-      expect(offering.length).toBeGreaterThan(0);
-      expect(offering.length).toBeLessThan(rows.length);
+      expect(offering).toEqual([]);
     }
   });
 

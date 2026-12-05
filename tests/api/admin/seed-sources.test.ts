@@ -6,7 +6,7 @@
  * tests/api/admin/discovery.test.ts). getOperatorSourceStatus is wrapped so one case can make it throw and
  * the 403 case can prove it never ran.
  */
-import { afterAll, afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
+import { beforeAll, afterAll, afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -17,12 +17,19 @@ import { logger } from "@/lib/logger";
 import { unknownTypeSentence } from "@/lib/db/type-id";
 import type { SeedSourcesResponse } from "@/app/api/admin/seed-sources/route";
 import { parseResponseJSON } from "../../helpers/mock-next";
-import { withCatalog } from "../../helpers/package-catalog";
 import {
   PLANTED_CAPABILITY_ENGINES,
   plantedCapabilitiesCatalog,
   plantedRecord,
 } from "../../helpers/package-engine-capabilities";
+import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
+import { servingCommittedPackages, withCatalogInPlaceOf } from "../../helpers/committed-package-catalog";
+
+// PostgreSQL, the connection type the cases here name, is served by its provider package (#3177), so the file installs
+// the catalog serving it, and a case that installs a catalog of its own installs it again after.
+const fileCatalog = () => servingCommittedPackages("provider-postgres");
+beforeAll(() => installServerCatalog(fileCatalog()));
+afterAll(forgetServerCatalog);
 
 const ADMIN: realAuth.UserPayload = { role: "admin", username: "admin" };
 const mockGetSession = mock(async (): Promise<realAuth.UserPayload | null> => ADMIN);
@@ -330,7 +337,8 @@ describe("GET /api/admin/seed-sources: reports", () => {
       const [report] = body.sources;
       expect(report?.state).toBe("error");
       expect(report?.error?.code).toBe("invalid");
-      expect(report?.error?.message).toContain("connections.0.type: Invalid option: expected one of");
+      // One shipped type id is left since PostgreSQL's and DuckDB's moves (#3177), so zod names the one value it expects.
+      expect(report?.error?.message).toContain('connections.0.type: Invalid input: expected "libredb"');
       expect(report?.unavailable).toEqual([]);
       expect(JSON.stringify(body)).not.toContain(CANARY);
       const logged = JSON.stringify([info.mock.calls, warn.mock.calls, error.mock.calls]);
@@ -435,7 +443,7 @@ describe("GET /api/admin/seed-sources: reports", () => {
       ].join("\n"),
     );
 
-    const { status, body } = await withCatalog(catalog, answer);
+    const { status, body } = await withCatalogInPlaceOf(fileCatalog, catalog, answer);
 
     expect(status).toBe(200);
     expect(body.sources[0].state).toBe("error");
@@ -448,7 +456,7 @@ describe("GET /api/admin/seed-sources: reports", () => {
     // The other half of A1.6: every role's list fails on the same file, with the reason the browser reads.
     const error = spyOn(logger, "error").mockImplementation(() => {});
     try {
-      const managed = await withCatalog(catalog, GET_MANAGED);
+      const managed = await withCatalogInPlaceOf(fileCatalog, catalog, GET_MANAGED);
 
       expect(managed.status).toBe(500);
       expect(await parseResponseJSON<{ error: string; reason: string }>(managed)).toEqual({

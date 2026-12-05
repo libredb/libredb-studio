@@ -114,8 +114,8 @@ function packageEngine(id: string, edit: (engine: EditableEngine) => void, manif
 
 describe("agentEngineDeclarations", () => {
   test("a legacy engine's agent declarations are its provider's own, read without connecting", async () => {
-    const engine = servedEngineRecord("postgres");
-    const connection = connectionOf("postgres");
+    const engine = servedEngineRecord("libredb");
+    const connection = connectionOf("libredb");
     const execution = factory.executionContextFor("agent-operations", {});
     const read = await factory.readProviderDeclarations(connection, execution);
     // Read from the provider without connecting: the address is one nothing listens on.

@@ -350,7 +350,7 @@ describe("boot admission of the bundled and the operator's providers directories
       for (const spy of unread) spy.mockRestore();
     }
     expect(serverCatalogInstalled()).toBe(true);
-    expect(servedBy("postgres")).toBe("@libredb/studio");
+    expect(servedBy("libredb")).toBe("@libredb/studio");
   });
 
   test("a bundled providers lock refused as a whole exits 1 with a line naming the bundled lock", async () => {
@@ -1077,7 +1077,7 @@ describe("boot admission", () => {
         logs.restore();
       }
       expect(serverCatalogInstalled()).toBe(true);
-      expect(servedBy("postgres")).toBe("@libredb/studio");
+      expect(servedBy("libredb")).toBe("@libredb/studio");
     }
   });
 
@@ -1482,7 +1482,7 @@ describe("boot admission", () => {
     expect(only.digest).toMatch(/^sha256:[0-9a-f]{64}$/);
     expect([answer.engine.source.digest, answer.engine.source.package?.digest]).toEqual([only.digest, only.digest]);
     // A legacy engine's record carries no digest: its source is Studio's own code, not a package.
-    const legacy = serverEngine("postgres");
+    const legacy = serverEngine("libredb");
     if (legacy.kind !== "served") throw new Error(`postgres answered ${legacy.kind}`);
     expect(legacy.engine.source.digest).toBeNull();
   });

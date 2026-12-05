@@ -65,7 +65,7 @@ describe("repoPath and inputPackage", () => {
 
 describe("hostViolations", () => {
   const offending = [
-    "../src/lib/db/providers/sql/postgres.ts",
+    "../src/lib/db/providers/embedded/libredb.ts",
     "../src/lib/db/factory.ts",
     "../src/lib/db/engine-catalog/catalog.generated.ts",
     "../src/lib/db/engine-catalog/connection-flags.generated.ts",
@@ -439,10 +439,13 @@ describe("webviewViolations", () => {
   });
 
   it("refuses any input under src/lib/db/providers, a grammar row's included", () => {
-    const inputs = ["../src/lib/db/providers/sql/postgres-sql-grammar.ts", "../src/lib/db/providers/sql/postgres.ts"];
+    const inputs = [
+      "../src/lib/db/providers/embedded/libredb-editor-syntax.ts",
+      "../src/lib/db/providers/embedded/libredb.ts",
+    ];
     assert.deepEqual(webviewViolations(webview(inputs), wd), [
-      "src/lib/db/providers/sql/postgres-sql-grammar.ts: the webview never bundles a provider",
-      "src/lib/db/providers/sql/postgres.ts: the webview never bundles a provider",
+      "src/lib/db/providers/embedded/libredb-editor-syntax.ts: the webview never bundles a provider",
+      "src/lib/db/providers/embedded/libredb.ts: the webview never bundles a provider",
     ]);
   });
 

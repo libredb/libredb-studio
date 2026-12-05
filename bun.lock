@@ -395,6 +395,15 @@
         "typescript": "^6.0.3",
       },
     },
+    "packages/provider-postgres": {
+      "name": "@libredb/provider-postgres",
+      "version": "0.1.0",
+      "devDependencies": {
+        "esbuild": "0.28.2",
+        "pg": "^8.23.0",
+        "typescript": "^6.0.3",
+      },
+    },
     "packages/provider-prometheus": {
       "name": "@libredb/provider-prometheus",
       "version": "0.1.0",
@@ -951,6 +960,8 @@
     "@libredb/provider-oracle": ["@libredb/provider-oracle@workspace:packages/provider-oracle"],
 
     "@libredb/provider-oxia": ["@libredb/provider-oxia@workspace:packages/provider-oxia"],
+
+    "@libredb/provider-postgres": ["@libredb/provider-postgres@workspace:packages/provider-postgres"],
 
     "@libredb/provider-prometheus": ["@libredb/provider-prometheus@workspace:packages/provider-prometheus"],
 

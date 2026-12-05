@@ -57,8 +57,6 @@ const exposable = legacyRegisterTable("exposable");
 const statementRead = legacyRegisterTable("statementRead");
 const statementLanguage = legacyStatementLanguageTable();
 
-const STAND_IN_AGENT_PASSWORD_MARKER = ["not", "a", "real", "agent", "password", "marker"].join("-");
-
 pinMcpTestEnvironment();
 
 const dir = mkdtempSync(join(tmpdir(), "libredb-mcp-list-"));
@@ -113,19 +111,23 @@ const shop = (): SeedEntry => ({
   database: "/srv/libredb/data/shop.db",
   environment: "production",
 });
-const ANALYTICS: SeedEntry = {
+/**
+ * A seed of the planted SQL engine, a networked one MCP's run_read_query reads: PostgreSQL's seed until it moved into
+ * its provider package (#3177).
+ */
+const analytics = (): SeedEntry => ({
   id: "analytics",
-  type: "postgres",
+  type: planted.sql.id,
   host: "db.internal",
   port: 5432,
   database: "analytics",
-};
+});
 
 describe("the answer", () => {
   test.each(["legacy", "pinned"] as const)(
     "is the connections structured, in one compact JSON block and no notice (%s)",
     async (negotiation) => {
-      writeSeedFile(dir, [shop(), ANALYTICS]);
+      writeSeedFile(dir, [shop(), analytics()]);
       const result = await list({}, negotiation);
       expect(result.isError ?? false).toBe(false);
       expect(result.structuredContent).toEqual({
@@ -141,7 +143,7 @@ describe("the answer", () => {
           {
             id: "seed:analytics",
             name: "analytics",
-            engine: "postgres",
+            engine: planted.sql.id,
             database: "analytics",
             read_tool: "run_read_query",
           },
@@ -157,7 +159,7 @@ describe("the answer", () => {
   );
 
   test("carries no read_only, host, port, user, password, connection string or file path", async () => {
-    writeSeedFile(dir, [shop(), { ...ANALYTICS, environment: "production" }]);
+    writeSeedFile(dir, [shop(), { ...analytics(), environment: "production" }]);
     const text = JSON.stringify(await list());
     for (const hidden of ["read_only", "db.internal", "5432", "/srv/libredb", "password", "connectionString"]) {
       expect(text).not.toContain(hidden);
@@ -165,30 +167,15 @@ describe("the answer", () => {
   });
 
   test("carries no server-side marker of whom a seed is offered to", async () => {
-    writeSeedFile(dir, [{ ...ANALYTICS, roles: ["admin", "user"] }]);
+    writeSeedFile(dir, [{ ...analytics(), roles: ["admin", "user"] }]);
     const result = await list();
     expect(result.structuredContent?.connections).toHaveLength(1);
     expect(JSON.stringify(result)).not.toContain("sharedWithNonAdminRoles");
   });
 
-  test("carries neither field of an agent credential, nor either value, on any page", async () => {
-    const agent = { agentUser: "not-a-real-agent-user-marker", agentPassword: STAND_IN_AGENT_PASSWORD_MARKER };
-    const many = Array.from({ length: 40 }, (_, index) => ({ ...ANALYTICS, id: `analytics-${index}`, ...agent }));
-    writeSeedFile(dir, [shop(), ...many]);
-    let offset: number | null = 0;
-    let listed = 0;
-    while (offset !== null) {
-      // oxlint-disable-next-line no-await-in-loop -- each page names the offset of the one after it.
-      const result: Listed = await list({ offset });
-      const text = JSON.stringify(result);
-      for (const hidden of ["agentUser", "agentPassword", "agent_user", "not-a-real-agent"]) {
-        expect(text).not.toContain(hidden);
-      }
-      listed += result.structuredContent?.connections.length ?? 0;
-      offset = result.structuredContent?.next_offset ?? null;
-    }
-    expect(listed).toBe(41);
-  });
+  // The case of a page carrying neither field of an agent credential ran on PostgreSQL's seeds, an engine granted an
+  // agent credential, until PostgreSQL moved into its provider package (#3177); the planted SQL engine is granted
+  // none, and tests/security/seed-agent-credential-leak.test.ts holds list_connections to the same rule.
 
   test("names a file-based database by its file name alone, a Windows path included", async () => {
     writeSeedFile(dir, [
@@ -244,7 +231,7 @@ describe("the answer", () => {
   });
 
   test("is filtered by environment before it is counted", async () => {
-    writeSeedFile(dir, [shop(), ANALYTICS]);
+    writeSeedFile(dir, [shop(), analytics()]);
     const result = await list({ environment: "production" });
     expect(result.structuredContent?.connections.map((connection: { id: string }) => connection.id)).toEqual([
       "seed:shop",
@@ -374,7 +361,7 @@ describe("a connection no tool can read", () => {
   });
 
   test("a page holding an unavailable connection is one audit event, as every list is", async () => {
-    writeSeedFile(dir, [{ ...shop(), roles: ["*"] }, ANALYTICS]);
+    writeSeedFile(dir, [{ ...shop(), roles: ["*"] }, analytics()]);
     await listAs(ALICE);
     const events = getServerAuditBuffer()
       .getAll()
@@ -386,15 +373,18 @@ describe("a connection no tool can read", () => {
 });
 
 describe("paging under the 32 KiB cap", () => {
-  const MANY: SeedEntry[] = Array.from({ length: 300 }, (_, index) => ({
-    id: `conn-${index}`,
-    type: "postgres",
-    host: "db.internal",
-    database: `database_${index}`,
-    name: `${"connection name written out at length ".repeat(3)}${index}`,
-  }));
+  // Built when a case runs, since the planted engine is admitted in the file's `beforeAll`.
+  const many = (): SeedEntry[] =>
+    Array.from({ length: 300 }, (_, index) => ({
+      id: `conn-${index}`,
+      type: planted.sql.id,
+      host: "db.internal",
+      database: `database_${index}`,
+      name: `${"connection name written out at length ".repeat(3)}${index}`,
+    }));
 
   test("lists every connection exactly once across pages, each page within the cap", async () => {
+    const MANY = many();
     writeSeedFile(dir, MANY);
     const seen: string[] = [];
     let offset = 0;
@@ -414,8 +404,8 @@ describe("paging under the 32 KiB cap", () => {
 
   test("an entry that alone does not fit ends the page before it, and is then refused by name and recorded as too large", async () => {
     writeSeedFile(dir, [
-      ANALYTICS,
-      { id: "huge", type: "postgres", host: "db.internal", database: "d".repeat(40_000) },
+      analytics(),
+      { id: "huge", type: planted.sql.id, host: "db.internal", database: "d".repeat(40_000) },
     ]);
     const first = await list();
     expect(first.structuredContent).toMatchObject({ has_more: true, next_offset: 1 });
@@ -677,8 +667,8 @@ describe("a connection of an engine an admitted provider package serves", () => 
           : "/srv/acme/data/store.db";
       expect([type, row.database]).toEqual([type, expected]);
     }
-    // Vacuity: both answers occur.
+    // Vacuity: the cut answer occurs. Every legacy engine left holds a host file since PostgreSQL moved into its provider
+    // package (#3177); a row that grants no local file listing the setting whole is the planted case above.
     expect(rows.some((row) => row.database === "store.db")).toBe(true);
-    expect(rows.some((row) => row.database === "/srv/acme/data/store.db")).toBe(true);
   });
 });

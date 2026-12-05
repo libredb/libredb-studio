@@ -14,6 +14,10 @@ import { quoteTypeId } from "@/lib/db/type-id";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { admittedFor, admittedManifest } from "../../../helpers/package-catalog";
+import { publishedServerCatalog } from "../../../helpers/planted-client-catalog";
+
+/** PostgreSQL's record, served from its provider package (#3177) as the published catalog composes it. */
+const POSTGRES = publishedServerCatalog().engines.get("postgres") as EngineRecord;
 
 /** The error `run` throws, failing the test when it throws nothing. */
 function thrownBy(run: () => void): unknown {
@@ -27,7 +31,7 @@ function thrownBy(run: () => void): unknown {
 
 describe("assertMaintenanceOffered: the engine facets row before any provider", () => {
   test("a declared operation passes for its engine", () => {
-    expect(() => assertMaintenanceOffered(servedEngineRecord("postgres"), "vacuum")).not.toThrow();
+    expect(() => assertMaintenanceOffered(POSTGRES, "vacuum")).not.toThrow();
   });
 
   // No legacy engine offers some maintenance but not VACUUM since Oracle's and Db2's moves into their provider packages,
@@ -54,9 +58,7 @@ describe("assertMaintenanceOffered: the engine facets row before any provider", 
   test.each(["constructor", "__proto__", "toString"])(
     "a prototype key is not an operation any engine offers: %s",
     (key) => {
-      const error = thrownBy(() =>
-        assertMaintenanceOffered(servedEngineRecord("postgres"), key),
-      ) as FacetNotOfferedError;
+      const error = thrownBy(() => assertMaintenanceOffered(POSTGRES, key)) as FacetNotOfferedError;
       expect(error).toBeInstanceOf(FacetNotOfferedError);
       expect(error.operation).toBe(key);
       expect(error.message.startsWith(`${JSON.stringify(key)} is not a maintenance operation`)).toBe(true);
@@ -65,9 +67,7 @@ describe("assertMaintenanceOffered: the engine facets row before any provider", 
 
   test("a refused operation is quoted on one line", () => {
     const operation = "va\u2028cuum\n";
-    const error = thrownBy(() =>
-      assertMaintenanceOffered(servedEngineRecord("postgres"), operation),
-    ) as FacetNotOfferedError;
+    const error = thrownBy(() => assertMaintenanceOffered(POSTGRES, operation)) as FacetNotOfferedError;
     expect(error.operation).toBe(operation);
     expect(error.message.startsWith(`${quoteTypeId(operation)} is not a maintenance operation`)).toBe(true);
     expect(error.message).not.toMatch(/[\n\u2028]/);
@@ -77,7 +77,7 @@ describe("assertMaintenanceOffered: the engine facets row before any provider", 
 describe("assertMaintenanceAccepted: the connected server's declaration", () => {
   test("after connect, an operation the server accepts passes", () => {
     expect(() =>
-      assertMaintenanceAccepted(servedEngineRecord("postgres"), "vacuum", {
+      assertMaintenanceAccepted(POSTGRES, "vacuum", {
         supportsMaintenance: true,
         maintenanceOperations: ["vacuum", "analyze", "kill"],
       }),
@@ -86,18 +86,19 @@ describe("assertMaintenanceAccepted: the connected server's declaration", () => 
 
   test("after connect, an operation the server does not accept is refused with what it accepts", () => {
     const error = thrownBy(() =>
-      assertMaintenanceAccepted(servedEngineRecord("postgres"), "reindex", {
+      assertMaintenanceAccepted(POSTGRES, "reindex", {
         supportsMaintenance: true,
         maintenanceOperations: ["vacuum", "analyze", "kill"],
       }),
     ) as FacetNotOfferedError;
     expect(error).toBeInstanceOf(FacetNotOfferedError);
     expect(error.code).toBe(ApiErrorCode.FACET_NOT_OFFERED);
-    expect(error.provider).toBe("postgres");
+    // A package engine's refusal carries no legacy provider id: its engine is named in the sentence.
+    expect(error.provider).toBeUndefined();
     expect(error.facet).toBe("maintenance");
     expect(error.operation).toBe("reindex");
     expect(error.message).toBe(
-      maintenanceNotAcceptedSentence(CONNECTION_FORM.postgres.label, '"reindex"', ["vacuum", "analyze", "kill"]),
+      maintenanceNotAcceptedSentence(POSTGRES.displayName, '"reindex"', ["vacuum", "analyze", "kill"]),
     );
     expect(error.message).toBe(
       '"reindex" is not a maintenance operation the PostgreSQL server this connection reaches accepts, which accepts vacuum, analyze, kill; nothing was run.',
@@ -106,7 +107,7 @@ describe("assertMaintenanceAccepted: the connected server's declaration", () => 
 
   test("after connect, a server that accepts no maintenance is refused saying it accepts none", () => {
     const error = thrownBy(() =>
-      assertMaintenanceAccepted(servedEngineRecord("postgres"), "vacuum", {
+      assertMaintenanceAccepted(POSTGRES, "vacuum", {
         supportsMaintenance: false,
         maintenanceOperations: ["vacuum"],
       }),
@@ -173,7 +174,8 @@ describe("both checks read a package engine's record", () => {
 
 describe("both refusals are raised before any call", () => {
   test("both refusals are not-sent, for a legacy record and a package's alike, since neither is raised after a call", () => {
-    for (const engine of [servedEngineRecord("postgres"), packageRecord(["vacuum"])]) {
+    // LibreDB is the legacy record since PostgreSQL, which stood for one here, moved into its provider package (#3177).
+    for (const engine of [servedEngineRecord("libredb"), packageRecord(["vacuum"])]) {
       const notListed = thrownBy(() => assertMaintenanceOffered(engine, "optimize"));
       expect(notListed).toBeInstanceOf(FacetNotOfferedError);
       expect(errorOutcome(notListed)).toBe("not-sent");

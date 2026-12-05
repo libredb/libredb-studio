@@ -1,8 +1,6 @@
 import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { parseResponseJSON } from "../../../helpers/mock-next";
 import { getServerAuditBuffer } from "@/lib/audit";
-import { mintPlanToken } from "@/lib/api/object-edit-plan-token";
-import { connectionFingerprint } from "@/lib/db/connection-fingerprint";
 import { EDIT_PLAN_EXECUTABLE_LIMIT } from "@/lib/db/object-edit";
 import type { ObjectEditOutcome } from "@/lib/db/types";
 import { ProviderTextWithheldError } from "@/lib/db/errors";
@@ -22,7 +20,6 @@ import {
   mintValidPlanContaining,
   mockGetOrCreateProvider,
   mockGetSession,
-  postingSession,
   mockResolveConnection,
   provider,
   request,
@@ -102,7 +99,7 @@ describe("POST /api/db/objects/edit-apply", () => {
   });
 
   test("a connection carrying a seal field its engine does not receive is sealed and verified on the provider's copy", async () => {
-    // PostgreSQL receives no `schema`, so the plan sealed on the provider's copy verifies against the copy this request
+    // LibreDB receives no `schema`, so the plan sealed on the provider's copy verifies against the copy this request
     // resolved, and the apply runs.
     const { plan, planToken } = await mintValidPlan();
     mockResolveConnection.mockResolvedValueOnce({ ...CONNECTION, schema: "elsewhere" });
@@ -110,35 +107,10 @@ describe("POST /api/db/objects/edit-apply", () => {
     expect(provider.applyObjectEdit).toHaveBeenCalledTimes(1);
   });
 
-  test("a plan for a connection that differs ONLY in its URI is refused, with its control", async () => {
-    // THE HOLE AN EXTERNAL REVIEW OF PR #831 FOUND, driven end to end at the route rather than only
-    // at the digest. REPRODUCED against the five-field frame: both connections below answered
-    // `1c7e7b2e9f9ee023a97ad141dd3d3c92923bb03472f6b0ff0c726968c3fe28a5`, this request answered 200
-    // and `provider.applyObjectEdit` was called once, which is the apply landing on another server.
-    //
-    // Why the URI and not the five fields: `PostgresProvider.getCapabilities` in `src/lib/db/providers/sql/postgres.ts` returns
-    // `{ ...baseConfig, connectionString }` and NEVER reaches the host/port/user/database branch
-    // below it, so these two records are byte-identical in every field the old frame hashed, `id`
-    // included, and reach two different servers.
-    const ours = { ...CONNECTION, connectionString: "postgres://libredb@127.0.0.1:5432/appdb" };
-    const theirs = { ...CONNECTION, connectionString: "postgres://libredb@evil.example:5432/appdb" };
-    const { plan } = await mintValidPlan();
-    const sealed = { ...plan, connectionFingerprint: await connectionFingerprint(ours, []) };
-    const planToken = await mintPlanToken(sealed, { session: await postingSession() });
-
-    mockResolveConnection.mockResolvedValueOnce(theirs);
-    const response = await POST(request({ plan: sealed, planToken }));
-    expect(response.status).toBe(400);
-    expect((await parseResponseJSON<{ code: string }>(response)).code).toBe("EDIT_PLAN_INVALID");
-    expect(provider.applyObjectEdit).toHaveBeenCalledTimes(0);
-
-    // THE CONTROL, and it is not optional: a frame that refused every URI-bearing connection, or a
-    // route that answered 400 for an unrelated reason, would pass every line above. Same plan, same
-    // token, and the connection this request resolves is the one it was sealed against.
-    mockResolveConnection.mockResolvedValueOnce(ours);
-    expect((await POST(request({ plan: sealed, planToken }))).status).toBe(200);
-    expect(provider.applyObjectEdit).toHaveBeenCalledTimes(1);
-  });
+  // A plan for a connection that differs only in its connection string is refused by the digest, which frames the
+  // string ("connectionString overrides the field-by-field form" in tests/unit/lib/db/connection-
+  // fingerprint.test.ts). Its case at the route ran on PostgreSQL's legacy provider, which received the string; that
+  // provider moved into its package (#3177), and the legacy engine these cases run on receives none.
 
   test("the connection the factory is handed carries the posted readOnly", async () => {
     // The plan token binds the server and not the mode (#1089 3.6, E6), so a provider's own read-only refusal holds
@@ -205,7 +177,7 @@ describe("POST /api/db/objects/edit-apply", () => {
     const response = await POST(request({ plan, planToken }));
     expect(response.status).toBe(400);
     expect((await parseResponseJSON<{ error: string }>(response)).error).toBe(
-      'postgres does not apply an edited definition for the kind "view"',
+      `${CONNECTION.type} does not apply an edited definition for the kind "view"`,
     );
     expect(provider.applyObjectEdit).toHaveBeenCalledTimes(0);
     // Refused BEFORE the decision event, so a write that could never happen leaves no record.
@@ -615,7 +587,7 @@ describe("POST /api/db/objects/edit-apply under governance", () => {
       username: "ada",
       session_role: "user",
       connection_id: "orders",
-      engine: "postgres",
+      engine: CONNECTION.type,
       access_level: "write",
       error_code: null,
     });
@@ -692,7 +664,7 @@ describe("POST /api/db/objects/edit-apply under governance", () => {
       status: "refused",
       errorCode: "AUDIT_UNAVAILABLE",
       correlationId: plan.planId,
-      connection: { id: "seed:orders", engine: "postgres", accessLevel: "write" },
+      connection: { id: "seed:orders", engine: CONNECTION.type, accessLevel: "write" },
     });
   });
 

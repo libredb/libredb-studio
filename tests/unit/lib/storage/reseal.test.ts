@@ -2,7 +2,7 @@
  * `resealStore`, the operator re-seal (docs/STORAGE.md, "Re-sealing the store"), over the in-memory store that keeps
  * rows as a real provider does. The provider's own transaction and backup are tested with each provider.
  */
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { randomBytes, randomUUID } from "node:crypto";
 import { storedFieldClasses } from "@/lib/db/stored-field-classes";
 import { decryptConnections } from "@/lib/storage/connection-secrets";
@@ -18,6 +18,13 @@ import type { StoredAccount } from "@/lib/storage/types";
 import type { DatabaseConnection } from "@/lib/types";
 import { MemoryStorageProvider } from "../../../helpers/memory-storage-provider";
 import { sealVersionOne } from "../../../helpers/storage-envelope-v1";
+import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
+import { servingCommittedPackages } from "../../../helpers/committed-package-catalog";
+
+// PostgreSQL is served from its provider package (#3177), as boot admits it: each case reads its engine from the
+// package's committed manifest.
+beforeAll(() => installServerCatalog(servingCommittedPackages("provider-postgres")));
+afterAll(forgetServerCatalog);
 
 const NOW = new Date("2026-11-22T05:30:00.123Z");
 const snapshot: Record<string, string | undefined> = {};

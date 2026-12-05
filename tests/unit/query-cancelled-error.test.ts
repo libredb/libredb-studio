@@ -38,13 +38,8 @@ describe("isQueryCancelledError", () => {
 });
 
 describe("mapDatabaseError — cancellation patterns", () => {
-  test('returns QueryCancelledError for "canceling statement" message', () => {
-    const native = new Error("ERROR: canceling statement due to user request");
-    const mapped = mapDatabaseError(native, "postgres", "SELECT pg_sleep(100)");
-    expect(mapped).toBeInstanceOf(QueryCancelledError);
-    expect(mapped.message).toBe("Query was cancelled");
-    expect(mapped.provider).toBe("postgres");
-  });
+  // PostgreSQL's "canceling statement due to user request" is classified by its provider package's driver errors since
+  // it moved there (#3177), and its tests moved with it.
 
   test('returns QueryCancelledError for "query was cancelled" message', () => {
     const native = new Error("The query was cancelled by the user");
@@ -91,13 +86,5 @@ describe("mapDatabaseError — PostgreSQL timeout is a timeout, not a cancel (#1
     expect(mapped).toBeInstanceOf(TimeoutError);
     expect(mapped).not.toBeInstanceOf(QueryCancelledError);
     expect(mapped.message).toContain("lock timeout");
-  });
-
-  test('CONTROL: "canceling statement due to user request" stays a QueryCancelledError', () => {
-    const native = new Error("canceling statement due to user request");
-    const mapped = mapDatabaseError(native, "postgres");
-    expect(mapped).toBeInstanceOf(QueryCancelledError);
-    expect(mapped).not.toBeInstanceOf(TimeoutError);
-    expect(mapped.message).toBe("Query was cancelled");
   });
 });

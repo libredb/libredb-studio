@@ -86,8 +86,10 @@ describe("db-ui-config", () => {
     });
 
     test("exposes the expected labels and default ports", () => {
-      expect(getDBConfig("postgres").label).toBe("PostgreSQL");
-      expect(getDBConfig("postgres").defaultPort).toBe("5432");
+      // LibreDB's, a bundled engine with no port, since PostgreSQL's label and port moved into its provider package's
+      // manifest (#3177).
+      expect(getDBConfig("libredb").label).toBe("LibreDB");
+      expect(getDBConfig("libredb").defaultPort).toBe("");
     });
 
     test("exposes the connection string toggle exactly where the engine's census states it", () => {
@@ -148,10 +150,8 @@ describe("db-ui-config", () => {
       expect(typeof refusal).toBe("string");
       expect(offersSshTunnel(planted, "acmestoreone")).toBe(false);
       expect(offersSshTunnel(withGrants(planted, "acmestoreone", { sshTunnel: null }), "acmestoreone")).toBe(true);
-      // A bundled engine reads its own entry: postgres refused a tunnel in the catalog is offered none.
-      expect(offersSshTunnel(withGrants(CATALOG, "postgres", { sshTunnel: "No tunnel here." }), "postgres")).toBe(
-        false,
-      );
+      // A bundled engine reads its own entry: libredb refused a tunnel in the catalog is offered none.
+      expect(offersSshTunnel(withGrants(CATALOG, "libredb", { sshTunnel: "No tunnel here." }), "libredb")).toBe(false);
       expect(offersSshTunnel(withGrants(CATALOG, "libredb", { sshTunnel: null }), "libredb")).toBe(true);
       // A value the catalog does not serve is refused by name.
       expect(() => offersSshTunnel(CATALOG, "acmestoreone")).toThrow(UnknownProviderError);
@@ -221,9 +221,8 @@ describe("db-ui-config", () => {
         expect({ type, fileBased: isFileBased(getDBConfig(type)) }).toEqual({ type, fileBased: true });
     });
 
-    test("network databases are not file-based", () => {
-      expect(isFileBased(getDBConfig("postgres"))).toBe(false);
-    });
+    // A network engine's entry is not file-based: no bundled network engine is left to read since PostgreSQL's move
+    // into its provider package (#3177), and a package engine's form is its manifest's.
   });
 
   /*
@@ -378,7 +377,7 @@ const FIELD_CHECKLIST: Record<ConnectionField, true> = {
 const EVERY_FIELD = Object.keys(FIELD_CHECKLIST) as ConnectionField[];
 
 describe("declared connection-field copy (#1085)", () => {
-  const plain = getDBConfig("postgres");
+  const plain = getDBConfig("libredb");
   /** A synthetic declaration, so the helpers' rule is tested apart from what any shipped entry declares. */
   const declaring: DatabaseUIConfig = {
     ...plain,
@@ -462,8 +461,11 @@ describe("declared field rules", () => {
 describe("a declared character range", () => {
   const FORMAT = "Name must be lower-case letters. Nothing was sent.";
   const RANGE = "Name holds 3 to 5 characters. Nothing was sent.";
+  // LibreDB's entry with a networked engine's fields, since PostgreSQL's, which these cases spread, moved into its
+  // provider package (#3177).
   const config: DatabaseUIConfig = {
-    ...getDBConfig("postgres"),
+    ...getDBConfig("libredb"),
+    connectionFields: ["host", "port", "user", "password", "database"],
     fieldRules: {
       user: { format: { pattern: /^[a-z]+$/, sentence: FORMAT }, charRange: { min: 3, max: 5, sentence: RANGE } },
     },
@@ -515,12 +517,10 @@ describe("Host box addresses and credential warnings", () => {
     return engine.id as DatabaseType;
   })();
 
-  /** The first shipped type other than postgres that declares no credential warning of its own, read at run time. */
+  /** The first shipped type that declares no credential warning of its own, read at run time. */
   const NO_WARNING_TYPE: DatabaseType = (() => {
-    const type = ALL_TYPES.find(
-      (candidate) => candidate !== "postgres" && CREDENTIAL_WARNINGS[candidate] === undefined,
-    );
-    if (type === undefined) throw new Error("no shipped type other than postgres declares no credential warning");
+    const type = ALL_TYPES.find((candidate) => CREDENTIAL_WARNINGS[candidate] === undefined);
+    if (type === undefined) throw new Error("no shipped type declares no credential warning");
     return type;
   })();
 
@@ -536,7 +536,8 @@ describe("Host box addresses and credential warnings", () => {
   test("hostUriSchemes reads a form's declaration, and only that form's", () => {
     const declared = withClientConnection(CATALOG, NO_SCHEME_TYPE, { form: { hostUriSchemes: ["http", "https"] } });
     expect(hostUriSchemes(engineConnectionForm(declared, NO_SCHEME_TYPE))).toEqual(["http", "https"]);
-    expect(hostUriSchemes(engineConnectionForm(declared, "postgres"))).toEqual([]);
+    // The control on a second bundled form left with PostgreSQL's and DuckDB's moves: LibreDB, the one bundled engine
+    // left, is the type declared here (backlog PP398).
     expect(hostUriSchemes(engineConnectionForm(CATALOG, NO_SCHEME_TYPE))).toEqual([]);
   });
 
@@ -555,7 +556,8 @@ describe("Host box addresses and credential warnings", () => {
     try {
       expect(getDBConfig(NO_WARNING_TYPE).credentialWarnings).toBe(declared);
       expect(getDBConfig(NO_WARNING_TYPE).credentialWarnings).toBe(CREDENTIAL_WARNINGS[NO_WARNING_TYPE]);
-      expect(getDBConfig("postgres").credentialWarnings).toBeUndefined();
+      // The control on a second bundled type left with PostgreSQL's and DuckDB's moves: LibreDB, the one bundled engine
+      // left, is the type declared here (backlog PP398).
     } finally {
       restore();
     }
@@ -579,7 +581,7 @@ describe("an entry whose sign-in select shows one secret at a time", () => {
     tokenEmpty: words("Enter the access token"),
   };
   const signin: DatabaseUIConfig = {
-    ...getDBConfig("postgres"),
+    ...getDBConfig("libredb"),
     connectionFields: [
       "host",
       "user",
@@ -665,7 +667,7 @@ describe("an entry whose sign-in select shows one secret at a time", () => {
 
   test("reads a condition on a field with no options as unmet while that field is unset", () => {
     const config: DatabaseUIConfig = {
-      ...getDBConfig("postgres"),
+      ...getDBConfig("libredb"),
       fieldShownWhen: { schema: { field: "database", equals: "app" } },
     };
     expect(connectionFieldShown(config, "schema", {})).toBe(false);
@@ -736,8 +738,12 @@ describe("an entry whose sign-in select shows one secret at a time", () => {
     // A secret without `required` still reaches its format rule with a whitespace value: a planted form whose one rule
     // is the password's format.
     const sentence = `Token takes no space at either end (${crypto.randomUUID()}).`;
-    const postgres = getDBConfig("postgres");
-    const planted = { ...postgres, fieldRules: { password: { format: { pattern: /^\S(?:.*\S)?$/, sentence } } } };
+    const libredb = getDBConfig("libredb");
+    const planted = {
+      ...libredb,
+      connectionFields: ["host", "password"],
+      fieldRules: { password: { format: { pattern: /^\S(?:.*\S)?$/, sentence } } },
+    } as DatabaseUIConfig;
     expect(
       connectionFieldRefusal(planted, {
         id: "pg",

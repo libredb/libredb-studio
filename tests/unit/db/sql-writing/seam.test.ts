@@ -223,7 +223,9 @@ describe("SQL writing seam", () => {
     const stated = legacyEngineIds()
       .flatMap((id) => censusOf(id).sqlWritingModules)
       .sort((a, b) => a.localeCompare(b));
-    expect(stated.length).toBeGreaterThan(0);
+    // None since PostgreSQL's typed literals, the last module of an engine's own, left with its move into its provider
+    // package (#3177), after DuckDB's (backlog PP398).
+    expect(stated).toEqual([]);
     expect(ENGINE_MODULES.map(({ repoPath }) => repoPath)).toEqual(stated);
     const engines = [...new Set(ENGINE_MODULES.map(({ id }) => id))].sort();
     expect(engines).toEqual(
@@ -252,7 +254,8 @@ describe("SQL writing seam", () => {
         ),
       )
       .sort();
-    expect(owners.length).toBeGreaterThan(0);
+    // No legacy engine owns a typed writer sibling since PostgreSQL's and DuckDB's moves (#3177; backlog PP398).
+    expect(owners).toEqual([]);
     expect(TYPED_LITERAL_MODULES.map(({ ownerId }) => ownerId).sort()).toEqual(owners);
   });
 
@@ -348,12 +351,13 @@ describe("SQL writing seam", () => {
     // move into its provider package, so the allowed sibling import has no legacy subject (backlog PP393).
   });
 
-  test("an importer is found by either spelling of the sibling", () => {
-    const sibling = TYPED_LITERAL_MODULES.find(({ ownerId }) => ownerId === "postgres");
-    if (sibling === undefined) throw new Error("postgres typed writer sibling not found");
+  test("an importer is found by either spelling of a module beside it", () => {
+    // PostgreSQL's typed writer, the one `<id>-typed-literals.ts` sibling beside the SQL engines' modules, left with
+    // PostgreSQL for its provider package (#3177), so the module beside the importer is the shared SQL base.
+    const beside = join(SRC, "lib", "db", "providers", "sql", "sql-base.ts");
     const importer = join(SRC, "lib", "db", "providers", "sql", "acmewriting-sql-writing.ts");
-    expect(resolvedPath(importer, "./postgres-typed-literals")).toBe(sibling.absPath);
-    expect(resolvedPath(importer, "@/lib/db/providers/sql/postgres-typed-literals")).toBe(sibling.absPath);
+    expect(resolvedPath(importer, "./sql-base")).toBe(beside);
+    expect(resolvedPath(importer, "@/lib/db/providers/sql/sql-base")).toBe(beside);
     expect(resolvedPath(importer, "typescript")).toBeUndefined();
   });
 

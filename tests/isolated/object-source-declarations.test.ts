@@ -221,8 +221,10 @@ describe("the fleet census of object source declarations", () => {
     );
     // Each abstainer is deliberate: each provider doc records what its engine publishes instead of a definition text.
     // Both sides of the biconditional are populated.
+    // The implementer side has no legacy engine since PostgreSQL's and DuckDB's moves into their provider packages
+    // (#3177): LibreDB, the one census type left, abstains (backlog PP398).
     expect(CENSUS_ABSTAINERS.length).toBeGreaterThan(0);
-    expect(CENSUS_ABSTAINERS.length).toBeLessThan(CENSUS_TYPES.length);
+    expect(CENSUS_ABSTAINERS.length).toBe(CENSUS_TYPES.length);
     expect([...abstainers].sort()).toEqual([...CENSUS_ABSTAINERS].map(String).sort());
     expect(implementers.length + abstainers.length).toBe(CENSUS_TYPES.length);
   });
@@ -692,49 +694,6 @@ describe("the withheld-names declaration", () => {
   });
 });
 
-/**
- * THE OTHER HALF OF THE QA NEGATIVE, AND WHY IT LIVES BESIDE THE CENSUS (#789).
- *
- * The browser round for Phase 2 was asked to show that a row whose kind declares no definition
- * offers no "View Source". On most engines that is read off an OPEN menu, and a screenshot of the
- * open menu is evidence anybody can look at. On four rows in the fleet the negative is one step
- * stronger and one step harder to photograph: the row has NO actions at all, so the tree draws no
- * ellipsis trigger and announces no `aria-haspopup`, and the trigger it does not draw is one that
- * only paints on the hovered or selected row anyway. A screenshot of a row with nothing on it and
- * a screenshot of a row whose trigger is merely unhovered are the same picture.
- *
- * So that claim was carried by prose about a DOM query run against a container that has since been
- * removed, which standing ruling 5i says is not evidence. This is the same claim as a derivation
- * from the shipped declarations, which anybody can re-run: `ObjectTree`'s `hasRowMenu` is
- * `actionsFor(row).length > 0` and nothing else, so a kind whose row yields an empty action list
- * is exactly a row with no trigger.
- *
- * TWO WAYS THIS COULD CERTIFY NOTHING, and the control below kills both. `rowActions` answers `[]`
- * for a kind the provider does not declare, and it answers `[]` for an object row whose object is
- * absent, so an empty list is the value this assertion would get from a typo in a kind id or from
- * a fixture that forgot the object. Every entry therefore names a SIBLING kind on the same
- * provider whose row must yield a NON-EMPTY list, built by the same helper from the same handlers
- * and the same object shape. A run where the handlers went missing, the object went missing or the
- * capabilities came back empty fails on the control rather than passing on the negative.
- */
-interface ZeroActionRow {
-  readonly type: DatabaseType;
-  /** The kind the QA round recorded as carrying no menu trigger at all. */
-  readonly kind: string;
-  /** A kind on the SAME provider that must carry one, so an empty list cannot be an accident. */
-  readonly control: string;
-}
-
-/**
- * The rows the standalone browser round recorded as carrying no trigger on an engine core still serves, with the
- * engine and the screenshot each was recorded on: postgres `sequence` (round 1); cassandra `trigger` (18) and druid
- * `lookup` (19) left with their engines' moves into their provider packages. Not a derived list: it is transcribed
- * from what a person saw, and the point of the test is that the build agrees with it.
- */
-const ZERO_ACTION_ROWS: readonly ZeroActionRow[] = Object.freeze([
-  { type: "postgres", kind: "sequence", control: "function" },
-]);
-
 /** Everything the standalone shell passes, so a missing action is the DECLARATION, not the shell. */
 function everyHandler(): TreeRowActionHandlers {
   return {
@@ -775,31 +734,9 @@ function rowMenuIds(type: DatabaseType, capabilities: ProviderCapabilities, kind
 }
 
 describe("the rows a person saw carrying no menu trigger", () => {
-  test("carry none from the shipped declarations, each beside a sibling that carries one", async () => {
-    // The zero-iteration case of the loop below certifies nothing about any engine, so it is
-    // refused by name rather than passing quietly.
-    if (ZERO_ACTION_ROWS.length === 0) {
-      throw new Error("the row-menu negative inspected 0 rows, so it certifies nothing about the fleet");
-    }
-
-    const drivenNegatives: string[] = [];
-    for (const entry of ZERO_ACTION_ROWS) {
-      const capabilities = (await createDatabaseProvider(censusConnection(entry.type))).getCapabilities();
-      // An undeclared kind draws no folder and no row, so an empty menu for one is not the
-      // negative the brief asks for. Both names are resolved against the declaration first.
-      if (findKind(capabilities, entry.kind) === undefined) {
-        throw new Error(`${entry.type} declares no ${entry.kind} kind, so an empty row menu says nothing about it`);
-      }
-      if (findKind(capabilities, entry.control) === undefined) {
-        throw new Error(`${entry.type} declares no ${entry.control} kind, so the control cannot run`);
-      }
-      expect(rowMenuIds(entry.type, capabilities, entry.kind)).toEqual([]);
-      expect(rowMenuIds(entry.type, capabilities, entry.control).length).toBeGreaterThan(0);
-      drivenNegatives.push(`${entry.type}/${entry.kind}`);
-    }
-    expect(drivenNegatives).toEqual(ZERO_ACTION_ROWS.map((entry) => `${entry.type}/${entry.kind}`));
-  });
-
+  // The rows the standalone browser round recorded as carrying no trigger on an engine core still serves left with their
+  // engines' moves into their provider packages: postgres `sequence` (round 1) with PostgreSQL's (#3177), cassandra
+  // `trigger` (18) and druid `lookup` (19) before it. The embedded store's whole-engine negative stays.
   test("the embedded store, which declares no source anywhere, offers View Source on no kind at all", async () => {
     // libredb is the fleet's whole-engine negative: with every folder expanded the browser found
     // the string "View Source" nowhere in the document. Here that is every declared kind's menu,

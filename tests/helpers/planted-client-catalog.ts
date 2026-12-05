@@ -9,12 +9,14 @@
  */
 import { randomUUID } from "node:crypto";
 import type { RegisterGrants, RegisterPackageRow } from "@libredb/grant-register";
-import type { ClientCatalog } from "@/lib/catalog/client-catalog";
+import type { ClientCatalog, ClientEngine } from "@/lib/catalog/client-catalog";
 import { clientCatalogOf } from "@/lib/catalog/client-catalog-of";
 import { canonicalJsonText } from "@/lib/db/canonical-json";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { type AdmittedForCatalog, composeServerCatalog, type RefusedForCatalog } from "@/lib/db/server-catalog-compose";
-import type { ServerCatalog } from "@/lib/db/server-catalog";
+import { declaredSessionModel, type EngineRecord, type ServerCatalog, servedPackage } from "@/lib/db/server-catalog";
+import { recordCapabilities } from "@/lib/db/client-capabilities";
+import type { ProviderCapabilities } from "@/lib/db/types";
 import { agentRailOfRecords } from "./bundled-agent-registry";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -30,6 +32,7 @@ import {
 } from "./package-catalog";
 import { publishedPackageRegisterRows } from "./published-engines";
 import { bundledProviderPackages } from "../../scripts/bundled-providers";
+import { libraryPackageEnginesOf } from "../../scripts/library-providers";
 
 /** The code a planted refused package is refused with. */
 export const PLANTED_REFUSAL_CODE = "PROVIDER_LOAD_FAILED";
@@ -58,6 +61,34 @@ export function plantedClientCatalog(
   manifestEdits: Readonly<Record<string, (manifest: EditableManifest) => void>> = {},
   rows: Readonly<Record<string, Partial<RegisterGrants>>> = {},
 ): PlantedClientCatalog {
+  return composedPlantedCatalog({ admitted: [], rows: [] }, served, unavailable, edits, manifestEdits, rows);
+}
+
+/**
+ * {@link plantedClientCatalog} over the published catalog: the bundled engines, then every package the distribution
+ * lists, admitted from its committed manifest as {@link publishedServerCatalog} admits it, then the planted packages,
+ * so a case reads a planted engine beside the engines a distribution serves, a package's engine such as PostgreSQL
+ * among them. Only data is read.
+ */
+export function publishedPlantedClientCatalog(
+  served: readonly string[],
+  unavailable: readonly string[] = [],
+  edits: Readonly<Record<string, (engine: EditableEngine) => void>> = {},
+  manifestEdits: Readonly<Record<string, (manifest: EditableManifest) => void>> = {},
+  rows: Readonly<Record<string, Partial<RegisterGrants>>> = {},
+): PlantedClientCatalog {
+  return composedPlantedCatalog(publishedPackagesAdmitted(), served, unavailable, edits, manifestEdits, rows);
+}
+
+/** The planted catalog composed over the packages `base` admits and their rows, then the planted ones. */
+function composedPlantedCatalog(
+  base: { readonly admitted: readonly AdmittedForCatalog[]; readonly rows: readonly RegisterPackageRow[] },
+  served: readonly string[],
+  unavailable: readonly string[],
+  edits: Readonly<Record<string, (engine: EditableEngine) => void>>,
+  manifestEdits: Readonly<Record<string, (manifest: EditableManifest) => void>>,
+  rows: Readonly<Record<string, Partial<RegisterGrants>>>,
+): PlantedClientCatalog {
   const refused = unavailable.map(
     (id): RefusedForCatalog => ({
       name: `acme-refused-${randomUUID()}`,
@@ -77,13 +108,14 @@ export function plantedClientCatalog(
       ),
     ),
   );
-  const register = STUDIO_GRANT_REGISTER.withPackageRows(
-    admitted.flatMap((pkg, index) => {
+  const register = STUDIO_GRANT_REGISTER.withPackageRows([
+    ...base.rows,
+    ...admitted.flatMap((pkg, index) => {
       const id = served[index];
       return Object.hasOwn(rows, id) ? [packageRow(pkg, id, rows[id])] : [];
     }),
-  );
-  const server = composeServerCatalog(admitted, refused, register);
+  ]);
+  const server = composeServerCatalog([...base.admitted, ...admitted], refused, register);
   const client: ClientCatalog = JSON.parse(
     canonicalJsonText(
       clientCatalogOf(server.engines, server.unavailable, agentRailOfRecords(server.engines)),
@@ -270,4 +302,36 @@ export function publishedClientCatalog(): ClientCatalog {
       "published client catalog",
     ),
   );
+}
+
+/**
+ * The package engines the published library's build carries (`LIBRARY_PACKAGE_ENGINES`): the stage step's own
+ * composition (`libraryPackageEnginesOf` in scripts/library-providers.ts) over the packages
+ * {@link publishedServerCatalog} admits, so an embedded workspace test that states `@/workspace/library-package-engines`
+ * with them renders a listed package's engine as the published library does. Only data is read.
+ */
+export function publishedLibraryPackageEngines(): readonly ClientEngine[] {
+  const { admitted, rows } = publishedPackagesAdmitted();
+  return libraryPackageEnginesOf(admitted, STUDIO_GRANT_REGISTER.withPackageRows(rows));
+}
+
+/**
+ * The served record of the published engine `id` ({@link publishedServerCatalog}) and the capabilities POST
+ * /api/db/provider-meta answers for it before a session opens: `recordCapabilities` over the record, its declared object
+ * model and its package's session. Only data is read.
+ *
+ * @throws {Error} When the published catalog serves no package engine `id`.
+ */
+export function publishedEngine(id: string): {
+  readonly record: EngineRecord;
+  readonly capabilities: ProviderCapabilities;
+} {
+  const record = publishedServerCatalog().engines.get(id);
+  if (record === undefined || record.source.package === null) {
+    throw new Error(`the published catalog serves no package engine ${JSON.stringify(id)}`);
+  }
+  return {
+    record,
+    capabilities: recordCapabilities(record, declaredSessionModel(record), servedPackage(record).session),
+  };
 }

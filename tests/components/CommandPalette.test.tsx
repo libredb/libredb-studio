@@ -67,11 +67,12 @@ import { describe, test, expect, afterEach } from "bun:test";
 import { fireEvent, cleanup, waitFor } from "@testing-library/react";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { renderWithEngineCatalog as render } from "../helpers/engine-catalog";
+import { defaultClientCatalog, renderWithEngineCatalog as render } from "../helpers/engine-catalog";
 
 import { CommandPalette } from "@/components/CommandPalette";
 import { storage } from "@/lib/storage";
-import { getDBConfig } from "@/lib/db-ui-config";
+import { enginePresentation } from "@/lib/engine-presentation";
+import { servedEngine } from "@/lib/catalog/client-catalog";
 import { mockPostgresConnection, mockMySQLConnection } from "../fixtures/connections";
 import { mockSchema } from "../fixtures/schemas";
 import type { DetailedObject } from "@/lib/db/detailed-object";
@@ -584,12 +585,15 @@ describe("CommandPalette", () => {
     // Open dialog
     fireEvent.keyDown(document, { key: "k", code: "KeyK", metaKey: true });
 
-    // Each connection draws its engine's own icon, read from the real presentation rows.
+    // Each connection draws its engine's own icon, read from the real presentation of the catalog it renders in: a
+    // bundled engine's row, a package engine's declared icon.
+    const catalog = defaultClientCatalog();
     const items = getByTestId("command-group-Connections").querySelectorAll('[role="option"]');
     expect(items.length).toBe(2);
     props.connections.forEach((connection, index) => {
+      const { icon } = enginePresentation(servedEngine(catalog, connection.type));
       expect(items[index].querySelector("svg")?.outerHTML).toBe(
-        renderToStaticMarkup(React.createElement(getDBConfig(connection.type).icon, { className: "w-3.5 h-3.5" })),
+        renderToStaticMarkup(React.createElement(icon, { className: "w-3.5 h-3.5" })),
       );
     });
   });

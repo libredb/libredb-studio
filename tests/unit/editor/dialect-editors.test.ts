@@ -20,7 +20,9 @@ const LEGACY_TABS = shippedEngines()
 describe("DIALECT_EDITORS", () => {
   test("holds one record per tab type a legacy declaration states, the dialect-less ones included", () => {
     const tabTypes = new Set(LEGACY_TABS.map(({ tabType }) => tabType));
-    expect(tabTypes.size).toBeGreaterThan(1);
+    // LibreDB's alone since PostgreSQL's and DuckDB's moves into their provider packages (#3177): a tab type no record
+    // holds, `sql` among them, renders in `sql` (backlog PP398).
+    expect(tabTypes.size).toBe(1);
     expect(Object.keys(DIALECT_EDITORS).sort()).toEqual([...tabTypes].sort());
   });
 

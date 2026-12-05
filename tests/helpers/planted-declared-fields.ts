@@ -15,7 +15,7 @@
 import type { RegisterGrants } from "@libredb/grant-register";
 import type { ClientCatalog } from "@/lib/catalog/client-catalog";
 import { type EditableEngine, withDeclaredFields } from "./package-catalog";
-import { plantedClientCatalog } from "./planted-client-catalog";
+import { plantedClientCatalog, publishedPlantedClientCatalog } from "./planted-client-catalog";
 
 /** The planted engine's id. */
 export const DECLARING_ENGINE = "acmedeclared";
@@ -117,6 +117,20 @@ export const DECLARED_FIELD_GRANTS: Partial<RegisterGrants> = {
 /** The browser's copy of a client catalog serving the bundled engines and the planted engine, its row granted. */
 export function declaredFieldsCatalog(): ClientCatalog {
   return plantedClientCatalog(
+    [DECLARING_ENGINE],
+    [],
+    { [DECLARING_ENGINE]: withPlantedDeclaredFields },
+    {},
+    { [DECLARING_ENGINE]: DECLARED_FIELD_GRANTS },
+  ).client;
+}
+
+/**
+ * {@link declaredFieldsCatalog} over the published catalog: the planted engine beside the bundled engines and every
+ * package the distribution lists, such as PostgreSQL's, for a case that switches the form to a package's engine.
+ */
+export function publishedDeclaredFieldsCatalog(): ClientCatalog {
+  return publishedPlantedClientCatalog(
     [DECLARING_ENGINE],
     [],
     { [DECLARING_ENGINE]: withPlantedDeclaredFields },

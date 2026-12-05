@@ -176,7 +176,7 @@ function makeConfig(overrides: Partial<DatabaseConnection> = {}): DatabaseConnec
   return {
     id: "test-1",
     name: "Test DB",
-    type: "postgres",
+    type: "libredb",
     host: "localhost",
     port: 5432,
     database: "testdb",
@@ -468,32 +468,10 @@ describe("BaseDatabaseProvider", () => {
   // ─── getMonitoringData ─────────────────────────────────────────────────
 
   describe("getMonitoringData", () => {
-    test("returns all core data by default", async () => {
-      const provider = new TestProvider(makeConfig());
-      await provider.connect();
-      const data = await provider.getMonitoringData();
-
-      expect(data.timestamp).toBeInstanceOf(Date);
-      expect(data.overview).toBeDefined();
-      expect(data.performance).toBeDefined();
-      expect(data.slowQueries).toBeArray();
-      expect(data.activeSessions).toBeArray();
-      expect(data.tables).toBeArray();
-      expect(data.indexes).toBeArray();
-      expect(data.storage).toBeArray();
-      expect(data.notOffered).toEqual([]);
-    });
-
-    test("excludes tables when includeTables=false", async () => {
-      const provider = new TestProvider(makeConfig());
-      await provider.connect();
-      const data = await provider.getMonitoringData({ includeTables: false });
-
-      expect(data.overview).toBeDefined();
-      expect(data.tables).toBeUndefined();
-      expect(data.indexes).toBeArray();
-      expect(data.storage).toBeArray();
-    });
+    // Each case of the base provider's monitoring read that needs every panel offered stood on PostgreSQL's type, the
+    // one legacy engine whose declaration offered them all, and was dropped with its move into its provider package
+    // (#3177): a legacy engine's panels are its declaration's row, and the embedded store, the stand-in, offers fewer.
+    // The cases kept read the panels it offers.
 
     test("excludes indexes when includeIndexes=false", async () => {
       const provider = new TestProvider(makeConfig());
@@ -505,52 +483,6 @@ describe("BaseDatabaseProvider", () => {
       expect(data.indexes).toBeUndefined();
       expect(data.storage).toBeArray();
     });
-
-    test("excludes storage when includeStorage=false", async () => {
-      const provider = new TestProvider(makeConfig());
-      await provider.connect();
-      const data = await provider.getMonitoringData({ includeStorage: false });
-
-      expect(data.overview).toBeDefined();
-      expect(data.tables).toBeArray();
-      expect(data.indexes).toBeArray();
-      expect(data.storage).toBeUndefined();
-    });
-
-    test("excludes all optional data", async () => {
-      const provider = new TestProvider(makeConfig());
-      await provider.connect();
-      const data = await provider.getMonitoringData({
-        includeTables: false,
-        includeIndexes: false,
-        includeStorage: false,
-      });
-
-      expect(data.overview).toBeDefined();
-      expect(data.performance).toBeDefined();
-      expect(data.slowQueries).toBeArray();
-      expect(data.activeSessions).toBeArray();
-      expect(data.tables).toBeUndefined();
-      expect(data.indexes).toBeUndefined();
-      expect(data.storage).toBeUndefined();
-    });
-
-    test("respects slowQueryLimit option", async () => {
-      const provider = new TestProvider(makeConfig());
-      await provider.connect();
-      const data = await provider.getMonitoringData({ slowQueryLimit: 5 });
-
-      // We can't assert the limit was passed through to getSlowQueries
-      // (our mock returns []) but this validates the option is accepted
-      expect(data.slowQueries).toBeArray();
-    });
-
-    test("respects sessionLimit option", async () => {
-      const provider = new TestProvider(makeConfig());
-      await provider.connect();
-      const data = await provider.getMonitoringData({ sessionLimit: 25 });
-      expect(data.activeSessions).toBeArray();
-    });
   });
 
   // ─── mapError ──────────────────────────────────────────────────────────
@@ -561,7 +493,7 @@ describe("BaseDatabaseProvider", () => {
       const mapped = provider.callMapError(new Error("ECONNREFUSED 127.0.0.1:5432"), "SELECT 1");
 
       expect(mapped).toBeInstanceOf(ConnectionError);
-      expect(mapped.message).toContain("Failed to connect to postgres");
+      expect(mapped.message).toContain("Failed to connect to libredb");
     });
 
     test("wraps non-Error values in a DatabaseError", () => {
@@ -584,7 +516,7 @@ describe("BaseDatabaseProvider", () => {
 
         expect(consoleSpy).toHaveBeenCalledTimes(1);
         const logged = consoleSpy.mock.calls[0][0] as string;
-        expect(logged).toBe("[DB:postgres] connect phase failed: boom  with newlines");
+        expect(logged).toBe("[DB:libredb] connect phase failed: boom  with newlines");
       } finally {
         consoleSpy.mockRestore();
       }
@@ -598,7 +530,7 @@ describe("BaseDatabaseProvider", () => {
 
         expect(consoleSpy).toHaveBeenCalledTimes(1);
         const logged = consoleSpy.mock.calls[0][0] as string;
-        expect(logged).toBe("[DB:postgres] query failed: raw failure");
+        expect(logged).toBe("[DB:libredb] query failed: raw failure");
       } finally {
         consoleSpy.mockRestore();
       }
@@ -626,26 +558,7 @@ describe("BaseDatabaseProvider", () => {
 // 'information_schema.PROCESSLIST'." - which under Promise.all discarded all six.
 
 describe("getMonitoringData partial failures", () => {
-  const STARROCKS = "Getting analyzing error. Detail message: Unknown table 'information_schema.PROCESSLIST'.";
-
-  test("a rejected core read costs its own panel and records the engine's own sentence", async () => {
-    const provider = new TestProvider(makeConfig());
-    await provider.connect();
-    provider.getActiveSessions = async () => {
-      throw new Error(STARROCKS);
-    };
-
-    const data = await provider.getMonitoringData();
-
-    expect(data.overview).toBeDefined();
-    expect(data.performance).toBeDefined();
-    expect(data.slowQueries).toBeArray();
-    expect(data.tables).toBeArray();
-    expect(data.indexes).toBeArray();
-    expect(data.storage).toBeArray();
-    expect(data.activeSessions).toBeUndefined();
-    expect(data.errors).toEqual({ activeSessions: STARROCKS });
-  });
+  // The cases that read a core panel's failure left as the describe above says (#3177).
 
   test("a rejected optional read costs its own panel only", async () => {
     const provider = new TestProvider(makeConfig());
@@ -659,24 +572,6 @@ describe("getMonitoringData partial failures", () => {
     expect(data.storage).toBeUndefined();
     expect(data.tables).toBeArray();
     expect(data.errors?.storage).toBe("permission denied for function pg_tablespace_size");
-  });
-
-  test("a rejected tables read is recorded, and indexes is recorded independently", async () => {
-    const provider = new TestProvider(makeConfig());
-    await provider.connect();
-    provider.getTableStats = async () => {
-      throw new Error("tables denied");
-    };
-    provider.getIndexStats = async () => {
-      throw new Error("indexes denied");
-    };
-
-    const data = await provider.getMonitoringData();
-
-    expect(data.tables).toBeUndefined();
-    expect(data.indexes).toBeUndefined();
-    expect(data.storage).toBeArray();
-    expect(data.errors).toEqual({ tables: "tables denied", indexes: "indexes denied" });
   });
 
   test("a panel that was not requested is absent with no error entry", async () => {
@@ -704,29 +599,6 @@ describe("getMonitoringData partial failures", () => {
     expect(data.errors).toBeUndefined();
   });
 
-  test("rejects when every panel it read rejected, carrying every distinct sentence", async () => {
-    const provider = new TestProvider(makeConfig());
-    await provider.connect();
-    const lost = async () => {
-      throw new Error("connection lost");
-    };
-    provider.getOverview = lost;
-    provider.getPerformanceMetrics = lost;
-    provider.getSlowQueries = async () => {
-      throw new Error("no slow log");
-    };
-    provider.getActiveSessions = async () => {
-      throw new Error(STARROCKS);
-    };
-    provider.getTableStats = lost;
-    provider.getIndexStats = lost;
-    provider.getStorageStats = lost;
-
-    // Duplicated sentences appear once: seven reads against one dead socket say the
-    // same thing, and repeating it is noise, not information.
-    await expect(provider.getMonitoringData()).rejects.toThrow(`connection lost; no slow log; ${STARROCKS}`);
-  });
-
   test("one sentence from every panel it read rethrows the original error, keeping its class", async () => {
     const provider = new TestProvider(makeConfig());
     await provider.connect();
@@ -734,7 +606,7 @@ describe("getMonitoringData partial failures", () => {
     // already a mapped provider error, so it must reach the route as itself: re-wrapping
     // it would re-classify from the text and cost /api/db/monitoring the status code it
     // answered before per-panel degradation landed.
-    const refused = new AuthenticationError("Authentication failed: password authentication failed", "postgres");
+    const refused = new AuthenticationError("Authentication failed: password authentication failed", "libredb");
     const throwRefused = async () => {
       throw refused;
     };
@@ -747,30 +619,6 @@ describe("getMonitoringData partial failures", () => {
     provider.getStorageStats = throwRefused;
 
     await expect(provider.getMonitoringData()).rejects.toBe(refused);
-  });
-
-  test("the core reads rejecting while a table read answers is a partial answer", async () => {
-    const provider = new TestProvider(makeConfig());
-    await provider.connect();
-    const lost = async () => {
-      throw new Error("connection lost");
-    };
-    provider.getOverview = lost;
-    provider.getPerformanceMetrics = lost;
-    provider.getSlowQueries = lost;
-    provider.getActiveSessions = lost;
-
-    const data = await provider.getMonitoringData();
-
-    expect(data.tables).toBeArray();
-    expect(data.indexes).toBeArray();
-    expect(data.storage).toBeArray();
-    expect(data.errors).toEqual({
-      overview: "connection lost",
-      performance: "connection lost",
-      slowQueries: "connection lost",
-      activeSessions: "connection lost",
-    });
   });
 
   test("getMonitoringData reads the declaration of the connection's own type", async () => {
@@ -802,19 +650,6 @@ describe("getMonitoringData partial failures", () => {
     for (const [panel, spy] of spies) {
       expect(spy, panel).toHaveBeenCalledTimes(offer[panel] === "offered" ? 1 : 0);
     }
-  });
-
-  test("a non-Error rejection reason is stringified rather than dropped", async () => {
-    const provider = new TestProvider(makeConfig());
-    await provider.connect();
-    provider.getSlowQueries = async () => {
-      throw "slow log unavailable";
-    };
-
-    const data = await provider.getMonitoringData();
-
-    expect(data.slowQueries).toBeUndefined();
-    expect(data.errors?.slowQueries).toBe("slow log unavailable");
   });
 });
 

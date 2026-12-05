@@ -5,9 +5,10 @@
  * `assertClaimsGranted` runs right after `assertReadOnlyHonoured` in each (src/lib/db/open-check.ts).
  *
  * Under tests/isolated because it replaces `@/lib/ssh/tunnel` with `mock.module()` before it imports the factory, which
- * holds only while this file is the first in its bun process to evaluate it. The installed catalog holds postgres's
+ * holds only while this file is the first in its bun process to evaluate it. The installed catalog holds libredb's
  * record with its `ungrantedRefusals` set to the single-writer sentence, so no shipped engine's declaration needs to
- * differ from its record for the refusal to be reached.
+ * differ from its record for the refusal to be reached. LibreDB, a legacy engine, took PostgreSQL's place when
+ * PostgreSQL moved into its provider package (#3177).
  */
 import { afterAll, beforeAll, describe, expect, mock, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
@@ -20,7 +21,7 @@ import { withEngineRecord } from "../helpers/package-catalog";
 
 beforeAll(() => {
   installServerCatalog(
-    withEngineRecord(composeServerCatalog([], [], STUDIO_GRANT_REGISTER), "postgres", (engine) => ({
+    withEngineRecord(composeServerCatalog([], [], STUDIO_GRANT_REGISTER), "libredb", (engine) => ({
       ...engine,
       grants: Object.freeze({ ...engine.grants, ungrantedRefusals: REFUSAL }),
     })),
@@ -57,12 +58,12 @@ const bastion: SSHTunnelConfig = {
   password: randomUUID(),
 };
 
-/** A tunnelled postgres connection, refused by the replaced grant table. */
+/** A tunnelled libredb connection, refused by the replaced grant table. */
 function refusedConnection(id: string): DatabaseConnection {
   return {
     id,
     name: id,
-    type: "postgres",
+    type: "libredb",
     host: "db.internal",
     port: 5432,
     database: "app",

@@ -62,7 +62,10 @@
     "testDataTemporalLiterals": "The literal Generate Test Data writes for a date or timestamp column; legacy: the engine's temporal literal writer, a row of the temporal literals in src/lib/db/sql-writing/index.ts, read by TestDataGenerator.",
     "previewProjection": "The statement a click on a table writes into its preview where the engine names column types its driver cannot read, and the note above it; legacy: the provider's previewProjection capability, read by generateTableQuery in src/lib/query-generators.ts.",
     "singleWriterFile": "How many read-write handles one database file may hold in Studio's process, and which handle a second open of the file is given; legacy: the single-writer borrow and stale close of findOpenSingleWriterProvider, isSingleWriterFileOpen and openEditorProvider in src/lib/db/factory.ts.",
-    "libraryPlatforms": "The platforms on which the published library loads the engine's native driver; legacy: the driver package the host's own install resolved, which the library's build left external."
+    "libraryPlatforms": "The platforms on which the published library loads the engine's native driver; legacy: the driver package the host's own install resolved, which the library's build left external.",
+    "serverLevelCatalogs": "A connection that names no database: the databases it browses, the session each database's requests run in, and the editor's choice of database; legacy: the provider's getCapabilities containerLevels and catalogSessions, and its forCatalog.",
+    "createTableIdentifierBytes": "The byte bound the Create Table form holds a table or column name to before it writes the statement; legacy: the provider's getCapabilities maxIdentifierBytes, answered by POST /api/db/provider-meta.",
+    "agentCatalogRetry": "The agent's catalog read retried in another form when the engine refuses the first; legacy: the retry of the engine's agent overlay dialect under src/lib/agent/languages/."
   },
   "gaps": [
     {
@@ -1641,6 +1644,104 @@
       "foundIn": null,
       "legacy": "DB2_DROP_INDEX and DB2_DROP_FOREIGN_KEY in src/lib/db/providers/sql/db2/migration-ddl.ts@704cd08d5 wrote DROP INDEX <index>; and ALTER TABLE <table> DROP CONSTRAINT <name>;, the bare forms Db2 runs, since it has no IF EXISTS on either.",
       "now": "Dropping an index and dropping a foreign key are each declined in one comment line, -- Db2 LUW: Cannot drop this index. ... and -- Db2 LUW: Cannot drop this foreign key. ..., with the reason the manifest states; the column decline, the other DDL lines and DROP TABLE are unchanged: the schema diff's migration view. A package names only the shared migration DDL functions, whose drop forms write IF EXISTS, which Db2 refuses.",
+      "closingItem": "m18a-parity-sweep (#3146)",
+      "state": "open",
+      "closedBy": null,
+      "heldBy": null
+    },
+    {
+      "id": "postgres/serverLevelCatalogs",
+      "engine": "postgres",
+      "surface": "serverLevelCatalogs",
+      "kind": "switch",
+      "openedBy": "#3177",
+      "foundIn": null,
+      "legacy": "A PostgreSQL connection that named no database was a server-level connection: getCapabilities in src/lib/db/providers/sql/postgres.ts@704cd08d5 answered containerLevels [catalog, schema] and catalogSessions true, the tree listed every database above its schemas, each database's requests ran in a session forCatalog opened for it, and an editor run was refused until a database was chosen (refuseWithoutCatalog).",
+      "now": "The manifest states one schema level for every connection: a connection that names no database opens the maintenance database (postgres, then template1) and its tree and panels read that database's schemas only, with no Database level and no editor choice of database: the schema tree. An editor run, an agent read, a transaction and a maintenance run other than kill on it are refused as before, in the legacy provider's sentence, until a database is chosen. A manifest states one object model, and a package session is handed no catalog.",
+      "closingItem": "m18a-parity-sweep (#3146)",
+      "state": "open",
+      "closedBy": null,
+      "heldBy": null
+    },
+    {
+      "id": "postgres/explainPlan",
+      "engine": "postgres",
+      "surface": "explainPlan",
+      "kind": "switch",
+      "openedBy": "#3177",
+      "foundIn": null,
+      "legacy": "probeExplainFormat in src/lib/db/providers/sql/postgres.ts@704cd08d5 measured the EXPLAIN grammar at connect: postgres-json where EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) answered, postgres-text-analyze where only EXPLAIN ANALYZE did, postgres-text where only a plain EXPLAIN did, and no Explain at all where none did, so a PostgreSQL-wire relative that refuses the JSON form (CockroachDB, Materialize and RisingWave measured) showed its text plan.",
+      "now": "The manifest states postgres-json once for every server: on a relative that refuses EXPLAIN (FORMAT JSON) the Explain panel shows the server's refusal where the text plan was shown, and a server refusing every grammar offers Explain: the editor's Explain. The SDK has no per-session explain format.",
+      "closingItem": "m18a-parity-sweep (#3146)",
+      "state": "open",
+      "closedBy": null,
+      "heldBy": null
+    },
+    {
+      "id": "postgres/pasteReader",
+      "engine": "postgres",
+      "surface": "pasteReader",
+      "kind": "switch",
+      "openedBy": "#3177",
+      "foundIn": null,
+      "legacy": "POSTGRES_PASTE_READER and POSTGRES_URL_TLS in src/lib/db/providers/sql/postgres-connection-string.ts@704cd08d5 read a pasted postgres:// or postgresql:// URL with libpq's query keywords (host, port, user, password and dbname filled their fields over the authority), read a userinfo-only authority (postgresql://@/db) as localhost, and mapped sslmode (disable, require, verify-ca, verify-full) and ssl onto the form's TLS mode, with the \"TLS setting not applied\" notice for a value it could not map.",
+      "now": "The Paste URL box reads postgres:// and postgresql:// through the package's URL form, which states no query parameter and no TLS parameter: a pasted host, port, user, password or dbname keyword fills nothing, a userinfo-only authority is not read, and a pasted sslmode or ssl sets no TLS mode and raises no notice, so the form keeps the mode it had: the connection dialog's Paste URL box. A connection string kept in the connection field is unaffected, since pg still reads it whole.",
+      "closingItem": "m18a-parity-sweep (#3146)",
+      "state": "open",
+      "closedBy": null,
+      "heldBy": null
+    },
+    {
+      "id": "postgres/completionOffers",
+      "engine": "postgres",
+      "surface": "completionOffers",
+      "kind": "switch",
+      "openedBy": "#3177",
+      "foundIn": null,
+      "legacy": "POSTGRES_FORMAT_SEGMENT and POSTGRES_READ_QUOTED_QUALIFIER in src/lib/db/providers/sql/postgres-sql-grammar.ts@704cd08d5, bound by SQL_GRAMMAR_FUNCTIONS in src/lib/db/sql-grammar/index.ts@704cd08d5, quoted an offered name by PostgreSQL's quote_ident rule (bare only when lower case and no keyword but an unreserved one) and read a qualifier written in double quotes, doubled quotes undone, before the dot.",
+      "now": "The completions offer a name as the catalog spells it, unquoted where it holds upper case or is a reserved keyword, and a qualifier in double quotes before the dot offers nothing of that schema or table: the editor. A package cannot name a completion function of its own (sqlText.completion formatSegment and readQuotedQualifier null).",
+      "closingItem": "m18a-parity-sweep (#3146)",
+      "state": "open",
+      "closedBy": null,
+      "heldBy": null
+    },
+    {
+      "id": "postgres/exportTypedLiterals",
+      "engine": "postgres",
+      "surface": "exportTypedLiterals",
+      "kind": "switch",
+      "openedBy": "#3177",
+      "foundIn": null,
+      "legacy": "postgresLiteral in src/lib/db/providers/sql/postgres-typed-literals.ts@704cd08d5, the postgres row of SQL_WRITING_FUNCTIONS.typedLiterals in src/lib/db/sql-writing/index.ts@704cd08d5, wrote an array cell in PostgreSQL's array text ('{\"1\",\"2\",\"3\"}' for integer[]), an interval as its units ('1 days 2 hours'), a point as (1,2) and a circle as <(1,2),3>.",
+      "now": "The SQL INSERT export writes each such cell as its JSON text, '[1,2,3]', '{\"days\":1,\"hours\":2}', '{\"x\":1,\"y\":2}' and '{\"x\":1,\"y\":2,\"radius\":3}' (measured on this branch), which PostgreSQL refuses for those column types: the SQL INSERT export. A package cannot name a typed literal writer of its own (export.typedLiteral null).",
+      "closingItem": "m18a-parity-sweep (#3146)",
+      "state": "open",
+      "closedBy": null,
+      "heldBy": null
+    },
+    {
+      "id": "postgres/createTableIdentifierBytes",
+      "engine": "postgres",
+      "surface": "createTableIdentifierBytes",
+      "kind": "switch",
+      "openedBy": "#3177",
+      "foundIn": null,
+      "legacy": "getCapabilities in src/lib/db/providers/sql/postgres.ts@704cd08d5 declared maxIdentifierBytes 63, NAMEDATALEN-1, so the Create Table form refused a table or column name longer than 63 bytes in its own sentence (Table name must be at most 63 bytes) before writing the statement.",
+      "now": "recordCapabilities in src/lib/db/client-capabilities.ts composes no identifier byte bound for a package record, so the form writes such a name and PostgreSQL truncates it to 63 bytes with only a NOTICE: the Create Table form. The manifest has no identifier byte member.",
+      "closingItem": "m18a-parity-sweep (#3146)",
+      "state": "open",
+      "closedBy": null,
+      "heldBy": null
+    },
+    {
+      "id": "postgres/agentCatalogRetry",
+      "engine": "postgres",
+      "surface": "agentCatalogRetry",
+      "kind": "switch",
+      "openedBy": "#3177",
+      "foundIn": null,
+      "legacy": "The agent's catalog read on PostgreSQL retried once without the extension ownership tests when the engine refused pg_depend or pg_extension (retry matches isMissingExtensionCatalogError, rewrite withoutExtensionOwnershipTest, in src/lib/agent/languages/sql/engines/postgres.ts@704cd08d5), so a PostgreSQL-wire server lacking those catalogs still answered the agent's schema inventory.",
+      "now": "The manifest's agent overlay states no retry, so on such a server the agent's catalog read fails with the engine's refusal: agent runs and their schema grounding. Studio binds no function at the retry slots for a package (src/lib/provider-host/bound-function-slots.ts), and admission refuses a manifest that names one. The session's own count reads keep their retry.",
       "closingItem": "m18a-parity-sweep (#3146)",
       "state": "open",
       "closedBy": null,
@@ -8307,6 +8408,159 @@
       "legacy": "The provider logged a warning when closing an agent call's connection or a transaction's connection failed (Db2Provider in src/lib/db/providers/sql/db2/index.ts@704cd08d5).",
       "now": "Neither line is written to Studio's log; the close's failure is not read, as the Cassandra package's is not.",
       "why": "A provider package has no logger of Studio's; what an operator needs from a failure travels in the error the host logs."
+    },
+    {
+      "id": "postgres/governance",
+      "engine": "postgres",
+      "surface": "governance",
+      "openedBy": "#3177",
+      "legacy": "Governance mode admitted a PostgreSQL connection row by default: postgres was the one engine of ALLOWED_ENGINES_DEFAULT (src/lib/governance/config.ts@4e9f405c3), and a governed PostgreSQL row opened the legacy provider.",
+      "now": "Governance mode admits no provider package engine: a governed PostgreSQL row is skipped as PROVIDER_UNKNOWN, ALLOWED_ENGINES_DEFAULT is empty, so a governance install admits no engine until GOVERNANCE_ALLOWED_ENGINES names one, and a deployment whose GOVERNANCE_ALLOWED_ENGINES names postgres does not start: governance installs.",
+      "why": "Governance admits only bundled engines until it opens to package engines (PP123), the rule the earlier package engines' governance rows state."
+    },
+    {
+      "id": "postgres/hostTypedOptions",
+      "engine": "postgres",
+      "surface": "hostTypedOptions",
+      "openedBy": "#3177",
+      "legacy": "A TLS panel that named no mode, as a seed connection's ssl may, was read as a verified connection (rejectUnauthorized true, buildSSLConfig in src/lib/db/providers/sql/postgres.ts@704cd08d5), and a caller's options.ssl false turned TLS off where the connection named no TLS and its host was no cloud host.",
+      "now": "Studio's host refuses a TLS panel whose mode the manifest does not declare before the package is called, so a panel with no mode is refused, not sent, in Studio's own sentence; no caller option reaches a package.",
+      "why": "The open context hands a package a copy of the TLS panel only in a mode its declaration lists (tlsOf in src/lib/provider-host/open-context.ts), so the package states no default of its own."
+    },
+    {
+      "id": "postgres/pasteFormats",
+      "engine": "postgres",
+      "surface": "pasteFormats",
+      "openedBy": "#3177",
+      "legacy": "The Paste URL box listed postgres:// alone, as src/lib/db/engine-declarations/postgres.json@704cd08d5 declared it, though POSTGRES_PASTE_READER (src/lib/db/providers/sql/postgres-connection-string.ts@704cd08d5) read postgresql:// too.",
+      "now": "It lists postgresql:// beside postgres://, read by the manifest's declared URL form after every bundled reader, port 5432 for both: the connection dialog. What the legacy reader read beyond host, port, user, password and database is the gap postgres/pasteReader.",
+      "why": "A provider package states its paste as a URL form (paste.urlForm), whose formats are its schemes one by one."
+    },
+    {
+      "id": "postgres/compatibilityRelatives",
+      "engine": "postgres",
+      "surface": "compatibilityRelatives",
+      "openedBy": "#3177",
+      "legacy": "PostgreSQL's row of GET /api/engines carried no relatives, and Citus, CockroachDB, Materialize, RisingWave, OrioleDB, TimescaleDB, YugabyteDB, Apache Cloudberry (incubating), AlloyDB Omni, ParadeDB and Percona Distribution for PostgreSQL, each with its tier, probed version and caveats, were via postgres rows of WIRE_COMPATIBLE_ENGINES in src/lib/db/compatibility.ts@704cd08d5.",
+      "now": "The manifest declares the eleven relatives after PostgreSQL's own entry, each with its probed version as tested (a probed text that is no version token kept as a note) and its caveats condensed to at most eight notes of at most 300 characters, every fact kept, and no tier: the connection dialog. The connectable product count is unchanged.",
+      "why": "A package states its relatives as manifest data."
+    },
+    {
+      "id": "postgres/logLines",
+      "engine": "postgres",
+      "surface": "logLines",
+      "openedBy": "#3177",
+      "legacy": "The provider wrote two lines to Studio's log (src/lib/db/providers/sql/postgres.ts@704cd08d5): the warning PostgreSQL connection error on a pooled session for a session that failed, and the warning of a failed read of the user-defined types from pg_catalog.pg_type.",
+      "now": "Neither line is written; a failure the caller waits on still reaches it as the call's error: operators reading Studio's log.",
+      "why": "A package writes no line to Studio's log."
+    },
+    {
+      "id": "postgres/transactionTimeout",
+      "engine": "postgres",
+      "surface": "transactionTimeout",
+      "openedBy": "#3177",
+      "legacy": "The provider rolled an open transaction back five minutes after BEGIN (TX_TIMEOUT_MS in src/lib/db/providers/sql/postgres.ts@704cd08d5).",
+      "now": "The package session arms no timer at BEGIN: an open transaction is rolled back when its scope ends or the session closes, as the factory ends a cached session, and the transaction route's own lease still ends it for anyone else: POST /api/db/transaction.",
+      "why": "A package session keeps no owner and no timer of its own; ending the session's scope is Studio's."
+    },
+    {
+      "id": "postgres/providerMetaCapabilities",
+      "engine": "postgres",
+      "surface": "providerMetaCapabilities",
+      "openedBy": "#3177",
+      "legacy": "PostgresProvider.getCapabilities in src/lib/db/providers/sql/postgres.ts@704cd08d5: defaultPort 5432, supportsConnectionString true and supportsExternalQueryLimiting true, supportsExplain and explainFormat as measured at connect (supportsExplain false on a provider not yet connected), maxIdentifierBytes 63 and containerPathShapes exact, answered by POST /api/db/provider-meta and the library's getCapabilities() with no supportsQueryCancel member.",
+      "now": "defaultPort null, supportsConnectionString false and supportsExternalQueryLimiting false from recordCapabilities in src/lib/db/client-capabilities.ts, supportsExplain true and explainFormat postgres-json from the manifest, supportsQueryCancel true from the package's calls, the seven object kinds and the implicit commit statements from the manifest, no maxIdentifierBytes (the gap postgres/createTableIdentifierBytes) and containerPathShapes absent, which reads exact (measured on this branch).",
+      "why": "The connection dialog fills the port from the catalog, not from provider-meta, and no Studio code reads supportsConnectionString or supportsExternalQueryLimiting, the rule the SQLite, ClickHouse, SQL Server and MySQL rows state."
+    },
+    {
+      "id": "postgres/explainAnalyzeConfirmation",
+      "engine": "postgres",
+      "surface": "explainAnalyzeConfirmation",
+      "openedBy": "#3177",
+      "legacy": "The confirmation gate read PostgreSQL's grammar's explain claim as declared (explainReading in src/lib/provider-host/legacy-adapter/records.ts@4e9f405c3), so EXPLAIN of an UPDATE, of a DO block, and either under ANALYZE false did not ask.",
+      "now": "The gate reads a provider package's statements under both explain readings and asks where either asks (explainReading either), so those four statements ask first: the confirmation dialog and 428 CONFIRMATION_REQUIRED.",
+      "why": "The rule the libSQL, SQLite, ClickHouse, SQL Server and MySQL rows state."
+    },
+    {
+      "id": "postgres/mcpProvenance",
+      "engine": "postgres",
+      "surface": "mcpProvenance",
+      "openedBy": "#3177",
+      "legacy": "MCP's and the agent's untrusted-data notices named the PostgreSQL provider, bundled with Studio, for the legacy provider of src/lib/db/providers/sql/postgres.ts@704cd08d5, and mcpStatementEngines(\"sql\") listed postgres among the legacy engines.",
+      "now": "The notices name the provider package @libredb/provider-postgres and its version, and mcpStatementEngines(\"sql\") lists the same engines with postgres after the legacy ones: MCP clients and agent runs.",
+      "why": "The answer comes from the package."
+    },
+    {
+      "id": "postgres/enginesCatalog",
+      "engine": "postgres",
+      "surface": "enginesCatalog",
+      "openedBy": "#3177",
+      "legacy": "PostgreSQL's row of GET /api/engines from src/lib/db/engine-declarations/postgres.json@704cd08d5, its object model, SQL writing forms, presentation and migration DDL read from the legacy provider and Studio's tables.",
+      "now": "The row carries the same values from the package's manifest, with the declared relatives (postgres/compatibilityRelatives), postgresql:// among its paste formats (postgres/pasteFormats), connectionString among its connection fields, and the declared implicit commit statements (editor.implicitCommit).",
+      "why": "The package states them as manifest data."
+    },
+    {
+      "id": "postgres/engineListOrder",
+      "engine": "postgres",
+      "surface": "engineListOrder",
+      "openedBy": "#3177",
+      "legacy": "PostgreSQL was listed among the legacy engines, 3rd of 43, after LibreDB and before BigQuery, in GET /api/engines (LEGACY_ENGINE_IDS in src/lib/provider-host/legacy-adapter/identity.ts@4e9f405c3 ahead of the provider package engines), and so 3rd in the posture's executing engines (agentExecutionEngineNames in src/lib/agent/posture.ts@4e9f405c3) and second in run_read_query's description (Runs on DuckDB, PostgreSQL, ClickHouse, ...).",
+      "now": "PostgreSQL is listed among the provider package engines in admission order, 31st of 43, after Oxia and before Prometheus, in GET /api/engines and in the posture's executing engines, and after MySQL in run_read_query's description (..., libSQL, MySQL, PostgreSQL and SQLite) (measured over the served catalog composed from the distribution's bundled packages): the connection dialog's engine list, agent mode's posture and MCP clients.",
+      "why": "The served catalog lists the bundled engines first and the provider package engines after them, in admission order (distribution/bundled-providers.json)."
+    },
+    {
+      "id": "postgres/driverErrorOrder",
+      "engine": "postgres",
+      "surface": "driverErrorOrder",
+      "openedBy": "#3177",
+      "legacy": "POSTGRES_DRIVER_ERRORS was the one row of DRIVER_ERROR_CLASSIFIERS (src/lib/db/driver-errors/index.ts@4e9f405c3), so mapDatabaseError classified by PostgreSQL's rules six messages whatever engine raised them: a syntax error and a missing column or relation as a QueryError keeping its position, a statement or lock timeout as a TimeoutError, and canceling statement due to user request as a cancel.",
+      "now": "The list is empty: such a message from a legacy engine is a DatabaseError, but for the two timeouts, which the shared words still read as a TimeoutError, its sentence now prefixed Query timeout: (measured on this branch); the other 392 answers of the classification corpus are unchanged, and the package classifies PostgreSQL's errors itself (packages/provider-postgres/src/errors.ts): Studio's error answers for a legacy engine.",
+      "why": "No legacy driver left raises those messages, and a package's errors are classified by the package."
+    },
+    {
+      "id": "postgres/errorPosition",
+      "engine": "postgres",
+      "surface": "errorPosition",
+      "openedBy": "#3177",
+      "legacy": "A PostgreSQL statement error was a QueryError carrying the server's position (mapDatabaseError over src/lib/db/providers/sql/postgres.ts@704cd08d5), answered in the API error body's details.position.",
+      "now": "The package's error record carries its kind and sentence alone, every sentence unchanged, so the API error body carries no details.position: the query routes' error answers.",
+      "why": "A provider error record states a kind and a sentence, not engine fields, the rule the Databend and Neo4j rows state."
+    },
+    {
+      "id": "postgres/connectRefusalWords",
+      "engine": "postgres",
+      "surface": "connectRefusalWords",
+      "openedBy": "#3177",
+      "legacy": "A configuration refusal raised while connecting (a far end with no host) reached the caller as a ConnectionError worded Failed to connect to PostgreSQL: and the refusal (src/lib/db/providers/sql/postgres.ts@704cd08d5).",
+      "now": "It keeps its own words as a configuration refusal, and an open handed no egress service or a host naming a Unix socket is refused before any socket in the package's sentence: Test Connection and Connect.",
+      "why": "The package dials through Studio's egress service only, and a configuration refusal is the package's own kind."
+    },
+    {
+      "id": "postgres/testConnectionCautions",
+      "engine": "postgres",
+      "surface": "testConnectionCautions",
+      "openedBy": "#3177",
+      "legacy": "Test Connection answered the server's startup notices as warnings carrying each notice's message, code and severity (connectWarnings in src/lib/db/providers/sql/postgres.ts@704cd08d5).",
+      "now": "It answers them as the package check's cautions, each the notice's message alone, characters a caution may not hold written as \\uXXXX, cut at 4096 characters, and more than 16 folded into one N more notices not shown caution: Test Connection.",
+      "why": "A check caution states its text only."
+    },
+    {
+      "id": "postgres/seedForeignFieldWords",
+      "engine": "postgres",
+      "surface": "seedForeignFieldWords",
+      "openedBy": "#3177",
+      "legacy": "A PostgreSQL seed connection carrying a field another engine reads (registerMap, hostKeyFingerprint, securityMode, apiKeyId) was refused at that field in the sentence naming the engine that reads it (SeedConfigSchema in src/lib/seed/types.ts@4e9f405c3).",
+      "now": "It is refused at the same path in the words a provider package's undeclared field takes: the postgres engine's provider package declares no such connection field, so its provider would never read it: seed files.",
+      "why": "A provider package's seed entry admits only the fields its engine declares (undeclaredMemberRefusal in src/lib/seed/types.ts), the rule the libSQL row states."
+    },
+    {
+      "id": "postgres/seedDataServers",
+      "engine": "postgres",
+      "surface": "seedDataServers",
+      "openedBy": "#3177",
+      "legacy": "A PostgreSQL seed connection with a dataServers text was listed with the text copied onto the connection, and one with a number was refused at the field (SeedConfigSchema in src/lib/seed/types.ts@4e9f405c3).",
+      "now": "Both are refused at the field in the words of a field PostgreSQL's provider package does not declare, so a seed file carrying the text no longer loads until the field is removed: seed files.",
+      "why": "A provider package's seed entry admits only the fields its engine declares."
     }
   ]
 }

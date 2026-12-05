@@ -4,6 +4,7 @@ import { getServerAuditBuffer, type AuditEvent } from "@/lib/audit";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
 import { mintPlanToken, type PlanSealSession } from "@/lib/api/object-edit-plan-token";
 import { connectionFingerprint } from "@/lib/db/connection-fingerprint";
+import { providerConnection } from "@/lib/db/provider-connection";
 import { QueryError } from "@/lib/db/errors";
 import { servedEngineRecord } from "@/lib/db/server-catalog";
 import type { ObjectEditAuditKey } from "@/lib/db/object-edit";
@@ -33,7 +34,7 @@ import { createMockProvider } from "./mock-provider";
  * import time and every importer gets the same stack. That is the property this file exists for.
  * The plan-minting half is not scaffolding a test file can keep private either:
  * `tests/api/db/objects/edit-apply.test.ts` and `tests/security/object-edit-audit.test.ts` both
- * need a token that VERIFIES, which means computing `connectionFingerprint(CONNECTION, [])` for real
+ * need a token that VERIFIES, which means computing the routes' own fingerprint of `CONNECTION` for real
  * and minting through `mintPlanToken`, and two independently written minters would be two chances
  * to seal a plan the route then refuses for a reason the test did not mean to drive. The shipped
  * precedent is `tests/helpers/mock-provider.ts`, which THIRTEEN suites under `tests/api/` import,
@@ -84,11 +85,14 @@ const CAPABILITIES: Partial<ProviderCapabilities> = { objectKinds: KINDS };
  * `database` is `appdb`, which is NEITHER of the two values the apply suite's
  * differs-only-in-database test uses, so both sides of that comparison are overrides and the arm
  * it drives cannot pass on the default by accident.
+ *
+ * Its engine is a legacy one, LibreDB, since the routes build and apply through the legacy provider double below:
+ * PostgreSQL, the engine it was, moved into its provider package (#3177).
  */
 export const CONNECTION: DatabaseConnection = {
   id: "conn-task-11",
   name: "Task 11",
-  type: "postgres",
+  type: "libredb",
   host: "127.0.0.1",
   port: 5432,
   database: "appdb",
@@ -130,7 +134,18 @@ export const CONSEQUENCE: ObjectEditConsequence = {
   fact: { source: "FUNCTION LIST LIBRARYNAME order_lib", observed: "order_total, order_tax" },
 };
 
-const FINGERPRINT = await connectionFingerprint(CONNECTION, []);
+/**
+ * The fingerprint the edit routes seal a plan for `connection` with: framed on the provider's copy of it, with the
+ * fields its engine declares for the fingerprint, as both routes frame the connection a request resolved.
+ */
+function routeFingerprint(connection: DatabaseConnection): Promise<string> {
+  return connectionFingerprint(
+    providerConnection(connection),
+    servedEngineRecord(connection.type).connection.fingerprintFields,
+  );
+}
+
+const FINGERPRINT = await routeFingerprint(CONNECTION);
 
 /** A valid plan against `CONNECTION`, carrying NO consequence, so a request needs no acknowledgement. */
 export const PLAN: ObjectEditPlan = {
@@ -138,7 +153,7 @@ export const PLAN: ObjectEditPlan = {
   planId: "plan-task-11",
   issuedAt: "2026-09-13T00:00:00.000Z",
   connectionFingerprint: FINGERPRINT,
-  type: "postgres",
+  type: CONNECTION.type,
   path: ["app", "order_total(integer)"],
   kind: "function",
   partId: "definition",
@@ -307,8 +322,7 @@ export async function mintValidPlan(
   clock?: () => number,
 ): Promise<{ plan: ObjectEditPlan; planToken: string }> {
   const { database, ...planFields } = overrides;
-  const fingerprint =
-    database === undefined ? FINGERPRINT : await connectionFingerprint({ ...CONNECTION, database }, []);
+  const fingerprint = database === undefined ? FINGERPRINT : await routeFingerprint({ ...CONNECTION, database });
   const plan: ObjectEditPlan = { ...PLAN, connectionFingerprint: fingerprint, ...planFields };
   return { plan, planToken: await mintPlanToken(plan, { session: await postingSession() }, clock) };
 }

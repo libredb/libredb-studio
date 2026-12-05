@@ -9,8 +9,7 @@ import { quoteIdentifier } from "@/lib/sql/identifier";
 
 describe("quoteIdentifier", () => {
   test("wraps a name in the quoting characters the dialect uses", () => {
-    expect(quoteIdentifier("name", "postgres")).toBe('"name"');
-    expect(quoteIdentifier("name", "postgres")).toBe('"name"');
+    expect(quoteIdentifier("name", "libredb")).toBe('"name"');
   });
 
   test("falls back to the standard form when no dialect is known", () => {
@@ -21,21 +20,17 @@ describe("quoteIdentifier", () => {
     expect(quoteIdentifier('a"b', undefined)).toBe('"a""b"');
   });
 
-  test("doubles an embedded closing quote character", () => {
-    expect(quoteIdentifier('a"b', "postgres")).toBe('"a""b"');
-  });
-
   test("leaves a name that spells SQL inert", () => {
     const hostile = "x = 1; DELETE FROM users; --";
 
-    expect(quoteIdentifier(hostile, "postgres")).toBe('"x = 1; DELETE FROM users; --"');
-    expect(quoteIdentifier(hostile, "postgres")).toBe('"x = 1; DELETE FROM users; --"');
+    expect(quoteIdentifier(hostile, undefined)).toBe('"x = 1; DELETE FROM users; --"');
+    expect(quoteIdentifier(hostile, "libredb")).toBe('"x = 1; DELETE FROM users; --"');
   });
 
   test("preserves a name that needs quoting to be legal at all", () => {
     // Spaces and reserved words are the everyday reason to quote; before this
     // helper the inline editor emitted them bare and the engine rejected the SQL.
-    expect(quoteIdentifier("first name", "postgres")).toBe('"first name"');
-    expect(quoteIdentifier("order", "postgres")).toBe('"order"');
+    expect(quoteIdentifier("first name", undefined)).toBe('"first name"');
+    expect(quoteIdentifier("order", "libredb")).toBe('"order"');
   });
 });

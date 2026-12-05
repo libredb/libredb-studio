@@ -14,7 +14,10 @@ import { mock } from "bun:test";
 import { getDBConfig } from "@/lib/db-ui-config";
 import { LIVE_CHANNELS, LIVE_PLATFORMS } from "@/lib/distribution/channels.generated";
 import { DEPLOY_GROUP_LABELS, DEPLOY_GROUP_ORDER } from "@/lib/distribution/deploy-groups";
-import { ENGINE_URI_SCHEMES, parseConnectionString } from "@/lib/connection-string-parser";
+import { parsePaste } from "@/lib/connection-string-parser";
+import { servedPasteRows } from "@/lib/db/connection-string";
+import { forgetServerCatalog, installServerCatalog, servedEngines } from "@/lib/db/server-catalog";
+import { publishedServerCatalog } from "../helpers/planted-client-catalog";
 import { signatureUris } from "@/components/login/connection-signature";
 import { EXTERNAL_DATABASE_TYPES, SHIPPED_DATABASE_TYPES, WIRE_COMPATIBLE_ENGINES } from "@/lib/db/compatibility";
 
@@ -338,6 +341,16 @@ describe("LoginPage route (app/login/page)", () => {
   });
 });
 
+/** Runs `body` with the published catalog installed as the server's, as a distribution boots it, then forgets it. */
+function withPublishedCatalog(body: () => void): void {
+  installServerCatalog(publishedServerCatalog());
+  try {
+    body();
+  } finally {
+    forgetServerCatalog();
+  }
+}
+
 describe("LoginPage showcase (issue #425)", () => {
   afterEach(() => {
     cleanup();
@@ -389,32 +402,39 @@ describe("LoginPage showcase (issue #425)", () => {
 
   test("names every verified relative on both surfaces, with the registry's own count", () => {
     // The gap this closes: the page claimed its engine count while the product also connects
-    // to every wire-compatible relative in WIRE_COMPATIBLE_ENGINES, and those relatives were
-    // published in README.md and the docs compatibility table but nowhere a visitor to the
-    // login page could see them.
-    const { getByTestId } = renderShowcase();
-    expect(WIRE_COMPATIBLE_ENGINES.length).toBeGreaterThan(0);
-    for (const testId of ["wire-compatible-desktop", "wire-compatible-mobile"]) {
-      const text = getByTestId(testId).textContent ?? "";
-      expect(text).toContain(`${WIRE_COMPATIBLE_ENGINES.length}`);
-      for (const engine of WIRE_COMPATIBLE_ENGINES) {
-        expect(text).toContain(engine.name);
+    // to every wire-compatible relative, and those relatives were published in README.md and
+    // the docs compatibility table but nowhere a visitor to the login page could see them.
+    // The relatives are the bundled rows of WIRE_COMPATIBLE_ENGINES and each served package's
+    // declared ones, so the page is rendered over the published catalog, as a distribution serves it.
+    withPublishedCatalog(() => {
+      const names = loginCatalogFacts().wireCompatibleNames;
+      const { getByTestId } = renderShowcase();
+      expect(names.length).toBeGreaterThan(0);
+      for (const testId of ["wire-compatible-desktop", "wire-compatible-mobile"]) {
+        const text = getByTestId(testId).textContent ?? "";
+        expect(text).toContain(`${names.length}`);
+        for (const name of names) {
+          expect(text).toContain(name);
+        }
       }
-    }
+    });
   });
 
   test("names no relative the registry does not carry", () => {
     // The same guard the engine pills have. A name typed into the JSX would be a claim no
     // gate-4 probe stands behind, which is the overclaim issue #424 exists to forbid.
-    const { getByTestId } = renderShowcase();
-    const known = new Set(WIRE_COMPATIBLE_ENGINES.map((engine) => engine.name));
-    for (const testId of ["wire-compatible-desktop", "wire-compatible-mobile"]) {
-      const named = getByTestId(testId).querySelectorAll("[data-relative-name]");
-      expect(named.length).toBe(WIRE_COMPATIBLE_ENGINES.length);
-      for (const node of named) {
-        expect(known.has(node.textContent?.trim() ?? "")).toBe(true);
+    withPublishedCatalog(() => {
+      const names = loginCatalogFacts().wireCompatibleNames;
+      const { getByTestId } = renderShowcase();
+      const known = new Set([...WIRE_COMPATIBLE_ENGINES.map((engine) => engine.name), ...names]);
+      for (const testId of ["wire-compatible-desktop", "wire-compatible-mobile"]) {
+        const named = getByTestId(testId).querySelectorAll("[data-relative-name]");
+        expect(named.length).toBe(names.length);
+        for (const node of named) {
+          expect(known.has(node.textContent?.trim() ?? "")).toBe(true);
+        }
       }
-    }
+    });
   });
 
   test("claims no parity for a relative: no tier word reaches the login page", () => {
@@ -452,15 +472,20 @@ describe("LoginPage showcase (issue #425)", () => {
   test("cycles only schemes parseConnectionString actually accepts", () => {
     // The signature is the evidence behind the engine count, so it may only show URIs the
     // product honours. SQLite is a file, LibreDB is embedded and Druid is plain HTTP -
-    // inventing a scheme for any of them would put a false claim on the front door.
-    const { getByTestId } = renderShowcase();
-    const scheme = (getByTestId("connection-signature").textContent ?? "").split("://")[0];
-    expect(Object.values(ENGINE_URI_SCHEMES)).toContain(scheme);
-    const uris = signatureUris(loginCatalogFacts().showcase);
-    expect(uris.length).toBe(Object.keys(ENGINE_URI_SCHEMES).length);
-    for (const uri of uris) {
-      expect<string | undefined>(parseConnectionString(`${uri.scheme}${uri.rest}`)?.type).toBe(uri.type);
-    }
+    // inventing a scheme for any of them would put a false claim on the front door. The schemes
+    // are the served packages' since PostgreSQL's move, so the page is rendered over the published
+    // catalog and each URI read by the dialog's paste rows over it.
+    withPublishedCatalog(() => {
+      const { getByTestId } = renderShowcase();
+      const uris = signatureUris(loginCatalogFacts().showcase);
+      expect(uris.length).toBeGreaterThan(0);
+      const scheme = (getByTestId("connection-signature").textContent ?? "").split("://")[0];
+      expect(uris.map((uri) => uri.scheme)).toContain(`${scheme}://`);
+      const rows = servedPasteRows(servedEngines().values());
+      for (const uri of uris) {
+        expect<string | undefined>(parsePaste(`${uri.scheme}${uri.rest}`, rows)?.type).toBe(uri.type);
+      }
+    });
   });
 
   test("shows no pending or deprecated channel anywhere on the page", () => {

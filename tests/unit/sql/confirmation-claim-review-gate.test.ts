@@ -5,10 +5,9 @@
  * of an engine whose grammar its register row did not review.
  *
  * The ungranted requests are planted, since no shipped declaration makes one: a decides-alone row is the stand-in
- * vocabulary row under PostgreSQL, and the two grammar claims are planted as a declaration states them, in the generated
+ * vocabulary row under LibreDB, and the two grammar claims are planted as a declaration states them, in the generated
  * SQL text the grammar is composed from: an exempt form is LibreDB's real entry with `DELETE FROM` added to its
- * `confirmExemptForms`. PostgreSQL's entry
- * requests `DELETE FROM` too. The register is planted through its reader (tests/helpers/planted-legacy-register.ts):
+ * `confirmExemptForms`. The register is planted through its reader (tests/helpers/planted-legacy-register.ts):
  * SQL Server's row reviews no grammar, and PostgreSQL's row grants `DELETE FROM`. A row that lists the form though the
  * engine's grammar does not request it is a planted package engine's, composed beside the bundled ones with its own
  * register row (`rowListedEngine`). A text-not-SQL claim is a planted package engine's declared SQL text with
@@ -29,20 +28,13 @@ mock.module("@/lib/db/engine-catalog/sql-text.generated", () => ({
       ...BUNDLED_SQL_TEXT.libredb,
       grammar: { ...BUNDLED_SQL_TEXT.libredb.grammar, confirmExemptForms: [["DELETE", "FROM"]] },
     },
-    postgres: {
-      ...BUNDLED_SQL_TEXT.postgres,
-      grammar: { ...BUNDLED_SQL_TEXT.postgres.grammar, confirmExemptForms: [["DELETE", "FROM"]] },
-    },
   },
 }));
 const { plantedRegisterReader } = await import("../../helpers/planted-legacy-register");
 const realRegister = { ...(await import("@libredb/grant-register")) };
 mock.module("@libredb/grant-register", () => ({
   ...realRegister,
-  readGrantRegister: plantedRegisterReader(realRegister, {
-    libredb: { grammarSha256: null },
-    postgres: { confirmExemptForms: [["DELETE", "FROM"]] },
-  }),
+  readGrantRegister: plantedRegisterReader(realRegister, {}),
 }));
 
 const gate = await import("@/lib/sql/dangerous-query");
@@ -51,8 +43,6 @@ const editorGate = await import("@/components/QuerySafetyDialog");
 const { analyzeStatement, confirmationVerdict } = await import("@/lib/editor/statement-analysis");
 const { editorLanguageOf } = await import("@/lib/editor/tab-language");
 const { createDatabaseProvider } = await import("@/lib/db/factory");
-const { legacyEngineGrants } = await import("@/lib/db/claim-grants");
-const { resolveSqlGrammar } = await import("@/lib/sql/grammar");
 const { censusConnection } = await import("../../helpers/census-connection");
 const { installStandInVocabulary, STAND_IN_TYPE } = await import("../../helpers/stand-in-vocabulary");
 const { randomUUID } = await import("node:crypto");
@@ -72,6 +62,14 @@ type ClientCatalog = import("@/lib/catalog/client-catalog").ClientCatalog;
  * forms `listed`: its record in the composed server catalog, and its entry in the browser's copy of that catalog.
  */
 function rowListedEngine(requested: string[][], listed: string[][]) {
+  return plantedRowEngine(requested, { confirmExemptForms: listed });
+}
+
+/**
+ * A planted SQL package engine whose grammar requests the exempt forms `requested` and whose register row states
+ * `grants` beside the digest of that grammar, which `grants` may replace: its record and its browser entry.
+ */
+function plantedRowEngine(requested: string[][], grants: Parameters<typeof packageRow>[2]) {
   const id = plantedEngineId();
   const manifest = admittedManifest(id, (engine) => {
     (engine.sqlText.grammar as Record<string, unknown>).confirmExemptForms = requested;
@@ -82,7 +80,7 @@ function rowListedEngine(requested: string[][], listed: string[][]) {
   });
   const sqlText = manifest.engines[0]?.sqlText;
   if (sqlText === null || sqlText === undefined) throw new Error("the planted engine states no SQL text");
-  const row = packageRow(pkg, id, { grammarSha256: grammarSha256(sqlText.grammar), confirmExemptForms: listed });
+  const row = packageRow(pkg, id, { grammarSha256: grammarSha256(sqlText.grammar), ...grants });
   const server = composeServerCatalog([pkg], [], realRegister.parseGrantRegister([row], LEGACY_ENGINE_IDS));
   const catalog: ClientCatalog = JSON.parse(
     canonicalJsonText(
@@ -133,27 +131,33 @@ afterEach(() => {
 
 describe("a grammar its register row did not review", () => {
   test("a grammar Studio did not review asks about every statement", () => {
-    expect(legacyEngineGrants("libredb").reviewedGrammar).toBe(false);
-    expect(isDangerousQuery("SELECT 1", "libredb")).toBe(true);
-    expect(isDangerousQuery("", "libredb")).toBe(true);
+    // A planted package engine whose row reviews no grammar: the legacy engine that stood here, the embedded store, is
+    // this file's decides-alone stand-in since PostgreSQL's move into its provider package (#3177).
+    const unreviewed = plantedRowEngine([], { grammarSha256: null });
+    expect(unreviewed.record.grants.reviewedGrammar).toBe(false);
+    expect(gate.isDangerousQuery("SELECT 1", unreviewed.engine)).toBe(true);
+    expect(gate.isDangerousQuery("", unreviewed.engine)).toBe(true);
     // Nothing of the text is read, so no run is reported unreadable.
-    expect(hasUnreadableRun("SELECT 'x", "libredb")).toBe(false);
-    expect(confirmationVerdict("SELECT 1", readingOfType("libredb"), "census")).toEqual({
+    expect(gate.hasUnreadableRun("SELECT 'x", unreviewed.engine)).toBe(false);
+    expect(confirmationVerdict("SELECT 1", gate.readingOfEngine(unreviewed.engine), "census")).toEqual({
       decision: "confirm",
       unreadable: false,
       typedConfirmation: null,
     });
     // Every other engine's reads still run.
-    expect(isDangerousQuery("SELECT 1", "postgres")).toBe(false);
+    expect(isDangerousQuery("SELECT 1", "libredb")).toBe(false);
   });
 });
 
 describe("a form its register row grants", () => {
   test("a form the engine's register row grants is exempt, and a form only its row lists asks", () => {
-    // The vacuity check: PostgreSQL's declared grammar holds the form, and its row lists it.
-    expect(resolveSqlGrammar("postgres").confirmExemptForms).toEqual([["DELETE", "FROM"]]);
-    expect(legacyEngineGrants("postgres").confirmExemptForms).toEqual([["DELETE", "FROM"]]);
-    expect(isDangerousQuery("DELETE FROM t", "postgres")).toBe(false);
+    // The vacuity check: a package engine's grammar requests the form, and its row lists it. A planted one, since
+    // PostgreSQL, whose legacy grammar and row stood here, is served from its provider package (#3177), and the legacy
+    // engines left are each another case of this file.
+    const granted = rowListedEngine([["DELETE", "FROM"]], [["DELETE", "FROM"]]);
+    expect(granted.record.statementGrammar?.confirmExemptForms).toEqual([["DELETE", "FROM"]]);
+    expect(granted.record.grants.confirmExemptForms).toEqual([["DELETE", "FROM"]]);
+    expect(gate.isDangerousQuery("DELETE FROM t", granted.engine)).toBe(false);
     // A package engine's row lists the form, and its grammar does not request it.
     const listedOnly = rowListedEngine([], [["DELETE", "FROM"]]);
     expect(listedOnly.record.statementGrammar?.confirmExemptForms ?? []).toEqual([]);
@@ -171,7 +175,7 @@ describe("a decides-alone claim its register row does not grant", () => {
   });
 
   test("still reads the row's own vocabulary", () => {
-    // Read as `decidesAlone: false` alone, the claim would drop the row: PostgreSQL's text is SQL, and a row on a SQL-text
+    // Read as `decidesAlone: false` alone, the claim would drop the row: the stand-in's text is SQL, and a row on a SQL-text
     // type used to be read only when it decided alone.
     remove = installStandInVocabulary({ read: (text) => (text === "wipe" ? undefined : []) });
     expect(isDangerousQuery("wipe", STAND_IN_TYPE)).toBe(true);

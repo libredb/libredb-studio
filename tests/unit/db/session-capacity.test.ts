@@ -40,9 +40,11 @@ const servesOneSession = legacyRegisterTable("servesOneSession");
  * the real admission against a storage location under its own scratch directory, as tests/unit/lib/db/provider-files.test.ts
  * does, and no file of this checkout is reserved or created.
  *
- * The legacy engine that accepts a connection string naming its file is the legacy stand-in
- * (tests/helpers/fake-legacy-provider.ts) with its record crafted to open a local file (`FILED`), read inside
- * `withCatalog`; outside it the same engine is Studio's own record, an engine that opens no local file.
+ * The legacy file engine whose record names no reason for one session is the legacy stand-in
+ * (tests/helpers/fake-legacy-provider.ts), the embedded store since PostgreSQL's move into its provider package
+ * (#3177), with its record crafted to open a local file and keep no single-writer file (`FILED`), read inside
+ * `withCatalog`. The connection string legs PostgreSQL's crafted record carried left with it: no legacy engine left
+ * both accepts a connection string and is free to stand in.
  */
 
 const originalStoragePath = process.env.STORAGE_SQLITE_PATH;
@@ -80,17 +82,15 @@ function connection(type: DatabaseType, overrides: Partial<DatabaseConnection> =
 /** The legacy stand-in, read under `FILED` as an engine granted a local file. */
 const STAND_IN = LEGACY_STAND_IN.type;
 
-/** Studio's catalog with the stand-in's record crafted to open a local file, its other grants its own. */
-const FILED = craftedCatalog({ [STAND_IN]: { opensLocalFile: true } });
+/** Studio's catalog with the stand-in's record crafted to open a local file and name no reason for one session. */
+const FILED = craftedCatalog({ [STAND_IN]: { opensLocalFile: true, singleWriterFile: false, servesOneSession: null } });
 
 /** The in-memory spellings the admission reads as `:memory:`, on the engines that accept them, read under `FILED`. */
 const IN_MEMORY_CASES: readonly [string, DatabaseConnection][] = [
   ['a file engine\'s database ":memory:"', connection(STAND_IN, { database: ":memory:" })],
-  ['a file engine\'s connection string "file::memory:"', connection(STAND_IN, { connectionString: "file::memory:" })],
-  [
-    'a file engine\'s connection string ":memory:" without a scheme',
-    connection(STAND_IN, { connectionString: ":memory:" }),
-  ],
+  // The connection string spellings ("file::memory:", ":memory:" without a scheme) left with PostgreSQL's move into its
+  // provider package (#3177): the stand-in is LibreDB now, which reads its database and never a connection string, and
+  // no legacy engine left accepts one (backlog PP398).
 ];
 
 /** Names that only look like memory, read under `FILED`: the admission resolves each as a relative file path. */
@@ -98,7 +98,6 @@ const FILE_CASES: readonly [string, DatabaseConnection][] = [
   ['a file engine\'s database ":MEMORY:"', connection(STAND_IN, { database: ":MEMORY:" })],
   ['a file engine\'s database " :memory:"', connection(STAND_IN, { database: " :memory:" })],
   ['a file engine\'s database ":memory:x"', connection(STAND_IN, { database: ":memory:x" })],
-  ['a file engine\'s connection string "file::MEMORY:"', connection(STAND_IN, { connectionString: "file::MEMORY:" })],
   ['a file engine\'s database "orders.db"', connection(STAND_IN, { database: "orders.db" })],
   ['a file engine\'s database ":memory:named"', connection(STAND_IN, { database: ":memory:named" })],
 ];
@@ -135,9 +134,14 @@ describe("sessionCapacity", () => {
         expect([label, sessionCapacity(record, record.type)]).toEqual([label, "several"]);
       }
     });
-    // An engine that opens no local file never reads its database as memory, whatever it is named.
-    expect(sessionCapacity(connection("postgres", { database: ":memory:" }), "postgres")).toBe("several");
-    expect(namesInMemoryDatabase(connection("postgres", { database: ":memory:" }), "postgres")).toBe(false);
+    // An engine that opens no local file never reads its database as memory, whatever it is named: the stand-in's
+    // record crafted to open none.
+    const networked = { opensLocalFile: false, singleWriterFile: false, servesOneSession: null };
+    await withCatalog(craftedCatalog({ [STAND_IN]: networked }), () => {
+      const named = connection(STAND_IN, { database: ":memory:" });
+      expect(sessionCapacity(named, STAND_IN)).toBe("several");
+      expect(namesInMemoryDatabase(named, STAND_IN)).toBe(false);
+    });
   });
 
   test("the class and the file admission read one in-memory name", async () => {

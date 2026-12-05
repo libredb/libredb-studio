@@ -1,4 +1,4 @@
-import { describe, expect, mock, spyOn, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, mock, spyOn, test } from "bun:test";
 import { craftedCatalog, withCatalog } from "../../../helpers/package-catalog";
 import path from "node:path";
 import { errorKind } from "@/lib/db/error-record";
@@ -23,6 +23,13 @@ import { runReadOnlyReading } from "@/lib/db/operations/read-only-statement";
 import type { DatabaseProvider, ReadOnlyStatementBudget } from "@/lib/db/types";
 import type { DatabaseType, QueryResult } from "@/lib/types";
 import { legacyRegisterEngines } from "../../../helpers/legacy-register";
+import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
+import { servingCommittedPackages } from "../../../helpers/committed-package-catalog";
+
+// PostgreSQL is served from its provider package (#3177), as boot admits it: each case reads its engine from the
+// package's committed manifest.
+beforeAll(() => installServerCatalog(servingCommittedPackages("provider-postgres")));
+afterAll(forgetServerCatalog);
 
 /** The engines whose legacy row of the grant register grants agent execution, in catalog order. */
 const AGENT_EXECUTION = legacyRegisterEngines("agentExecution");
@@ -421,7 +428,7 @@ describe("a statement read through runReadOnlyReading", () => {
     const script = `
       const { runReadOnlyReading } = await import(${JSON.stringify(MODULE)});
       await runReadOnlyReading({
-        type: "postgres", scrub: { type: "postgres", forms: [] },
+        type: "libredb", scrub: { type: "libredb", forms: [] },
         statement: "SELECT 1",
         budget: { statementTimeoutMs: ${MAX_STATEMENT_TIMEOUT_MS}, maxResultRows: 10, maxResultBytes: 10000 },
         read: async () => ({ rows: [{ id: 1 }], fields: ["id"], rowCount: 1, executionTime: 1 }),
@@ -695,8 +702,12 @@ describe("Studio's own class for core's refusals of an answer", () => {
 });
 
 describe("the review record", () => {
-  /** Studio's catalog with PostgreSQL's record crafted off the review record. */
-  const UNREVIEWED = craftedCatalog({ postgres: { agentExecution: false } });
+  // Each case installs a crafted catalog of its own, so the file's PostgreSQL catalog is set aside meanwhile.
+  beforeAll(forgetServerCatalog);
+  afterAll(() => installServerCatalog(servingCommittedPackages("provider-postgres")));
+
+  /** Studio's catalog with the embedded store's record crafted off the review record. */
+  const UNREVIEWED = craftedCatalog({ libredb: { agentExecution: false } });
   const notReviewed = (type: string) =>
     `Provider type "${type}" is not on the review record of engines that run agent and MCP statements, so no statement is sent on it, whatever its provider implements`;
 
@@ -704,12 +715,14 @@ describe("the review record", () => {
     const queryReadOnly = mock(async () => answer([{ id: 1 }]));
     const { provider, query } = providerAnswering(queryReadOnly);
     const holdUntilSettled = mock(() => {});
-    // Every legacy engine is on the review record since Snowflake's move, so PostgreSQL's record is crafted off it.
+    // Every legacy engine is on the review record since Snowflake's move, so the embedded store's record is crafted off
+    // it: PostgreSQL, which stood here, is served from its provider package since #3177, and Studio's own catalog,
+    // which the crafting starts from, holds no package record.
     const error = await withCatalog(UNREVIEWED, () =>
       settled(
         readStatement(provider, {
-          type: "postgres",
-          scrub: noForms("postgres"),
+          type: "libredb",
+          scrub: noForms("libredb"),
           statement: "SELECT 1",
           budget,
           holdUntilSettled,
@@ -718,7 +731,7 @@ describe("the review record", () => {
     );
     expect(error).toBeInstanceOf(ExecutionProfileError);
     expect((error as ExecutionProfileError).reasonCode).toBe("PROFILE_ENGINE_NOT_REVIEWED");
-    expect((error as ExecutionProfileError).message).toBe(notReviewed("postgres"));
+    expect((error as ExecutionProfileError).message).toBe(notReviewed("libredb"));
     expect(queryReadOnly).not.toHaveBeenCalled();
     expect(query).not.toHaveBeenCalled();
     expect(holdUntilSettled).not.toHaveBeenCalled();
@@ -729,8 +742,8 @@ describe("the review record", () => {
     const error = await withCatalog(UNREVIEWED, () =>
       settled(
         runReadOnlyReading({
-          type: "postgres",
-          scrub: noForms("postgres"),
+          type: "libredb",
+          scrub: noForms("libredb"),
           statement: "catalog",
           budget,
           read,
@@ -741,7 +754,7 @@ describe("the review record", () => {
     );
     expect(error).toBeInstanceOf(ExecutionProfileError);
     expect((error as ExecutionProfileError).reasonCode).toBe("PROFILE_ENGINE_NOT_REVIEWED");
-    expect((error as ExecutionProfileError).message).toBe(notReviewed("postgres"));
+    expect((error as ExecutionProfileError).message).toBe(notReviewed("libredb"));
     expect(read).not.toHaveBeenCalled();
   });
 

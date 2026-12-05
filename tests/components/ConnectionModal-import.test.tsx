@@ -10,6 +10,7 @@ import { CONNECTION_IMPORT_ACTION_ID } from "@/components/ConnectionImportPanel"
 import type { DatabaseConnection, DatabaseType } from "@/lib/types";
 import { withDialogFacts } from "../helpers/package-catalog";
 import { plantedClientCatalog } from "../helpers/planted-client-catalog";
+import { servedEngine } from "@/lib/catalog/client-catalog";
 
 /**
  * The connection dialog offers an import exactly where the chosen engine's catalog entry declares one, through the real
@@ -40,8 +41,10 @@ function choose(name: string): void {
 
 describe("ConnectionModal: a declared connection import", () => {
   test("no action where the chosen engine declares none", () => {
-    render(<ConnectionModal isOpen onClose={() => {}} onConnect={() => {}} />, { catalog: importingCatalog() });
-    choose("PostgreSQL");
+    // A second planted engine, which declares no import, beside the one that declares one.
+    const catalog = plantedClientCatalog(["acmeform", "acmebare"], [], { acmeform: withDialogFacts }).client;
+    render(<ConnectionModal isOpen onClose={() => {}} onConnect={() => {}} />, { catalog });
+    choose(servedEngine(catalog, "acmebare").client.displayName);
     expect(screen.queryByTestId(CONNECTION_IMPORT_ACTION_ID)).toBeNull();
   });
 
@@ -49,7 +52,7 @@ describe("ConnectionModal: a declared connection import", () => {
     render(<ConnectionModal isOpen onClose={() => {}} onConnect={() => {}} />, { catalog: importingCatalog() });
     choose("Acme Form");
     expect(screen.getByTestId(CONNECTION_IMPORT_ACTION_ID)).toBeTruthy();
-    choose("PostgreSQL");
+    choose("LibreDB");
     expect(screen.queryByTestId(CONNECTION_IMPORT_ACTION_ID)).toBeNull();
   });
 
@@ -63,7 +66,7 @@ describe("ConnectionModal: a declared connection import", () => {
     await waitFor(() => {
       expect((screen.getByTestId("connection-import-read") as HTMLButtonElement).disabled).toBe(false);
     });
-    choose("PostgreSQL");
+    choose("LibreDB");
     choose("Acme Form");
     expect(screen.queryByTestId("connection-import-text")).toBeNull();
     expect(screen.getByTestId(CONNECTION_IMPORT_ACTION_ID).textContent).toBe(IMPORT_LABEL);

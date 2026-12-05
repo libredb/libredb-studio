@@ -17,24 +17,16 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
     modules: ["embedded/libredb-command.ts"],
   },
   {
-    file: "src/lib/db/connection-string/index.ts",
-    modules: ["sql/postgres-connection-string.ts"],
-  },
-  {
-    file: "src/lib/db/driver-errors/index.ts",
-    modules: ["sql/postgres-driver-errors.ts"],
-  },
-  {
     file: "src/lib/db/editor-language/index.ts",
     modules: ["embedded/libredb-editor-language.ts"],
   },
   {
     file: "src/lib/db/engine-catalog/legacy-engine-facets.generated.ts",
-    modules: ["embedded/libredb-engine-facets.ts", "sql/postgres-engine-facets.ts"],
+    modules: ["embedded/libredb-engine-facets.ts"],
   },
   {
     file: "src/lib/db/engine-catalog/legacy-providers.generated.ts",
-    modules: ["embedded/libredb.ts", "sql/postgres.ts"],
+    modules: ["embedded/libredb.ts"],
   },
   {
     file: "src/lib/db/operations/libredbkv-admission.ts",
@@ -43,13 +35,5 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
   {
     file: "src/lib/db/query-generators/index.ts",
     modules: ["embedded/libredb-generators.ts"],
-  },
-  {
-    file: "src/lib/db/sql-grammar/index.ts",
-    modules: ["sql/postgres-sql-grammar.ts"],
-  },
-  {
-    file: "src/lib/db/sql-writing/index.ts",
-    modules: ["sql/postgres-typed-literals.ts"],
   },
 ];

@@ -188,7 +188,7 @@ const CREDENTIAL_CHANGED_OUTCOME_UNKNOWN =
  * and the rollback sent through the provider host on its console target (`cachedEditorConsoleTarget`), a legacy
  * provider's bridged session or a provider package's own, within Studio's own allowance,
  * `CREDENTIAL_CHANGE_ROLLBACK_MS` (`rollBackAfterCredentialChange`): a transaction its session already ended
- * (PostgresProvider rolls back after its own TX_TIMEOUT_MS) is not sent a second rollback, which the
+ * (a server that ends a session ends its transaction too) is not sent a second rollback, which the
  * provider would refuse with "No active transaction". A rollback that fails, or that the host stopped waiting for at
  * the allowance, is logged and answered as unconfirmed rather than waited for: the transaction runs on a credential its
  * owner no longer resolves, so their requests no longer reach it, and what is left of it ends with its session.
@@ -584,8 +584,8 @@ export async function POST(req: NextRequest) {
     const readChanged = recordChangedSince(owned, readMark);
     let owner = transactionOwner(owned);
     if (owner !== null) {
-      // A session that holds no transaction ended it without a call of Studio's - PostgresProvider auto-rolls back
-      // after TX_TIMEOUT_MS - so the record names a transaction that no longer exists. Dropping it here
+      // A session that holds no transaction ended it without a call of Studio's - a session the server ended ends its
+      // transaction - so the record names a transaction that no longer exists. Dropping it here
       // is what stops that record from refusing the next user; under governance its end is recorded once, whichever
       // path sees it first. A state the host could not tell keeps the record: an unknown state is never read as
       // closed (docs/providers/CONTRACT.md, clause C-58), and while a call of the owner's is in flight or a stopped one

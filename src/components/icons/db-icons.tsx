@@ -4,26 +4,6 @@ interface IconProps extends React.SVGAttributes<SVGSVGElement> {
   className?: string;
 }
 
-/** PostgreSQL elephant logo (simplified) */
-export const PostgreSQLIcon: React.FC<IconProps> = ({ className, ...props }) => (
-  <svg
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="1.5"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    className={className}
-    {...props}
-  >
-    <path d="M12 2C7.58 2 4 5.58 4 10c0 2.05.78 3.92 2.05 5.33C5.38 16.46 5 18.15 5 20c0 .55.45 1 1 1h1c.55 0 1-.3 1.2-.75l.8-1.75c.9.32 1.95.5 3 .5s2.1-.18 3-.5l.8 1.75c.2.45.65.75 1.2.75h1c.55 0 1-.45 1-1 0-1.85-.38-3.54-1.05-4.67A7.97 7.97 0 0020 10c0-4.42-3.58-8-8-8z" />
-    <circle cx="9.5" cy="9.5" r="1" fill="currentColor" stroke="none" />
-    <path d="M14 13c-1 1-3 1-4 0" />
-    <path d="M15.5 7.5c.5-1 2-1.5 3-.5" />
-    <path d="M8.5 7.5c-.5-1-2-1.5-3-.5" />
-  </svg>
-);
-
 /** LibreDB database cylinder with L marker */
 export const LibreDBIcon: React.FC<IconProps> = ({ className, ...props }) => (
   <svg

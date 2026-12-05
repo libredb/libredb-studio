@@ -91,10 +91,11 @@ describe("engine-icons", () => {
     assert.equal(readdirSync(out).length, 2 * SHIPPED_DATABASE_TYPES.length + 1);
     const index = JSON.parse(readFileSync(join(out, "index.json"), "utf8")) as Record<string, { label: string }>;
     assert.deepEqual(new Set(Object.keys(index)), new Set(SHIPPED_DATABASE_TYPES));
-    assert.ok(existsSync(join(out, "postgres.light.svg")));
-    assert.equal(index.postgres.label, DB_UI_CONFIG.postgres.label);
-    assert.equal(index.libredb.label, DB_UI_CONFIG.libredb.label);
-    assert.deepEqual([index.postgres.label, index.libredb.label], ["PostgreSQL", "LibreDB"]);
+    for (const type of SHIPPED_DATABASE_TYPES) {
+      assert.ok(existsSync(join(out, `${type}.light.svg`)), type);
+      assert.equal(index[type].label, DB_UI_CONFIG[type].label);
+    }
+    assert.equal(index.libredb.label, "LibreDB");
   });
 
   it("writes the labels the host reads", () => {

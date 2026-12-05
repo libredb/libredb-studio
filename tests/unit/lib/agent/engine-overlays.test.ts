@@ -13,7 +13,6 @@ import { agentLanguagePack } from "@/lib/agent/languages/index";
 import { defineOverlay, ENGINE_OVERRIDABLE_SERVER_MEMBERS } from "@/lib/agent/languages/overlay";
 import type { AgentEngineClientDialect, AgentEngineServerDialect } from "@/lib/agent/languages/pack";
 import { languageServerPack } from "@/lib/agent/languages/server";
-import * as POSTGRES from "@/lib/agent/languages/sql/engines/postgres";
 import { SQL_PACK } from "@/lib/agent/languages/sql/index";
 import { ProviderUnavailableError, UnknownProviderError } from "@/lib/db/errors";
 import { createDatabaseProvider, executionContextFor } from "@/lib/db/factory";
@@ -173,12 +172,13 @@ describe("the engine registry", () => {
     const engineModules = Object.keys(ENGINE_MODULES);
     expect(engineModules.length).toBeGreaterThan(0);
     expect(exported).toHaveLength(engineModules.length);
-    // The one other export is the PostgreSQL retry's rewrite, which its tests call directly.
+    // No other export: the one there was, PostgreSQL's catalog read retry rewrite, left with its agent leg for its
+    // provider package (#3177).
     expect(
       Object.entries(ENGINE_MODULES)
         .flatMap(([module, exports]) => Object.keys(exports).map((name) => `${module}#${name}`))
         .filter((name) => !/_SERVER_OVERLAY$/.test(name)),
-    ).toEqual(["sql/engines/postgres#withoutExtensionOwnershipTest"]);
+    ).toEqual([]);
     const overridable: readonly string[] = ENGINE_OVERRIDABLE_SERVER_MEMBERS;
     for (const [name, overlay] of exported) {
       const others = Object.keys(overlay).filter((key) => key !== "dialect");
@@ -309,8 +309,8 @@ describe("engineServerDialect", () => {
       expect(engineServerDialect("acmebare").planEstimate).toBe("unsupported");
       expect(runServerPack(undefined, "acmerowed")).toBe(sql.server);
       expect(runServerPack(undefined, "acmebare")).toBe(sql.server);
-      // A legacy engine still reads its own overlay with a catalog installed.
-      expect(runServerPack(undefined, "postgres")).toBe(agentEnginePack("postgres").server);
+      // A legacy SQL engine reading its own overlay with a catalog installed was held on PostgreSQL until it moved into
+      // its provider package (#3177); no SQL engine left on the legacy path is free to stand in.
     });
     const refused = [{ name: "acme-rowed", version: "1.0.0", engines: ["acmerowed"], code: "PROVIDER_LOAD_FAILED" }];
     await withCatalog(composeServerCatalog([bare], refused, register), () => {
@@ -342,19 +342,20 @@ describe("engineServerDialect", () => {
     for (const type of ["libredb"] as DatabaseType[]) {
       expect(Object.keys(engineServerOverlay(type))).toEqual([]);
     }
-    expect(engineServerOverlay("postgres").dialect).toBe(engineServerDialect("postgres"));
   });
 
   test("a legacy engine's census states an agent dialect exactly when the engine speaks SQL", () => {
     expect(legacyEngineIds().filter((type) => censusOf(type).agentDialect !== null)).toEqual([...SQL_ENGINES]);
-    expect(SQL_ENGINES.length).toBeGreaterThan(0);
+    // No legacy engine speaks SQL since PostgreSQL's and DuckDB's moves into their provider packages (#3177), whose overlays state their own (backlog PP398).
+    expect(SQL_ENGINES).toEqual([]);
   });
 
   test("profileComposition is supplied on exactly the engines whose census states it, with an uncountable type where it says so", () => {
     const supplied = SQL_ENGINES.filter((type) => engineServerDialect(type).profileComposition !== "unsupported");
     expect(supplied).toEqual(censusStating(({ profileComposition }) => profileComposition !== "unsupported"));
-    expect(supplied.length).toBeGreaterThan(0);
-    // No legacy SQL engine lacks it since DuckDB's move into its provider package (backlog PP398).
+    // No legacy engine supplies one since PostgreSQL's, the last, moved into its provider package (#3177), whose
+    // overlay states its own; the uncountable type below is read where one is supplied.
+    expect(supplied).toEqual([]);
     const counted = supplied.filter((type) => {
       const composition = engineServerDialect(type).profileComposition;
       return composition !== "unsupported" && composition.uncountableType !== undefined;
@@ -376,10 +377,11 @@ describe("engineServerDialect", () => {
     // A prefix and its absence are stated, so the comparison reads each shape. No engine Studio bundles states a
     // session mode since SQL Server moved into its provider package; tests/unit/lib/agent/composed-sql.test.ts holds
     // that shape on a planted package engine.
-    // No legacy SQL engine states its estimate unsupported since Db2's move into its provider package (backlog PP397).
+    // No legacy SQL engine states its estimate unsupported since Db2's move into its provider package (backlog PP397),
+    // nor a prefix since PostgreSQL's and DuckDB's moves into their provider packages (#3177), whose overlays state their own (backlog PP398).
     expect(
-      censusStating(({ planEstimate }) => planEstimate !== "unsupported" && planEstimate.kind === "prefix").length,
-    ).toBeGreaterThan(0);
+      censusStating(({ planEstimate }) => planEstimate !== "unsupported" && planEstimate.kind === "prefix"),
+    ).toEqual([]);
     for (const type of SQL_ENGINES) {
       const planEstimate = engineServerDialect(type).planEstimate;
       if (planEstimate !== "unsupported") expect(Object.isFrozen(planEstimate)).toBe(true);
@@ -404,10 +406,11 @@ describe("engineServerDialect", () => {
     }
     // Only the false variant is bounded here: the per-engine equality above holds the true one for each engine whose
     // census states it, and no shared set of engines need state it.
-    expect(censusStating(({ relationReadIsColumnRead }) => !relationReadIsColumnRead).length).toBeGreaterThan(0);
+    // No legacy census states either variant since PostgreSQL's and DuckDB's moves into their provider packages (#3177), whose overlays state their own (backlog PP398).
+    expect(censusStating(({ relationReadIsColumnRead }) => !relationReadIsColumnRead)).toEqual([]);
   });
 
-  test("each SQL engine supplies exactly the optional catalog read members its census states: a declared schema reads MAIN as its census states, and PostgreSQL retries a failed catalog read", () => {
+  test("each SQL engine supplies exactly the optional catalog read members its census states, and a declared schema reads MAIN as its census states", () => {
     const supplied = (member: "declaredSchema" | "retry" | "mapRows" | "commandShaped") =>
       SQL_ENGINES.filter((type) => {
         const catalogRead = engineServerDialect(type).catalogRead;
@@ -422,14 +425,12 @@ describe("engineServerDialect", () => {
     // the per-engine equalities here, for each engine whose census states it. No legacy census states a row mapper or
     // a command-shaped read since Elasticsearch and OpenSearch, the engines that did, moved into their provider
     // package: a package's row mapper is held by "a package engine's stated row mapper maps its catalog read's rows
-    // through the package's function" in tests/unit/lib/agent/package-sql-overlay.test.ts, and a command-shaped read
-    // by the crafted overlay of tests/unit/lib/agent/composed-catalog-admission-drive.test.ts.
-    for (const member of ["retry"] as const) {
-      expect([
-        member,
-        censusStating(({ catalogReadMembers }) => catalogReadMembers.includes(member)).length > 0,
-      ]).toEqual([member, true]);
-    }
+    // through the package's function" in tests/unit/lib/agent/package-sql-overlay.test.ts. A command-shaped read and a
+    // row mapper were driven through the run loop by a crafted legacy SQL overlay until PostgreSQL's and DuckDB's moves
+    // into their provider packages left no legacy SQL engine to craft (backlog PP398). No engine states a
+    // retry since PostgreSQL, the one that did, moved into its provider package (#3177), whose manifest states none:
+    // Studio binds no function at the retry slots (gap postgres/agentCatalogRetry), so the equality above holds it at
+    // none.
     for (const type of SQL_ENGINES) {
       const catalogRead = engineServerDialect(type).catalogRead;
       if (catalogRead === "unsupported") throw new Error("catalog read missing");
@@ -438,13 +439,6 @@ describe("engineServerDialect", () => {
         censusDialect(type).declaredSchemaOfMain,
       ]);
     }
-    const postgres = engineServerDialect("postgres").catalogRead;
-    if (postgres === "unsupported") throw new Error("catalog read missing");
-    expect(Object.isFrozen(postgres.retry)).toBe(true);
-    expect(postgres.retry?.matches('relation "pg_depend" does not exist')).toBe(true);
-    expect(postgres.retry?.matches('relation "PG_EXTENSION" does not exist')).toBe(true);
-    expect(postgres.retry?.matches("permission denied for table orders")).toBe(false);
-    expect(postgres.retry?.rewrite).toBe(POSTGRES.withoutExtensionOwnershipTest);
   });
   test("a package dialect supplies declaredSchema exactly where its manifest names the function, and folds MAIN as that function answers", async () => {
     const named = plantedSqlOverlay({
@@ -473,8 +467,10 @@ describe("engineServerDialect", () => {
   test("statistics is supplied on exactly the engines whose census states it, each with the probe and limit note it states and a builder of its own", () => {
     const supplied = SQL_ENGINES.filter((type) => engineServerDialect(type).statistics !== "unsupported");
     expect(supplied).toEqual(censusStating(({ statistics }) => statistics !== "unsupported"));
-    expect(supplied.length).toBeGreaterThan(0);
-    // No legacy SQL engine lacks it since DuckDB's move into its provider package (backlog PP398).
+    // No legacy census states statistics since PostgreSQL, the last engine that did, moved into its provider package
+    // (#3177): a package's statistics build is held by the planted overlay's cases in
+    // tests/unit/lib/agent/package-sql-overlay.test.ts and tests/unit/lib/agent/schema-stats.test.ts.
+    expect(supplied).toEqual([]);
     const reading = (type: DatabaseType) => {
       const statistics = engineServerDialect(type).statistics;
       if (statistics === "unsupported") throw new Error(`${type} has no statistics`);
@@ -501,8 +497,10 @@ describe("engineServerDialect", () => {
   test("catalogCapture is supplied on exactly the engines whose census states it, each with the kinds and kind words it states and a builder of its own", () => {
     const supplied = SQL_ENGINES.filter((type) => engineServerDialect(type).catalogCapture !== "unsupported");
     expect(supplied).toEqual(censusStating(({ catalogCapture }) => catalogCapture !== "unsupported"));
-    expect(supplied.length).toBeGreaterThan(0);
-    // No legacy SQL engine lacks it since DuckDB's move into its provider package (backlog PP398).
+    // No legacy census states a catalog capture since PostgreSQL, the last engine that did, moved into its provider
+    // package (#3177): a package's capture is held by "a package's declared capture reads its kinds in order and builds
+    // its tables through the package's function, ..." in tests/unit/lib/agent/package-sql-overlay.test.ts.
+    expect(supplied).toEqual([]);
     const capture = (type: DatabaseType) => {
       const catalogCapture = engineServerDialect(type).catalogCapture;
       if (catalogCapture === "unsupported") throw new Error(`${type} has no catalog capture`);
@@ -614,10 +612,11 @@ describe("the estimating EXPLAIN agrees with the editor's strategy", () => {
     },
   );
 
-  test("some SQL engines' estimate is the editor's strategy, each of them an estimating engine", () => {
+  test("every SQL engine whose estimate is the editor's strategy is an estimating engine", () => {
     const estimating = censusStating(({ planEstimate }) => planEstimate !== "unsupported");
     const editor = censusStating(({ planEstimateIsEditorStrategy }) => planEstimateIsEditorStrategy);
-    expect(editor.length).toBeGreaterThan(0);
+    // No legacy census states an estimate since PostgreSQL's and DuckDB's moves into their provider packages (#3177), whose overlays state their own (backlog PP398).
+    expect(editor).toEqual([]);
     for (const type of editor) expect(estimating).toContain(type);
   });
 });

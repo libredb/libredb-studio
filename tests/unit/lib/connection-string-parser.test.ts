@@ -1,150 +1,15 @@
 import { describe, test, expect } from "bun:test";
 import { parseConnectionString, detectConnectionStringType, ENGINE_URI_SCHEMES } from "@/lib/connection-string-parser";
-import { getDBConfig } from "@/lib/db-ui-config";
-import type { SSLMode } from "@/lib/types";
 
 // ─── parseConnectionString ──────────────────────────────────────────────────
 
+/*
+  PostgreSQL's paste reader, its libpq keywords, its sslmode reading and its scheme spellings left with PostgreSQL for
+  its provider package (#3177), which states its URL forms as data (gap postgres/pasteReader), and its cases with it; the
+  trim of a pasted text was held only on a PostgreSQL URL here, and no engine left on the legacy path is free to stand in.
+  The case-insensitive scheme of #1916 is Studio's reader's, held over a planted URL form in declared-url-form.test.ts.
+*/
 describe("parseConnectionString", () => {
-  // ── PostgreSQL ──────────────────────────────────────────────────────────
-
-  describe("postgres:// URLs", () => {
-    test("parses full postgres URL", () => {
-      const result = parseConnectionString("postgres://admin:secret@localhost:5432/mydb");
-      expect(result).not.toBeNull();
-      expect(result!.type).toBe("postgres");
-      expect(result!.host).toBe("localhost");
-      expect(result!.port).toBe("5432");
-      expect(result!.user).toBe("admin");
-      expect(result!.password).toBe("secret");
-      expect(result!.database).toBe("mydb");
-    });
-
-    test("parses postgresql:// URL", () => {
-      const result = parseConnectionString("postgresql://user:pass@db.example.com:5432/appdb");
-      expect(result).not.toBeNull();
-      expect(result!.type).toBe("postgres");
-      expect(result!.host).toBe("db.example.com");
-      expect(result!.port).toBe("5432");
-      expect(result!.database).toBe("appdb");
-    });
-
-    test("uses default port 5432 when port is omitted", () => {
-      const result = parseConnectionString("postgres://user:pass@host/db");
-      expect(result!.port).toBe("5432");
-    });
-
-    test("handles missing database", () => {
-      const result = parseConnectionString("postgres://user:pass@host:5432");
-      expect(result!.database).toBeUndefined();
-    });
-
-    test("handles missing credentials", () => {
-      const result = parseConnectionString("postgres://host:5432/db");
-      expect(result!.user).toBeUndefined();
-      expect(result!.password).toBeUndefined();
-      expect(result!.host).toBe("host");
-      expect(result!.database).toBe("db");
-    });
-
-    test("decodes URL-encoded username and password", () => {
-      const result = parseConnectionString("postgres://user%40name:p%40ss%23word@host/db");
-      expect(result!.user).toBe("user@name");
-      expect(result!.password).toBe("p@ss#word");
-    });
-
-    test("percent-decodes the database name, and keeps a broken escape as written", () => {
-      expect(parseConnectionString("postgres://us%3Aer:pw@host:5432/my%20db")!.database).toBe("my db");
-      expect(parseConnectionString("postgres://u:pw@h:5432/%E5%9C%A8")!.database).toBe("在");
-      expect(parseConnectionString("postgres://u:pw@h:5432/my%ZZdb")!.database).toBe("my%ZZdb");
-      expect(parseConnectionString("postgres://u:pw@host:5432/")!.database).toBeUndefined();
-    });
-  });
-
-  describe("postgres:// URL query parameters (libpq keywords)", () => {
-    test("reads host, port, user and password from the query string", () => {
-      const result = parseConnectionString("postgres:///app?host=db.example.com&port=6543&user=alice&password=secret");
-      expect(result!.host).toBe("db.example.com");
-      expect(result!.port).toBe("6543");
-      expect(result!.user).toBe("alice");
-      expect(result!.password).toBe("secret");
-      expect(result!.database).toBe("app");
-    });
-
-    test("query parameters fill in fields the authority left out", () => {
-      const result = parseConnectionString("postgres://localhost/app?user=alice");
-      expect(result!.host).toBe("localhost");
-      expect(result!.user).toBe("alice");
-    });
-
-    test("dbname= overrides the path database the way libpq does", () => {
-      const result = parseConnectionString("postgres://alice@localhost/app?dbname=other");
-      expect(result!.database).toBe("other");
-    });
-
-    test("query parameters override the authority the way libpq does", () => {
-      const result = parseConnectionString(
-        "postgres://bob@db1.example.com:5432/app?host=duckdb.example.com&user=alice",
-      );
-      expect(result!.host).toBe("duckdb.example.com");
-      expect(result!.user).toBe("alice");
-      expect(result!.port).toBe("5432");
-    });
-
-    test("query parameter values keep their percent-encoding as typed", () => {
-      const result = parseConnectionString("postgres:///app?user=us%3Aer&password=pa%24%24word0");
-      expect(result!.user).toBe("us:er");
-      expect(result!.password).toBe("pa$$word0");
-    });
-
-    test("a double-encoded value stays double-encoded, not decoded twice", () => {
-      const result = parseConnectionString("postgres:///app?password=literal%252Fvalue");
-      expect(result!.password).toBe("literal%2Fvalue");
-    });
-
-    test("a plus in a query parameter value is a literal plus", () => {
-      const result = parseConnectionString("postgres:///app?password=pa+ss");
-      expect(result!.password).toBe("pa+ss");
-    });
-
-    test("a percent-encoded UTF-8 value decodes to the typed character", () => {
-      const result = parseConnectionString("postgres:///app?user=us%C3%A9r");
-      expect(result!.user).toBe("usér");
-    });
-
-    test("repeated query keys use the last value", () => {
-      const result = parseConnectionString("postgres:///app?host=db1.example.com&host=duckdb.example.com");
-      expect(result!.host).toBe("duckdb.example.com");
-    });
-
-    test("an empty last value still replaces an earlier one", () => {
-      const result = parseConnectionString("postgres:///app?password=old&password=");
-      expect(result!.password).toBe("");
-    });
-
-    test("a percent-encoded keyword name is decoded", () => {
-      const result = parseConnectionString("postgres:///app?ho%73t=db.example.com");
-      expect(result!.host).toBe("db.example.com");
-    });
-
-    test("an authority with only a userinfo and no host parses", () => {
-      const result = parseConnectionString("postgresql://@/app?host=db.example.com&user=alice&password=secret");
-      expect(result!.host).toBe("db.example.com");
-      expect(result!.user).toBe("alice");
-      expect(result!.password).toBe("secret");
-      expect(result!.database).toBe("app");
-    });
-
-    test("a userinfo-only authority falls back to localhost like the empty form", () => {
-      const result = parseConnectionString("postgres://alice@/app");
-      expect(result!.host).toBe("localhost");
-      expect(result!.user).toBe("alice");
-    });
-  });
-
-  // Db2's db2:// form left with its provider package (#786): its manifest states it, and the dialog's paste reads a
-  // package's form from the served catalog (tests/hooks/use-connection-form.test.ts plants one).
-
   // ── Apache Druid: deliberately no scheme (issue #265) ───────────────────
 
   describe("Druid has no connection-string form", () => {
@@ -216,45 +81,18 @@ describe("parseConnectionString", () => {
     test("returns null for plain text", () => {
       expect(parseConnectionString("just some random text")).toBeNull();
     });
-
-    test("trims whitespace before parsing", () => {
-      const result = parseConnectionString("  postgres://user:pass@host/db  ");
-      expect(result).not.toBeNull();
-      expect(result!.type).toBe("postgres");
-    });
-
-    test("handles URL with special characters in password", () => {
-      const result = parseConnectionString("postgres://root:%23pass%25word@host/db");
-      expect(result!.password).toBe("#pass%word");
-    });
   });
 });
 
 // ─── detectConnectionStringType ─────────────────────────────────────────────
 
 describe("detectConnectionStringType", () => {
-  test("detects postgres://", () => {
-    expect(detectConnectionStringType("postgres://host")).toBe("postgres");
-  });
-
-  test("detects postgresql://", () => {
-    expect(detectConnectionStringType("postgresql://host")).toBe("postgres");
-  });
-
   test("returns null for unknown protocol", () => {
     expect(detectConnectionStringType("ftp://host")).toBeNull();
   });
 
   test("returns null for empty string", () => {
     expect(detectConnectionStringType("")).toBeNull();
-  });
-
-  test("is case insensitive", () => {
-    expect(detectConnectionStringType("POSTGRES://host")).toBe("postgres");
-  });
-
-  test("trims whitespace before detecting", () => {
-    expect(detectConnectionStringType("  postgres://host  ")).toBe("postgres");
   });
 
   test("returns null for whitespace-only input", () => {
@@ -269,163 +107,5 @@ describe("parseConnectionString: generic URL edge cases", () => {
     // Invalid URL that will throw in new URL()
     const result = parseConnectionString("postgres://:::invalid");
     expect(result).toBeNull();
-  });
-});
-
-// ─── TLS carried in the query string ────────────────────────────────────────
-
-// Measured 2026-08-25 against the live engine, and the measurement is why the
-// opportunistic value below is refused rather than mapped:
-//   postgres 18, no server certificate:
-//     ?sslmode=prefer  -> connects, pg_stat_ssl.ssl = f  (plaintext, and it works)
-//     ?sslmode=require -> "server does not support SSL, but SSL was required"
-// So "prefer" onto `require` breaks a working Postgres connection.
-
-describe("parseConnectionString: TLS parameters", () => {
-  describe("postgres sslmode", () => {
-    const mapped: Array<[string, SSLMode]> = [
-      ["disable", "disable"],
-      ["require", "require"],
-      ["verify-ca", "verify-ca"],
-      ["verify-full", "verify-full"],
-      ["VERIFY-FULL", "verify-full"],
-      ["Require", "require"],
-    ];
-    for (const [value, expected] of mapped) {
-      test(`maps sslmode=${value} to ${expected}`, () => {
-        const result = parseConnectionString(`postgresql://u:p@host/db?sslmode=${value}`);
-        expect(result!.sslMode).toBe(expected);
-        expect(result!.unmappedTLSParam).toBeUndefined();
-        expect(result!.database).toBe("db");
-      });
-    }
-
-    for (const value of ["prefer", "allow", "PREFER"]) {
-      test(`refuses to map the opportunistic sslmode=${value}`, () => {
-        const result = parseConnectionString(`postgres://u:p@host/db?sslmode=${value}`);
-        expect(result!.sslMode).toBeUndefined();
-        expect(result!.unmappedTLSParam).toBe(`sslmode=${value}`);
-      });
-    }
-
-    // `verify-system` is OUR form's mode, not a libpq one: libpq's sslmode has no such
-    // value, so a string carrying it is a string we cannot honour and must report.
-    test("the form's own verify-system is not a libpq sslmode", () => {
-      const result = parseConnectionString("postgres://u:p@host/db?sslmode=verify-system");
-      expect(result!.sslMode).toBeUndefined();
-      expect(result!.unmappedTLSParam).toBe("sslmode=verify-system");
-    });
-
-    test("an unrecognised sslmode does not become disable", () => {
-      const result = parseConnectionString("postgres://u:p@host/db?sslmode=banana");
-      expect(result!.sslMode).toBeUndefined();
-      expect(result!.unmappedTLSParam).toBe("sslmode=banana");
-    });
-
-    // The map is a plain object literal, so an all-lowercase Object.prototype key reaches
-    // the lookup: `sslmode=constructor` resolved to the Object CONSTRUCTOR FUNCTION, which
-    // is truthy, so it was written into ParsedConnection.sslMode and set as the form's
-    // SSLMode - a non-SSLMode value smuggled past the very banner this refusal exists to
-    // raise. `toString`/`valueOf` do not reach it only because the lookup lower-cases.
-    test("an inherited Object.prototype key is refused, not resolved", () => {
-      const result = parseConnectionString("postgres://u:p@host/db?sslmode=constructor");
-      expect(result!.sslMode).toBeUndefined();
-      expect(result!.unmappedTLSParam).toBe("sslmode=constructor");
-    });
-
-    // D26: `pg` reads `ssl=true` as TLS with Node's default `rejectUnauthorized: true`, so
-    // the mapping has to be the verifying mode that needs no PEM. It used to be `require`,
-    // which is `rejectUnauthorized: false` here - encrypted, chain unchecked - i.e. a paste
-    // that asked for verification silently got none.
-    test("maps the JDBC/Heroku ssl=true form to verify-system, not to require", () => {
-      expect(parseConnectionString("postgres://u:p@host/db?ssl=true")!.sslMode).toBe("verify-system");
-      expect(parseConnectionString("postgres://u:p@host/db?ssl=1")!.sslMode).toBe("verify-system");
-      expect(parseConnectionString("postgres://u:p@host/db?ssl=false")!.sslMode).toBe("disable");
-      expect(parseConnectionString("postgres://u:p@host/db?ssl=0")!.sslMode).toBe("disable");
-    });
-
-    test("an unrecognised ssl value does not become disable", () => {
-      const result = parseConnectionString("postgres://u:p@host/db?ssl=maybe");
-      expect(result!.sslMode).toBeUndefined();
-      expect(result!.unmappedTLSParam).toBe("ssl=maybe");
-    });
-
-    // The banner quotes the parameter back at the user, so it must be the spelling they
-    // pasted: the lookup is case-insensitive but the echo is not normalised.
-    test("reports the parameter in the case it was written", () => {
-      expect(parseConnectionString("postgres://u:p@host/db?SSLMode=prefer")!.unmappedTLSParam).toBe("SSLMode=prefer");
-    });
-
-    test("sslmode wins over ssl when both are present", () => {
-      const result = parseConnectionString("postgres://u:p@host/db?ssl=true&sslmode=verify-full");
-      expect(result!.sslMode).toBe("verify-full");
-    });
-
-    test("says nothing about TLS when the string carries no TLS parameter", () => {
-      const result = parseConnectionString("postgres://u:p@host/db?application_name=studio");
-      expect(result!.sslMode).toBeUndefined();
-      expect(result!.unmappedTLSParam).toBeUndefined();
-    });
-
-    // sslrootcert/sslcert/sslkey are client-side FILE PATHS; the form holds PEM text and
-    // the server that opens the connection is not the machine the path refers to.
-    test("ignores sslrootcert, which names a file this form cannot read", () => {
-      const result = parseConnectionString("postgres://u:p@host/db?sslmode=verify-ca&sslrootcert=/etc/ca.pem");
-      expect(result!.sslMode).toBe("verify-ca");
-      expect(result!.unmappedTLSParam).toBeUndefined();
-    });
-  });
-});
-
-// ─── case-insensitive schemes (#1916) ───────────────────────────────────────
-
-describe("parseConnectionString: case-insensitive schemes (#1916)", () => {
-  test.each([
-    ["POSTGRES", "postgres", "5432"],
-    ["Postgres", "postgres", "5432"],
-    ["POSTGRESQL", "postgres", "5432"],
-  ] as const)("parses %s:// URLs without regard to scheme case", (scheme, type, port) => {
-    const uri = `${scheme}://User:PaSS@Host/MyDB`;
-    expect(parseConnectionString(uri)).toMatchObject({
-      type,
-      host: "Host",
-      port,
-      user: "User",
-      password: "PaSS",
-      database: "MyDB",
-    });
-    expect(detectConnectionStringType(uri)).toBe(type);
-  });
-
-  test("keeps the case of the user, host and database under an uppercase scheme", () => {
-    expect(parseConnectionString("POSTGRES://User@Host/MyDB")).toMatchObject({
-      type: "postgres",
-      host: "Host",
-      user: "User",
-      database: "MyDB",
-    });
-  });
-
-  test("keeps the case of PostgreSQL query values and their existing precedence", () => {
-    expect(
-      parseConnectionString(
-        "POSTGRES://User:sec@Host/MyDB?user=QueryUser&password=QuErY%2FCase&host=QueryHost&dbname=QueryDB",
-      ),
-    ).toMatchObject({
-      type: "postgres",
-      host: "QueryHost",
-      user: "QueryUser",
-      password: "QuErY/Case",
-      database: "QueryDB",
-    });
-  });
-
-  test("normalizes POSTGRESQL:// before reading a userinfo-only authority", () => {
-    expect(parseConnectionString("POSTGRESQL://User@/MyDB")).toMatchObject({
-      type: "postgres",
-      host: "localhost",
-      user: "User",
-      database: "MyDB",
-    });
   });
 });

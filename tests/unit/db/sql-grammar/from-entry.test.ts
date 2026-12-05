@@ -53,8 +53,9 @@ describe("an engine's SQL text from its catalog entry", () => {
       if (row === undefined) throw new Error(`Studio's grammar table holds no ${engine.id}`);
       expectSameRow(sqlTextOf(engine), row, engine.id);
     }
-    // Vacuity: a bundled row binds a completion reader, so the function comparison reads one.
-    expect(engines.some((engine) => functionsOf(sqlTextOf(engine)).length > 0)).toBe(true);
+    // No bundled row binds a completion reader since PostgreSQL's completion quoting, the last, left with PostgreSQL
+    // for its provider package (#3177), so the function comparison reads none.
+    expect(engines.some((engine) => functionsOf(sqlTextOf(engine)).length > 0)).toBe(false);
   });
 
   test("an entry's SQL text is composed once", () => {
@@ -93,12 +94,9 @@ describe("an engine's SQL text from its catalog entry", () => {
 
   test("an entry naming a completion reader Studio does not hold is refused by name", () => {
     const { engine } = plantedSqlEngine();
-    // A name Studio holds under a bundled engine only, and a name it holds under none.
-    const held = bundledGeneratorCatalog().engines.find(
-      (bundled) => bundled.sqlText?.declared.completion.formatSegment != null,
-    );
-    const name = held?.sqlText?.declared.completion.formatSegment;
-    if (name === undefined || name === null) throw new Error("no bundled engine names a completion reader");
+    // The slot's own name, which Studio held only under PostgreSQL until its move into its provider package (#3177)
+    // and holds under no engine now, and a name it never held.
+    const name = "formatSegment";
     expect(() => sqlTextOf(withCompletion(engine, { formatSegment: name, readQuotedQualifier: null }))).toThrow(
       `${engine.id} names the function ${JSON.stringify(name)}, which Studio holds no function for.`,
     );

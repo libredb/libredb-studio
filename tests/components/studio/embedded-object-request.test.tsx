@@ -84,6 +84,7 @@ import {
   UNDECLARED_ROW_ACTION_SENTENCE,
 } from "@/lib/provider-host/dialect-requests";
 import { withCatalog } from "../../helpers/package-catalog";
+import { publishedLibraryPackageEngines } from "../../helpers/planted-client-catalog";
 import {
   PLANTED_EDITOR_ENGINE_ID,
   PLANTED_ROW_ACTION_MODEL,
@@ -118,10 +119,11 @@ const planted = plantedEditorEngine({
 });
 
 // The connection's engine is a planted package engine whose dialect row names request functions, carried in
-// `LIBRARY_CATALOG` as the library's build carries a bundled package's engines; StudioWorkspace is imported after the
+// `LIBRARY_CATALOG` as the library's build carries a bundled package's engines, beside the engines of the packages the
+// distribution lists (PostgreSQL's, whose requests are written in the browser); StudioWorkspace is imported after the
 // mock and dynamically, for the reason embedded-object-tree.test.tsx gives.
 mock.module("@/workspace/library-package-engines", () => ({
-  LIBRARY_PACKAGE_ENGINES: Object.freeze([planted.engine]),
+  LIBRARY_PACKAGE_ENGINES: Object.freeze([...publishedLibraryPackageEngines(), planted.engine]),
 }));
 const { StudioWorkspace } = await import("@/exports/workspace");
 const { writeObjectRequest } = await import("@/exports/providers");

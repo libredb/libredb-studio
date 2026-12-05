@@ -291,9 +291,11 @@ describe("the sessions of a provider package's engine", () => {
     expect(cached.connectionId).toBe(connection.id);
     expect(imported).toEqual([]);
 
-    // The control: a bundled engine's build imports its own legacy module.
-    await rejection(factory.createDatabaseProvider({ id: "c", name: "c", type: "postgres", host: "h" } as never));
-    expect(imported).toEqual(["@/lib/db/providers/sql/postgres"]);
+    // The control: a legacy engine's build imports its own legacy module.
+    await rejection(factory.createDatabaseProvider({ id: "c", name: "c", type: "libredb", host: "h" } as never));
+    expect(imported).toEqual(
+      legacyProviderRows().flatMap(({ id, specifier }) => (id === "libredb" ? [specifier] : [])),
+    );
     imported.length = 0;
   });
 
@@ -825,7 +827,7 @@ describe("the sessions of a provider package's engine", () => {
       "The execution context must be a plain object of data fields; no provider was built.",
     );
 
-    process.env.LIBREDB_ENABLED_PROVIDERS = "postgres";
+    process.env.LIBREDB_ENABLED_PROVIDERS = "libredb";
     try {
       const error = await rejection(factory.getOrCreateEditorSession(connectionOf(MAIN), main, ADMIN));
       expect((error as Error).message).toBe(

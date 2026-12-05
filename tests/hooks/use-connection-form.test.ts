@@ -4,7 +4,7 @@ import { describe, test, expect, beforeEach, afterEach, mock, spyOn } from "bun:
 import { useEffect, useRef } from "react";
 import { act } from "@testing-library/react";
 import { type ClientCatalog, declaredFieldNames } from "@/lib/catalog/client-catalog";
-import { bundledClientCatalog, renderHookWithEngineCatalog as renderHook } from "../helpers/engine-catalog";
+import { defaultClientCatalog, renderHookWithEngineCatalog as renderHook } from "../helpers/engine-catalog";
 import {
   SASL_MECHANISM_GRANTS,
   withDeclaredFields,
@@ -12,7 +12,7 @@ import {
   withSaslMechanismField,
   withUrlForm,
 } from "../helpers/package-catalog";
-import { plantedClientCatalog, withGrants } from "../helpers/planted-client-catalog";
+import { publishedPlantedClientCatalog, publishedServerCatalog, withGrants } from "../helpers/planted-client-catalog";
 import { mockGlobalFetch, restoreGlobalFetch } from "../helpers/mock-fetch";
 import { pemArmour } from "../helpers/pem-armour";
 
@@ -34,7 +34,7 @@ const OPERATOR_DRAWN = "acmeDrawnNote";
  * consent since Db2's move.
  */
 const CONSENT_ENGINE = "acmeformconsent";
-const consentCatalog = plantedClientCatalog([CONSENT_ENGINE], [], {
+const consentCatalog = publishedPlantedClientCatalog([CONSENT_ENGINE], [], {
   [CONSENT_ENGINE]: (engine) => {
     (engine.connection.fields as string[]).push("allowInsecureAuth");
     withUrlForm({ schemes: [[CONSENT_ENGINE, 50000, null]], user: true, database: true })(engine);
@@ -42,9 +42,9 @@ const consentCatalog = plantedClientCatalog([CONSENT_ENGINE], [], {
 }).client;
 /** A planted package engine that takes the API key pair, rendered in a catalog that serves it. */
 const KEY_PAIR_ENGINE = "acmeformkeypair";
-const KEY_PAIR_CATALOG = plantedClientCatalog([KEY_PAIR_ENGINE]).client;
+const KEY_PAIR_CATALOG = publishedPlantedClientCatalog([KEY_PAIR_ENGINE]).client;
 
-const operatorCatalog = plantedClientCatalog(
+const operatorCatalog = publishedPlantedClientCatalog(
   [OPERATOR_ENGINE],
   [],
   {
@@ -269,6 +269,7 @@ import { resolveAgentRunConnectionId } from "@/hooks/use-connection-payload";
 import { ENVIRONMENT_LABELS, type DatabaseConnection, type DatabaseType } from "@/lib/types";
 import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { providerCacheKey } from "@/lib/db/provider-cache-key";
+import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
 import { CONNECTION_FORM } from "@/lib/db/connection-form";
 import { inPickerOrder } from "@/lib/catalog/engine-order";
 import { pasteFormatsText } from "@/lib/connection-paste-formats";
@@ -277,8 +278,8 @@ import { legacyRegisterTable } from "../helpers/legacy-register";
 
 const writeReach = legacyRegisterTable("writeReach");
 
-/** The bundled catalog with postgres granted a guarded write reach: the crafted stand-in for a guarded engine. */
-const guardedPostgres = (): ClientCatalog => withGrants(bundledClientCatalog(), "postgres", { writeReach: "guarded" });
+/** The published catalog with postgres granted a guarded write reach: the crafted stand-in for a guarded engine. */
+const guardedPostgres = (): ClientCatalog => withGrants(defaultClientCatalog(), "postgres", { writeReach: "guarded" });
 
 /**
  * The stand-in whose granted write reach is open, read at run time: LibreDB, the one legacy engine besides PostgreSQL
@@ -536,9 +537,9 @@ describe("useConnectionForm", () => {
     act(() => result.current.handlePasteConnectionString());
 
     expect(result.current.testResult?.message).toBe(
-      `Could not parse connection string. Supported formats: ${pasteFormatsText(bundledClientCatalog().engines)}`,
+      `Could not parse connection string. Supported formats: ${pasteFormatsText(defaultClientCatalog().engines)}`,
     );
-    expect(result.current.pasteFormats).toBe(pasteFormatsText(bundledClientCatalog().engines));
+    expect(result.current.pasteFormats).toBe(pasteFormatsText(defaultClientCatalog().engines));
   });
 
   // ── setType Changes Database Type ──────────────────────────────────────────
@@ -1403,7 +1404,7 @@ describe("useConnectionForm", () => {
     // A planted engine that opens a local file: its one field is the database, it states no default and no TLS mode,
     // and its record refuses a tunnel.
     const FILE_ENGINE = "acmefileform";
-    const catalog = plantedClientCatalog([FILE_ENGINE], [], {
+    const catalog = publishedPlantedClientCatalog([FILE_ENGINE], [], {
       [FILE_ENGINE]: (engine) => {
         const connection = engine.connection as Record<string, unknown>;
         connection.fields = ["database"];
@@ -1958,98 +1959,29 @@ describe("useConnectionForm", () => {
     expect(result.current.testResult!.message).toContain("parsed successfully");
   });
 
-  // ── TLS carried in the pasted string's query string ────────────────────────
+  // ── TLS carried in the pasted string ───────────────────────────────────────
+  // PostgreSQL moved into its provider package (#3177), whose URL form reads no `sslmode` or `ssl` query parameter
+  // (gap postgres/pasteReader), and no URL TLS reader is left in Studio's table, so the cases of a query string's TLS,
+  // mapped or refused under the amber banner, left this file; the TLS mode a URL form's scheme states is held here.
 
-  test("handlePasteConnectionString applies a postgres sslmode from the query string", () => {
-    const { result } = renderHook(() => useConnectionForm(defaultProps));
+  test("handlePasteConnectionString applies the TLS mode the pasted URL's scheme states", () => {
+    const planted = "acmetlsform";
+    const scheme = `${planted}s`;
+    const catalog = publishedPlantedClientCatalog([planted], [], {
+      [planted]: withUrlForm({ schemes: [[scheme, 7001, "verify-full"]], user: true, database: true }),
+    }).client;
+    const { result } = renderHook(() => useConnectionForm(defaultProps), { catalog });
 
     act(() => {
-      result.current.setPasteInput("postgresql://u:p@pg.example.com:5432/app?sslmode=verify-full");
+      result.current.setPasteInput(`${scheme}://u:p@db.example.com:7001/app`);
     });
     act(() => {
       result.current.handlePasteConnectionString();
     });
 
+    expect(result.current.type).toBe(planted);
     expect(result.current.sslMode).toBe("verify-full");
     expect(result.current.testResult!.message).toContain("parsed successfully");
-    expect(result.current.testResult!.message).not.toContain("SSL Mode");
-  });
-
-  // The caution has to be VISIBLE, and visible in the right colour. The paste itself
-  // worked - every other field was filled in - so this is not a red refusal (that was
-  // the affordance-contradicts-the-sentence defect of #449 in the other direction: a
-  // green tick over "your TLS setting was dropped"); it is the amber warning tone
-  // #U19 added, because the parse both worked AND lost something.
-  test("handlePasteConnectionString warns when it refuses to map an opportunistic sslmode", () => {
-    const { result } = renderHook(() => useConnectionForm(defaultProps));
-
-    act(() => {
-      result.current.setPasteInput("postgres://u:p@pg.example.com/app?sslmode=prefer");
-    });
-    act(() => {
-      result.current.handlePasteConnectionString();
-    });
-
-    expect(result.current.sslMode).toBe("disable");
-    expect(result.current.testResult!.tone).toBe("warning");
-    expect(result.current.testResult!.message).toContain("sslmode=prefer");
-    expect(result.current.testResult!.message).toContain("SSL Mode");
-    // The banner must not read as a plain, unqualified success in its own text either.
-    expect(result.current.testResult!.message).not.toContain("parsed successfully");
-  });
-
-  test("an unmapped TLS parameter does not overwrite a mode the form already holds", () => {
-    const { result } = renderHook(() => useConnectionForm(defaultProps));
-
-    act(() => {
-      result.current.setSSLMode("verify-ca");
-    });
-    act(() => {
-      result.current.setPasteInput("postgres://root:pw@my.example.com/app?sslmode=prefer");
-    });
-    act(() => {
-      result.current.handlePasteConnectionString();
-    });
-
-    expect(result.current.sslMode).toBe("verify-ca");
-    expect(result.current.testResult!.tone).toBe("warning");
-    expect(result.current.testResult!.message).toContain("sslmode=prefer");
-    expect(result.current.testResult!.message).toContain("verify-ca");
-    // The fields WERE filled, and the banner must not leave the user thinking otherwise.
-    expect(result.current.host).toBe("my.example.com");
-    expect(result.current.testResult!.message).toContain("other fields");
-  });
-
-  // D26: the paste has to land on a mode the user can actually connect with. verify-system
-  // verifies AND asks for no certificate file, so a Neon/Supabase URL is complete as pasted.
-  test("a managed PostgreSQL URL's ssl=true lands on a verifying mode that needs no CA file", () => {
-    const { result } = renderHook(() => useConnectionForm(defaultProps));
-
-    act(() => {
-      result.current.setPasteInput("postgres://user:pw@ep-cool-1.eu-central-1.aws.neon.tech/neondb?ssl=true");
-    });
-    act(() => {
-      result.current.handlePasteConnectionString();
-    });
-
-    expect(result.current.sslMode).toBe("verify-system");
-    expect(result.current.caCert).toBe("");
-    expect(result.current.testResult!.tone).toBe("success");
-  });
-
-  // The banner names the modes it could not match the parameter to, so the list has to be
-  // the real one - a mode missing from the sentence is a mode the user does not know exists.
-  test("the unmapped-parameter banner names verify-system among the modes on offer", () => {
-    const { result } = renderHook(() => useConnectionForm(defaultProps));
-
-    act(() => {
-      result.current.setPasteInput("postgres://u:p@pg.example.com/app?sslmode=prefer");
-    });
-    act(() => {
-      result.current.handlePasteConnectionString();
-    });
-
-    expect(result.current.testResult!.message).toContain("verify-system");
   });
 
   // ── handlePasteConnectionString shows error for invalid string ─────────────
@@ -2069,7 +2001,7 @@ describe("useConnectionForm", () => {
     expect(result.current.testResult!.tone).toBe("error");
     expect(result.current.testResult!.message).toContain("Could not parse");
     // The list of formats it names is every scheme the served engines read (#786).
-    expect(result.current.testResult!.message).toContain(pasteFormatsText(bundledClientCatalog().engines));
+    expect(result.current.testResult!.message).toContain(pasteFormatsText(defaultClientCatalog().engines));
   });
 
   // ── environment defaults to 'other' ────────────────────────────────────────
@@ -2165,7 +2097,7 @@ describe("useConnectionForm", () => {
   test("dbTypes lists the catalog's engines in the picker's order, with their locations", () => {
     // The dialog is also the edit form: a type the hook drops leaves its edit dialog with no tile selected (#127), so
     // every engine the catalog serves is listed.
-    const catalog = bundledClientCatalog();
+    const catalog = defaultClientCatalog();
     const { result } = renderHook(() => useConnectionForm(defaultProps), { catalog });
 
     const ordered = inPickerOrder(catalog.engines);
@@ -2204,7 +2136,7 @@ describe("useConnectionForm", () => {
   // it: no engine Studio bundles takes the field since Oracle moved into its provider package.
 
   const SERVICE_ENGINE = "acmeformservice";
-  const serviceCatalog = plantedClientCatalog([SERVICE_ENGINE], [], {
+  const serviceCatalog = publishedPlantedClientCatalog([SERVICE_ENGINE], [], {
     [SERVICE_ENGINE]: (engine) => {
       engine.connection.fields = ["host", "port", "user", "password", "database", "serviceName"];
       (engine.connection.dialog as Record<string, unknown>).placement = [{ field: "serviceName", where: "advanced" }];
@@ -2324,7 +2256,7 @@ describe("useConnectionForm", () => {
   // A planted package engine whose dialog offers a connection URI, rendered in a catalog that serves it: MongoDB's move
   // took the last legacy engine that offers one.
   const URI_ENGINE = "acmeformuri";
-  const uriCatalog = plantedClientCatalog([URI_ENGINE], [], {
+  const uriCatalog = publishedPlantedClientCatalog([URI_ENGINE], [], {
     [URI_ENGINE]: (engine) => {
       const connectionString = engine.connection.connectionString as Record<string, unknown>;
       connectionString.accepted = true;
@@ -2518,7 +2450,7 @@ describe("useConnectionForm", () => {
   // A planted package engine that takes core's local data centre field, rendered in a catalog that serves it.
 
   const DATA_CENTRE_ENGINE = "acmeformdatacentre";
-  const dataCentreCatalog = plantedClientCatalog([DATA_CENTRE_ENGINE], [], {
+  const dataCentreCatalog = publishedPlantedClientCatalog([DATA_CENTRE_ENGINE], [], {
     [DATA_CENTRE_ENGINE]: (engine) => {
       engine.connection.fields = ["host", "port", "user", "password", "database", "localDataCenter"];
       (engine.connection.dialog as Record<string, unknown>).placement = [{ field: "localDataCenter", where: "open" }];
@@ -2775,7 +2707,7 @@ describe("useConnectionForm", () => {
   test("the read-only control and the saved readOnly follow the write reach of the type's catalog entry", async () => {
     const onConnect = mock<(connection: DatabaseConnection) => void>(() => {});
     const props = { ...defaultProps, onConnect, onTestConnection: async () => ({ success: true }) };
-    const catalog = withGrants(bundledClientCatalog(), "postgres", { writeReach: "guarded" });
+    const catalog = withGrants(defaultClientCatalog(), "postgres", { writeReach: "guarded" });
     sshTunnelCatalogs.length = 0;
     const guarded = renderHook(() => useConnectionForm(props), { catalog });
     act(() => guarded.result.current.setType("postgres"));
@@ -2796,13 +2728,13 @@ describe("useConnectionForm", () => {
     expect(sshTunnelCatalogs.length).toBeGreaterThan(0);
     expect(sshTunnelCatalogs.every((handed) => handed === catalog)).toBe(true);
 
-    // Inside the bundled catalog postgres is open, as its entry says; inside a catalog that grants it no write path,
+    // Inside the published catalog postgres is open, as its entry says; inside a catalog that grants it no write path,
     // the same type draws the fixed label.
-    const bundled = renderHook(() => useConnectionForm(props));
-    act(() => bundled.result.current.setType("postgres"));
-    expect(bundled.result.current.readOnlyControl).toBe("none");
+    const published = renderHook(() => useConnectionForm(props));
+    act(() => published.result.current.setType("postgres"));
+    expect(published.result.current.readOnlyControl).toBe("none");
     const none = renderHook(() => useConnectionForm(props), {
-      catalog: withGrants(bundledClientCatalog(), "postgres", { writeReach: "none" }),
+      catalog: withGrants(defaultClientCatalog(), "postgres", { writeReach: "none" }),
     });
     act(() => none.result.current.setType("postgres"));
     expect(none.result.current.readOnlyControl).toBe("fixed");
@@ -2810,7 +2742,10 @@ describe("useConnectionForm", () => {
 
   test("draws no read-only control on an engine whose reach is open", () => {
     const { result } = renderHook(() => useConnectionForm(defaultProps));
-    const open = SHIPPED_DATABASE_TYPES.filter((type) => writeReach[type] === "open");
+    // Every engine the catalog the form renders in serves with an open reach, a provider package's included.
+    const open = defaultClientCatalog()
+      .engines.filter(({ grants }) => grants.writeReach === "open")
+      .map(({ id }) => id as DatabaseType);
     // Vacuity, by name: an empty population would draw nothing and pass.
     expect(open).toContain("postgres");
     for (const type of open) {
@@ -2828,7 +2763,7 @@ describe("useConnectionForm", () => {
     }
     // Kubernetes' move took the last bundled engine granted none, so the fixed label is held on a crafted grant too.
     const fixed = renderHook(() => useConnectionForm(defaultProps), {
-      catalog: withGrants(bundledClientCatalog(), "postgres", { writeReach: "none" }),
+      catalog: withGrants(defaultClientCatalog(), "postgres", { writeReach: "none" }),
     });
     act(() => fixed.result.current.setType("postgres"));
     expect(fixed.result.current.readOnlyControl).toBe("fixed");
@@ -2885,7 +2820,7 @@ describe("useConnectionForm", () => {
           onConnect,
           onTestConnection: async () => ({ success: true }),
         }),
-      { catalog: withGrants(bundledClientCatalog(), "postgres", { writeReach: "none" }) },
+      { catalog: withGrants(defaultClientCatalog(), "postgres", { writeReach: "none" }) },
     );
     expect(result.current.readOnly).toBe(true);
     expect(result.current.readOnlyControl).toBe("fixed");
@@ -2897,13 +2832,19 @@ describe("useConnectionForm", () => {
     expect("readOnly" in saved).toBe(false);
 
     const { readOnly: _dropped, ...withoutField } = stored;
-    const [before, after, absent] = await Promise.all([
-      providerCacheKey(stored),
-      providerCacheKey({ ...stored, readOnly: saved.readOnly }),
-      providerCacheKey(withoutField),
-    ]);
-    expect(after).not.toBe(before);
-    expect(after).toBe(absent);
+    // The key is the server's, composed from PostgreSQL's record in the published catalog, installed while it is read.
+    installServerCatalog(publishedServerCatalog());
+    try {
+      const [before, after, absent] = await Promise.all([
+        providerCacheKey(stored),
+        providerCacheKey({ ...stored, readOnly: saved.readOnly }),
+        providerCacheKey(withoutField),
+      ]);
+      expect(after).not.toBe(before);
+      expect(after).toBe(absent);
+    } finally {
+      forgetServerCatalog();
+    }
   });
 
   test("offers the Read-only toggle on a guarded engine, and writes a tick as readOnly: true (#1089)", async () => {
@@ -2967,7 +2908,7 @@ describe("useConnectionForm", () => {
       createdAt: new Date(0),
     };
     const { result } = renderHook(() => useConnectionForm({ ...defaultProps, editConnection: seedCopy }), {
-      catalog: withGrants(bundledClientCatalog(), "postgres", { writeReach: "none" }),
+      catalog: withGrants(defaultClientCatalog(), "postgres", { writeReach: "none" }),
     });
     expect(result.current.type).toBe("postgres");
     expect(result.current.readOnlyControl).toBe("fixed");
@@ -3056,7 +2997,7 @@ describe("useConnectionForm", () => {
   // A planted package engine that takes core's authentication database field, rendered in a catalog that serves it.
 
   const AUTH_DB_ENGINE = "acmeformauthdb";
-  const authDbCatalog = plantedClientCatalog([AUTH_DB_ENGINE], [], {
+  const authDbCatalog = publishedPlantedClientCatalog([AUTH_DB_ENGINE], [], {
     [AUTH_DB_ENGINE]: (engine) => {
       engine.connection.fields = ["host", "port", "user", "password", "database", "authSource"];
       (engine.connection.dialog as Record<string, unknown>).placement = [{ field: "authSource", where: "open" }];
@@ -3173,7 +3114,7 @@ describe("useConnectionForm", () => {
   // rendered in a catalog that serves it.
 
   const SASL_ENGINE = "acmeformsasl";
-  const saslCatalog = plantedClientCatalog(
+  const saslCatalog = publishedPlantedClientCatalog(
     [SASL_ENGINE],
     [],
     { [SASL_ENGINE]: (engine) => withSaslMechanismField(engine) },
@@ -3389,7 +3330,7 @@ describe("useConnectionForm", () => {
     });
     // A planted package engine with no register row, so its entry's tunnel grant is the ungranted refusal.
     const planted = "acmeformnotunnel";
-    const catalog = plantedClientCatalog([planted]).client;
+    const catalog = publishedPlantedClientCatalog([planted]).client;
     const onConnect = mock<(connection: DatabaseConnection) => void>(() => {});
     const { result } = renderHook(() => useConnectionForm({ ...defaultProps, onConnect }), { catalog });
     act(() => result.current.setType("postgres"));
@@ -3455,7 +3396,7 @@ describe("useConnectionForm", () => {
     };
     // A planted package engine with no register row, so its entry's tunnel grant is the ungranted refusal.
     const planted = "acmeformnotunnel";
-    const catalog = plantedClientCatalog([planted]).client;
+    const catalog = publishedPlantedClientCatalog([planted]).client;
     const plantedWithoutTunnel = {
       id: "acme-edit",
       name: "Acme",
@@ -3489,7 +3430,7 @@ describe("useConnectionForm", () => {
     const fetchMock = mockGlobalFetch({});
     const onTestConnection = mock(async () => ({ success: true }));
     const planted = "acmeurlform";
-    const catalog = plantedClientCatalog([planted], [], {
+    const catalog = publishedPlantedClientCatalog([planted], [], {
       [planted]: withUrlForm({ schemes: [[planted, 7443, "require"]], queryParameter: "ticket" }),
     }).client;
     const marker = crypto.randomUUID();
@@ -3728,7 +3669,7 @@ describe("useConnectionForm", () => {
     // the engine takes none, and were a value to arrive anyway - a stale form state, a future edit to the modal -
     // nothing carries it onto the connection.
     const engine = "acmeusernodb";
-    const catalog = plantedClientCatalog([engine]).client;
+    const catalog = publishedPlantedClientCatalog([engine]).client;
     mockGlobalFetch({
       "/api/db/test-connection": { ok: true, json: { success: true, latency: 5 } },
     });
@@ -3796,7 +3737,7 @@ describe("readOnlyControl (#1089)", () => {
  * the mocked form answers its fields, its required User and its Warehouse format by type.
  */
 const WAREHOUSE_ENGINE = "acmeformwarehouse";
-const warehouseCatalog = plantedClientCatalog([WAREHOUSE_ENGINE]).client;
+const warehouseCatalog = publishedPlantedClientCatalog([WAREHOUSE_ENGINE]).client;
 
 describe("the warehouse field", () => {
   const props = {
@@ -3879,7 +3820,7 @@ describe("the warehouse field", () => {
  * own secret fields, rendered in a catalog that serves it: the mocked form answers its fields by type.
  */
 const SIGNIN_ENGINE = "acmesignin";
-const signinCatalog = plantedClientCatalog([SIGNIN_ENGINE]).client;
+const signinCatalog = publishedPlantedClientCatalog([SIGNIN_ENGINE]).client;
 
 describe("a sign-in select's method, key, passphrase and role", () => {
   const props = {
@@ -4141,7 +4082,7 @@ describe("a sign-in select's method, key, passphrase and role", () => {
  * this file.
  */
 const CLUSTER_ENGINE = "acmeformcluster";
-const clusterCatalog = plantedClientCatalog([CLUSTER_ENGINE]).client;
+const clusterCatalog = publishedPlantedClientCatalog([CLUSTER_ENGINE]).client;
 
 describe("an engine's namespace list, API path and TLS server name", () => {
   const props = {
@@ -4312,7 +4253,7 @@ describe("the form checks before Test Connection and Save", () => {
  * mocked form answers its fields and its Region format by type, as for every other engine of this file.
  */
 const REGION_ENGINE = "acmeformregion";
-const regionCatalog = plantedClientCatalog([REGION_ENGINE]).client;
+const regionCatalog = publishedPlantedClientCatalog([REGION_ENGINE]).client;
 
 describe("the region field", () => {
   const props = {

@@ -137,10 +137,18 @@ import {
   writePlantedPackages,
 } from "../fakes/planted-package";
 
+/**
+ * The legacy record a connection of `WIRE` opens: LibreDB's, the legacy stand-in the repository's own tests mount
+ * (tests/helpers/fake-legacy-provider.ts). The cases below reach the legacy provider path through this file's fake
+ * factory, whose provider is this file's double, so only the record is the engine's. PostgreSQL, which they opened,
+ * moved into its provider package (#3177); the legacy path leaves with the last legacy engine (backlog PP398).
+ */
+const LEGACY_WIRE_TYPE = "libredb";
+
 const WIRE = {
   id: "c1",
   name: "Orders",
-  type: "postgres",
+  type: LEGACY_WIRE_TYPE,
   host: "db.internal",
   port: 5432,
   user: "app",
@@ -468,7 +476,7 @@ describe("connection/test", () => {
     it("answers the core's deadline error as CONNECTION_ERROR with its sentence, its own status and code", async () => {
       const late = new ConnectionError(
         "The connection test got no answer within 70 seconds: check the address, the port, the network path and that the server is running.",
-        "postgres",
+        LEGACY_WIRE_TYPE,
       );
       const { handlers } = backend(fakeProvider(), { testConnection: () => Promise.reject(late) });
       await assert.rejects(handlers.testConnection({ connection: WIRE, posture: POSTURE }), (error) => {
@@ -628,7 +636,7 @@ describe("connection/open", () => {
   });
 
   it("stores nothing when the open fails, and answers the factory's error as toResponseError answers it with the connection's scrub", async () => {
-    const failure = new ConnectionError("connect ECONNREFUSED 127.0.0.1:5432", "postgres");
+    const failure = new ConnectionError("connect ECONNREFUSED 127.0.0.1:5432", LEGACY_WIRE_TYPE);
     const { handlers, factory, calls, registry } = backend();
     const open = factory.getOrCreateEditorSession;
     let fail = true;
@@ -874,7 +882,7 @@ describe("object reads", () => {
   });
 
   it("answers a provider's error as toResponseError answers it with the connection's scrub", async () => {
-    const denied = new PermissionDeniedError("permission denied for schema app", "postgres");
+    const denied = new PermissionDeniedError("permission denied for schema app", LEGACY_WIRE_TYPE);
     const { handlers } = await opened({
       listObjects: async () => {
         throw denied;
@@ -885,9 +893,9 @@ describe("object reads", () => {
 
   it("each tree call answers a provider's Studio error and a raw error as toResponseError answers them with the connection's scrub", async () => {
     const raises: readonly ((text: string) => Error)[] = [
-      (text) => new QueryError(text, "postgres"),
-      (text) => new ConnectionError(text, "postgres"),
-      (text) => new TimeoutError(text, "postgres", 1000),
+      (text) => new QueryError(text, LEGACY_WIRE_TYPE),
+      (text) => new ConnectionError(text, LEGACY_WIRE_TYPE),
+      (text) => new TimeoutError(text, LEGACY_WIRE_TYPE, 1000),
       (text) => new Error(text),
     ];
     for (const raise of raises) {
@@ -937,7 +945,7 @@ describe("object reads", () => {
   });
 
   it("answers a provider error's SQLSTATE in data", async () => {
-    const missing = new QueryError('relation "app" does not exist', "postgres");
+    const missing = new QueryError('relation "app" does not exist', LEGACY_WIRE_TYPE);
     missing.sqlstate = "42P01";
     const { handlers } = await opened({
       listContainers: async () => {
@@ -986,7 +994,7 @@ describe("object reads", () => {
     const counted = countedToken();
     const failing = await opened({
       listObjects: async () => {
-        throw new QueryError(crypto.randomUUID(), "postgres");
+        throw new QueryError(crypto.randomUUID(), LEGACY_WIRE_TYPE);
       },
     });
     const { handlers, calls } = await opened();
@@ -1315,7 +1323,7 @@ describe("query/run", () => {
     assert.equal(typeof query[4], "string");
     assert.deepEqual(end, ["endOpenQueryTransaction", query[4]]);
 
-    const failing = new DatabaseError("Could not roll back the transaction this request left open", "postgres");
+    const failing = new DatabaseError("Could not roll back the transaction this request left open", LEGACY_WIRE_TYPE);
     const { handlers } = await openedOn(
       fakeProvider({
         endOpenQueryTransaction: async () => {
@@ -1326,46 +1334,36 @@ describe("query/run", () => {
     await answeredAs(handlers.runQuery(RUN, idle), failing);
   });
 
-  it("runs in the catalog asked for only where the provider has catalog sessions", async () => {
-    const sales = fakeProvider();
+  // A run in the catalog asked for, and its refusal on a connection naming its own database, need a legacy engine Studio
+  // grants catalog sessions: PostgreSQL was the last, and it moved into its provider package (#3177), so those cases
+  // left this file (backlog PP398); the refusals below hold on the legacy stand-in, granted none.
+  it("refuses a catalog on an engine Studio grants no catalog sessions, whatever its provider declares", async () => {
     const server = fakeProvider({
-      getCapabilities: () => ({ ...CAPS, catalogSessions: true }),
-      forCatalog: async () => sales,
-    });
-    const scoped = await openedOn(server);
-    await scoped.handlers.runQuery({ ...RUN, catalog: "sales" }, idle);
-    assert.deepEqual(server.calls, [["getCapabilities"], ["forCatalog", "sales"]]);
-    assert.deepEqual(methodsOf(sales), ["getCapabilities", "getCapabilities", "prepareQuery", "prepareQuery", "query"]);
-
-    const { handlers } = await openedOn();
-    await answeredAs(
-      handlers.runQuery({ ...RUN, catalog: "sales" }, idle),
-      new DatabaseConfigError(
-        'This postgres connection runs every request in its own database and cannot run one in "sales"',
-        "postgres",
-      ),
-    );
-    await refused(handlers.runQuery({ ...RUN, catalog: "" }, idle), -32602, "catalog must be a non-empty string");
-  });
-
-  it("a provider that declares catalog sessions on a connection naming its database runs nothing in another catalog, and the refusal says why", async () => {
-    const server = fakeProvider({
-      config: { id: "fake", name: "Fake", type: "postgres", createdAt: new Date(0), database: "orders" },
       getCapabilities: () => ({ ...CAPS, catalogSessions: true }),
       forCatalog: async () => fakeProvider(),
     });
-    const { handlers } = await openedOn(server);
+    const declaring = await openedOn(server);
     await answeredAs(
-      handlers.runQuery({ ...RUN, catalog: "sales" }, idle),
+      declaring.handlers.runQuery({ ...RUN, catalog: "sales" }, idle),
       new DatabaseConfigError(
-        'This postgres connection runs every request in its own database and cannot run one in "sales": it names its own database, so Studio honours no session per database its provider declares',
-        "postgres",
+        `This ${LEGACY_WIRE_TYPE} connection runs every request in its own database and cannot run one in "sales": its provider declares a session per database, which Studio grants no ${LEGACY_WIRE_TYPE} connection`,
+        LEGACY_WIRE_TYPE,
       ),
     );
     assert.equal(
       server.calls.some(([method]) => method === "forCatalog"),
       false,
     );
+
+    const { handlers } = await openedOn();
+    await answeredAs(
+      handlers.runQuery({ ...RUN, catalog: "sales" }, idle),
+      new DatabaseConfigError(
+        `This ${LEGACY_WIRE_TYPE} connection runs every request in its own database and cannot run one in "sales"`,
+        LEGACY_WIRE_TYPE,
+      ),
+    );
+    await refused(handlers.runQuery({ ...RUN, catalog: "" }, idle), -32602, "catalog must be a non-empty string");
   });
 
   it("refuses params it cannot read, naming the field, before resolving a provider", async () => {
@@ -1457,11 +1455,11 @@ describe("query/run", () => {
       provider.calls.filter(([method]) => method === "cancelQuery"),
       [["cancelQuery", "q-1"]],
     );
-    fail(new QueryCancelledError("The query was cancelled.", "postgres"));
+    fail(new QueryCancelledError("The query was cancelled.", LEGACY_WIRE_TYPE));
   });
 
   it("answers a provider error's SQLSTATE in data", async () => {
-    const missing = new QueryError('relation "t" does not exist', "postgres");
+    const missing = new QueryError('relation "t" does not exist', LEGACY_WIRE_TYPE);
     missing.sqlstate = "42P01";
     const { handlers } = await openedOn(
       fakeProvider({
@@ -1499,7 +1497,7 @@ describe("query/run", () => {
     assert.equal(waits[0]?.signal.aborted, false);
     source.cancel();
 
-    const notSent = Object.assign(new QueryCancelledError("The query was cancelled.", "postgres"), {
+    const notSent = Object.assign(new QueryCancelledError("The query was cancelled.", LEGACY_WIRE_TYPE), {
       outcome: "not-sent" as const,
     });
     await answeredAs(run, notSent);
@@ -1511,7 +1509,7 @@ describe("query/run", () => {
     const { handlers, factory, provider } = await openedOn();
     factory.getOrCreateEditorSession = async () => {
       // The factory's open refusal, as its open table answers every caller when the engine's connect budget ends.
-      const expired = new StudioTimeoutRefusal(openDeadlineSentence(connectBudgetFor("postgres")));
+      const expired = new StudioTimeoutRefusal(openDeadlineSentence(connectBudgetFor(LEGACY_WIRE_TYPE)));
       markNotSent(expired);
       throw expired;
     };
@@ -1538,7 +1536,7 @@ describe("query/run", () => {
     const source = new CancellationTokenSource();
     source.cancel();
     // Refused before any call, so nothing reached the database.
-    const notSent = Object.assign(new QueryCancelledError("The query was cancelled.", "postgres"), {
+    const notSent = Object.assign(new QueryCancelledError("The query was cancelled.", LEGACY_WIRE_TYPE), {
       outcome: "not-sent" as const,
     });
     await answeredAs(handlers.runQuery(RUN, source.token), notSent);
@@ -1653,7 +1651,7 @@ describe("the confirmation gate on query/run (FND-5 6e)", () => {
     assert.equal(lines.length, 1);
     assert.match(
       lines[0],
-      /\{route=vscode\/query\/run, type=postgres, user=vscode-extension\} A statement that needs a confirmation ran without one$/,
+      /\{route=vscode\/query\/run, type=libredb, user=vscode-extension\} A statement that needs a confirmation ran without one$/,
     );
     assert.equal("confirmation" in (await handlers.runQuery(RUN, idle)), false, "a read is not marked");
 
@@ -1821,19 +1819,22 @@ describe("objects/selectStatement", () => {
 
   it("answers the generator's statement and describes nothing where no previewProjection is declared", async () => {
     const { handlers, provider } = await on(SQL_CAPS, { describeObject: async () => ({}) as ObjectDetail });
-    // The PostgreSQL rule quotes only a name outside the lowercase bare set.
+    // The legacy stand-in's own generator, which reads the object's name alone.
     assert.deepEqual(await handlers.selectStatement({ connectionId: "c1", object: ORDERS }, idle), {
-      statement: "SELECT * FROM public.orders;",
+      statement: "get orders",
     });
     // The legacy provider's declarations, its labels among them; no describe.
     assert.deepEqual(methodsOf(provider), ["getCapabilities", "getLabels"]);
   });
 
-  it("names the described columns where a previewProjection is declared on a kind with columns", async () => {
+  // The statement that names the described columns is an SQL generator's: PostgreSQL's was the last legacy one this
+  // case read, and it moved into its provider package (#3177), so the case holds the describe and the stand-in's own
+  // statement; an SQL engine's projection is held by the generators' own tests.
+  it("describes the object's columns where a previewProjection is declared on a kind with columns", async () => {
     const detail = { path: ORDERS.path, columns: COLUMNS, indexes: [], foreignKeys: [] };
     const { handlers, provider } = await on(PROJECTED, { describeObject: async () => detail });
     assert.deepEqual(await handlers.selectStatement({ connectionId: "c1", object: ORDERS }, idle), {
-      statement: 'SELECT id, "Total" FROM public.orders;',
+      statement: "get orders",
     });
     assert.deepEqual(
       provider.calls.filter(([method]) => method === "describeObject"),
@@ -1946,7 +1947,7 @@ describe("query/target", () => {
     const rule = {
       editorLanguage: "sql" as const,
       statementTerminator: undefined,
-      grammar: resolveSqlGrammar("postgres"),
+      grammar: resolveSqlGrammar(),
     };
     try {
       runTarget({ text, selection, cursor, ...rule });
@@ -2113,18 +2114,10 @@ describe("query/target", () => {
     );
   });
 
-  it("reads an EXPLAIN chain as long as the analyze route's bound without running out of stack", async function () {
-    // Each EXPLAIN ANALYZE executes the statement after it, so the gate reads 62,500 of them to reach the last
-    // statement. Read one call deeper per EXPLAIN, Node's stack ended the read with a RangeError a few thousand in.
-    // Two million-unit texts under c8 take about 1.2 s locally and went past mocha's 2 s default on a CI runner; the
-    // gate's growth is pinned by tests/unit/sql/dangerous-query.test.ts, so this one only needs room to finish.
-    this.timeout(30_000);
-    const { handlers } = await on();
-    const write = `${"EXPLAIN ANALYZE ".repeat(62_500)}DELETE FROM t`;
-    const read = `${"EXPLAIN ANALYZE ".repeat(62_500)}SELECT 1`;
-    assert.notEqual((await target(handlers, write, 0, { start: 0, end: write.length })).confirmation, null);
-    assert.equal((await target(handlers, read, 0, { start: 0, end: read.length })).confirmation, null);
-  });
+  // The read of an EXPLAIN chain as long as the analyze route's bound, and a listed exempt form read as exempt, need an
+  // SQL engine's record behind this file's legacy provider double: PostgreSQL's was the last, and it moved into its
+  // provider package (#3177), so those cases left this file (backlog PP398). The chain's read is held by
+  // tests/unit/sql/dangerous-query.test.ts, and a package engine's exempt forms by tests/api/db/query-package-engine.test.ts.
 
   it("offers a confirmation for a non-SQL target by its engine's own vocabulary", async () => {
     // No bundled non-SQL engine's row names an operation it asks about, so LibreDB's record, whose text is its own
@@ -2159,45 +2152,21 @@ describe("query/target", () => {
 
   it("offers a confirmation for a statement a row's claim would spare when Studio's review record does not list the claim", async () => {
     // A row that decides alone is the gate's whole answer only where the engine's register row grants its claim
-    // (`legacyEngineGrants`); this one is planted under postgres, whose text is SQL, so the DROP is read as SQL.
+    // (`legacyEngineGrants`); this one is planted under the legacy stand-in, whose text is read as SQL, so the DROP is
+    // read as SQL. PostgreSQL and DuckDB, which stood here, moved into their provider packages (#3177).
     const table = NON_SQL_DESTRUCTIVE_VOCABULARY as unknown as Record<string, unknown>;
-    assert.equal(Object.hasOwn(table, "postgres"), false);
-    table.postgres = { operations: new Set<string>(), read: () => [], decidesAlone: true };
+    assert.equal(Object.hasOwn(table, LEGACY_WIRE_TYPE), false);
+    table[LEGACY_WIRE_TYPE] = { operations: new Set<string>(), read: () => [], decidesAlone: true };
     try {
-      const duckdb = await openedOn(fakeProvider({ getCapabilities: () => SQL_CAPS }), { ...WIRE, type: "postgres" });
+      const planted = await openedOn(fakeProvider({ getCapabilities: () => SQL_CAPS }), WIRE);
       const drop = "DROP TABLE t";
-      assert.deepEqual(shaped(await target(duckdb.handlers, drop, 0)), {
+      assert.deepEqual(shaped(await target(planted.handlers, drop, 0)), {
         statement: drop,
         range: { start: 0, end: drop.length },
         confirmation: ASKED,
       });
     } finally {
-      delete table.postgres;
-    }
-  });
-
-  it("reads a listed exempt form as exempt", async () => {
-    // A planted record of postgres whose grammar states and whose grants list the session form as exempt.
-    const standIn = "postgres";
-    const exempt = [["ALTER", "SESSION", "SET"]];
-    const record = servedEngineRecord(standIn);
-    const studio = composeServerCatalog([], [], STUDIO_GRANT_REGISTER);
-    const engines = new Map(studio.engines);
-    engines.set(
-      standIn,
-      Object.freeze({
-        ...record,
-        statementGrammar: record.statementGrammar && { ...record.statementGrammar, confirmExemptForms: exempt },
-        grants: Object.freeze({ ...record.grants, confirmExemptForms: exempt }),
-      }),
-    );
-    installServerCatalog(Object.freeze({ engines, unavailable: studio.unavailable }));
-    try {
-      const listed = await openedOn(fakeProvider({ getCapabilities: () => SQL_CAPS }), { ...WIRE, type: standIn });
-      const session = "ALTER SESSION SET QUERY_TAG = 'x'";
-      assert.equal((await target(listed.handlers, session, 0)).confirmation, null);
-    } finally {
-      forgetServerCatalog();
+      delete table[LEGACY_WIRE_TYPE];
     }
   });
 
@@ -2327,7 +2296,7 @@ describe("query/cancel", () => {
   });
 
   it("query/cancel takes its request's cancellation as its caller signal, while the provider opens and while the engine answers", async () => {
-    const notSent = Object.assign(new QueryCancelledError("The query was cancelled.", "postgres"), {
+    const notSent = Object.assign(new QueryCancelledError("The query was cancelled.", LEGACY_WIRE_TYPE), {
       outcome: "not-sent" as const,
     });
 
@@ -2378,7 +2347,7 @@ describe("query/cancel", () => {
     const { handlers } = await openedOn(provider);
     const source = new CancellationTokenSource();
     source.cancel();
-    const notSent = Object.assign(new QueryCancelledError("The query was cancelled.", "postgres"), {
+    const notSent = Object.assign(new QueryCancelledError("The query was cancelled.", LEGACY_WIRE_TYPE), {
       outcome: "not-sent" as const,
     });
 
@@ -2466,14 +2435,14 @@ describe("toResponseError", () => {
   });
 
   it("puts only the defined ones of retryable, details and fixStatement beside a database error's code", () => {
-    const bare = toResponseError(new QueryError("syntax error", "postgres"));
+    const bare = toResponseError(new QueryError("syntax error", LEGACY_WIRE_TYPE));
     assert.deepEqual(Object.keys(bare.data ?? {}), ["code", "kind", "outcome"]);
-    const timeout = toResponseError(new TimeoutError("Query timeout after 60000ms", "postgres", 60000));
+    const timeout = toResponseError(new TimeoutError("Query timeout after 60000ms", LEGACY_WIRE_TYPE, 60000));
     assert.deepEqual(timeout.data, { code: "TIMEOUT_ERROR", retryable: true, kind: "timeout", outcome: "unknown" });
   });
 
   it("puts a database error's kind and outcome beside its code", async () => {
-    const lost = toResponseError(new ConnectionError("Connection terminated unexpectedly", "postgres"));
+    const lost = toResponseError(new ConnectionError("Connection terminated unexpectedly", LEGACY_WIRE_TYPE));
     assert.deepEqual(lost.data, {
       code: "CONNECTION_ERROR",
       retryable: true,
@@ -2481,7 +2450,7 @@ describe("toResponseError", () => {
       outcome: "unknown",
     });
     const failed = await connectPhase(() =>
-      Promise.reject(new ConnectionError("connect ECONNREFUSED", "postgres")),
+      Promise.reject(new ConnectionError("connect ECONNREFUSED", LEGACY_WIRE_TYPE)),
     ).catch((error: unknown) => error);
     assert.deepEqual(toResponseError(failed).data, {
       code: "CONNECTION_ERROR",
@@ -2489,7 +2458,7 @@ describe("toResponseError", () => {
       kind: "connection",
       outcome: "not-sent",
     });
-    assert.deepEqual(toResponseError(new RefusedBeforeSendError("refused before sending", "postgres")).data, {
+    assert.deepEqual(toResponseError(new RefusedBeforeSendError("refused before sending", LEGACY_WIRE_TYPE)).data, {
       code: "QUERY_ERROR",
       kind: "refused-before-send",
       outcome: "not-sent",
@@ -2511,7 +2480,7 @@ describe("toResponseError", () => {
   });
 
   it("without a scrub no data carries a SQLSTATE", () => {
-    const missing = new QueryError('relation "orders" does not exist', "postgres");
+    const missing = new QueryError('relation "orders" does not exist', LEGACY_WIRE_TYPE);
     missing.sqlstate = "42P01";
     assert.equal(Object.hasOwn(toResponseError(missing).data ?? {}, "sqlState"), false);
   });
@@ -2523,11 +2492,11 @@ describe("toResponseError with the connection's scrub", () => {
 
   it("a withheld error keeps its status, code, kind, outcome and retryable, and its message is the withheld sentence", async () => {
     const failed = await connectPhase(() =>
-      Promise.reject(new ConnectionError(`could not connect as ${password}`, "postgres")),
+      Promise.reject(new ConnectionError(`could not connect as ${password}`, LEGACY_WIRE_TYPE)),
     ).catch((error: unknown) => error);
-    const clean = await connectPhase(() => Promise.reject(new ConnectionError("could not connect", "postgres"))).catch(
-      (error: unknown) => error,
-    );
+    const clean = await connectPhase(() =>
+      Promise.reject(new ConnectionError("could not connect", LEGACY_WIRE_TYPE)),
+    ).catch((error: unknown) => error);
     const withheld = toResponseError(failed, scrub);
     const answered = toResponseError(clean, scrub);
     assert.equal(withheld.code, answered.code);
@@ -2535,7 +2504,7 @@ describe("toResponseError with the connection's scrub", () => {
     assert.equal(withheld.message, withheldErrorMessage("ConnectionError"));
 
     const detailed = toResponseError(
-      new QueryError("syntax error", "postgres", "SELECT 1", 4, `near ${password}`),
+      new QueryError("syntax error", LEGACY_WIRE_TYPE, "SELECT 1", 4, `near ${password}`),
       scrub,
     );
     assert.equal(detailed.code, 400);
@@ -2546,7 +2515,7 @@ describe("toResponseError with the connection's scrub", () => {
       outcome: "unknown",
     });
     const fix = toResponseError(
-      new AuthenticationError("denied", "postgres", { fixStatement: `ALTER ROLE x PASSWORD '${password}'` }),
+      new AuthenticationError("denied", LEGACY_WIRE_TYPE, { fixStatement: `ALTER ROLE x PASSWORD '${password}'` }),
       scrub,
     );
     assert.equal(fix.code, 401);
@@ -2561,7 +2530,7 @@ describe("toResponseError with the connection's scrub", () => {
   });
 
   it("a database error's data carries the SQLSTATE its record carries, after its outcome", () => {
-    const missing = new QueryError('relation "orders" does not exist', "postgres");
+    const missing = new QueryError('relation "orders" does not exist', LEGACY_WIRE_TYPE);
     missing.sqlstate = "42P01";
     const answered = toResponseError(missing, scrub);
     assert.equal(answered.code, 400);
@@ -2570,7 +2539,7 @@ describe("toResponseError with the connection's scrub", () => {
   });
 
   it("a withheld error's data carries no SQLSTATE", () => {
-    const missing = new QueryError(`relation "orders" does not exist for ${password}`, "postgres");
+    const missing = new QueryError(`relation "orders" does not exist for ${password}`, LEGACY_WIRE_TYPE);
     missing.sqlstate = "42P01";
     const withheld = toResponseError(missing, scrub);
     assert.equal(withheld.message, withheldErrorMessage("QueryError"));
@@ -2591,7 +2560,7 @@ describe("toResponseError with the connection's scrub", () => {
   it("a clean error and a ResponseError pass unchanged", () => {
     const params = invalidParams("connectionId must be a non-empty string");
     assert.equal(toResponseError(params, scrub), params);
-    const error = new QueryError("syntax error", "postgres", "SELECT 1", 4, "near SELEC");
+    const error = new QueryError("syntax error", LEGACY_WIRE_TYPE, "SELECT 1", 4, "near SELEC");
     const scrubbed = toResponseError(error, scrub);
     const plain = toResponseError(error);
     assert.equal(scrubbed.code, plain.code);
@@ -2630,29 +2599,29 @@ describe("provider errors that hold the connection's credential", () => {
   it("connection/test answers a provider error that holds the connection's credential withheld, with its own status and code", async () => {
     const { handlers } = backend(fakeProvider(), {
       testConnection: async () => {
-        throw new ConnectionError(`password authentication failed for ${password}`, "postgres");
+        throw new ConnectionError(`password authentication failed for ${password}`, LEGACY_WIRE_TYPE);
       },
     });
     await withheldAnswer(
       handlers.testConnection({ connection: wire, posture: POSTURE }),
-      new ConnectionError("password authentication failed", "postgres"),
+      new ConnectionError("password authentication failed", LEGACY_WIRE_TYPE),
     );
   });
 
   it("connection/open answers a provider error that holds the connection's credential withheld, with its own status and code", async () => {
     const { handlers } = backend(fakeProvider(), {
       getOrCreateProvider: async () => {
-        throw new AuthenticationError(`password authentication failed for ${password}`, "postgres");
+        throw new AuthenticationError(`password authentication failed for ${password}`, LEGACY_WIRE_TYPE);
       },
     });
     await withheldAnswer(
       handlers.openConnection({ connection: wire, posture: POSTURE }),
-      new AuthenticationError("password authentication failed", "postgres"),
+      new AuthenticationError("password authentication failed", LEGACY_WIRE_TYPE),
     );
   });
 
-  const held = () => new PermissionDeniedError(`permission denied for ${password}`, "postgres");
-  const clean = new PermissionDeniedError("permission denied", "postgres");
+  const held = () => new PermissionDeniedError(`permission denied for ${password}`, LEGACY_WIRE_TYPE);
+  const clean = new PermissionDeniedError("permission denied", LEGACY_WIRE_TYPE);
   const reject = async () => {
     throw held();
   };
@@ -2683,10 +2652,10 @@ describe("provider errors that hold the connection's credential", () => {
   it("query/run answers a provider error that holds the connection's credential withheld, with its own status and code", async () => {
     const { handlers } = await openedHolding({
       query: async () => {
-        throw new QueryError(`syntax error near ${password}`, "postgres");
+        throw new QueryError(`syntax error near ${password}`, LEGACY_WIRE_TYPE);
       },
     });
-    await withheldAnswer(handlers.runQuery(RUN, idle), new QueryError("syntax error", "postgres"));
+    await withheldAnswer(handlers.runQuery(RUN, idle), new QueryError("syntax error", LEGACY_WIRE_TYPE));
   });
 
   it("query/cancel answers a provider error that holds the connection's credential withheld, with its own status and code", async () => {
@@ -2833,19 +2802,19 @@ describe("registerHandlers", () => {
   it("answers each error class with the status, sentence and code the query route answers it with", async () => {
     const rows: [Error, number, string, BackendErrorData][] = [
       [
-        new QueryCancelledError("The query was cancelled.", "postgres"),
+        new QueryCancelledError("The query was cancelled.", LEGACY_WIRE_TYPE),
         499,
         "The query was cancelled.",
         { code: "QUERY_CANCELLED", kind: "cancelled", outcome: "unknown" },
       ],
       [
-        new QueryError('syntax error at or near "FORM"', "postgres", undefined, 10, "near FORM"),
+        new QueryError('syntax error at or near "FORM"', LEGACY_WIRE_TYPE, undefined, 10, "near FORM"),
         400,
         'syntax error at or near "FORM"',
         { code: "QUERY_ERROR", details: { position: 10, detail: "near FORM" }, kind: "query", outcome: "unknown" },
       ],
       [
-        new QueryError("syntax error", "postgres"),
+        new QueryError("syntax error", LEGACY_WIRE_TYPE),
         400,
         "syntax error",
         { code: "QUERY_ERROR", kind: "query", outcome: "unknown" },
@@ -2860,7 +2829,7 @@ describe("registerHandlers", () => {
         { code: "CONFIG_ERROR", kind: "config", outcome: "unknown" },
       ],
       [
-        new AuthenticationError('password authentication failed for user "app"', "postgres", {
+        new AuthenticationError('password authentication failed for user "app"', LEGACY_WIRE_TYPE, {
           fixStatement: "ALTER ROLE app LOGIN;",
         }),
         401,
@@ -2868,19 +2837,19 @@ describe("registerHandlers", () => {
         { code: "AUTH_ERROR", fixStatement: "ALTER ROLE app LOGIN;", kind: "authentication", outcome: "unknown" },
       ],
       [
-        new PermissionDeniedError("permission denied for table orders", "postgres"),
+        new PermissionDeniedError("permission denied for table orders", LEGACY_WIRE_TYPE),
         403,
         "permission denied for table orders",
         { code: "PERMISSION_DENIED", kind: "permission", outcome: "unknown" },
       ],
       [
-        new TimeoutError("Query timeout after 60000ms", "postgres", 60000),
+        new TimeoutError("Query timeout after 60000ms", LEGACY_WIRE_TYPE, 60000),
         504,
         TIMEOUT_SENTENCE,
         { code: "TIMEOUT_ERROR", retryable: true, kind: "timeout", outcome: "unknown" },
       ],
       [
-        new ConnectionError("connect ECONNREFUSED 127.0.0.1:5432", "postgres"),
+        new ConnectionError("connect ECONNREFUSED 127.0.0.1:5432", LEGACY_WIRE_TYPE),
         503,
         "connect ECONNREFUSED 127.0.0.1:5432",
         { code: "CONNECTION_ERROR", retryable: true, kind: "connection", outcome: "unknown" },
@@ -2892,7 +2861,7 @@ describe("registerHandlers", () => {
         { code: "POOL_EXHAUSTED", retryable: true, kind: "pool-exhausted", outcome: "unknown" },
       ],
       [
-        new DatabaseError("The driver failed", "postgres"),
+        new DatabaseError("The driver failed", LEGACY_WIRE_TYPE),
         500,
         "The driver failed",
         { code: "DATABASE_ERROR", kind: "database", outcome: "unknown" },
@@ -2917,7 +2886,7 @@ describe("registerHandlers", () => {
   });
 
   it("a provider error's SQLSTATE reaches the client in data.sqlState", async () => {
-    const missing = new QueryError('relation "app" does not exist', "postgres");
+    const missing = new QueryError('relation "app" does not exist', LEGACY_WIRE_TYPE);
     missing.sqlstate = "42P01";
     const made = fakeFactory(
       fakeProvider({
@@ -3002,7 +2971,9 @@ describe("registerHandlers", () => {
     const { host } = await initialized({
       runQuery: (_params: unknown, token: CancellationToken) =>
         new Promise((_resolve, reject) => {
-          token.onCancellationRequested(() => reject(new QueryCancelledError("The query was cancelled.", "postgres")));
+          token.onCancellationRequested(() =>
+            reject(new QueryCancelledError("The query was cancelled.", LEGACY_WIRE_TYPE)),
+          );
         }),
     });
     const source = new CancellationTokenSource();
@@ -3015,7 +2986,7 @@ describe("registerHandlers", () => {
   it("writes no line holding a secret it was sent", async () => {
     const failing = fakeFactory(fakeProvider(), {
       testConnection: async () => {
-        throw new AuthenticationError('password authentication failed for user "app"', "postgres");
+        throw new AuthenticationError('password authentication failed for user "app"', LEGACY_WIRE_TYPE);
       },
     });
     const lines: string[] = [];

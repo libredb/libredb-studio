@@ -51,6 +51,24 @@ const DUCKDB_ROW = (() => {
   return row;
 })();
 
+/**
+ * A planted engine's SQL text whose grammar reads `#` as code and `[...]` as a subscript: the readings PostgreSQL's
+ * cases here stood for until it moved into its provider package (#3177).
+ */
+const SUBSCRIPTING = (() => {
+  const row = sqlTextOf(
+    plantedSqlEngine({
+      edit: (engine) => {
+        const grammar = (engine.sqlText as { grammar: Record<string, unknown> }).grammar;
+        grammar.hash = "code";
+        grammar.bracket = "subscript";
+      },
+    }).engine,
+  );
+  if (row === null) throw new Error("the planted engine serves no SQL text");
+  return row;
+})();
+
 // Each case reads the statement under a type's row of Studio's grammar table, the no-connection row where it names
 // none, or a planted row, as a browser caller hands the reader the row its engine's catalog entry composes
 // (`sqlTextOf`).
@@ -115,7 +133,7 @@ describe("resolveUpdateTarget", () => {
 
     test("reads the shapes the app's own table-click generates", () => {
       expect(table("SELECT * FROM users LIMIT 50;")).toBe("users");
-      expect(table("SELECT * FROM users FETCH FIRST 50 ROWS ONLY", "postgres")).toBe("users");
+      expect(table("SELECT * FROM users FETCH FIRST 50 ROWS ONLY")).toBe("users");
       expect(table("SELECT TOP 50 * FROM users;", HASH_CODE_ROW)).toBe("users");
     });
 
@@ -173,10 +191,10 @@ describe("resolveUpdateTarget", () => {
       // PostgreSQL 16 and DuckDB 1.5: each reads the other table and supplied the grid's
       // column, while the reader answered the base table.
       expect(
-        refused("SELECT p.id, ARRAY[(SELECT o.note FROM orders o LIMIT 1)] AS note FROM products p", "postgres"),
+        refused("SELECT p.id, ARRAY[(SELECT o.note FROM orders o LIMIT 1)] AS note FROM products p", SUBSCRIPTING),
       ).toBe(true);
       expect(
-        refused("SELECT p.id, (ARRAY[(SELECT o.note FROM orders o LIMIT 1)])[1] AS note FROM products p", "postgres"),
+        refused("SELECT p.id, (ARRAY[(SELECT o.note FROM orders o LIMIT 1)])[1] AS note FROM products p", SUBSCRIPTING),
       ).toBe(true);
       expect(refused("SELECT p.id, [(SELECT o.note FROM orders o LIMIT 1)] AS note FROM products p", DUCKDB_ROW)).toBe(
         true,
@@ -187,7 +205,7 @@ describe("resolveUpdateTarget", () => {
       // queries that read one table.
       expect(refused("SELECT p.id, (VALUES (1)) AS n FROM products p")).toBe(true);
       expect(refused("SELECT p.id, (WITH x AS (SELECT 1) SELECT 1) AS n FROM products p")).toBe(true);
-      expect(table("SELECT coalesce(values, '') AS c, id FROM users", "postgres")).toBe("users");
+      expect(table("SELECT coalesce(values, '') AS c, id FROM users", SUBSCRIPTING)).toBe("users");
       expect(table("SELECT coalesce(values, '') AS c, id FROM users", DUCKDB_ROW)).toBe("users");
       // A package engine's grammar row reads `with` the same way: a word followed by a comma opens no query.
       expect(
@@ -196,12 +214,12 @@ describe("resolveUpdateTarget", () => {
       // A word that opens a query on DuckDB is an ordinary column name elsewhere, so it is
       // only asked about there.
       expect(refused("SELECT p.id, (PIVOT orders ON k USING max(note)) AS n FROM products p", DUCKDB_ROW)).toBe(true);
-      expect(table("SELECT coalesce(show, '') AS s, id FROM users", "postgres")).toBe("users");
-      expect(table("SELECT CAST(show AS text) AS c, id FROM users", "postgres")).toBe("users");
-      expect(table("SELECT max(unnest) AS s, id FROM users", "postgres")).toBe("users");
+      expect(table("SELECT coalesce(show, '') AS s, id FROM users", SUBSCRIPTING)).toBe("users");
+      expect(table("SELECT CAST(show AS text) AS c, id FROM users", SUBSCRIPTING)).toBe("users");
+      expect(table("SELECT max(unnest) AS s, id FROM users", SUBSCRIPTING)).toBe("users");
       // An ordinary array literal is not a query, and still reads.
-      expect(table("SELECT ARRAY[1, 2] AS a, id FROM users", "postgres")).toBe("users");
-      expect(table("SELECT tags[1] AS t, id FROM users", "postgres")).toBe("users");
+      expect(table("SELECT ARRAY[1, 2] AS a, id FROM users", SUBSCRIPTING)).toBe("users");
+      expect(table("SELECT tags[1] AS t, id FROM users", SUBSCRIPTING)).toBe("users");
       // DuckDB's own complete queries, which do not start with SELECT either.
       expect(refused("SELECT p.id, (PIVOT orders ON k USING max(note)) AS n FROM products p", DUCKDB_ROW)).toBe(true);
       expect(refused("SELECT p.id, (UNPIVOT orders ON a, b) AS n FROM products p", DUCKDB_ROW)).toBe(true);
@@ -255,10 +273,10 @@ describe("resolveUpdateTarget", () => {
     });
 
     test("reads the comment forms the named dialect has", () => {
-      // `#` is a comment on MySQL (the planted row) and an operator on PostgreSQL; `//` is a comment on
-      // ClickHouse and CQL and nowhere else. The dialect decides, not this file.
+      // `#` is a comment on MySQL (the planted row) and an operator on PostgreSQL (the subscripting row); `//` is a
+      // comment on ClickHouse and CQL and nowhere else. The dialect decides, not this file.
       expect(table("SELECT * FROM users # JOIN orders\nWHERE id = 1", HASH_COMMENT_ROW)).toBe("users");
-      expect(refused("SELECT * FROM users # JOIN orders\nWHERE id = 1", "postgres")).toBe(true);
+      expect(refused("SELECT * FROM users # JOIN orders\nWHERE id = 1", SUBSCRIPTING)).toBe(true);
     });
 
     test("refuses a statement that ends inside a quote or a comment", () => {
@@ -324,7 +342,7 @@ describe("resolveUpdateTarget", () => {
       // and DuckDB 1.5.5.
       expect(table("SELECT id FROM products -- not orders\nWHERE id = 1", HASH_COMMENT_ROW)).toBe("products");
       expect(table("SELECT id FROM products --\tnot orders\nWHERE id = 1", HASH_COMMENT_ROW)).toBe("products");
-      expect(table("SELECT id FROM products WHERE qty = 5--1\n", "postgres")).toBe("products");
+      expect(table("SELECT id FROM products WHERE qty = 5--1\n", SUBSCRIPTING)).toBe("products");
     });
 
     test("refuses a comment that ends in a different place on different engines", () => {
@@ -387,12 +405,12 @@ describe("resolveUpdateTarget", () => {
         reason: combined,
       });
       // The control: a row that states no such operator refuses the same text for another reason.
-      expect(resolveUpdateTarget("SELECT id FROM users MINUS SELECT id FROM admins", "postgres")).not.toEqual({
+      expect(resolveUpdateTarget("SELECT id FROM users MINUS SELECT id FROM admins", SUBSCRIPTING)).not.toEqual({
         kind: "refused",
         reason: combined,
       });
       // And only there: `minus` is an ordinary column name on every other engine.
-      expect(table("SELECT minus, id FROM users", "postgres")).toBe("users");
+      expect(table("SELECT minus, id FROM users", SUBSCRIPTING)).toBe("users");
     });
 
     test("refuses a word standing where the table stands", () => {
@@ -587,7 +605,7 @@ describe("resolveUpdateTarget", () => {
       // sees. (MySQL's `LIMIT 10, 20` used to stand here; it now resolves, because what
       // follows `LIMIT` tells its comma apart from a table list - see the LIMIT test.)
       const two = reason("SELECT * FROM users, orders");
-      const forUpdate = reason("SELECT * FROM t FOR UPDATE OF a, b", "postgres");
+      const forUpdate = reason("SELECT * FROM t FOR UPDATE OF a, b", SUBSCRIPTING);
       expect(two).toContain("could separate two tables");
       expect(forUpdate).toBe(two);
     });

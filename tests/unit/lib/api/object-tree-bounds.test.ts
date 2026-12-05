@@ -52,8 +52,8 @@ const child = boundedChild({
     const queryTimeout = 1_000;
     // A provider whose object listing never settles.
     const provider = {
-      type: "postgres",
-      config: { id: "c", name: "c", type: "postgres", createdAt: new Date(0), queryTimeout },
+      type: "libredb",
+      config: { id: "c", name: "c", type: "libredb", createdAt: new Date(0), queryTimeout },
       // One container level and the kind `table`, the model the reads below name.
       getCapabilities: () => ({
         containerLevels: [{ id: "schema", label: "Schema", labelPlural: "Schemas" }],

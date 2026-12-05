@@ -8,6 +8,7 @@ import { logger } from "@/lib/logger";
 import { servedEngineRecord } from "@/lib/db/server-catalog";
 import type { DatabaseConnection, QueryWarning } from "@/lib/types";
 import { createMockProvider } from "../../../helpers/mock-provider";
+import { craftedCatalog, withCatalog } from "../../../helpers/package-catalog";
 import { serverOnlyReach, valueImportClosure } from "../../../helpers/value-import-closure";
 import { createHostCore, type HostCore } from "@/lib/provider-host/core/host-core";
 import type { HealthSession } from "@/lib/provider-host/core/monitoring";
@@ -116,7 +117,7 @@ function recording(over: RecordingSteps = {}): DatabaseProvider {
 const connection: DatabaseConnection = {
   id: "c1",
   name: "c1",
-  type: "postgres",
+  type: "libredb",
   host: "db",
   port: 5432,
   database: "app",
@@ -213,7 +214,7 @@ describe("testConnection", () => {
     const answer = await testConnection(connection, execution, route);
     expect(errorLog).toHaveBeenCalledWith("Test Connection checks rejected", thatError, {
       route: "test-route",
-      provider: "postgres",
+      provider: "libredb",
     });
     expect(answer.warnings).toEqual([
       {
@@ -230,7 +231,7 @@ describe("testConnection", () => {
     test("a health failure that holds the connection's credential answers a degraded success with the withheld sentence", async () => {
       built = recording({
         getHealth: async () => {
-          throw new ConnectionError(`health read as ${password} failed`, "postgres");
+          throw new ConnectionError(`health read as ${password} failed`, "libredb");
         },
       });
       const answer = await testConnection(holding, execution, route);
@@ -267,7 +268,7 @@ describe("testConnection", () => {
       await testConnection(holding, execution, route);
       expect(errorLog).toHaveBeenCalledTimes(1);
       expect(errorLog.mock.calls[0]?.[1]).toBeInstanceOf(ProviderTextWithheldError);
-      expect(errorLog.mock.calls[0]?.[2]).toEqual({ route: "test-route", provider: "postgres" });
+      expect(errorLog.mock.calls[0]?.[2]).toEqual({ route: "test-route", provider: "libredb" });
       expect(JSON.stringify(errorLog.mock.calls)).not.toContain(password);
     });
   });
@@ -287,7 +288,7 @@ describe("testConnection", () => {
   test("a connect deadline rejects with a ConnectionError naming the wait, after the provider is closed", async () => {
     built = recording({
       connect: async () => {
-        throw new TimeoutError("timed out", "postgres");
+        throw new TimeoutError("timed out", "libredb");
       },
     });
     const caught = await testConnection(connection, execution, route).catch((error) => error);
@@ -437,7 +438,7 @@ describe("testConnection", () => {
 
     test("a health read whose deadline passed before its timer fired answers the test's ConnectionError and reads no health", async () => {
       const now = deadlineIn(30);
-      const deadline = now + connectBudgetFor("postgres");
+      const deadline = now + connectBudgetFor("libredb");
       // The connect holds the thread until the clock is past the deadline, and every later step runs as a microtask,
       // so the deadline's timer has not fired when the health read starts: only the read's own refusal answers.
       built = recording({
@@ -490,9 +491,8 @@ describe("testConnection", () => {
 
       expect(calls).toHaveLength(2);
       for (const { ctx } of calls) {
-        // LibreDB and PostgreSQL share the host's default budget.
-        expect(ctx.deadline).toBe(now + connectBudgetFor("postgres"));
-        expect(connectBudgetFor("libredb")).toBe(connectBudgetFor("postgres"));
+        // LibreDB states no connect budget of its own, so it takes the host's default.
+        expect(ctx.deadline).toBe(now + connectBudgetFor("libredb"));
         expect(ctx.signal).toBeInstanceOf(AbortSignal);
         expect(ctx.signal.aborted).toBe(false);
       }
@@ -583,7 +583,11 @@ describe("testConnection", () => {
     built = recording();
     borrowed = recording();
     fileOpen = true;
-    await testConnection(connection, execution, route);
+    // The embedded store's record crafted to grant none: its own grants one, and no networked legacy engine is left
+    // free to stand in since PostgreSQL's move into its provider package (#3177).
+    await withCatalog(craftedCatalog({ libredb: { singleWriterFile: false } }), () =>
+      testConnection(connection, execution, route),
+    );
     expect(callsOf(findOpenSingleWriterProvider)).toEqual([]);
     expect(created[0][2]).toBe(execution);
   });
@@ -624,8 +628,14 @@ describe("testConnection", () => {
   // path hands the evaluator no stand-in, and an agent credential beside a blank user meets nothing here.
   test("an agent credential on the connection does not meet a required field on Test Connection's path, refused not-sent before any open", async () => {
     built = recording();
-    const engine = servedEngineRecord(connection.type);
-    // The record's own grant takes an agent pair, which the seed load would read as a stand-in: vacuity.
+    const served = servedEngineRecord(connection.type);
+    // The record crafted to take an agent pair, which the seed load would read as a stand-in: vacuity. The embedded
+    // store's own takes none, and no networked legacy engine is left free to stand in since PostgreSQL's move into its
+    // provider package (#3177).
+    const engine = {
+      ...served,
+      grants: { ...served.grants, agentCredential: { form: "pair", supersededBy: [] } },
+    } as typeof served;
     expect(engine.grants.agentCredential).not.toBeNull();
     const required = `Enter the user (${crypto.randomUUID()}).`;
     const requiresUser = {
@@ -668,7 +678,7 @@ describe("the core's import closure stays free of Next", () => {
         "src/lib/logger.ts",
         "src/lib/api/provider-monitoring.ts",
         "src/lib/provider-host/instance.ts",
-        "src/lib/db/providers/sql/postgres.ts",
+        "src/lib/db/providers/embedded/libredb.ts",
       ]),
     );
   });

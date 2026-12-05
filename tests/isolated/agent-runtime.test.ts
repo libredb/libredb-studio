@@ -60,8 +60,10 @@ function freshDataDir(): string {
 // the run it reads has to be the one the previous call wrote.
 const world = createLocalWorld({ dataDir: freshDataDir(), recoverActiveRuns: false });
 
-// Only the fields the composition root reads; the run loop is mocked away here.
-const CONNECTION = { id: "seed:sales", name: "Sales", type: "postgres" } as unknown as DatabaseConnection;
+// Only the fields the composition root reads; the run loop is mocked away here. The acquisition seam is a legacy
+// engine's, so the connection is LibreDB's, the legacy engine left that grants agent execution since PostgreSQL moved
+// into its provider package (#3177).
+const CONNECTION = { id: "seed:sales", name: "Sales", type: "libredb" } as unknown as DatabaseConnection;
 const CAPABILITIES = { supportsTransactions: true } as unknown as ProviderCapabilities;
 
 const { SeedConnectionError } = realResolveConnection;

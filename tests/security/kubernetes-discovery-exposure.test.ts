@@ -213,8 +213,9 @@ function exportedSecret(name: string): unknown {
 }
 
 beforeAll(async () => {
-  // The MongoDB Community row's engine is served by the MongoDB provider package, as a deployment bundles it.
-  installServerCatalog(servingCommittedPackages("provider-mongodb"));
+  // The MongoDB Community row's engine is served by the MongoDB provider package, and the PostgreSQL operators' rows'
+  // engine by the PostgreSQL provider package (#3177), as a deployment bundles them.
+  installServerCatalog(servingCommittedPackages("provider-mongodb", "provider-postgres"));
   api = await startFakeDiscoveryApi();
   for (const c of GOLDEN_CASES) api.addGoldenCase(c);
   seedAdversaries();

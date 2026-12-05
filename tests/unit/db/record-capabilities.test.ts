@@ -372,24 +372,18 @@ describe("record capabilities", () => {
       }
     }
     expect(differing).toEqual([]);
-    // Vacuity: the census reads each composed fact on both sides of its value.
+    // LibreDB is the one legacy record left since PostgreSQL's and DuckDB's moves into their provider packages (#3177), so
+    // each composed fact is read on its one side: a dialect, no explain, no container level, no cancel, no transaction
+    // and no maintenance; the other sides are package records', held below (backlog PP398).
     const answers = Object.values(CENSUS);
-    expect(answers.some((caps) => caps.queryDialect !== undefined)).toBe(true);
-    expect(answers.some((caps) => caps.queryDialect === undefined)).toBe(true);
-    expect(answers.some((caps) => caps.supportsExplain)).toBe(true);
-    expect(answers.some((caps) => !caps.supportsExplain)).toBe(true);
-    // No legacy provider declares two container levels since DuckDB's move into its provider package, so the levels are
-    // read at one and none.
-    expect(answers.some((caps) => (caps.containerLevels ?? []).length === 1)).toBe(true);
-    expect(answers.some((caps) => (caps.containerLevels ?? []).length === 0)).toBe(true);
+    expect(answers.length).toBeGreaterThan(0);
+    expect(answers.every((caps) => caps.queryDialect !== undefined)).toBe(true);
+    expect(answers.some((caps) => caps.supportsExplain)).toBe(false);
+    expect(answers.every((caps) => (caps.containerLevels ?? []).length === 0)).toBe(true);
     // No legacy provider declares a grounding walk scope since Snowflake's move (backlog PP392).
-    const stamped = Object.values(CENSUS_CALLS);
-    expect(stamped.some((read) => read.supportsQueryCancel)).toBe(true);
-    expect(stamped.some((read) => !read.supportsQueryCancel)).toBe(true);
-    expect(answers.some((caps) => caps.supportsTransactions === true)).toBe(true);
+    expect(Object.values(CENSUS_CALLS).some((read) => !read.supportsQueryCancel)).toBe(true);
     expect(answers.some((caps) => caps.supportsTransactions !== true)).toBe(true);
-    expect(answers.some((caps) => caps.supportsMaintenance === true)).toBe(true);
-    expect(answers.some((caps) => caps.supportsMaintenance !== true)).toBe(true);
+    expect(answers.some((caps) => caps.supportsMaintenance === true)).toBe(false);
     // No legacy provider states a maintenance specification with more than its label and placement since Db2, whose
     // specifications named their kinds, moved into its provider package, so the card fields are compared above without
     // a legacy engine that holds one.
@@ -984,8 +978,9 @@ describe("record capabilities", () => {
       const composed = recordCapabilities(engine, null, session);
       expect([id, Object.hasOwn(composed, "supportsResultPagination")]).toEqual([id, false]);
     }
-    // Vacuity: provider-meta's legacy answer holds the member on both sides of its value.
-    expect(Object.values(CENSUS).some((caps) => caps.supportsResultPagination === true)).toBe(true);
+    // Provider-meta's legacy answer holds the member on one side only: LibreDB's provider does not page, and the paging
+    // ones left with PostgreSQL's and DuckDB's moves (#3177; backlog PP398).
+    expect(Object.values(CENSUS).some((caps) => caps.supportsResultPagination === true)).toBe(false);
     expect(Object.values(CENSUS).some((caps) => caps.supportsResultPagination !== true)).toBe(true);
   });
 

@@ -3,8 +3,8 @@ import "../setup-dom";
 import { describe, test, expect, mock } from "bun:test";
 import { DIALECT_REQUEST_MAX_BYTES } from "@libredb/provider-sdk/calls";
 import { act } from "@testing-library/react";
-import { renderHookWithEngineCatalog as renderHook } from "../helpers/engine-catalog";
-import { PLANTED_REFUSAL_CODE, plantedClientCatalog } from "../helpers/planted-client-catalog";
+import { defaultClientCatalog, renderHookWithEngineCatalog as renderHook } from "../helpers/engine-catalog";
+import { PLANTED_REFUSAL_CODE, publishedPlantedClientCatalog } from "../helpers/planted-client-catalog";
 import { plantedEditorEngine } from "../helpers/planted-editor-engine";
 import { unavailableTypeSentence } from "@/lib/db/type-id-sentences";
 
@@ -526,10 +526,14 @@ describe("useConnectionAdapter", () => {
 
   describe("provider metadata", () => {
     // A planted engine with a dialect of its own, its name generated at run time, served in the catalog each case renders
-    // in: the host declares the five members below for it.
+    // in beside the published catalog's engines (the other connection's PostgreSQL among them): the host declares the
+    // five members below for it.
     const planted = plantedEditorEngine();
     const plantedType = planted.engine.id as WorkspaceConnection["type"];
-    const catalog = { catalog: planted.catalog };
+    const published = defaultClientCatalog();
+    const catalog = {
+      catalog: { engines: [...published.engines, planted.engine], unavailable: published.unavailable },
+    };
     const plantedCapabilities = {
       queryLanguage: "json",
       queryDialect: planted.capabilities.queryDialect,
@@ -838,7 +842,7 @@ describe("useConnectionAdapter and a host connection whose type names no provide
       ({ connections }) => useConnectionAdapter({ connections, onSchemaFetch, onObjectsFetch: noObjectReads }),
       {
         initialProps: { connections: [G, S, P1] },
-        catalog: plantedClientCatalog(["acmebrowse"], ["acmegone"]).client,
+        catalog: publishedPlantedClientCatalog(["acmebrowse"], ["acmegone"]).client,
       },
     );
     expect(result.current.activeConnection?.id).toBe("s");

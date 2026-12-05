@@ -31,9 +31,9 @@ function declaring(exemption: ProviderCapabilities["maskingExemptColumns"]): Pro
 
 describe("clientCapabilities", () => {
   test("answers no masking exemption where Studio's grant holds none, whatever the provider declares", () => {
-    expect(legacyEngineGrants("postgres").maskingExemptColumns).toBeNull();
+    expect(legacyEngineGrants("libredb").maskingExemptColumns).toBeNull();
 
-    const answered = clientCapabilities("postgres", declaring({ column: ".*", reason: WIDE_REASON }));
+    const answered = clientCapabilities("libredb", declaring({ column: ".*", reason: WIDE_REASON }));
 
     expect(Object.hasOwn(answered, "maskingExemptColumns")).toBe(false);
     expect(answered).toEqual(DECLARED);

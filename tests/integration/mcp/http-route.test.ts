@@ -4,7 +4,8 @@
  *
  * Every request carries a scoped bearer token minted at run time; the Studio session opens nothing here. The `shop`
  * seed's provider is the fake legacy provider (tests/helpers/fake-legacy-provider.ts), mounted on its engine's provider
- * module at the file's top, so a case counts the providers the factory builds by its connect.
+ * module at the file's top, so a case counts the providers the factory builds by its connect. Its engine is LibreDB's,
+ * read by run_libredb_read: no bundled engine is served by run_read_query since PostgreSQL's and DuckDB's moves (#3177).
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -89,8 +90,8 @@ describe("a cancel sent in its own POST", () => {
             id: 7,
             method: "tools/call",
             params: {
-              name: "run_read_query",
-              arguments: { connection_id: "seed:shop", sql: "SELECT answer FROM answers" },
+              name: "run_libredb_read",
+              arguments: { connection_id: "seed:shop", statement: "get answer" },
             },
           },
           { token },
@@ -181,12 +182,12 @@ describe("the route in front of the SDK", () => {
     const session = await connectClient(serve, { token });
     try {
       await session.client.callTool({
-        name: "run_read_query",
-        arguments: { connection_id: "seed:shop", sql: "SELECT id FROM users" },
+        name: "run_libredb_read",
+        arguments: { connection_id: "seed:shop", statement: "get users" },
       });
       const users = getServerAuditBuffer()
         .getAll()
-        .filter((event) => event.action === "run_read_query")
+        .filter((event) => event.action === "run_libredb_read")
         .map((event) => event.user);
       // At least one event, and every one names the caller, however many events the tool writes
       // for one call.
@@ -202,7 +203,7 @@ describe("the session cookie opens nothing on /api/mcp", () => {
     jsonrpc: "2.0",
     id: 1,
     method: "tools/call",
-    params: { name: "run_read_query", arguments: { connection_id: "seed:shop", sql: "SELECT id FROM users" } },
+    params: { name: "run_libredb_read", arguments: { connection_id: "seed:shop", statement: "get users" } },
   };
 
   test("a valid session cookie without a bearer gets 401 and constructs no provider", async () => {
@@ -226,7 +227,7 @@ describe("the session cookie opens nothing on /api/mcp", () => {
     );
     const users = getServerAuditBuffer()
       .getAll()
-      .filter((event) => event.action === "run_read_query")
+      .filter((event) => event.action === "run_libredb_read")
       .map((event) => event.user);
     expect([...new Set(users)]).toEqual(["bob"]);
   });
@@ -525,7 +526,7 @@ describe("an argument refusal the SDK answers is recorded by the route", () => {
       .filter((event) => event.type === "mcp_operation");
 
   test.each([
-    ["run_read_query", { connection_id: "seed:shop", sql: "SELECT 1", max_rows: 999 }],
+    ["run_libredb_read", { connection_id: "seed:shop", statement: "get k", max_rows: 999 }],
     ["inspect_schema", {}],
   ])(
     "%s with invalid arguments writes one decision event, and the client still gets the SDK's Input validation error",
@@ -552,7 +553,7 @@ describe("an argument refusal the SDK answers is recorded by the route", () => {
     });
     const errorLog = spyOn(logger, "error").mockImplementation(() => {});
     try {
-      const invalid = call("run_read_query", { connection_id: "seed:shop", sql: "SELECT 1", max_rows: 999 });
+      const invalid = call("run_libredb_read", { connection_id: "seed:shop", statement: "get k", max_rows: 999 });
       const reply = await readJsonRpc(await serve(legacyPost(invalid, { token })));
       expect(JSON.stringify(reply.result?.content)).toContain("Input validation error");
       expect(errorLog).toHaveBeenCalledTimes(1);

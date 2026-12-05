@@ -573,7 +573,7 @@ describe("the engine a run header names, read against the installed catalog", ()
     const operations = { mode: "agent", workflowType: "operations" } as const;
 
     // With nothing installed, the legacy engines are served and a package's engine is unknown.
-    expect(runHeaderRefusal({ ...operations, engine: "postgres" })).toBeNull();
+    expect(runHeaderRefusal({ ...operations, engine: "libredb" })).toBeNull();
     expect(runHeaderRefusal({ mode: "planning", engine: "acmerowed" })).toEqual(unknownEngine("acmerowed"));
 
     await withCatalog(composeServerCatalog([rowed, bare], [], register), () => {
@@ -589,7 +589,7 @@ describe("the engine a run header names, read against the installed catalog", ()
         sentence:
           'This run is for the workflow "operations" on the engine "acmebare", and that engine offers no agent reading in this LibreDB Studio. The run is kept as it was, and this LibreDB Studio does not open, drive, stop or replay it.',
       });
-      expect(runHeaderRefusal({ ...operations, engine: "postgres" })).toBeNull();
+      expect(runHeaderRefusal({ ...operations, engine: "libredb" })).toBeNull();
     });
 
     // A catalog that no longer serves the engine: its package removed, or refused when the server started.

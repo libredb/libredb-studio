@@ -6,15 +6,26 @@ import React from "react";
 import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { cleanup, fireEvent, render as renderBare, waitFor } from "@testing-library/react";
 import { renderWithEngineCatalog as render } from "../helpers/engine-catalog";
-import { PLANTED_REFUSAL_CODE, plantedClientCatalog } from "../helpers/planted-client-catalog";
+import {
+  PLANTED_REFUSAL_CODE,
+  plantedClientCatalog,
+  publishedLibraryPackageEngines,
+} from "../helpers/planted-client-catalog";
 import { plantedSqlEngine, withBacktickSqlWriting, withPlantedSqlWriting } from "../helpers/planted-sql-engine";
 import { TestDataGenerator } from "@/components/TestDataGenerator";
-import { TestDataGenerator as PublishedTestDataGenerator } from "@/exports/components";
 import { unavailableTypeSentence } from "@/lib/db/type-id-sentences";
 import type { DetailedObject } from "@/lib/db/detailed-object";
 import { UNTYPED_CAPABILITIES_SENTENCE } from "@/lib/db/type-id";
 import type { ProviderCapabilities } from "@/lib/db/types";
 import { OUTSIDE_THE_UNION, refusalOf } from "../helpers/outside-the-union";
+
+// The library's build carries the packages the distribution lists, PostgreSQL's among them, so `LIBRARY_CATALOG` serves
+// their engines; the published component is imported after the mock and dynamically, for the reason
+// tests/components/studio/embedded-object-tree.test.tsx gives.
+mock.module("@/workspace/library-package-engines", () => ({
+  LIBRARY_PACKAGE_ENGINES: Object.freeze(publishedLibraryPackageEngines()),
+}));
+const { TestDataGenerator: PublishedTestDataGenerator } = await import("@/exports/components");
 
 /**
  * The declaration this modal now takes instead of a bare `queryLanguage` string: the
@@ -1423,7 +1434,7 @@ describe("TestDataGenerator and a databaseType outside the union (FND-1)", () =>
   });
 
   test("the published TestDataGenerator renders inside the catalog the library serves", () => {
-    // Rendered alone, as a host renders it: no catalog value above it, so it reads the bundled catalog it carries.
+    // Rendered alone, as a host renders it: no catalog value above it, so it reads the library's catalog it carries.
     const published = (databaseType: string) => (
       <PublishedTestDataGenerator
         isOpen

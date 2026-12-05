@@ -244,12 +244,12 @@ describe("client engine facts", () => {
       ]);
       expect([id, unfrozen(record.client)]).toEqual([id, []]);
     }
-    // Vacuity: the census reads facts that differ across engines, each kind on both sides of its value.
+    // LibreDB is the one legacy record left since PostgreSQL's and DuckDB's moves into their provider packages (#3177), so
+    // each fact is read on its one side: a dialect, no explain format and a fence alias (backlog PP398).
     const clients = [...LEGACY_ENGINES.values()].map(({ client }) => client);
-    expect(clients.some(({ editor }) => editor.dialect === null)).toBe(true);
-    expect(clients.some(({ editor }) => editor.dialect !== null)).toBe(true);
-    expect(clients.some(({ editor }) => editor.explainFormat === null)).toBe(true);
-    expect(clients.some(({ editor }) => editor.explainFormat !== null)).toBe(true);
+    expect(clients.length).toBeGreaterThan(0);
+    expect(clients.every(({ editor }) => editor.dialect !== null)).toBe(true);
+    expect(clients.every(({ editor }) => editor.explainFormat === null)).toBe(true);
     expect(clients.some(({ editor }) => editor.fenceAliases.length > 0)).toBe(true);
     // A legacy record states a language confirmation exactly where its declaration states statement language data: the
     // legacy part of the shipped engines that state it. A package record's confirmation part is read in the test after
@@ -261,7 +261,8 @@ describe("client engine facts", () => {
     ).toEqual(stating.filter(({ layout }) => layout === "legacy").map(({ id }) => id));
     const offered = clients.map(({ monitoring }) => Object.values(monitoring).filter((state) => state === "offered"));
     const panelCount = Object.keys(clients[0].monitoring).length;
-    expect(offered.some((panels) => panels.length === panelCount)).toBe(true);
+    // No legacy record offers every panel since PostgreSQL's move into its provider package (#3177); a package record's
+    // monitoring is read in the test after this one.
     expect(offered.some((panels) => panels.length > 0 && panels.length < panelCount)).toBe(true);
     // No legacy record states SQL generator forms of its own since MySQL's and Oracle's moves into their provider
     // packages (backlog PP395).

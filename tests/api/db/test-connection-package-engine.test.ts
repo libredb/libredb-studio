@@ -777,7 +777,9 @@ describe("POST /api/db/test-connection for a provider package's engine", () => {
     // The legacy record offers a tunnel, so its test entered the one-shot tunnel scope; the package's record offers none.
     expect(tunnelled).toEqual([LEGACY_STAND_IN.type]);
     expect(opens).toEqual([LEGACY_STAND_IN.type, "acmetested"]);
-    expect(factoryCalls).toEqual([]);
+    // The legacy stand-in, LibreDB since PostgreSQL moved into its provider package (#3177), is a single-writer file
+    // engine by its record's policy, so its test asks the factory whether its file is open; the package's asks nothing.
+    expect(factoryCalls).toEqual(["findOpenSingleWriterProvider", "isSingleWriterFileOpen"]);
     expect(seen).toEqual(["open", "health", "close"]);
   });
 

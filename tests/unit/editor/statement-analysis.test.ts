@@ -45,6 +45,9 @@ import {
 import type { SqlGrammar } from "@libredb/provider-sdk/sql";
 import { grammarFromFacts } from "@/lib/db/sql-grammar";
 import { censusConnection } from "../../helpers/census-connection";
+import { recordCapabilities } from "@/lib/db/client-capabilities";
+import { declaredSessionModel, type EngineRecord, servedPackage } from "@/lib/db/server-catalog";
+import { publishedServerCatalog } from "../../helpers/planted-client-catalog";
 import { PLANTED_GATE_IDS, plantedGateCatalog } from "../../helpers/planted-gate-catalog";
 import { admittedManifest } from "../../helpers/package-catalog";
 import {
@@ -361,10 +364,23 @@ function installFileStandIn(): void {
 }
 beforeAll(installFileStandIn);
 afterAll(() => removeStandIn());
+/**
+ * PostgreSQL's record as the server serves it from its provider package's committed manifest (#3177): its cases read
+ * the record's reading and the capabilities `POST /api/db/provider-meta` answers from it, where a legacy engine's read
+ * its provider's.
+ */
+const POSTGRES_RECORD = publishedServerCatalog().engines.get("postgres") as EngineRecord;
+/** The grammar of `type`: PostgreSQL's record's, else the bundled row's. */
+const grammarOf = (type: DatabaseType) =>
+  type === "postgres" ? (POSTGRES_RECORD.statementGrammar as SqlGrammar) : resolveSqlGrammar(type);
 beforeAll(async () => {
-  const types = [...new Set(ALL_CASES.map((c) => c.type))];
+  const types = [...new Set(ALL_CASES.map((c) => c.type))].filter((type) => type !== "postgres");
   const providers = await Promise.all(types.map((type) => createDatabaseProvider(censusConnection(type))));
   types.forEach((type, index) => capabilitiesOf.set(type, providers[index].getCapabilities()));
+  capabilitiesOf.set(
+    "postgres",
+    recordCapabilities(POSTGRES_RECORD, declaredSessionModel(POSTGRES_RECORD), servedPackage(POSTGRES_RECORD).session),
+  );
 });
 
 function inputOf(c: Case): StatementAnalysisInput {
@@ -374,7 +390,7 @@ function inputOf(c: Case): StatementAnalysisInput {
     text: c.text,
     selection: c.selection,
     cursor: c.cursor,
-    reading: readingOfType(c.type),
+    reading: c.type === "postgres" ? readingOfRecord(POSTGRES_RECORD) : readingOfType(c.type),
     capabilities,
     editorLanguage: editorLanguageOf(capabilities),
     connectionName: c.name ?? "census",
@@ -577,7 +593,7 @@ function webDecision(c: Case, capabilities: ProviderCapabilities): WebDecision {
   const rule = {
     editorLanguage: editorLanguageOf(capabilities),
     statementTerminator: capabilities.statementTerminator,
-    grammar: resolveSqlGrammar(c.type),
+    grammar: grammarOf(c.type),
   };
   let statement = c.text;
   let range: OffsetRange = { start: 0, end: c.text.length };
@@ -649,7 +665,7 @@ describe("analyzeStatement and the web editor's own composition", () => {
     else expect(web.decision).toBe("run");
     const sent = web.decision === "run" || web.decision === "confirm" ? web.statement : undefined;
     expect(sent).toBeDefined();
-    expect(countCodeStatements(sent as string, resolveSqlGrammar(c.type))).toBe(0);
+    expect(countCodeStatements(sent as string, grammarOf(c.type))).toBe(0);
   });
 
   test("an unclosed comment is the no-code target the web asks about before it sends it", () => {
@@ -776,13 +792,17 @@ describe("confirmationVerdict", () => {
       read: (text) => [text.trim().split(/\s+/)[0].toUpperCase()],
       decidesAlone: false,
     };
-    // The stand-in row sits under PostgreSQL's type, so this test reads that type without it.
+    // The stand-in row sits under the embedded store's type, so this test reads with the row taken away.
     removeStandIn();
     try {
-      const postgres = readingOfType("postgres");
-      expect(postgres.row).toBeNull();
-      expect(postgres.grammar).toEqual(resolveSqlGrammar("postgres"));
-      expect(postgres.explainReading).toBe("declared");
+      // PostgreSQL's reading as the browser reads its entry, served from its provider package since #3177: a package
+      // engine's explain claim is read under either value, so the declared reading below is the record's grammar
+      // read as declared (answer change postgres/explainAnalyzeConfirmation).
+      const served = readingOfType("postgres");
+      expect(served.row).toBeNull();
+      expect(served.grammar).toEqual(grammarOf("postgres"));
+      expect(served.explainReading).toBe("either");
+      const postgres: StatementReading = { ...served, explainReading: "declared" };
       const reading: StatementReading = { ...postgres, row: firstWord };
 
       // The engine's type has no row and reads a SELECT as a read; the reading's row asks about it.
@@ -799,7 +819,7 @@ describe("confirmationVerdict", () => {
 
       // The explain claim is read as the reading says: PostgreSQL's grammar declares that EXPLAIN ANALYZE executes, so a
       // planned write runs under the declared value and asks where the reading takes either value.
-      expect(resolveSqlGrammar("postgres").explainExecutesWithAnalyze).toBe(true);
+      expect(grammarOf("postgres").explainExecutesWithAnalyze).toBe(true);
       expect(confirmationVerdict("EXPLAIN UPDATE t SET x = 1", postgres, "census")).toStrictEqual({ decision: "run" });
       expect(
         confirmationVerdict("EXPLAIN UPDATE t SET x = 1", { ...postgres, explainReading: "either" }, "census"),
@@ -1407,7 +1427,7 @@ describe("the browser's reading of an engine whose confirmation reader is its pa
     const planted = plantedGateCatalog();
     // Every bundled engine and every planted engine stating another reader, or no language at all.
     expect(planted.client.engines.map((engine) => engine.id)).toEqual(
-      expect.arrayContaining([...Object.values(PLANTED_GATE_IDS), "postgres", "libredb"]),
+      expect.arrayContaining([...Object.values(PLANTED_GATE_IDS), "libredb"]),
     );
     for (const engine of planted.client.engines)
       expect([engine.id, confirmationReadByServer(engine)]).toEqual([engine.id, false]);

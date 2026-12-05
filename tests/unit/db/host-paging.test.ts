@@ -8,15 +8,12 @@
  */
 import { describe, expect, test } from "bun:test";
 import type { HostPaging as DeclaredHostPaging } from "@libredb/provider-sdk/manifest";
-import { createDatabaseProvider } from "@/lib/db/factory";
 import { QueryError } from "@/lib/db/errors";
 import { composeHostPaging, type HostPaging, prepareHostPage } from "@/lib/db/host-paging";
-import { SQLBaseProvider } from "@/lib/db/providers/sql/sql-base";
 import { grammarFromFacts } from "@/lib/db/sql-grammar";
 import type { SqlTextEntry } from "@/lib/db/engine-catalog/projection";
 import type { QueryPrepareOptions } from "@/lib/db/types";
 import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
-import { CENSUS_CONNECTION } from "../../helpers/census-connection";
 import { rawManifest } from "../../helpers/package-catalog";
 
 /** The planted unpaged ending: a statement that ends in `KEEP <word>` is sent as written. */
@@ -273,52 +270,10 @@ describe("the host's page writer against the bundled providers", () => {
     { limit: -1 },
   ];
 
-  test("for every bundled engine whose prepare is the SQL base's own, the host's page writer under its record's grammar prepares what its provider prepares", async () => {
-    let compared = 0;
-    let withClauses = 0;
-    // Each provider built unconnected from its census connection, none ever dialled.
-    const providers = await Promise.all(
-      Object.entries(CENSUS_CONNECTION).map(
-        async ([id, connection]) => [id, await createDatabaseProvider(connection)] as const,
-      ),
-    );
-    for (const [id, provider] of providers) {
-      if (!(provider instanceof SQLBaseProvider)) continue;
-      // The class that owns `prepareQuery`, found up the prototype chain.
-      let owner = Object.getPrototypeOf(provider);
-      while (!Object.hasOwn(owner, "prepareQuery")) owner = Object.getPrototypeOf(owner);
-      if (owner !== SQLBaseProvider.prototype) continue;
-      const record = LEGACY_ENGINES.get(id);
-      if (record?.statementGrammar === null || record === undefined)
-        throw new Error(`${id} has no legacy record grammar`);
-      const paging = composeHostPaging(
-        { clause: "limit-offset", unpagedEndings: [] },
-        record.statementGrammar,
-        REVIEWED,
-      );
-      if (paging === null) throw new Error("a reviewed grammar is host-paged");
-      if (record.statementGrammar.trailingLimitClauses.length > 0) withClauses += 1;
-      for (const statement of STATEMENTS) {
-        for (const options of OPTIONS) {
-          compared += 1;
-          expect({
-            id,
-            statement,
-            options,
-            answer: answerOf(() => prepareHostPage(paging, statement, { ...options })),
-          }).toEqual({
-            id,
-            statement,
-            options,
-            answer: answerOf(() => provider.prepareQuery(statement, { ...options })),
-          });
-        }
-      }
-    }
-    expect(compared).toBeGreaterThan(0);
-    // The writer meets a grammar whose trailing limit clauses follow the bound.
-    expect(withClauses).toBeGreaterThan(0);
-  });
+  // The comparison of the host's page writer with every bundled provider whose prepare is the SQL base's own left with
+  // PostgreSQL's and DuckDB's moves into their provider packages (#3177): no legacy provider extends the SQL base, and
+  // the writer's placing of the bound is held over the served PostgreSQL grammar and a planted one in
+  // tests/unit/db/query-limiter.test.ts (backlog PP398).
 
   // The session-backed provider's query prepares again the statement its prepareQuery answered, so the writer handed
   // its own output must send that statement unchanged, never a second bound.

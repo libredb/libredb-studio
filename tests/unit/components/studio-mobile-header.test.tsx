@@ -17,7 +17,7 @@ function renderToStaticMarkup(ui: React.ReactElement): string {
 const mockConnection: DatabaseConnection = {
   id: "conn-1",
   name: "Test PG",
-  type: "postgres",
+  type: "libredb",
   host: "localhost",
   port: 5432,
   database: "testdb",
@@ -28,8 +28,8 @@ const mockConnection: DatabaseConnection = {
 
 const mockConnection2: DatabaseConnection = {
   id: "conn-2",
-  name: "Test PostgreSQL",
-  type: "postgres",
+  name: "Test Store",
+  type: "libredb",
   host: "localhost",
   port: 3306,
   database: "mydb",
@@ -282,7 +282,7 @@ describe("StudioMobileHeader", () => {
         activeConnection={mockConnection2}
       />,
     );
-    expect(html).toContain("Test PostgreSQL");
+    expect(html).toContain("Test Store");
     expect(html).not.toContain("Select DB");
   });
 

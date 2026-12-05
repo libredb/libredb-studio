@@ -15,7 +15,11 @@ import "../../helpers/mock-navigation";
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import React from "react";
 import { cleanup, within } from "@testing-library/react";
-import { bundledClientCatalog, renderWithEngineCatalog as render } from "../../helpers/engine-catalog";
+import {
+  bundledClientCatalog,
+  defaultClientCatalog,
+  renderWithEngineCatalog as render,
+} from "../../helpers/engine-catalog";
 import userEvent from "@testing-library/user-event";
 import { BottomPanel } from "@/components/studio/BottomPanel";
 import type { ClientCatalog } from "@/lib/catalog/client-catalog";
@@ -62,7 +66,7 @@ function capabilitiesOf(overrides: Partial<ProviderCapabilities>): ProviderCapab
 async function exportMenuItems(
   capabilities: ProviderCapabilities | null,
   engine: string | null,
-  catalog: ClientCatalog = bundledClientCatalog(),
+  catalog: ClientCatalog = defaultClientCatalog(),
 ): Promise<string[]> {
   const activeConnection: DatabaseConnection | null =
     engine === null

@@ -42,8 +42,8 @@ const FACTORY_STUB = `
 const never = () => new Promise(() => {});
 const healthCase = () => globalThis.__testConnectionBoundsCase === "never-answers-health";
 const provider = {
-  type: "postgres",
-  config: { id: "bounds", name: "bounds", type: "postgres", host: "127.0.0.1", port: 5432 },
+  type: "libredb",
+  config: { id: "bounds", name: "bounds", type: "libredb", host: "127.0.0.1", port: 5432 },
   connect: () => (healthCase() ? Promise.resolve() : never()),
   disconnect: async () => {},
   getHealth: () => (healthCase() ? never() : Promise.resolve({})),
@@ -81,7 +81,7 @@ const child = boundedChild({
   runCase: async (deps: ChildDeps, name: string) => {
     (globalThis as { __testConnectionBoundsCase?: string }).__testConnectionBoundsCase = name;
     deps.installHostCore(deps.createHostCore(), "test");
-    const connection = { id: "bounds", name: "bounds", type: "postgres", host: "127.0.0.1", port: 5432 };
+    const connection = { id: "bounds", name: "bounds", type: "libredb", host: "127.0.0.1", port: 5432 };
     try {
       await deps.testConnection(
         connection as never,
@@ -90,7 +90,7 @@ const child = boundedChild({
         "bounds",
         { logged: false },
         // The test's deadline, the engine's connect budget, ends 50 ms from now.
-        Date.now() - deps.connectBudgetFor("postgres") + 50,
+        Date.now() - deps.connectBudgetFor("libredb") + 50,
       );
       return "answered";
     } catch (error) {

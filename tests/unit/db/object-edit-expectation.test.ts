@@ -19,8 +19,10 @@ describe("the Phase 3 census expectation", () => {
   test("both populations are held: some engines declare editable kinds, and the rest abstain (#1089)", () => {
     // The abstainers are written down in each engine's census module (`editableKinds`), which is where a new engine
     // states its own; the census holds the catalog's engines.
+    // No legacy engine declares an editable kind since PostgreSQL, the last that did, moved into its provider package
+    // (#3177), which offers object edit through its manifest: a package's edit is held by tests/unit/lib/api/object-route-edit.test.ts.
     const declaring = new Set(EXPECTED_EDITABLE_KINDS.map(([type]) => type));
-    expect(declaring.size).toBeGreaterThan(0);
+    expect(declaring.size).toBe(0);
     expect(EXPECTED_EDIT_ABSTAINERS.length).toBeGreaterThan(0);
     expect(EXPECTED_EDITABLE_KINDS.length).toBeGreaterThanOrEqual(declaring.size);
     expect([...EDIT_CENSUS_TYPES].sort()).toEqual([...SHIPPED_DATABASE_TYPES].sort());

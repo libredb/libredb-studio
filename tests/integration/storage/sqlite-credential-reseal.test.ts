@@ -5,7 +5,7 @@
  *
  * In-process under bun with better-sqlite3, as tests/api/auth/totp-reauth.test.ts already runs a real store file.
  */
-import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { beforeAll, afterAll, afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { randomBytes, randomUUID } from "node:crypto";
 import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -18,6 +18,14 @@ import { SQLiteStorageProvider } from "@/lib/storage/providers/sqlite";
 import { ResealRefused, resealBackupLabel, resealStore } from "@/lib/storage/reseal";
 import type { ServerStorageProvider } from "@/lib/storage/types";
 import { sealVersionOne } from "../../helpers/storage-envelope-v1";
+import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
+import { servingCommittedPackages } from "../../helpers/committed-package-catalog";
+
+// PostgreSQL, the connection type the cases here name, is served by its provider package (#3177), so the file installs
+// the catalog serving it.
+const fileCatalog = () => servingCommittedPackages("provider-postgres");
+beforeAll(() => installServerCatalog(fileCatalog()));
+afterAll(forgetServerCatalog);
 
 const NOW = new Date("2026-11-22T05:30:00.000Z");
 // The envelope settings are cleared too: each test decides the store's state, and a checkout's .env, which bun loads

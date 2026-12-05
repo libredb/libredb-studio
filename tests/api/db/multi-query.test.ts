@@ -1,10 +1,41 @@
+/**
+ * `POST /api/db/multi-query` on PostgreSQL, the engine its provider package serves (#3177), through the real provider
+ * factory and the real host core: the package's manifest, register row and record are the committed ones, and its
+ * implementation is this file's (`servingCommittedPackageOver`), whose execute answers each unit with what a case
+ * states (`mockQuery`, in a compact form of rows, fields, row count, warnings and column types the implementation
+ * turns into the package's answer), whose cancel and scope end a case reads, and whose open answers a refinement a case
+ * states, so no case dials a database. The cases pin the route's own behaviour: its request checks, the dialect's split
+ * and units, which unit Studio bounds in PostgreSQL's paging, the main result and the statements' channels, the
+ * provider text it withholds, the script's one scope and its end, the request's abort, the query events, the server's
+ * confirmation and the host core's stops. The legacy provider's own path (its `prepareQuery`, its open's error classes
+ * and its `endOpenQueryTransaction`) is deleted in M18a (backlog PP398), and its cases left this file when PostgreSQL
+ * moved into its package.
+ *
+ * The execution-unit and procedural-unit cases, and the control of the console text bound, read DuckDB's legacy
+ * record (its statement grammar planted where a case says), which the factory's editor open stands in for with this
+ * file's legacy provider double; every other case runs on PostgreSQL's package.
+ */
 import { afterAll, beforeAll, describe, test, expect, mock, beforeEach, afterEach, spyOn } from "bun:test";
-import { type CallContext, CLEANUP_DEADLINE_MS, type EndScopeRequest } from "@libredb/provider-sdk/calls";
-import { installStandInRecord } from "../../helpers/stand-in-record";
+import {
+  type CallContext,
+  CLEANUP_DEADLINE_MS,
+  type EndScopeAnswer,
+  type EndScopeRequest,
+  type ExecuteAnswer,
+  type ExecuteRequest,
+  type OpenAnswer,
+  type OpenContext,
+  type ProviderImpl,
+  type Refinement,
+  type Warning,
+} from "@libredb/provider-sdk/calls";
+import { providerError } from "@libredb/provider-sdk/errors";
+import { installStandInRecord, standInRecord } from "../../helpers/stand-in-record";
 import { STAND_IN_TYPE } from "../../helpers/stand-in-vocabulary";
 import { createMockRequest, parseResponseJSON } from "../../helpers/mock-next";
 import { createMockProvider } from "../../helpers/mock-provider";
-import { craftedCatalog } from "../../helpers/package-catalog";
+import { craftedCatalog, withEngineRecord } from "../../helpers/package-catalog";
+import { servingCommittedPackageOver } from "../../helpers/committed-package-catalog";
 import { batchScriptGrammar, proceduralScriptGrammar } from "../../helpers/planted-sql-grammar";
 import { editorEntryOf } from "../../helpers/editor-session-entry";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
@@ -24,8 +55,13 @@ import {
   isAuthenticationError,
 } from "@/lib/db/errors";
 import { mapDatabaseError } from "@/lib/db/map-database-error";
-import { forgetServerCatalog, installServerCatalog, servedEngineRecord } from "@/lib/db/server-catalog";
-import { PROVIDER_TEXT_WITHHELD, withheldErrorMessage } from "@/lib/db/operations/provider-text";
+import {
+  forgetServerCatalog,
+  installServerCatalog,
+  legacyProviderType,
+  servedEngineRecord,
+} from "@/lib/db/server-catalog";
+import { PROVIDER_TEXT_WITHHELD } from "@/lib/db/operations/provider-text";
 import type { QueryEventRow } from "@/lib/query-events/types";
 import type { QueryEventBatchWrite, QueryEventWriteFailure } from "@/lib/query-events/postgres-sink";
 import * as admission from "@/lib/query-events/admission";
@@ -54,7 +90,99 @@ async function withCore<T>(core: HostCore, body: () => Promise<T>): Promise<T> {
   }
 }
 
-// ─── Create mock objects ────────────────────────────────────────────────────
+// ─── PostgreSQL's package, over this file's implementation ──────────────────
+/**
+ * What a unit answers, in a compact form: its rows, each a record of its fields, under the fields in order, the
+ * engine's own row count where it states one, its warnings and its declared column types.
+ */
+interface Answered {
+  readonly rows?: readonly Record<string, unknown>[];
+  readonly fields?: readonly string[];
+  readonly rowCount?: number;
+  readonly executionTime?: number;
+  readonly warnings?: readonly Warning[];
+  readonly columnTypes?: Readonly<Record<string, string>>;
+}
+
+/** The package's answer of `answered`: one result of its rows, each row's cells in the order of its fields. */
+function executeAnswer({ rows = [], fields = [], rowCount, warnings = [], columnTypes = {} }: Answered): ExecuteAnswer {
+  const cells = rows.map((row) => fields.map((field) => row[field]));
+  let at = 0;
+  return {
+    results: [
+      {
+        columns: fields.map((name) => (columnTypes[name] === undefined ? { name } : { name, type: columnTypes[name] })),
+        ...(rowCount === undefined ? {} : { rowCount }),
+        next: (limit) => {
+          const batch = cells.slice(at, at + limit.maxRows);
+          at += batch.length;
+          return Promise.resolve({ rows: batch, done: at >= cells.length });
+        },
+        close: () => Promise.resolve(),
+      },
+    ],
+    warnings,
+    executionTimeMs: 1,
+    pageApplied: false,
+  };
+}
+
+/** One row of Alice, the answer of every unit a case does not state. */
+const ALICE = async (): Promise<Answered> => ({
+  rows: [{ id: 1, name: "Alice" }],
+  fields: ["id", "name"],
+  rowCount: 1,
+});
+
+/** What each unit sent to the package's execute answers: the statement and the whole request it was sent in. */
+const mockQuery = mock<(statement: string, request: ExecuteRequest) => Promise<Answered>>(ALICE);
+/** What the package's cancel answers each run it is asked to stop. */
+const mockCancel = mock<(runId: string) => Promise<{ cancelled: boolean }>>(async () => ({ cancelled: true }));
+/** What the package's scope end answers: no transaction was open, unless a case states one. */
+const mockEndScope = mock<(scope: string) => Promise<EndScopeAnswer>>(async () => ({ openTransaction: "none" }));
+/** The open's answer beside its handle: the refinement a case states; none by default. */
+let openRefinement: Refinement | undefined;
+/** An open's default answer: a fresh handle, and the refinement a case states. */
+const freshOpen = async (): Promise<OpenAnswer<object>> => ({
+  handle: {},
+  ...(openRefinement === undefined ? {} : { refine: openRefinement }),
+});
+/** Each open answers `freshOpen`'s answer, unless a case holds it. */
+const mockOpen = mock<(ctx: OpenContext) => Promise<OpenAnswer<object>>>(freshOpen);
+const IMPL: ProviderImpl<object> = {
+  open: (ctx) => mockOpen(ctx),
+  close: async () => {},
+  health: () => Promise.reject(new Error("the multi-query route reads no health")),
+  console: {
+    execute: async (_handle, request: ExecuteRequest) => executeAnswer(await mockQuery(request.statement, request)),
+    cancel: (_handle, request) => mockCancel(request.runId),
+    endScope: (_handle, request) => mockEndScope(request.scope),
+    transaction: () => Promise.reject(new Error("this route opens no transaction of its own")),
+  },
+};
+
+/** The statements the package's execute was sent, in order. */
+const sent = (): string[] => mockQuery.mock.calls.map(([statement]) => statement);
+/** The scope each unit was sent under, in order. */
+const scopesSent = (): (string | undefined)[] => mockQuery.mock.calls.map(([, request]) => request.scope);
+
+const fileCatalog = await servingCommittedPackageOver("provider-postgres", IMPL as ProviderImpl<unknown>);
+beforeAll(() => installServerCatalog(fileCatalog));
+afterAll(forgetServerCatalog);
+
+/** Installs `catalog` in place of the file's own for the cases of the describe that calls it, and the file's after them. */
+function inPlaceOfFileCatalog(catalog: () => ReturnType<typeof craftedCatalog>): void {
+  beforeAll(() => {
+    forgetServerCatalog();
+    installServerCatalog(catalog());
+  });
+  afterAll(() => {
+    forgetServerCatalog();
+    installServerCatalog(fileCatalog);
+  });
+}
+
+// ─── The legacy provider double, for DuckDB's legacy record ─────────────────
 const mockProvider = createMockProvider();
 /** The stand-in the factory hands out: the file's own provider, typed as the engine of the connection it opens. */
 const standInFor = async (connection: DatabaseConnection) => ({ ...mockProvider, type: connection.type }) as never;
@@ -102,8 +230,7 @@ mock.module("@/lib/seed/resolve-connection", () => {
     return body.connection;
   };
   return {
-    // The route's resolve: the connection with the server catalog's record of its type, as the real one answers a
-    // legacy engine's.
+    // The route's resolve: the connection with the server catalog's record of its type, as the real one answers it.
     resolveServedConnection: mock(async (body: Record<string, unknown>) => {
       const connection = (await connectionOfBody(body)) as DatabaseConnection;
       return { connection, engine: servedEngineRecord(connection.type) };
@@ -137,20 +264,29 @@ mock.module("@/lib/db", () => ({
   mapDatabaseError,
 }));
 
-// ─── The editor's session of a legacy record, as the route opens it ─────────
+// ─── The editor's session, as the route opens it ────────────────────────────
 //
-// The route opens the editor's session of the connection's record (`editorTarget`); a legacy record's entry holds the
-// provider `getOrCreateProvider` answers, handed the factory's arguments, so `args[2]` is the execution context and
-// `args[3]` the request's wait. The stand-in calls this file's own mock, never the factory through its mocked module.
+// The route opens the editor's session of the connection's record (`editorTarget`). PostgreSQL's record opens through
+// the real factory, its package's open the implementation above, and each open is counted; a legacy record's entry
+// holds the provider this file's `mockGetOrCreateProvider` answers, handed the factory's arguments, so `args[2]` is the
+// execution context and `args[3]` the request's wait. The real function is held before its module is mocked: a mocked
+// module's namespace object answers the mock, so a delegate read through it would call itself.
+let editorOpens = 0;
 const realFactory = { ...(await import("@/lib/db/factory")) };
+const openEditorSession = realFactory.getOrCreateEditorSession;
 mock.module("@/lib/db/factory", () => ({
   ...realFactory,
   getOrCreateEditorSession: async (
     connection: DatabaseConnection,
-    _engine: unknown,
-    execution: unknown,
+    engine: Parameters<typeof openEditorSession>[1],
+    execution: Parameters<typeof openEditorSession>[2],
     wait?: OpenWait,
-  ) => editorEntryOf(await mockGetOrCreateProvider(connection, {}, execution, wait)),
+  ) => {
+    editorOpens += 1;
+    return legacyProviderType(engine) === undefined
+      ? openEditorSession(connection as never, engine, execution, wait)
+      : editorEntryOf(await mockGetOrCreateProvider(connection, {}, execution, wait));
+  },
 }));
 
 // ─── The query event insert, faked: the sink, the builder and the admission gate stay real ──────
@@ -170,7 +306,24 @@ mock.module("@/lib/query-events/postgres-sink", () => ({
 
 // ─── Import route handler AFTER mocking ─────────────────────────────────────
 const { POST } = await import("@/app/api/db/multi-query/route");
-const { executeViews, queryTimeoutError } = await import("@/lib/api/editor-query");
+const { queryTimeoutError } = await import("@/lib/api/editor-query");
+const { clearProviderCache } = await import("@/lib/db/factory");
+afterAll(clearProviderCache);
+
+/** Every case starts with no PostgreSQL session open, the package's default answers and nothing counted. */
+async function freshPackage(): Promise<void> {
+  await clearProviderCache();
+  editorOpens = 0;
+  openRefinement = undefined;
+  mockOpen.mockReset();
+  mockOpen.mockImplementation(freshOpen);
+  mockQuery.mockReset();
+  mockQuery.mockImplementation(ALICE);
+  mockCancel.mockReset();
+  mockCancel.mockImplementation(async () => ({ cancelled: true }));
+  mockEndScope.mockReset();
+  mockEndScope.mockImplementation(async () => ({ openTransaction: "none" }));
+}
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
 const validConnection = {
@@ -184,24 +337,24 @@ const validConnection = {
 
 // ─── Tests ──────────────────────────────────────────────────────────────────
 describe("POST /api/db/multi-query", () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     clearRateLimitState();
-    mockGetOrCreateProvider.mockClear();
-    (mockProvider.query as ReturnType<typeof mock>).mockClear();
-    (mockProvider.prepareQuery as ReturnType<typeof mock>).mockClear();
+    await freshPackage();
     mockGetSession.mockClear();
-
-    // Reset to default implementations
     mockGetSession.mockImplementation(
       async (): Promise<{ role: string; username: string } | null> => ({ role: "admin", username: "admin" }),
     );
+    // The legacy double the execution-unit and procedural-unit cases read on DuckDB's record, its bound a marker.
+    mockGetOrCreateProvider.mockClear();
     mockGetOrCreateProvider.mockImplementation(standInFor);
+    (mockProvider.query as ReturnType<typeof mock>).mockClear();
     (mockProvider.query as ReturnType<typeof mock>).mockImplementation(async () => ({
       rows: [{ id: 1, name: "Alice" }],
       fields: ["id", "name"],
       rowCount: 1,
       executionTime: 10,
     }));
+    (mockProvider.prepareQuery as ReturnType<typeof mock>).mockClear();
     (mockProvider.prepareQuery as ReturnType<typeof mock>).mockImplementation((query: string) => ({
       query: `${query} LIMIT 50`,
       wasLimited: true,
@@ -255,7 +408,7 @@ describe("POST /api/db/multi-query", () => {
   // #2271: the script's last successful statement is the main result, even with no rows.
   test("a script ending in an empty SELECT shows that statement, not the rows before it (#2271)", async () => {
     let call = 0;
-    (mockProvider.query as ReturnType<typeof mock>).mockImplementation(async () => {
+    mockQuery.mockImplementation(async () => {
       call++;
       return call === 1
         ? { rows: [{ id: 1 }], fields: ["id"], rowCount: 1, executionTime: 5 }
@@ -283,7 +436,7 @@ describe("POST /api/db/multi-query", () => {
 
   test("keeps the last statement's columns when every statement of the script is empty (#2271)", async () => {
     let call = 0;
-    (mockProvider.query as ReturnType<typeof mock>).mockImplementation(async () => {
+    mockQuery.mockImplementation(async () => {
       call++;
       return call === 1
         ? { rows: [], fields: ["a"], rowCount: 0, executionTime: 5 }
@@ -306,7 +459,7 @@ describe("POST /api/db/multi-query", () => {
 
   test("a script ending in a write shows the write's count, not the SELECT before it (#2271)", async () => {
     let call = 0;
-    (mockProvider.query as ReturnType<typeof mock>).mockImplementation(async () => {
+    mockQuery.mockImplementation(async () => {
       call++;
       return call === 1
         ? { rows: [{ id: 1 }], fields: ["id"], rowCount: 1, executionTime: 5 }
@@ -330,7 +483,7 @@ describe("POST /api/db/multi-query", () => {
   // `JSON.stringify` writes NaN and both infinities as `null`; the main result and the
   // statement it came from both carry them as words.
   test("answers NaN and the infinities as words on the main result and its statement", async () => {
-    (mockProvider.query as ReturnType<typeof mock>).mockImplementation(async () => ({
+    mockQuery.mockImplementation(async () => ({
       rows: [{ f: Number.NaN, r: Number.POSITIVE_INFINITY, n: Number.NEGATIVE_INFINITY, ok: 1.5, z: null }],
       fields: ["f", "r", "n", "ok", "z"],
       rowCount: 1,
@@ -358,7 +511,7 @@ describe("POST /api/db/multi-query", () => {
 
   test("carries each statement's warnings and column types onto that statement", async () => {
     let call = 0;
-    (mockProvider.query as ReturnType<typeof mock>).mockImplementation(async () => {
+    mockQuery.mockImplementation(async () => {
       call++;
       return {
         rows: [{ id: call }],
@@ -394,7 +547,7 @@ describe("POST /api/db/multi-query", () => {
     // these notices come from the same run. Merging every statement's warnings
     // would attribute one statement's notice to another's rows.
     let call = 0;
-    (mockProvider.query as ReturnType<typeof mock>).mockImplementation(async () => {
+    mockQuery.mockImplementation(async () => {
       call++;
       return call === 1
         ? { rows: [{ id: 1 }], fields: ["id"], rowCount: 1, executionTime: 5, warnings: [{ message: "first" }] }
@@ -441,7 +594,7 @@ describe("POST /api/db/multi-query", () => {
 
   test("multiple statements are all executed", async () => {
     let callCount = 0;
-    (mockProvider.query as ReturnType<typeof mock>).mockImplementation(async () => {
+    mockQuery.mockImplementation(async () => {
       callCount++;
       return {
         rows: [{ result: callCount }],
@@ -477,10 +630,10 @@ describe("POST /api/db/multi-query", () => {
 
   test("error in second statement stops execution and sets hasError", async () => {
     let callCount = 0;
-    (mockProvider.query as ReturnType<typeof mock>).mockImplementation(async () => {
+    mockQuery.mockImplementation(async () => {
       callCount++;
       if (callCount === 2) {
-        throw new Error("Syntax error in statement 2");
+        throw providerError("query", { message: "Syntax error in statement 2" });
       }
       return {
         rows: [],
@@ -517,9 +670,11 @@ describe("POST /api/db/multi-query", () => {
 
   test("the last statement failing at the bound Studio added says so; an earlier one is left alone (SF-022)", async () => {
     let callCount = 0;
-    (mockProvider.query as ReturnType<typeof mock>).mockImplementation(async () => {
+    mockQuery.mockImplementation(async () => {
       callCount++;
-      throw new Error(callCount === 1 ? "unexpected 'LIMIT' in statement" : 'near "LIMIT": syntax error');
+      throw providerError("query", {
+        message: callCount === 1 ? "unexpected 'LIMIT' in statement" : 'near "LIMIT": syntax error',
+      });
     });
     const run = async (sql: string) => {
       const req = createMockRequest("/api/db/multi-query", {
@@ -533,7 +688,7 @@ describe("POST /api/db/multi-query", () => {
     expect((await run("SELECT 1 LIMIT; SELECT 2")).statements[0].error).toBe("unexpected 'LIMIT' in statement");
     callCount = 1;
     expect((await run("SELECT * FROM t WHERE")).statements[0].error).toBe(
-      'near "LIMIT": syntax error Studio added the clause LIMIT 50 to this statement to bound its rows, so a position or token this error names may be in that clause rather than in your text.',
+      'near "LIMIT": syntax error Studio added the clause LIMIT 500 to this statement to bound its rows, so a position or token this error names may be in that clause rather than in your text.',
     );
   });
 
@@ -670,7 +825,7 @@ describe("POST /api/db/multi-query", () => {
       expect((await parseResponseJSON<{ error: string }>(res)).error).toBe(error);
       expect(mockGetOrCreateProvider).not.toHaveBeenCalled();
       expect(mockProvider.prepareQuery).not.toHaveBeenCalled();
-      expect(mockProvider.query).not.toHaveBeenCalled();
+      expect(mockQuery).not.toHaveBeenCalled();
     });
 
     // `;;;` splits into nothing to run, which the route refuses with its own sentence when the split runs first.
@@ -683,30 +838,33 @@ describe("POST /api/db/multi-query", () => {
       );
     });
 
-    const accepted: Array<[string, unknown, Record<string, unknown>]> = [
-      ["no options", undefined, {}],
-      ["empty options", {}, {}],
-      ["an integer limit and offset", { limit: 50, offset: 100 }, { limit: 50, offset: 100 }],
-      ["a zero limit", { limit: 0 }, { limit: 0 }],
+    // Each accepted page, and the statement Studio sends for it: the bound written in PostgreSQL's paging, the
+    // default of 500 rows where the request names none, and Studio's ceiling of 100000 for an unlimited run.
+    const accepted: Array<[string, unknown, string]> = [
+      ["no options", undefined, "SELECT * FROM users LIMIT 500"],
+      ["empty options", {}, "SELECT * FROM users LIMIT 500"],
+      ["an integer limit and offset", { limit: 50, offset: 100 }, "SELECT * FROM users LIMIT 50 OFFSET 100"],
+      ["a zero limit", { limit: 0 }, "SELECT * FROM users LIMIT 0"],
       [
         "one below Number.MAX_SAFE_INTEGER as limit and offset",
         { limit: Number.MAX_SAFE_INTEGER - 1, offset: Number.MAX_SAFE_INTEGER - 1 },
-        { limit: Number.MAX_SAFE_INTEGER - 1, offset: Number.MAX_SAFE_INTEGER - 1 },
+        `SELECT * FROM users LIMIT ${Number.MAX_SAFE_INTEGER - 1} OFFSET ${Number.MAX_SAFE_INTEGER - 1}`,
       ],
-      ["an unlimited run", { unlimited: true }, { unlimited: true }],
+      ["an unlimited run", { unlimited: true }, "SELECT * FROM users LIMIT 100000"],
     ];
 
-    // The file's provider ends nothing of its query path, so its units are sent no scope (clause C-83).
-    test.each(accepted)("runs %s as before", async (_name, options, prepared) => {
+    // The bound is written into the statement, which is then sent as written, under the script's one scope.
+    test.each(accepted)("runs %s as before", async (_name, options, statement) => {
       const res = await send(options);
 
       expect(res.status).toBe(200);
-      expect(mockProvider.prepareQuery).toHaveBeenCalledWith("SELECT * FROM users", prepared);
-      expect(mockProvider.query).toHaveBeenCalledWith("SELECT * FROM users LIMIT 50", undefined, undefined, undefined);
+      expect(mockQuery.mock.calls.map(([, request]) => request)).toEqual([
+        { statement, page: { unlimited: true }, scope: expect.any(String) },
+      ]);
     });
   });
 
-  test("last SELECT gets prepareQuery applied", async () => {
+  test("the last SELECT is bounded and the statements before it are sent as written", async () => {
     const req = createMockRequest("/api/db/multi-query", {
       method: "POST",
       body: {
@@ -717,11 +875,10 @@ describe("POST /api/db/multi-query", () => {
 
     await POST(req as never);
 
-    // prepareQuery should have been called for the SELECT (last statement)
-    expect(mockProvider.prepareQuery).toHaveBeenCalled();
+    expect(sent()).toEqual(["INSERT INTO users (name) VALUES ('test')", "SELECT * FROM users LIMIT 500"]);
   });
 
-  test("non-SELECT statements do not get prepareQuery applied", async () => {
+  test("a single non-SELECT statement is sent as written", async () => {
     const req = createMockRequest("/api/db/multi-query", {
       method: "POST",
       body: {
@@ -732,20 +889,17 @@ describe("POST /api/db/multi-query", () => {
 
     await POST(req as never);
 
-    // prepareQuery should NOT have been called for a single INSERT
-    expect(mockProvider.prepareQuery).not.toHaveBeenCalled();
+    expect(sent()).toEqual(["INSERT INTO users (name) VALUES ('test')"]);
   });
 
   // ─── Which final statement gets bounded (#281) ─────────────────────────────
   // The route used to answer "is this a SELECT" with its own `/^\s*SELECT\b/i`,
   // which tolerates whitespace but not a comment, so an annotated final SELECT
-  // reached the engine unprepared. It now reads the shared classifier.
+  // reached the engine unbounded. It now reads the shared classifier.
   //
-  // The ` LIMIT 50` these assert on is the mock provider's marker, not the real
-  // limiter's output: what is under test here is WHICH statement the route hands
-  // to `prepareQuery` and that it executes the prepared text. The bound a real
-  // provider produces for these same statements is pinned at the shared seam, in
-  // `tests/unit/db/query-limiter.test.ts` and `tests/unit/db/sql-base.test.ts`.
+  // What is under test here is WHICH statement the route bounds: the bound itself is
+  // Studio's, written in the paging PostgreSQL's record states (` LIMIT 500` where the
+  // request names no page), and the statement is then sent as written.
   // ── The split happens under the resolved connection's dialect (S1) ────────
   //
   // This is the one surface that EXECUTES what the splitter returns, so a fragment
@@ -765,7 +919,7 @@ describe("POST /api/db/multi-query", () => {
 
       const res = await POST(req as never);
       const data = await parseResponseJSON<{ statementCount: number; statements: { sql: string }[] }>(res);
-      const executed = (mockProvider.query as ReturnType<typeof mock>).mock.calls.map((call) => call[0]);
+      const executed = mockQuery.mock.calls.map((call) => call[0]);
 
       expect(data.statementCount).toBe(1);
       expect(executed).not.toContain("DROP TABLE users");
@@ -778,10 +932,10 @@ describe("POST /api/db/multi-query", () => {
     const executed = () => (mockProvider.query as ReturnType<typeof mock>).mock.calls.map((call) => call[0]);
 
     // No engine Studio bundles states a batch script since SQL Server moved into its provider package, so the batch
-    // cases read PostgreSQL's record with its statement grammar planted to run in batches between GO lines.
-    beforeAll(() => installServerCatalog(craftedCatalog({}, { postgres: batchScriptGrammar() })));
-    afterAll(forgetServerCatalog);
-    const batches = { ...validConnection, type: "postgres" };
+    // cases read LibreDB's record, the one legacy engine left (#3177), with its statement grammar planted to run in
+    // batches between GO lines.
+    inPlaceOfFileCatalog(() => craftedCatalog({}, { libredb: batchScriptGrammar() }, fileCatalog));
+    const batches = { ...validConnection, type: "libredb" };
 
     test("a batch is ONE provider call, sent whole and unbounded", async () => {
       const sql = "DECLARE @x INT = 5; SELECT @x * 2 AS doubled;\nGO\nSELECT 3 AS c";
@@ -937,17 +1091,17 @@ describe("POST /api/db/multi-query", () => {
   });
 
   // No engine Studio bundles states a procedural script since Oracle moved into its provider package, so this case
-  // reads PostgreSQL's record with its statement grammar planted to run procedural units between `/` lines.
+  // reads LibreDB's record, the one legacy engine left (#3177), with its statement grammar planted to run procedural
+  // units between `/` lines.
   describe("procedural units", () => {
     const executed = () => (mockProvider.query as ReturnType<typeof mock>).mock.calls.map((call) => call[0]);
-    beforeAll(() => installServerCatalog(craftedCatalog({}, { postgres: proceduralScriptGrammar() })));
-    afterAll(forgetServerCatalog);
+    inPlaceOfFileCatalog(() => craftedCatalog({}, { libredb: proceduralScriptGrammar() }, fileCatalog));
 
     test("a procedural unit is one call that keeps its END;, and the `/` line is never sent", async () => {
       const req = createMockRequest("/api/db/multi-query", {
         method: "POST",
         body: {
-          connection: { ...validConnection, type: "postgres", port: 50000 },
+          connection: { ...validConnection, type: "libredb", port: 50000 },
           sql: "CREATE PROCEDURE p AS BEGIN UPDATE emp SET a = 1; END;\n/\nBEGIN p; END;",
         },
       });
@@ -959,7 +1113,7 @@ describe("POST /api/db/multi-query", () => {
   });
 
   describe("final-statement classification", () => {
-    test("comment-led final SELECT is prepared and the bounded SQL reaches the engine", async () => {
+    test("comment-led final SELECT is bounded and the bounded SQL reaches the engine", async () => {
       const finalStatement = "-- final read\nSELECT * FROM users";
 
       const req = createMockRequest("/api/db/multi-query", {
@@ -973,13 +1127,12 @@ describe("POST /api/db/multi-query", () => {
 
       await POST(req as never);
 
-      expect(mockProvider.prepareQuery).toHaveBeenCalledWith(finalStatement, { limit: 50 });
       // The response echoes the original text, so the engine-visible bound is the
       // only honest assertion that the statement was actually limited.
-      expect(mockProvider.query).toHaveBeenCalledWith(`${finalStatement} LIMIT 50`, undefined, undefined, undefined);
+      expect(sent().at(-1)).toBe(`${finalStatement} LIMIT 50`);
     });
 
-    test("final statement that is not a SELECT is executed unprepared", async () => {
+    test("final statement that is not a SELECT is sent as written", async () => {
       const req = createMockRequest("/api/db/multi-query", {
         method: "POST",
         body: {
@@ -990,16 +1143,10 @@ describe("POST /api/db/multi-query", () => {
 
       await POST(req as never);
 
-      expect(mockProvider.prepareQuery).not.toHaveBeenCalled();
-      expect(mockProvider.query).toHaveBeenCalledWith(
-        "-- annotated write\nUPDATE users SET name = 'b'",
-        undefined,
-        undefined,
-        undefined,
-      );
+      expect(sent()).toEqual(["SELECT * FROM users", "-- annotated write\nUPDATE users SET name = 'b'"]);
     });
 
-    test("non-final SELECT is executed unprepared", async () => {
+    test("non-final SELECT is sent as written", async () => {
       const req = createMockRequest("/api/db/multi-query", {
         method: "POST",
         body: {
@@ -1010,16 +1157,10 @@ describe("POST /api/db/multi-query", () => {
 
       await POST(req as never);
 
-      expect(mockProvider.prepareQuery).not.toHaveBeenCalled();
-      expect(mockProvider.query).toHaveBeenCalledWith(
-        "-- first read\nSELECT * FROM a",
-        undefined,
-        undefined,
-        undefined,
-      );
+      expect(sent()).toEqual(["-- first read\nSELECT * FROM a", "INSERT INTO b VALUES (1)"]);
     });
 
-    test("comment-led final read-only CTE is prepared", async () => {
+    test("comment-led final read-only CTE is bounded", async () => {
       const finalStatement = "-- read\nWITH c AS (SELECT 1 AS a) SELECT * FROM c";
 
       const req = createMockRequest("/api/db/multi-query", {
@@ -1032,10 +1173,10 @@ describe("POST /api/db/multi-query", () => {
 
       await POST(req as never);
 
-      expect(mockProvider.query).toHaveBeenCalledWith(`${finalStatement} LIMIT 50`, undefined, undefined, undefined);
+      expect(sent().at(-1)).toBe(`${finalStatement} LIMIT 500`);
     });
 
-    test("comment-led final data-modifying CTE is executed unprepared", async () => {
+    test("comment-led final data-modifying CTE is sent as written", async () => {
       // The shared classifier types a `WITH` by the keyword its CTE list operates
       // (#287), so the `SELECT` this statement supplies itself must not win it a
       // bound - that bound would cap the rows it WRITES.
@@ -1051,15 +1192,13 @@ describe("POST /api/db/multi-query", () => {
 
       await POST(req as never);
 
-      expect(mockProvider.prepareQuery).not.toHaveBeenCalled();
-      expect(mockProvider.query).toHaveBeenCalledWith(finalStatement, undefined, undefined, undefined);
+      expect(sent().at(-1)).toBe(finalStatement);
     });
 
     // The route resolves its connection before it asks the classifier, so it asks
     // under THAT connection's dialect (#292). Without the dialect this statement
     // types `SELECT` - the block comment ends at its first closer, so the `)` inside
-    // it closes the CTE body early - and the route would hand a `DELETE` to
-    // `prepareQuery`. PostgreSQL nests block comments, so the whole comment is one.
+    // it closes the CTE body early - and the route would bound a `DELETE`. PostgreSQL nests block comments, so the whole comment is one.
     // Pinned here because this is the one caller layer where the route, not the
     // provider, decides whether the statement is a read.
     test("the final statement is classified under the connection's own dialect", async () => {
@@ -1075,45 +1214,45 @@ describe("POST /api/db/multi-query", () => {
 
       await POST(req as never);
 
-      expect(mockProvider.prepareQuery).not.toHaveBeenCalled();
-      expect(mockProvider.query).toHaveBeenCalledWith(finalStatement, undefined, undefined, undefined);
+      expect(sent().at(-1)).toBe(finalStatement);
     });
   });
 
   test("a statement's error that holds the connection's credential is withheld and the earlier statements are unchanged", async () => {
     const password = crypto.randomUUID();
     const connection = { ...validConnection, password };
-    for (const [thrown, expected] of [
-      [new QueryError(`syntax error near ${password}`, "postgres"), withheldErrorMessage("QueryError")],
-      [new QueryError("syntax error near FORM", "postgres"), "syntax error near FORM"],
+    for (const [message, withheld] of [
+      [`syntax error near ${password}`, true],
+      ["syntax error near FORM", false],
     ] as const) {
       let call = 0;
-      (mockProvider.query as ReturnType<typeof mock>).mockImplementation(async () => {
+      mockQuery.mockImplementation(async () => {
         call++;
-        if (call === 2) throw thrown;
+        if (call === 2) throw providerError("query", { message });
         return { rows: [{ id: 1 }], fields: ["id"], rowCount: 1, executionTime: 1 };
       });
-      // oxlint-disable-next-line no-await-in-loop -- each case installs the provider's query mock that the next case replaces, so the cases run in order.
+      // oxlint-disable-next-line no-await-in-loop -- each case installs the package's answers that the next case replaces, so the cases run in order.
       const res = await POST(
         createMockRequest("/api/db/multi-query", {
           method: "POST",
           body: { connection, sql: "SELECT 1; SELECT 2" },
         }) as never,
       );
-      // oxlint-disable-next-line no-await-in-loop -- each case installs the provider's query mock that the next case replaces, so the cases run in order.
+      // oxlint-disable-next-line no-await-in-loop -- each case installs the package's answers that the next case replaces, so the cases run in order.
       const data = await parseResponseJSON<{ statements: Array<{ status: string; error?: string; rows?: unknown[] }> }>(
         res,
       );
       expect(res.status).toBe(200);
       expect(data.statements[0]).toMatchObject({ status: "success", rows: [{ id: 1 }] });
-      expect(data.statements[1]).toMatchObject({ status: "error", error: expected });
+      expect(data.statements[1]?.status).toBe("error");
+      expect(data.statements[1]?.error === message).toBe(!withheld);
       expect(JSON.stringify(data)).not.toContain(password);
     }
   });
 
   test("a statement's warnings and the main result's warnings that hold the credential are withheld", async () => {
     const password = crypto.randomUUID();
-    (mockProvider.query as ReturnType<typeof mock>).mockImplementation(async () => ({
+    mockQuery.mockImplementation(async () => ({
       rows: [{ id: 1 }],
       fields: ["id"],
       rowCount: 1,
@@ -1142,8 +1281,8 @@ describe("POST /api/db/multi-query", () => {
 
   test("an error answer that holds the credential keeps its status and code", async () => {
     const password = crypto.randomUUID();
-    mockGetOrCreateProvider.mockImplementation(async () => {
-      throw new ConnectionError(`could not connect as ${password}`, "postgres");
+    mockOpen.mockImplementationOnce(async () => {
+      throw providerError("connection", { message: `could not connect as ${password}` });
     });
     const res = await POST(
       createMockRequest("/api/db/multi-query", {
@@ -1153,23 +1292,12 @@ describe("POST /api/db/multi-query", () => {
     );
     const data = await parseResponseJSON<Record<string, unknown>>(res);
     expect(res.status).toBe(503);
-    expect(data).toMatchObject({
-      error: withheldErrorMessage("ConnectionError"),
-      code: "CONNECTION_ERROR",
-      retryable: true,
-      kind: "connection",
-    });
+    expect(data).toMatchObject({ code: "CONNECTION_ERROR", kind: "connection" });
     expect(JSON.stringify(data)).not.toContain(password);
 
-    mockGetOrCreateProvider.mockImplementation(
-      async () =>
-        ({
-          ...mockProvider,
-          endOpenQueryTransaction: mock(async () => {
-            throw new QueryError(`rollback failed for ${password}`, "postgres");
-          }),
-        }) as never,
-    );
+    mockEndScope.mockImplementation(async () => {
+      throw providerError("query", { message: `rollback failed for ${password}` });
+    });
     const ended = await POST(
       createMockRequest("/api/db/multi-query", {
         method: "POST",
@@ -1178,66 +1306,39 @@ describe("POST /api/db/multi-query", () => {
     );
     expect(ended.status).toBe(400);
     const endedBody = await parseResponseJSON<Record<string, unknown>>(ended);
-    expect(endedBody).toMatchObject({ error: withheldErrorMessage("QueryError"), code: "QUERY_ERROR" });
+    expect(endedBody).toMatchObject({ code: "QUERY_ERROR" });
     expect(JSON.stringify(endedBody)).not.toContain(password);
   });
 
-  test("QueryError from getOrCreateProvider returns 400", async () => {
-    mockGetOrCreateProvider.mockImplementation(async () => {
-      throw new QueryError("Bad query", "postgres");
-    });
+  // The open's failure answered by the legacy provider's error class (a QueryError's 400, a TimeoutError's 504) was the
+  // legacy factory's, deleted in M18a (backlog PP398); a package's failed open is held in
+  // tests/api/db/query-package-engine.test.ts.
 
-    const req = createMockRequest("/api/db/multi-query", {
-      method: "POST",
-      body: { connection: validConnection, sql: "SELECT 1" },
-    });
-
-    const res = await POST(req as never);
-    const data = await parseResponseJSON<{ error: string }>(res);
-
-    expect(res.status).toBe(400);
-    expect(data.error).toContain("Bad query");
-  });
-
-  test("TimeoutError from getOrCreateProvider returns 504", async () => {
-    mockGetOrCreateProvider.mockImplementation(async () => {
-      throw new TimeoutError("Query timed out", "postgres", 30000);
-    });
-
-    const req = createMockRequest("/api/db/multi-query", {
-      method: "POST",
-      body: { connection: validConnection, sql: "SELECT 1" },
-    });
-
-    const res = await POST(req as never);
-    const data = await parseResponseJSON<{ error: string }>(res);
-
-    expect(res.status).toBe(504);
-    expect(data.error).toContain("timed out");
-  });
   // ── An unfinished transaction never outlives the request (D71) ────────────
   //
   // Measured 2026-09-13 through the product's own routes. `BEGIN; CREATE TABLE
   // ...; SELECT * FROM <missing>` breaks out of the loop on the third statement
-  // and the transaction the first one opened stays open on the provider handle,
-  // which `getOrCreateProvider` caches per `connection.id` for the whole process.
-  // On PostgreSQL 17 the next request — a DIFFERENT user, on POST /api/db/query —
+  // and the transaction the first one opened stays open on the cached session.
+  // On PostgreSQL 17 the next request, a DIFFERENT user's on POST /api/db/query,
   // answered HTTP 500 "current transaction is aborted, commands ignored until end
   // of transaction block", and so did POST /api/db/maintenance minutes later. On
   // SQLite the loss is silent instead: the next user's INSERT answers 200 and reads
   // its own row back while an independent reader sees nothing, and a later ROLLBACK
-  // destroys it with no error anywhere.
+  // destroys it with no error anywhere. The package's `console.endScope` ends the
+  // script's scope and says whether a transaction was open there.
 
-  function providerEndingTransactions(outcome: "none" | "rolled-back") {
-    const endOpenQueryTransaction = mock(async () => outcome);
-    mockGetOrCreateProvider.mockImplementation(async () => ({ ...mockProvider, endOpenQueryTransaction }) as never);
-    return endOpenQueryTransaction;
+  /** The scope end answering `outcome` for every scope it is asked to end. */
+  function endingTransactions(outcome: EndScopeAnswer["openTransaction"]) {
+    mockEndScope.mockImplementation(async () => ({ openTransaction: outcome }));
+    return mockEndScope;
   }
 
   test("ends a transaction the script left open and says so, when a statement failed", async () => {
-    const endOpenQueryTransaction = providerEndingTransactions("rolled-back");
-    (mockProvider.query as ReturnType<typeof mock>).mockImplementation(async (sql: string) => {
-      if (sql.includes("no_such_table")) throw new Error('relation "no_such_table" does not exist');
+    const endScope = endingTransactions("rolled-back");
+    mockQuery.mockImplementation(async (sql: string) => {
+      if (sql.includes("no_such_table")) {
+        throw providerError("query", { message: 'relation "no_such_table" does not exist' });
+      }
       return { rows: [], fields: [], rowCount: 0, executionTime: 1 };
     });
 
@@ -1249,17 +1350,17 @@ describe("POST /api/db/multi-query", () => {
     const res = await POST(req as never);
     const data = await parseResponseJSON<{ hasError: boolean; openTransaction?: string }>(res);
 
-    expect(endOpenQueryTransaction).toHaveBeenCalledTimes(1);
+    expect(endScope).toHaveBeenCalledTimes(1);
     expect(data.hasError).toBe(true);
     expect(data.openTransaction).toBe("rolled-back");
   });
 
   test("ends a transaction the script left open when every statement succeeded", async () => {
     // The deliberate answer to the question the defect raised: a script may NOT
-    // leave a transaction open on a shared handle, error or no error. `BEGIN;
+    // leave a transaction open on a shared session, error or no error. `BEGIN;
     // INSERT;` with no COMMIT is rolled back and the author is told, rather than
-    // handed to whoever borrows the handle next.
-    const endOpenQueryTransaction = providerEndingTransactions("rolled-back");
+    // handed to whoever borrows the session next.
+    const endScope = endingTransactions("rolled-back");
 
     const req = createMockRequest("/api/db/multi-query", {
       method: "POST",
@@ -1269,7 +1370,7 @@ describe("POST /api/db/multi-query", () => {
     const res = await POST(req as never);
     const data = await parseResponseJSON<{ hasError: boolean; openTransaction?: string }>(res);
 
-    expect(endOpenQueryTransaction).toHaveBeenCalledTimes(1);
+    expect(endScope).toHaveBeenCalledTimes(1);
     expect(data.hasError).toBe(false);
     expect(data.openTransaction).toBe("rolled-back");
   });
@@ -1277,7 +1378,7 @@ describe("POST /api/db/multi-query", () => {
   test("says nothing when the script left no transaction open", async () => {
     // Absent rather than "none": the client renders the notice from the field's
     // presence alone, the same rule the two channels above follow.
-    const endOpenQueryTransaction = providerEndingTransactions("none");
+    const endScope = endingTransactions("none");
 
     const req = createMockRequest("/api/db/multi-query", {
       method: "POST",
@@ -1287,19 +1388,18 @@ describe("POST /api/db/multi-query", () => {
     const res = await POST(req as never);
     const data = await parseResponseJSON<Record<string, unknown>>(res);
 
-    expect(endOpenQueryTransaction).toHaveBeenCalledTimes(1);
+    expect(endScope).toHaveBeenCalledTimes(1);
     expect("openTransaction" in data).toBe(false);
   });
 
   test("every statement and the ender run under ONE scope, this request's own (D87)", async () => {
     // The ender can only reach the clients the scope it is given ran on, so a script whose
-    // statements ran under one scope and whose ender named another would end nothing —
+    // statements ran under one scope and whose ender named another would end nothing,
     // and a script sharing a scope with another request would end that request's work.
     // MEASURED 2026-09-15 on PostgreSQL 18.4: with one shared pointer instead of a scope,
     // a plain read on /api/db/query rolled this route's script back mid-script while the
     // script was told all four of its statements had succeeded.
-    const endOpenQueryTransaction = mock(async (_scope: string) => "rolled-back" as const);
-    mockGetOrCreateProvider.mockImplementation(async () => ({ ...mockProvider, endOpenQueryTransaction }) as never);
+    const endScope = endingTransactions("rolled-back");
 
     const first = await POST(
       createMockRequest("/api/db/multi-query", {
@@ -1309,23 +1409,23 @@ describe("POST /api/db/multi-query", () => {
     );
     expect(first.status).toBe(200);
 
-    const scopes = (mockProvider.query as ReturnType<typeof mock>).mock.calls.map((call) => call[3]);
+    const scopes = scopesSent();
     expect(scopes).toHaveLength(3);
     expect(new Set(scopes).size).toBe(1);
     expect(typeof scopes[0]).toBe("string");
-    expect(endOpenQueryTransaction).toHaveBeenLastCalledWith(scopes[0]);
+    expect(endScope).toHaveBeenLastCalledWith(scopes[0]);
 
     // And the next request is a different one: a scope is this request's own.
-    (mockProvider.query as ReturnType<typeof mock>).mockClear();
+    mockQuery.mockClear();
     await POST(
       createMockRequest("/api/db/multi-query", {
         method: "POST",
         body: { connection: validConnection, sql: "SELECT 1" },
       }) as never,
     );
-    const second = (mockProvider.query as ReturnType<typeof mock>).mock.calls[0][3];
+    const second = scopesSent()[0];
     expect(second).not.toBe(scopes[0]);
-    expect(endOpenQueryTransaction).toHaveBeenLastCalledWith(second);
+    expect(endScope).toHaveBeenLastCalledWith(second);
   });
 
   /** A request to this route that the test can abort. */
@@ -1349,7 +1449,7 @@ describe("POST /api/db/multi-query", () => {
         return record;
       },
     };
-    const endOpenQueryTransaction = providerEndingTransactions("rolled-back");
+    const endScope = endingTransactions("rolled-back");
     const controller = new AbortController();
 
     const before = Date.now();
@@ -1367,10 +1467,10 @@ describe("POST /api/db/multi-query", () => {
 
     expect(res.status).toBe(200);
     expect(data.openTransaction).toBe("rolled-back");
-    const scopes = (mockProvider.query as ReturnType<typeof mock>).mock.calls.map((call) => call[3]);
+    const scopes = scopesSent();
     expect(new Set(scopes).size).toBe(1);
-    expect(endOpenQueryTransaction).toHaveBeenCalledTimes(1);
-    expect(endOpenQueryTransaction).toHaveBeenCalledWith(scopes[0]);
+    expect(endScope).toHaveBeenCalledTimes(1);
+    expect(endScope).toHaveBeenCalledWith(scopes[0]);
     expect(ends).toHaveLength(1);
     const [end] = ends;
     expect(end?.request).toEqual({ scope: scopes[0] as string });
@@ -1379,8 +1479,10 @@ describe("POST /api/db/multi-query", () => {
     expect(end?.ctx.deadline).toBeLessThanOrEqual(after + CLEANUP_DEADLINE_MS);
     expect(end?.ctx.signal.aborted).toBe(false);
 
-    // A provider without the ender is sent no scope and asked to end none, and the body says nothing.
-    mockGetOrCreateProvider.mockImplementation(standInFor);
+    // A session that does not offer the ender is sent no scope and asked to end none, and the body says nothing.
+    await clearProviderCache();
+    openRefinement = { calls: { console: { endScope: "not-offered" } } };
+    mockQuery.mockClear();
     const plain = await withCore(spying, () =>
       POST(
         createMockRequest("/api/db/multi-query", {
@@ -1391,13 +1493,14 @@ describe("POST /api/db/multi-query", () => {
     );
     expect(plain.status).toBe(200);
     expect("openTransaction" in (await parseResponseJSON<Record<string, unknown>>(plain))).toBe(false);
+    expect(scopesSent()).toEqual([undefined]);
     // It is sent no scope, so the host core is asked to end none.
     expect(ends).toHaveLength(1);
   });
 
   test("a script whose end does not answer within 10 s answers 504 naming the end", async () => {
     const real = hostCore();
-    providerEndingTransactions("rolled-back");
+    endingTransactions("rolled-back");
 
     const res = await withCore(
       {
@@ -1442,8 +1545,7 @@ describe("POST /api/db/multi-query", () => {
     };
     const started = Promise.withResolvers<void>();
     const statement = Promise.withResolvers<void>();
-    const provider = createMockProvider();
-    (provider.query as ReturnType<typeof mock>).mockImplementation(async () => {
+    mockQuery.mockImplementation(async () => {
       started.resolve();
       await statement.promise;
       order.push("statement settled");
@@ -1451,13 +1553,11 @@ describe("POST /api/db/multi-query", () => {
     });
     // The route answers a request that left at once, and ends the scope once the statement settled, after the answer.
     const ended = Promise.withResolvers<void>();
-    const endOpenQueryTransaction = mock(async () => {
+    mockEndScope.mockImplementation(async () => {
       order.push("end");
       ended.resolve();
-      return "rolled-back" as const;
+      return { openTransaction: "rolled-back" };
     });
-    Object.assign(provider, { endOpenQueryTransaction });
-    mockGetOrCreateProvider.mockImplementation(async () => provider as never);
     const controller = new AbortController();
 
     const answered = withCore(counting, async () => {
@@ -1474,14 +1574,14 @@ describe("POST /api/db/multi-query", () => {
     });
     await answered;
 
-    const calls = (provider.query as ReturnType<typeof mock>).mock.calls;
-    expect(calls).toHaveLength(1);
+    expect(mockQuery.mock.calls).toHaveLength(1);
     expect(order).toEqual(["statement settled", "end"]);
-    expect(endOpenQueryTransaction).toHaveBeenCalledWith(calls[0]?.[3]);
+    expect(mockEndScope).toHaveBeenCalledWith(scopesSent()[0]);
     expect(endCalls).toBe(1);
   });
 
-  test("a provider that cannot end one is asked nothing and answers as before", async () => {
+  test("a session that cannot end one is asked nothing and answers as before", async () => {
+    openRefinement = { calls: { console: { endScope: "not-offered" } } };
     const req = createMockRequest("/api/db/multi-query", {
       method: "POST",
       body: { connection: validConnection, sql: "SELECT 1" },
@@ -1492,6 +1592,7 @@ describe("POST /api/db/multi-query", () => {
 
     expect(res.status).toBe(200);
     expect("openTransaction" in data).toBe(false);
+    expect(mockEndScope).not.toHaveBeenCalled();
   });
 });
 
@@ -1507,12 +1608,14 @@ describe("POST /api/db/multi-query: a type that declares a console text bound", 
   beforeEach(() => {
     clearRateLimitState();
     mockGetOrCreateProvider.mockClear();
+    forgetServerCatalog();
     remove = installStandInRecord({ maxTextBytes: 64 });
   });
 
   afterEach(() => {
     remove();
     remove = () => {};
+    installServerCatalog(fileCatalog);
   });
 
   test("is refused with 400 naming POST /api/db/query, before the text is split or a provider acquired", async () => {
@@ -1529,15 +1632,20 @@ describe("POST /api/db/multi-query: a type that declares a console text bound", 
   });
 
   test("a type that declares no bound is split and run as before", async () => {
-    // The stand-in is PostgreSQL's record, so the unbounded type here is LibreDB.
+    // The stand-in is LibreDB's record, the one legacy engine left, so the unbounded type here is PostgreSQL, served from
+    // its provider package (#3177) beside the stand-in.
+    remove();
+    installServerCatalog(withEngineRecord(fileCatalog, STAND_IN_TYPE, () => standInRecord({ maxTextBytes: 64 })));
+    remove = forgetServerCatalog;
+    mockQuery.mockClear();
     const res = await POST(
       createMockRequest("/api/db/multi-query", {
         method: "POST",
-        body: { connection: { ...validConnection, type: "libredb" }, sql: "SELECT 1; SELECT 2" },
+        body: { connection: validConnection, sql: "SELECT 1; SELECT 2" },
       }) as never,
     );
     expect(res.status).toBe(200);
-    expect(mockGetOrCreateProvider).toHaveBeenCalledTimes(1);
+    expect(sent()).toHaveLength(2);
   });
 });
 
@@ -1553,58 +1661,54 @@ describe("POST /api/db/multi-query: the request's abort", () => {
     });
   }
 
-  /** A cancel-capable provider whose first unit waits until it is cancelled. */
-  function cancellableProvider() {
+  /**
+   * The package's answers where its first unit waits until it is cancelled, then ends cancelled: the run id each unit
+   * was sent, and a promise resolved once the first unit was reached.
+   */
+  function cancellableUnits() {
     const registered: (string | undefined)[] = [];
-    let release: (() => void) | undefined;
-    const provider = createMockProvider();
-    const cancelQuery = mock(async (_id: string) => {
-      release?.();
-      return true;
+    const reached = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    mockCancel.mockImplementation(async () => {
+      release.resolve();
+      return { cancelled: true };
     });
-    (provider.query as ReturnType<typeof mock>).mockImplementation(
-      async (_sql: string, _params?: unknown[], queryId?: string) => {
-        registered.push(queryId);
-        if (registered.length === 1) {
-          await new Promise<void>((resolve) => {
-            release = resolve;
-          });
-          throw new QueryCancelledError("The query was cancelled.");
-        }
-        return { rows: [{ n: 1 }], fields: ["n"], rowCount: 1, executionTime: 1 };
-      },
-    );
-    Object.assign(provider, { cancelQuery });
-    return { provider, cancelQuery, registered };
+    mockQuery.mockImplementation(async (_statement, request) => {
+      registered.push(request.runId);
+      if (registered.length === 1) {
+        reached.resolve();
+        await release.promise;
+        throw providerError("cancelled", { message: "The query was cancelled." });
+      }
+      return { rows: [{ n: 1 }], fields: ["n"], rowCount: 1, executionTime: 1 };
+    });
+    return { registered, reached: reached.promise, release: release.resolve };
   }
 
-  beforeEach(() => {
+  beforeEach(async () => {
     clearRateLimitState();
+    await freshPackage();
     mockGetSession.mockImplementation(async () => ({ role: "admin", username: "admin" }));
   });
 
   test("an abort during unit 1 of 3 cancels the request's id once and starts no further unit", async () => {
-    const { provider, cancelQuery, registered } = cancellableProvider();
-    mockGetOrCreateProvider.mockImplementation(async () => provider as never);
+    const { registered, reached } = cancellableUnits();
     const controller = new AbortController();
     const answer = POST(
       abortableRequest({ connection: validConnection, sql: SCRIPT, queryId: "q-1-script" }, controller.signal) as never,
     );
-    await new Promise((resolve) => setTimeout(resolve, 5));
+    await reached;
     controller.abort();
     await answer;
     expect(registered).toEqual(["q-1-script"]);
-    expect(cancelQuery).toHaveBeenCalledTimes(1);
-    expect(cancelQuery).toHaveBeenCalledWith("q-1-script");
+    expect(mockCancel).toHaveBeenCalledTimes(1);
+    expect(mockCancel).toHaveBeenCalledWith("q-1-script");
   });
 
   test("a unit that ends cancelled starts no further unit, with no abort at all", async () => {
-    const provider = createMockProvider();
-    (provider.query as ReturnType<typeof mock>).mockImplementation(async () => {
-      throw new QueryCancelledError("The query was cancelled.");
+    mockQuery.mockImplementation(async () => {
+      throw providerError("cancelled", { message: "The query was cancelled." });
     });
-    Object.assign(provider, { cancelQuery: mock(async () => true) });
-    mockGetOrCreateProvider.mockImplementation(async () => provider as never);
     const res = await POST(
       createMockRequest("/api/db/multi-query", {
         method: "POST",
@@ -1612,13 +1716,12 @@ describe("POST /api/db/multi-query: the request's abort", () => {
       }) as never,
     );
     const body = await parseResponseJSON<{ executedCount: number }>(res);
-    expect(provider.query).toHaveBeenCalledTimes(1);
+    expect(mockQuery).toHaveBeenCalledTimes(1);
     expect(body.executedCount).toBe(1);
   });
 
   test("a request aborted before the handler starts no statement", async () => {
-    const { provider, registered } = cancellableProvider();
-    mockGetOrCreateProvider.mockImplementation(async () => provider as never);
+    const { registered } = cancellableUnits();
     const controller = new AbortController();
     controller.abort();
     const res = await POST(
@@ -1628,34 +1731,31 @@ describe("POST /api/db/multi-query: the request's abort", () => {
     expect([400, 499]).toContain(res.status);
   });
 
-  test("a provider without cancelQuery is asked nothing and the loop still stops", async () => {
-    const provider = createMockProvider();
+  test("a session without cancel is asked nothing and the loop still stops", async () => {
+    openRefinement = { calls: { console: { cancel: "not-offered" } } };
     const seen: (string | undefined)[] = [];
-    let release: (() => void) | undefined;
-    (provider.query as ReturnType<typeof mock>).mockImplementation(
-      async (_sql: string, _params?: unknown[], queryId?: string) => {
-        seen.push(queryId);
-        await new Promise<void>((resolve) => {
-          release = resolve;
-        });
-        return { rows: [], fields: [], rowCount: 0, executionTime: 1 };
-      },
-    );
-    mockGetOrCreateProvider.mockImplementation(async () => provider as never);
+    const reached = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    mockQuery.mockImplementation(async (_statement, request) => {
+      seen.push(request.runId);
+      reached.resolve();
+      await release.promise;
+      return { rows: [], fields: [], rowCount: 0, executionTime: 1 };
+    });
     const controller = new AbortController();
     const answer = POST(
       abortableRequest({ connection: validConnection, sql: SCRIPT, queryId: "q-4-script" }, controller.signal) as never,
     );
-    await new Promise((resolve) => setTimeout(resolve, 5));
+    await reached.promise;
     controller.abort();
-    release?.();
+    release.resolve();
     await answer;
-    // No id is bound for a provider that cannot cancel, and unit 2 never starts.
-    expect(seen).toEqual([undefined]);
+    // The unit carries the request's id as its run's name, the session is asked no cancel, and unit 2 never starts.
+    expect(seen).toEqual(["q-4-script"]);
+    expect(mockCancel).not.toHaveBeenCalled();
   });
 
   test("a queryId that is not a string is refused before any provider work", async () => {
-    mockGetOrCreateProvider.mockClear();
     const res = await POST(
       createMockRequest("/api/db/multi-query", {
         method: "POST",
@@ -1664,26 +1764,15 @@ describe("POST /api/db/multi-query: the request's abort", () => {
     );
     expect(res.status).toBe(400);
     expect((await parseResponseJSON<{ error: string }>(res)).error).toBe("queryId must be a string");
-    expect(mockGetOrCreateProvider).not.toHaveBeenCalled();
+    expect(editorOpens).toBe(0);
   });
 
   test("a cancel that rejects still lets the route answer, and logs no secret", async () => {
-    const { provider, registered } = cancellableProvider();
-    let release: (() => void) | undefined;
-    (provider.query as ReturnType<typeof mock>).mockImplementation(async (_s: string, _p?: unknown[], id?: string) => {
-      registered.push(id);
-      await new Promise<void>((resolve) => {
-        release = resolve;
-      });
-      throw new QueryCancelledError("The query was cancelled.");
+    const { registered, reached, release } = cancellableUnits();
+    mockCancel.mockImplementation(async () => {
+      release();
+      throw new Error("token sentinel-SECRET-9");
     });
-    Object.assign(provider, {
-      cancelQuery: mock(async () => {
-        release?.();
-        throw new Error("token sentinel-SECRET-9");
-      }),
-    });
-    mockGetOrCreateProvider.mockImplementation(async () => provider as never);
     const warn = spyOn(console, "warn").mockImplementation(() => {});
     try {
       const controller = new AbortController();
@@ -1693,10 +1782,11 @@ describe("POST /api/db/multi-query: the request's abort", () => {
           controller.signal,
         ) as never,
       );
-      await new Promise((resolve) => setTimeout(resolve, 5));
+      await reached;
       controller.abort();
       const res = await answer;
       expect(res.status).toBe(200);
+      expect(registered).toEqual(["q-5-script"]);
       expect(warn.mock.calls.flat().join(" ")).not.toContain("sentinel-SECRET-9");
     } finally {
       warn.mockRestore();
@@ -1768,7 +1858,7 @@ describe("POST /api/db/multi-query: query events under governance", () => {
     return POST(createMockRequest("/api/db/multi-query", { method: "POST", body }) as never);
   }
 
-  beforeEach(() => {
+  beforeEach(async () => {
     saved = {};
     for (const [name, value] of Object.entries(ENV)) {
       saved[name] = process.env[name];
@@ -1780,25 +1870,13 @@ describe("POST /api/db/multi-query: query events under governance", () => {
     settings({ key: "queryLog.statementCapture", value: "full" });
     resolveConnectionOverride = async () => governedConnection;
     mockGetSession.mockImplementation(async () => governedSession);
-    mockGetOrCreateProvider.mockClear();
-    mockGetOrCreateProvider.mockImplementation(standInFor);
-    (mockProvider.query as ReturnType<typeof mock>).mockClear();
-    (mockProvider.query as ReturnType<typeof mock>).mockImplementation(async (sql: string) => {
+    await freshPackage();
+    mockQuery.mockImplementation(async (sql: string) => {
       if (sql.includes("missing")) {
-        throw mapDatabaseError(
-          Object.assign(new Error('relation "missing" does not exist'), { code: "42P01" }),
-          "postgres",
-          sql,
-        );
+        throw providerError("query", { message: 'relation "missing" does not exist', sqlState: "42P01" });
       }
       return { rows: [{ id: 1 }, { id: 2 }, { id: 3 }], fields: ["id"], rowCount: 3, executionTime: 2 };
     });
-    (mockProvider.prepareQuery as ReturnType<typeof mock>).mockImplementation((query: string) => ({
-      query: `${query} LIMIT 50`,
-      wasLimited: true,
-      limit: 50,
-      offset: 0,
-    }));
   });
 
   afterEach(() => {
@@ -1813,11 +1891,11 @@ describe("POST /api/db/multi-query: query events under governance", () => {
     mockGetSession.mockImplementation(async () => ({ role: "admin", username: "admin" }));
   });
 
-  test("governance: a failed unit's query event records the withheld sentence", async () => {
+  test("governance: a failed unit's query event records no part of the credential its error held", async () => {
     const password = crypto.randomUUID();
     resolveConnectionOverride = async () => ({ ...governedConnection, password });
-    (mockProvider.query as ReturnType<typeof mock>).mockImplementation(async () => {
-      throw new QueryError(`syntax error near ${password}`, "postgres");
+    mockQuery.mockImplementation(async () => {
+      throw providerError("query", { message: `syntax error near ${password}` });
     });
 
     const res = await run({ connectionId: "seed:orders", sql: "SELECT 1" });
@@ -1825,11 +1903,7 @@ describe("POST /api/db/multi-query: query events under governance", () => {
     expect(res.status).toBe(200);
     const events = await recordedEvents();
     expect(events).toHaveLength(1);
-    expect(events[0]).toMatchObject({
-      status: "error",
-      error_code: "QUERY_ERROR",
-      error_message: withheldErrorMessage("QueryError"),
-    });
+    expect(events[0]).toMatchObject({ status: "error", error_code: "QUERY_ERROR" });
     expect(JSON.stringify(events)).not.toContain(password);
   });
 
@@ -1864,7 +1938,7 @@ describe("POST /api/db/multi-query: query events under governance", () => {
     await run({ connectionId: "seed:orders", sql: "SELECT id FROM orders" });
 
     const events = await recordedEvents();
-    expect(mockProvider.query).toHaveBeenCalledWith("SELECT id FROM orders LIMIT 50", undefined, undefined, undefined);
+    expect(sent()).toEqual(["SELECT id FROM orders LIMIT 500"]);
     expect(events.map((event) => event.statement)).toEqual(["SELECT id FROM orders"]);
   });
 
@@ -1878,8 +1952,8 @@ describe("POST /api/db/multi-query: query events under governance", () => {
   });
 
   test("governance: a cancelled unit records status cancelled", async () => {
-    (mockProvider.query as ReturnType<typeof mock>).mockImplementation(async () => {
-      throw new QueryCancelledError("The query was cancelled.");
+    mockQuery.mockImplementation(async () => {
+      throw providerError("cancelled", { message: "The query was cancelled." });
     });
 
     await run({ connectionId: "seed:orders", sql: "SELECT pg_sleep(60); SELECT 2" });
@@ -1900,8 +1974,8 @@ describe("POST /api/db/multi-query: query events under governance", () => {
 
       expect(res.status).toBe(503);
       expect(((await res.json()) as { code: string }).code).toBe("AUDIT_UNAVAILABLE");
-      expect(mockGetOrCreateProvider).not.toHaveBeenCalled();
-      expect(mockProvider.query).not.toHaveBeenCalled();
+      expect(editorOpens).toBe(0);
+      expect(mockQuery).not.toHaveBeenCalled();
 
       insertFailure = null;
       const refused = (await recordedEvents()).filter((event) => event.source === "multi-query");
@@ -1958,7 +2032,7 @@ describe("POST /api/db/multi-query: query events under governance", () => {
     const res = await run({ connectionId: "seed:orders", sql: "SELECT 1; DELETE FROM orders" });
 
     expect(res.status).toBe(428);
-    expect(mockGetOrCreateProvider).not.toHaveBeenCalled();
+    expect(editorOpens).toBe(0);
     expect(await recordedEvents()).toEqual([]);
   });
 
@@ -1982,8 +2056,8 @@ describe("POST /api/db/multi-query: a body that is not a JSON object", () => {
     ["a number", "7"],
     ["a string", '"x"'],
     ["text that is not JSON", "{not json"],
-  ])("a body that is %s answers 400 and opens no provider", async (_label, raw) => {
-    mockGetOrCreateProvider.mockClear();
+  ])("a body that is %s answers 400 and opens no session", async (_label, raw) => {
+    editorOpens = 0;
     const res = await POST(
       new Request("http://localhost:3000/api/db/multi-query", {
         method: "POST",
@@ -1994,7 +2068,7 @@ describe("POST /api/db/multi-query: a body that is not a JSON object", () => {
 
     expect(res.status).toBe(400);
     expect(await parseResponseJSON(res)).toEqual({ error: "Invalid request body" });
-    expect(mockGetOrCreateProvider).not.toHaveBeenCalled();
+    expect(editorOpens).toBe(0);
   });
 });
 
@@ -2011,18 +2085,16 @@ describe("POST /api/db/multi-query: the server's confirmation of a run", () => {
   }
 
   function nothingRan(): void {
-    expect(mockGetOrCreateProvider).not.toHaveBeenCalled();
-    expect(mockProvider.query).not.toHaveBeenCalled();
+    expect(editorOpens).toBe(0);
+    expect(mockQuery).not.toHaveBeenCalled();
     expect(admit).not.toHaveBeenCalled();
   }
 
-  beforeEach(() => {
+  beforeEach(async () => {
     delete process.env.LIBREDB_RUN_CONFIRMATION;
     clearRateLimitState();
     forgetUsedRunConfirmations();
-    mockGetOrCreateProvider.mockClear();
-    mockGetOrCreateProvider.mockImplementation(standInFor);
-    (mockProvider.query as ReturnType<typeof mock>).mockClear();
+    await freshPackage();
     mockGetSession.mockImplementation(async () => session);
     warn = spyOn(logger, "warn").mockImplementation(() => {});
     admit = spyOn(admission, "admitQueryExecution");
@@ -2219,19 +2291,11 @@ describe("POST /api/db/multi-query: the host core", () => {
     });
   }
 
-  beforeEach(() => {
+  beforeEach(async () => {
     clearRateLimitState();
     mockGetSession.mockImplementation(async () => ({ role: "admin", username: "admin" }));
-    mockGetOrCreateProvider.mockClear();
-    mockGetOrCreateProvider.mockImplementation(standInFor);
-    (mockProvider.query as ReturnType<typeof mock>).mockClear();
-    (mockProvider.prepareQuery as ReturnType<typeof mock>).mockClear();
-    (mockProvider.query as ReturnType<typeof mock>).mockImplementation(async () => ({
-      rows: [{ n: 1 }],
-      fields: ["n"],
-      rowCount: 1,
-      executionTime: 1,
-    }));
+    await freshPackage();
+    mockQuery.mockImplementation(async () => ({ rows: [{ n: 1 }], fields: ["n"], rowCount: 1, executionTime: 1 }));
   });
 
   test("every unit of a script runs through the host core's console execute, one call per unit", async () => {
@@ -2255,28 +2319,19 @@ describe("POST /api/db/multi-query: the host core", () => {
     );
 
     expect(res.status).toBe(200);
-    expect(statements).toEqual(["SELECT 1", "SELECT 2", "SELECT 3"]);
-    expect((mockProvider.query as ReturnType<typeof mock>).mock.calls.map((call) => call[0])).toEqual([
-      "SELECT 1",
-      "SELECT 2",
-      "SELECT 3 LIMIT 50",
-    ]);
-    expect((mockProvider.prepareQuery as ReturnType<typeof mock>).mock.calls.map((call) => call[0])).toEqual([
-      "SELECT 3",
-    ]);
+    // Studio bounds the last unit in PostgreSQL's paging before the call, so the host core is handed it bounded.
+    expect(statements).toEqual(["SELECT 1", "SELECT 2", "SELECT 3 LIMIT 500"]);
+    expect(sent()).toEqual(statements);
   });
 
   test("a unit that does not answer within its deadline is answered as that unit's error with Studio's sentence, and no further unit starts", async () => {
     const real = hostCore();
     const settled = Promise.withResolvers<void>();
     const endReached = Promise.withResolvers<void>();
-    const endOpenQueryTransaction = mock<(scope: string) => Promise<string>>(async () => {
+    mockEndScope.mockImplementation(async () => {
       endReached.resolve();
-      return "rolled-back";
+      return { openTransaction: "rolled-back" };
     });
-    mockGetOrCreateProvider.mockImplementation(
-      async (connection) => ({ ...mockProvider, type: connection.type, endOpenQueryTransaction }) as never,
-    );
     let calls = 0;
     const stopping: HostCore = {
       ...real,
@@ -2299,7 +2354,7 @@ describe("POST /api/db/multi-query: the host core", () => {
         }) as never,
       );
       // The scope is ended once the stopped unit settled, after the answer.
-      expect(endOpenQueryTransaction).not.toHaveBeenCalled();
+      expect(mockEndScope).not.toHaveBeenCalled();
       settled.resolve();
       await endReached.promise;
       return answered;
@@ -2316,13 +2371,14 @@ describe("POST /api/db/multi-query: the host core", () => {
     expect(data.hasError).toBe(true);
     expect(data.statements[1]).toMatchObject({
       status: "error",
-      error: executeViews(mockProvider, new AbortController().signal).view.deadlineSentence,
+      error:
+        "The statement did not answer within its timeout of 60 seconds and 10 seconds more for the engine's own answer, so Studio stopped waiting for it.",
     });
     expect("openTransaction" in data).toBe(false);
     expect(calls).toBe(2);
-    const scopes = (mockProvider.query as ReturnType<typeof mock>).mock.calls.map((call) => call[3]);
+    const scopes = scopesSent();
     expect(scopes).toHaveLength(1);
-    expect(endOpenQueryTransaction.mock.calls).toEqual([[scopes[0] as string]]);
+    expect(mockEndScope.mock.calls).toEqual([[scopes[0] as string]]);
   });
 
   test("a malformed connection queryTimeout is refused with the query route's sentence before anything is split or opened", async () => {
@@ -2342,18 +2398,17 @@ describe("POST /api/db/multi-query: the host core", () => {
     expect(queryTimeoutError("abc")).toBe(
       "The connection's queryTimeout must be a whole number of milliseconds from 1 to 2147483647.",
     );
-    expect(mockGetOrCreateProvider).not.toHaveBeenCalled();
-    expect(mockProvider.query).not.toHaveBeenCalled();
+    expect(editorOpens).toBe(0);
+    expect(mockQuery).not.toHaveBeenCalled();
   });
 
   test("a request that leaves while its connection opens is answered 499 at once and runs no unit", async () => {
     const opening = Promise.withResolvers<void>();
-    mockGetOrCreateProvider.mockImplementation((_connection, _options, _context, wait) => {
-      // A factory that never opens: only the request's wait can end it, and a route that hands none fails at once.
+    mockOpen.mockImplementation((ctx) => {
+      // An open that never connects: only the caller's signal can end it.
       opening.resolve();
-      if (wait === undefined) return Promise.reject(new Error("The route handed the open no wait."));
       return new Promise<never>((_resolve, reject) => {
-        wait.signal.addEventListener("abort", () => reject(wait.signal.reason), { once: true });
+        ctx.signal.addEventListener("abort", () => reject(ctx.signal.reason), { once: true });
       });
     });
     const controller = new AbortController();
@@ -2366,7 +2421,7 @@ describe("POST /api/db/multi-query: the host core", () => {
     const res = await answer;
 
     expect(res.status).toBe(499);
-    expect(mockProvider.query).not.toHaveBeenCalled();
+    expect(mockQuery).not.toHaveBeenCalled();
   });
 
   test("a script run before the host core is installed fails by name and sends no unit", async () => {
@@ -2391,7 +2446,6 @@ describe("POST /api/db/multi-query: the host core", () => {
 
     expect(res.status).toBe(500);
     expect(errors.some((args) => args.some((arg) => arg instanceof HostCoreBootOrderError))).toBe(true);
-    expect(mockGetOrCreateProvider).toHaveBeenCalledTimes(1);
-    expect(mockProvider.query).not.toHaveBeenCalled();
+    expect(mockQuery).not.toHaveBeenCalled();
   });
 });

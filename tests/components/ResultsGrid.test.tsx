@@ -260,6 +260,7 @@ mock.module("lucide-react", () => {
 
 // ── Imports AFTER mocks ─────────────────────────────────────────────────────
 import { describe, test, expect, beforeEach, afterEach, spyOn } from "bun:test";
+import { legacyEngineIds } from "../helpers/shipped-engines";
 import { render, fireEvent, createEvent, cleanup, act, waitFor, within } from "@testing-library/react";
 import { ResultsGrid, type CellChange } from "@/components/ResultsGrid";
 import { ResultsGridView } from "@/components/results-grid/ResultsGridView";
@@ -3445,23 +3446,22 @@ describe("ResultsGrid and a databaseType outside DatabaseType (FND-1)", () => {
     expect(queryByTestId("boundary-caught")).not.toBeNull();
   });
 
+  // The published grid takes a bundled type id alone, so its control renders under the first one this build bundles,
+  // read at run time. PostgreSQL moved into its provider package (#3177) and no SQL engine is left among the bundled
+  // ids free to stand in, so the control that read a pageable result's order under a type id's grammar is dropped
+  // (backlog PP398); the grid's order reading is held by the body's cases below.
   test("a type id renders a result with no paging offer", () => {
+    const [typeId] = legacyEngineIds();
+    if (typeId === undefined) throw new Error("this build bundles no engine");
     const { queryByTestId } = render(
       React.createElement(
         RecordingBoundary,
         { onCaught: (error: unknown) => caught.push(error) },
-        React.createElement(ResultsGrid, { result: mockResult, databaseType: "postgres" }),
+        React.createElement(ResultsGrid, { result: mockResult, databaseType: typeId }),
       ),
     );
     expect(caught).toHaveLength(0);
     expect(queryByTestId("boundary-caught")).toBeNull();
-  });
-
-  test("a type id renders the grid and reads its order", () => {
-    const { queryByTestId } = render(gridUnder("postgres"));
-    expect(caught).toHaveLength(0);
-    expect(queryByTestId("page-offer")).not.toBeNull();
-    expect(queryByTestId("order-notice")).not.toBeNull();
   });
 });
 

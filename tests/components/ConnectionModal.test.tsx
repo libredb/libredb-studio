@@ -154,8 +154,8 @@ const mockSetRole = mock(() => {});
 
 let mockFormOverrides: Record<string, unknown> = {};
 
-/** The paste formats the mocked hook answers: the real phrase of the bundled catalog. */
-const MOCK_PASTE_FORMATS = pasteFormatsText(bundledClientCatalog().engines);
+/** The paste formats the mocked hook answers: the real phrase of the catalog the dialog renders in (the published one). */
+const MOCK_PASTE_FORMATS = pasteFormatsText(defaultClientCatalog().engines);
 
 function getDefaultForm() {
   return withFieldAccess({
@@ -320,15 +320,11 @@ mock.module("@/hooks/use-connection-form", () => ({
 }));
 
 import { pasteFormatsText } from "@/lib/connection-paste-formats";
-import { bundledClientCatalog } from "../helpers/engine-catalog";
+import { defaultClientCatalog } from "../helpers/engine-catalog";
+import type { ClientCatalog } from "@/lib/catalog/client-catalog";
 
-import { CONNECTION_FIELD_DESCRIPTORS, CONNECTION_FIELDS } from "@/lib/db/connection-fields";
-import { BUNDLED_DECLARED_FIELDS } from "@/lib/db/engine-catalog/connection.generated";
-import type { DatabaseType } from "@/lib/types";
-import { legacyRegisterTable } from "../helpers/legacy-register";
+import { CONNECTION_FIELD_DESCRIPTORS } from "@/lib/db/connection-fields";
 import { shippedEngines } from "../helpers/shipped-engines";
-
-const sshTunnel = legacyRegisterTable("sshTunnel");
 
 // ── Mock @/lib/db-ui-config ─────────────────────────────────────────────────
 // Mirrors the real table for the engines that diverge from the networked default. A mock
@@ -386,8 +382,8 @@ const mockFields = (type: string): string[] =>
 /**
  * What a `DatabaseUIConfig` may declare about its connection fields: labels and hints keyed by
  * field (#1085), the choices of a field drawn as a select, and whether the SSL panel is offered. Whether the SSH
- * panel is offered is the engine's legacy register row of the tunnel claim, read below as the real offersSshTunnel reads
- * Studio's grant of it (FND-2 slice 5).
+ * panel is offered is Studio's grant of the tunnel claim in the engine's catalog entry, read below as the real
+ * offersSshTunnel reads it (FND-2 slice 5).
  */
 interface MockFieldCopy {
   readonly fieldLabels?: Readonly<Record<string, string>>;
@@ -704,8 +700,10 @@ mock.module("@/lib/db-ui-config", () => ({
     };
   },
   takesConnectionField: (type: string, field: string) => mockFields(type).includes(field),
-  // The real rule: the engine's legacy register row of the tunnel claim.
-  offersSshTunnel: (_catalog: unknown, type: string) => sshTunnel[type as DatabaseType] === null,
+  // The real rule: Studio's grant of the tunnel claim in the engine's entry of the catalog the dialog renders in. The
+  // planted types this file's mocked form alone answers are entries of no catalog, so none of them is offered one.
+  offersSshTunnel: (catalog: ClientCatalog, type: string) =>
+    catalog.engines.some((engine) => engine.id === type && engine.grants.sshTunnel === null),
   // The real pair's rule, mirrored the way `isFileBased` below mirrors its own: the modal reads
   // its field copy through these two, and the real ones run in tests/unit/lib/db-ui-config.test.ts.
   connectionFieldLabel: (config: MockFieldCopy, field: string, fallback: string) =>
@@ -1342,10 +1340,10 @@ describe("ConnectionModal", () => {
     mockFormOverrides = { showPasteInput: true };
     const props = createDefaultProps();
     const { queryByText } = render(React.createElement(ConnectionModal, props));
+    // The list names the engines the catalog serves, the packages' among them: PostgreSQL's and Db2's schemes.
     expect(queryByText(/postgres:\/\//)).not.toBeNull();
-    // The box's placeholder names a Databend DSN (Databend design 6.2); the list names only the engines the catalog
-    // serves, and this one serves no package engine: no `db2://` since Db2's move into its provider package.
-    expect(queryByText(/db2:\/\//)).toBeNull();
+    expect(queryByText(/db2:\/\//)).not.toBeNull();
+    // The box's placeholder names a Databend DSN (Databend design 6.2).
     expect(document.querySelector('input[placeholder*="databend://"]')).not.toBeNull();
   });
 
@@ -1895,12 +1893,13 @@ describe("ConnectionModal", () => {
      * provider refused every connection with "this connection needs the device's host key
      * fingerprint" while the box to type it in did not exist.
      *
-     * Read from `CONNECTION_FIELDS` in src/lib/db/connection-fields.ts, the table the dialog's
-     * config takes each row from by reference, rather than from `@/lib/db-ui-config`, because this
-     * file MOCKS that module: importing it here would return the mock, and the mock is a second
-     * hand-written list with the same failure mode. connection-fields.ts is not mocked, so the real
-     * rows, projected from each engine's declaration, are the authority, and the first case below
-     * holds the derivation to the committed declarations it is projected from and to names it must contain.
+     * Read from the connection facts of each engine the catalog serves, the catalog the dialog renders in by default
+     * (the published one: the bundled engines and every listed package's), rather than from `@/lib/db-ui-config`,
+     * because this file MOCKS that module: importing it here would return the mock, and the mock is a second
+     * hand-written list with the same failure mode. The catalog is composed from each engine's committed declaration
+     * or manifest, which the first case below reads independently, and the derivation is held to names it must contain.
+     * The legacy table alone (`CONNECTION_FIELDS`) holds no networked field since PostgreSQL's move into its provider
+     * package, so it is no longer the list a render may draw.
      */
     type FieldTable = Readonly<Record<string, readonly string[]>>;
     type DeclaredTable = Readonly<Record<string, readonly { readonly name: string }[]>>;
@@ -1915,32 +1914,37 @@ describe("ConnectionModal", () => {
         }),
       ),
     ];
-    /** Every field of the real table, an engine's own declared fields among them, each a box a render may draw. */
-    const EVERY_ENGINE_FIELD: readonly string[] = engineFieldsOf(CONNECTION_FIELDS);
+    const SERVED = defaultClientCatalog().engines;
+    /** Each served engine's connection fields, by engine. */
+    const SERVED_FIELDS: FieldTable = Object.fromEntries(
+      SERVED.map(({ id, client }) => [id, client.connection.fields]),
+    );
+    /** Each served engine's fields declared for itself, by engine. */
+    const SERVED_DECLARED: DeclaredTable = Object.fromEntries(
+      SERVED.map(({ id, client }) => [id, client.connection.declaredFields]),
+    );
+    /** Every field a served engine takes, an engine's own declared fields among them, each a box a render may draw. */
+    const EVERY_ENGINE_FIELD: readonly string[] = engineFieldsOf(SERVED_FIELDS);
     // Each engine's fields but the ones it declares for itself, which its declared descriptor draws (held by the
     // golden forms and tests/components/ConnectionModal-declared-fields.test.tsx).
-    const EVERY_FIELD: readonly string[] = undeclaredFieldsOf(CONNECTION_FIELDS, BUNDLED_DECLARED_FIELDS);
+    const EVERY_FIELD: readonly string[] = undeclaredFieldsOf(SERVED_FIELDS, SERVED_DECLARED);
 
     test("the derivation found the real table, so every case below walks a full list", () => {
-      // If the table the list is read from went short or empty, every case that walks it would
-      // certify nothing. So the derivation is held to the committed legacy declarations, read independently, and to
-      // two names it must contain, and the derivation to the fields it exists for, the ones an engine declares for
-      // itself, so its declared descriptor draws them. No bundled engine declares one since NETCONF and OPC UA moved
-      // into their provider packages, so that rule is held on a planted one: MySQL's row with a field declared for
-      // itself, as a declaration states one.
-      // The legacy declarations, read from their committed files rather than through the projected table.
-      const legacy = shippedEngines()
-        .filter(({ layout }) => layout === "legacy")
+      // If the table the list is read from went short or empty, every case that walks it would certify nothing. So the
+      // derivation is held to the committed declarations and manifests of the engines the catalog serves, read
+      // independently, to two names it must contain, and to the fields it exists for, the ones an engine declares for
+      // itself, so its declared descriptor draws them, held on a planted row as a declaration states one.
+      const shipped = shippedEngines()
+        .filter(({ id }) => Object.hasOwn(SERVED_FIELDS, id))
         .map(({ id, declaration }) => ({ id, connection: declaration.connection }));
-      expect(legacy.length).toBeGreaterThan(0);
-      expect(Object.keys(CONNECTION_FIELDS).sort()).toEqual(legacy.map(({ id }) => id).sort());
+      expect(shipped.map(({ id }) => id).sort()).toEqual(Object.keys(SERVED_FIELDS).sort());
       expect([...EVERY_ENGINE_FIELD].sort()).toEqual(
-        [...new Set(legacy.flatMap(({ connection }) => connection.fields))].sort(),
+        [...new Set(shipped.flatMap(({ connection }) => connection.fields))].sort(),
       );
       expect([...EVERY_FIELD].sort()).toEqual(
         [
           ...new Set(
-            legacy.flatMap(({ connection }) => {
+            shipped.flatMap(({ connection }) => {
               const declared = new Set(connection.declaredFields.map(({ name }) => name));
               return connection.fields.filter((field) => !declared.has(field));
             }),
@@ -1948,16 +1952,16 @@ describe("ConnectionModal", () => {
         ].sort(),
       );
       expect(EVERY_FIELD).toContain("host");
-      // connectionString is no legacy field since MongoDB's move took the last engine that takes a dialog URI.
+      expect(EVERY_FIELD).toContain("connectionString");
       const planted = "plantedRegion";
       const plantedTable: FieldTable = {
-        ...CONNECTION_FIELDS,
-        libredb: [...CONNECTION_FIELDS.libredb, planted],
+        ...SERVED_FIELDS,
+        libredb: [...SERVED_FIELDS.libredb, planted],
       };
-      const plantedDeclared: DeclaredTable = { ...BUNDLED_DECLARED_FIELDS, libredb: [{ name: planted }] };
+      const plantedDeclared: DeclaredTable = { ...SERVED_DECLARED, libredb: [{ name: planted }] };
       expect(undeclaredFieldsOf(plantedTable, plantedDeclared)).not.toContain(planted);
       expect(engineFieldsOf(plantedTable)).toContain(planted);
-      expect(undeclaredFieldsOf(plantedTable, BUNDLED_DECLARED_FIELDS)).toContain(planted);
+      expect(undeclaredFieldsOf(plantedTable, SERVED_DECLARED)).toContain(planted);
       expect(new Set(EVERY_FIELD).size).toBe(EVERY_FIELD.length);
     });
 
@@ -2027,16 +2031,18 @@ describe("ConnectionModal", () => {
       ["mysql", "mysql", {}, NETWORKED, {}],
       ["redis", "redis", {}, NETWORKED, {}],
       ["oracle", "oracle", {}, NETWORKED, {}],
-      // No password hint (#1303). The one declared hint is the consent box's, drawn while SSL Mode is disable, and the
-      // consent is no field of the real table since Db2's move into its provider package, so the walk asks for none;
-      // the consent box's cases above hold its hint.
-      ["db2", "db2", {}, NETWORKED, {}],
+      // No password hint (#1303). The one declared hint is the consent box's, drawn while SSL Mode is disable.
+      ["db2", "db2", {}, NETWORKED, MOCK_FIELD_COPY.db2.fieldHints ?? {}],
       ["mssql", "mssql", {}, NETWORKED, {}],
       ["clickhouse", "clickhouse", {}, NETWORKED, {}],
       ["couchbase", "couchbase", {}, { ...NETWORKED, database: "Bucket Name" }, {}],
-      // Schema and Warehouse are no core connection field since Snowflake's move into its provider package, so a mocked
-      // entry that names them without declaring them draws neither (backlog PP392).
-      ["trino", "trino", {}, { ...NETWORKED, database: "Catalog Name" }, MOCK_FIELD_COPY.trino.fieldHints ?? {}],
+      [
+        "trino",
+        "trino",
+        {},
+        { ...NETWORKED, database: "Catalog Name", schema: "Schema Name" },
+        MOCK_FIELD_COPY.trino.fieldHints ?? {},
+      ],
       [
         "libsql",
         "libsql",
@@ -2068,27 +2074,17 @@ describe("ConnectionModal", () => {
         { host: "Host & Instance", password: "API key or JWT" },
         MOCK_FIELD_COPY.qdrant.fieldHints ?? {},
       ],
-      // The Warehouse box under its declared label, and every declared hint of a field the walk asks for: neither
-      // Warehouse nor the consent is a field of the real table, the consent since Db2's move (Databend design 6.1).
-      [
-        "databend",
-        "databend",
-        {},
-        NETWORKED,
-        Object.fromEntries(
-          Object.entries(MOCK_FIELD_COPY.databend.fieldHints ?? {}).filter(
-            ([f]) => f !== "warehouse" && f !== "allowInsecureAuth",
-          ),
-        ),
-      ],
+      // The Warehouse box under its declared label, and every declared hint of a field the walk asks for (Databend design
+      // 6.1).
+      ["databend", "databend", {}, { ...NETWORKED, warehouse: "Warehouse" }, MOCK_FIELD_COPY.databend.fieldHints ?? {}],
       // No User box: every request uses one fixed Spark Connect user id. Host, Port, Token, Catalog and Namespace under
       // their declared labels, with every declared hint.
       [
         "spark",
         "spark",
         {},
-        { host: "Host", port: "Port", password: "Token", database: "Catalog" },
-        Object.fromEntries(Object.entries(MOCK_FIELD_COPY.spark.fieldHints ?? {}).filter(([f]) => f !== "schema")),
+        { host: "Host", port: "Port", password: "Token", database: "Catalog", schema: "Namespace" },
+        MOCK_FIELD_COPY.spark.fieldHints ?? {},
       ],
       ["sqlite", "sqlite", {}, FILE_PATH, {}],
       ["libredb", "libredb", {}, FILE_PATH, {}],
@@ -2130,8 +2126,8 @@ describe("ConnectionModal", () => {
         "trino",
         "trino",
         {},
-        labelsFor("host", "port", "user", "password", "database"),
-        ["host", "port", "user", "password", "database"],
+        labelsFor("host", "port", "user", "password", "database", "schema"),
+        ["host", "port", "user", "password", "database", "schema"],
       ],
       ["libsql", "libsql", {}, labelsFor("host", "port", "user", "password"), ["host", "port", "user", "password"]],
       ["etcd", "etcd", {}, labelsFor("host", "port", "user", "password"), ["host", "port", "user", "password"]],

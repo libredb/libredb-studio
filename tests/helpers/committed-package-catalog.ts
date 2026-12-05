@@ -5,39 +5,215 @@
  * catalog (a seed schema, a discovered connection's validation) needs the manifest and nothing else.
  */
 import { readFileSync } from "node:fs";
+import type { GrantRegister } from "@libredb/grant-register";
 import path from "node:path";
 import type { ClientCatalog, ClientEngine } from "@/lib/catalog/client-catalog";
 import { clientCatalogOf } from "@/lib/catalog/client-catalog-of";
 import { canonicalJsonText } from "@/lib/db/canonical-json";
+import { pathToFileURL } from "node:url";
+import type { OpenContext, ProviderFunctions, ProviderImpl } from "@libredb/provider-sdk/calls";
+import type { ProviderManifest } from "@libredb/provider-sdk/manifest";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
-import type { EngineRecord, ServerCatalog } from "@/lib/db/server-catalog";
+import {
+  type EngineRecord,
+  forgetServerCatalog,
+  installServerCatalog,
+  type ServerCatalog,
+} from "@/lib/db/server-catalog";
 import { type AdmittedForCatalog, composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import type { ProviderCapabilities } from "@/lib/db/types";
 import { withManifestGrants } from "@/lib/provider-host/manifest-grants";
-import type { ProviderManifest } from "@libredb/provider-sdk/manifest";
 import type { SqlGrammar } from "@libredb/provider-sdk/sql";
 import { grammarFromFacts } from "@/lib/db/sql-grammar";
 import { agentRailOfRecords } from "./bundled-agent-registry";
 import { composedCapabilities } from "./generator-engine";
-import { admittedFor, VALIDATOR } from "./package-catalog";
+import { admittedFor, VALIDATOR, withCatalog } from "./package-catalog";
 
 const PACKAGES_ROOT = path.resolve(import.meta.dir, "..", "..", "packages");
 
 /** The catalog serving the repository packages under packages/<directory> for each directory named, in order. */
 export function servingCommittedPackages(...directories: readonly string[]): ServerCatalog {
-  let register = STUDIO_GRANT_REGISTER;
-  const admitted: AdmittedForCatalog[] = [];
+  return servingCommittedPackagesBeside([], [], ...directories);
+}
+
+/**
+ * The catalog serving the planted packages `planted`, granted by their package rows `rows`, beside the repository
+ * packages under packages/<directory> for each directory named, in order: a case that plants an engine of its own and
+ * reads a seed connection of a packaged engine too.
+ */
+export function servingCommittedPackagesBeside(
+  planted: readonly AdmittedForCatalog[],
+  rows: Parameters<typeof STUDIO_GRANT_REGISTER.withPackageRows>[0],
+  ...directories: readonly string[]
+): ServerCatalog {
+  return composeCommitted(planted, rows, directories, {});
+}
+
+/**
+ * {@link servingCommittedPackages} with each package's function table, read from the record its entry
+ * (packages/<directory>/src/index.ts) exports, so a host call of a package function, such as an agent overlay's
+ * composer or shape test, runs the package's own code. Unlike {@link servingCommittedPackages}, this imports the code of
+ * each package named.
+ */
+export async function servingCommittedPackagesWithFunctions(...directories: readonly string[]): Promise<ServerCatalog> {
+  const code = await packageCode(directories);
+  const functions: Record<string, ProviderFunctions> = {};
+  for (const directory of directories) functions[directory] = code[directory].functions;
+  return composeCommitted([], [], directories, functions);
+}
+
+/**
+ * {@link servingCommittedPackagesWithFunctions} with each package's implementation too, so a session open runs the
+ * package's own code over its own driver: a case of Studio's open path against a real package, such as an open that
+ * dials a listener the case runs.
+ */
+export async function servingCommittedPackagesWithCode(...directories: readonly string[]): Promise<ServerCatalog> {
+  return composeCommitted([], [], directories, {}, await packageCode(directories));
+}
+
+/** The function table and implementation each package's entry (packages/<directory>/src/index.ts) exports. */
+async function packageCode(
+  directories: readonly string[],
+): Promise<Record<string, { readonly functions: ProviderFunctions; readonly impl: ProviderImpl<unknown> }>> {
+  const code: Record<string, { readonly functions: ProviderFunctions; readonly impl: ProviderImpl<unknown> }> = {};
+  for (const directory of directories) {
+    const entry = pathToFileURL(path.join(PACKAGES_ROOT, directory, "src", "index.ts")).href;
+    // oxlint-disable-next-line no-await-in-loop -- each package's entry is imported once, in the order named.
+    const record = (
+      (await import(entry)) as {
+        default: { readonly functions?: ProviderFunctions; readonly impl: ProviderImpl<unknown> };
+      }
+    ).default;
+    code[directory] = { functions: record.functions ?? {}, impl: record.impl };
+  }
+  return code;
+}
+
+/**
+ * The committed packages `directories` admitted for a catalog composed beside other packages: their entries, and the
+ * package rows each one's manifest states.
+ */
+export interface CommittedPackages {
+  readonly admitted: readonly AdmittedForCatalog[];
+  /** `register` with the package rows each package's manifest states. */
+  readonly withRows: (register: GrantRegister) => GrantRegister;
+}
+
+/**
+ * The committed packages `directories`, each with its function table, admitted for a catalog that a fixture composes
+ * beside packages of its own (tests/helpers/package-session-fixture.ts `admitSessionPackages`). Like
+ * {@link servingCommittedPackagesWithFunctions}, this imports the code of each package named.
+ */
+export async function committedPackagesWithFunctions(...directories: readonly string[]): Promise<CommittedPackages> {
+  const code = await packageCode(directories);
+  const functions: Record<string, ProviderFunctions> = {};
+  for (const directory of directories) functions[directory] = code[directory].functions;
+  return committedPackages(directories, functions, {});
+}
+
+/**
+ * {@link committedPackagesWithFunctions} with each package's implementation too, so a session open runs the package's
+ * own code over its own driver, as {@link servingCommittedPackagesWithCode} serves it.
+ */
+export async function committedPackagesWithCode(...directories: readonly string[]): Promise<CommittedPackages> {
+  return committedPackages(directories, {}, await packageCode(directories));
+}
+
+/**
+ * The committed packages `directories`, each with its function table if any, and with its function table and
+ * implementation where `code` holds them.
+ */
+function committedPackages(
+  directories: readonly string[],
+  functions: Readonly<Record<string, ProviderFunctions>>,
+  code: Readonly<Record<string, { readonly functions: ProviderFunctions; readonly impl: ProviderImpl<unknown> }>>,
+): CommittedPackages {
+  const admitted: { readonly entry: AdmittedForCatalog; readonly manifest: ProviderManifest }[] = [];
   for (const directory of directories) {
     const name = `@libredb/${directory}`;
     const verdict = VALIDATOR.validate(
       JSON.parse(readFileSync(path.join(PACKAGES_ROOT, directory, "libredb-provider.json"), "utf8")),
     );
     if (!verdict.admitted) throw new Error(`the ${name} provider package's manifest is refused`);
-    const entry = admittedFor(name, verdict.manifest);
-    register = withManifestGrants(register, entry, verdict.manifest);
-    admitted.push(entry);
+    const own = code[directory];
+    const table = own?.functions ?? functions[directory];
+    const entry = admittedFor(name, verdict.manifest, {
+      ...(table === undefined ? {} : { functions: table }),
+      ...(own === undefined ? {} : { impl: own.impl }),
+    });
+    admitted.push({ entry, manifest: verdict.manifest });
   }
-  return composeServerCatalog(admitted, [], register);
+  return {
+    admitted: admitted.map(({ entry }) => entry),
+    withRows: (register) =>
+      admitted.reduce((rows, { entry, manifest }) => withManifestGrants(rows, entry, manifest), register),
+  };
+}
+
+/**
+ * The catalog serving `planted` beside the committed packages `directories`, each with its function table if any, and
+ * with its function table and implementation where `code` holds them.
+ */
+function composeCommitted(
+  planted: readonly AdmittedForCatalog[],
+  rows: Parameters<typeof STUDIO_GRANT_REGISTER.withPackageRows>[0],
+  directories: readonly string[],
+  functions: Readonly<Record<string, ProviderFunctions>>,
+  code: Readonly<Record<string, { readonly functions: ProviderFunctions; readonly impl: ProviderImpl<unknown> }>> = {},
+): ServerCatalog {
+  const committed = committedPackages(directories, functions, code);
+  return composeServerCatalog(
+    [...planted, ...committed.admitted],
+    [],
+    committed.withRows(STUDIO_GRANT_REGISTER.withPackageRows(rows)),
+  );
+}
+
+/**
+ * Runs `read` with `catalog` installed in place of the catalog a test file installed for all its cases, and installs
+ * the file's catalog, the one `fileCatalog` answers, again after, whatever `read` does: a case that installs a crafted
+ * catalog of its own in a file that serves a provider package's engine to every other case.
+ */
+export async function withCatalogInPlaceOf<T>(
+  fileCatalog: () => ServerCatalog,
+  catalog: ServerCatalog,
+  read: () => T | Promise<T>,
+): Promise<T> {
+  forgetServerCatalog();
+  try {
+    return await withCatalog(catalog, read);
+  } finally {
+    installServerCatalog(fileCatalog());
+  }
+}
+
+/**
+ * The catalog serving the committed package under packages/<directory> with its function table, its implementation
+ * replaced by `impl`: a case of Studio's open path that counts or stops the package's opens before its driver dials,
+ * as a legacy provider's case spied on its connect.
+ */
+export async function servingCommittedPackageOver(
+  directory: string,
+  impl: ProviderImpl<unknown>,
+): Promise<ServerCatalog> {
+  const code = await packageCode([directory]);
+  return composeCommitted([], [], [directory], {}, { [directory]: { functions: code[directory].functions, impl } });
+}
+
+/**
+ * An implementation whose open fails with the error `stop` answers for its context, and whose every other call fails
+ * naming it: an open that never reaches a database, for a case that reads only whether, as whom and with what Studio
+ * opened the package, and how Studio answers the package's failure.
+ */
+export function stoppedOpenImpl(stop: (ctx: OpenContext) => Error): ProviderImpl<unknown> {
+  const unexpected = (call: string) => () =>
+    Promise.reject(new Error(`a stopped open answers no ${call}: a test defect`));
+  return {
+    open: (ctx) => Promise.reject(stop(ctx)),
+    close: unexpected("close"),
+    health: unexpected("health"),
+    console: { execute: unexpected("execute") },
+  } as ProviderImpl<unknown>;
 }
 
 /** An engine entry of a provider manifest. */

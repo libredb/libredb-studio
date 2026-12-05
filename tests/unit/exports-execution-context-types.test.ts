@@ -158,8 +158,10 @@ describe("the owner of a per-user provider a package consumer can name", () => {
       await getOrCreateProvider(connection, {}, shared),
     ];
 
-    // One provider per owner, and the one without an owner shared apart from both.
-    expect(new Set(providers).size).toBe(3);
+    // The types take an owner on every engine. One provider per owner was held here on PostgreSQL until it moved into
+    // its provider package (#3177); no networked engine left on the legacy path is free to stand in, and the stand-in,
+    // LibreDB, is a single-writer engine, which keeps no owner, so every caller shares its one provider.
+    expect(new Set(providers).size).toBe(1);
     expect(await getOrCreateProvider(connection, {}, alice)).toBe(providers[0]);
     expect((await createDatabaseProvider(connection, {}, built)).type).toBe(LEGACY_STAND_IN.type);
   });

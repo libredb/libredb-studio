@@ -3,10 +3,8 @@
 import type { EngineFacets } from "@/lib/db/engine-facets/types";
 import type { BundledEngineId } from "./catalog.generated";
 import { LIBREDB_ENGINE_FACETS } from "@/lib/db/providers/embedded/libredb-engine-facets";
-import { POSTGRES_ENGINE_FACETS } from "@/lib/db/providers/sql/postgres-engine-facets";
 
 /** Each legacy engine's facets row, imported from the module beside its provider, read by `ENGINE_FACETS`. */
 export const LEGACY_ENGINE_FACETS: Readonly<Record<BundledEngineId, EngineFacets>> = Object.freeze({
   libredb: LIBREDB_ENGINE_FACETS,
-  postgres: POSTGRES_ENGINE_FACETS,
 });

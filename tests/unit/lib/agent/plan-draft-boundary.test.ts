@@ -226,9 +226,9 @@ describe("the plan-draft reader stays reachable from a browser", () => {
       expect(registry.has(file)).toBe(true);
       expect(valueSpecifiers(fs.readFileSync(path.join(ROOT, file), "utf8"))).toEqual(imports);
     }
-    expect([...registry].filter((file) => file.startsWith("src/lib/db/providers/")).sort()).toEqual([
-      "src/lib/db/providers/sql/postgres-sql-grammar.ts",
-    ]);
+    // No engine module: PostgreSQL's completion quoting, the last the grammar registry imported, left with PostgreSQL
+    // for its provider package (#3177).
+    expect([...registry].filter((file) => file.startsWith("src/lib/db/providers/")).sort()).toEqual([]);
     for (const file of COMPOSITION) {
       expect(registry.has(file)).toBe(true);
       expect(valueSpecifiers(fs.readFileSync(path.join(ROOT, file), "utf8"))).toEqual([]);

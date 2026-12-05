@@ -2,10 +2,8 @@
 // src/lib/agent/languages; never edit it by hand. Move a provider module or a declaration and run: bun run engines:generate
 import type { AgentEngineServerOverlays } from "@/lib/agent/languages/pack";
 import { LIBREDB_SERVER_OVERLAY } from "@/lib/agent/languages/libredbkv/engines/libredb";
-import { POSTGRES_SERVER_OVERLAY } from "@/lib/agent/languages/sql/engines/postgres";
 
 /** Each legacy engine's agent server overlay, imported from its agent leg, read by `engines/server.ts`. */
 export const LEGACY_SERVER_OVERLAYS = Object.freeze({
   libredb: Object.freeze({ ...LIBREDB_SERVER_OVERLAY }),
-  postgres: Object.freeze({ ...POSTGRES_SERVER_OVERLAY }),
 } satisfies AgentEngineServerOverlays);

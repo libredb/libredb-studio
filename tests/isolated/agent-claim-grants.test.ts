@@ -16,10 +16,12 @@
 import { describe, expect, mock, test } from "bun:test";
 
 const realGrants = { ...(await import("@/lib/db/claim-grants")) };
-/** The legacy grants planted over the real ones, by engine: postgres granted no language, one engine no reading. */
+/**
+ * The legacy grants planted over the real ones: LibreDB, the one legacy engine left since PostgreSQL's and DuckDB's moves
+ * into their provider packages (#3177), granted no language and no reading.
+ */
 const PLANTED: Readonly<Record<string, object>> = Object.freeze({
-  postgres: Object.freeze({ statementLanguage: null }),
-  libredb: Object.freeze({ agentReadings: Object.freeze([]) }),
+  libredb: Object.freeze({ statementLanguage: null, agentReadings: Object.freeze([]) }),
 });
 mock.module("@/lib/db/claim-grants", () => ({
   ...realGrants,
@@ -39,27 +41,27 @@ const { bundledClientCatalog } = await import("../helpers/engine-catalog");
 describe("the agent mode gates", () => {
   test("each agent mode gate answers Studio's grant of its claim, not the record", () => {
     // The record holds the row the planted grant differs from.
-    expect(legacyRegisterTable("statementLanguage").postgres).toBe("sql");
-    // Vacuity: libredb, whose grant is its record's row, still opens at the gate, the one legacy engine besides
-    // postgres since DuckDB's move into its provider package.
-    expect(workflowAvailability("agent", "data-analysis", legacyAgentEngine("libredb"))).toMatchObject({ open: true });
+    expect(legacyRegisterTable("statementLanguage").libredb).toBe("libredbkv");
+    // The vacuity control, a second legacy engine whose grant is its record's row and still opens at the gate, left
+    // with PostgreSQL's and DuckDB's moves into their provider packages: LibreDB is the one legacy engine left, planted
+    // here (backlog PP398).
 
-    // The posture is the unsupported one, availability refuses the language postgres still requests as not reviewed,
+    // The posture is the unsupported one, availability refuses the language libredb still requests as not reviewed,
     // and plan mode persists no language.
     expect(
       agentPosture({
         catalog: bundledClientCatalog(),
         mode: "agent",
-        engine: "postgres",
-        engineLabel: "PostgreSQL",
+        engine: "libredb",
+        engineLabel: "LibreDB",
         handover: false,
       }).title,
-    ).toBe("Agent mode has no read-only statement path on PostgreSQL");
-    expect(workflowAvailability("agent", "data-analysis", legacyAgentEngine("postgres"))).toEqual({
+    ).toBe("Agent mode has no read-only statement path on LibreDB");
+    expect(workflowAvailability("agent", "data-analysis", legacyAgentEngine("libredb"))).toEqual({
       open: false,
       cause: "not-reviewed",
     });
-    expect(workflowAvailability("planning", "data-analysis", legacyAgentEngine("postgres"))).toEqual({
+    expect(workflowAvailability("planning", "data-analysis", legacyAgentEngine("libredb"))).toEqual({
       open: true,
       statementLanguage: null,
       variant: null,

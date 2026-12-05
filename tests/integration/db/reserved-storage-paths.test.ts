@@ -181,14 +181,9 @@ test("the provider the factory built is the fake", async () => {
   expect(await builtLegacyStandIn()).toBeInstanceOf(FakeLegacyProvider);
 });
 
-test("a file: connection string naming the storage file is refused before the provider is built", async () => {
-  await withCatalog(POSTURED, () =>
-    expectRefusedAtBuild(
-      fileConnection(STAND_IN, { database: ":memory:", connectionString: `file:${process.env.STORAGE_SQLITE_PATH}` }),
-      process.env.STORAGE_SQLITE_PATH!,
-    ),
-  );
-});
+// The case of a file: connection string naming the storage file left with PostgreSQL's move into its provider package
+// (#3177): its legacy record, the stand-in until then, received a connection string, and the legacy engine standing
+// in now receives none.
 
 test("resolves existing file and parent directory symlinks, including missing sidecars", () => {
   const storage = process.env.STORAGE_SQLITE_PATH!;

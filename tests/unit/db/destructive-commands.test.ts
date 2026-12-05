@@ -18,6 +18,7 @@ import type { TypedConfirmationAsk } from "@/lib/db/types";
 import type { DestructiveVocabulary } from "@/lib/db/destructive-vocabulary";
 import { readsSqlText } from "@/lib/sql/grammar";
 import type { DatabaseType } from "@/lib/types";
+import type { AgentStatementLanguageId } from "@/lib/agent/agent-manifest";
 import * as browserGate from "@/lib/db/destructive-commands";
 import { servedEngine } from "@/lib/catalog/client-catalog";
 import {
@@ -129,9 +130,13 @@ describe("a code row deciding alone (rowDecidesAlone)", () => {
  * A row module is the `destructive` module of the family directory of the key's own statement language
  * (`statementLanguageFamilyDirectory(statementLanguage[key])`, the language of the key's legacy register row), or a
  * `destructive` module under
- * `@/lib/db/providers/` for a row whose language slice has not moved it yet.
+ * `@/lib/db/providers/` for a row whose language slice has not moved it yet. `languages` is the table a key's language
+ * is read from, the legacy register's unless a planted case adds planted type ids.
  */
-function rowsNotFromARowModule(source: ts.SourceFile): string[] {
+function rowsNotFromARowModule(
+  source: ts.SourceFile,
+  languages: Readonly<Record<string, AgentStatementLanguageId | null>> = statementLanguage,
+): string[] {
   const importedFrom = new Map<string, string>();
   let table: ts.ObjectLiteralExpression | undefined;
   for (const statement of source.statements) {
@@ -165,8 +170,8 @@ function rowsNotFromARowModule(source: ts.SourceFile): string[] {
       offending.push(`${key} inline`);
       continue;
     }
-    if (!Object.hasOwn(statementLanguage, key)) throw new Error(`${key} is not a type id`);
-    const language = statementLanguage[key as DatabaseType];
+    if (!Object.hasOwn(languages, key)) throw new Error(`${key} is not a type id`);
+    const language = languages[key] as AgentStatementLanguageId | null;
     const familyRow =
       language === null
         ? undefined
@@ -233,14 +238,13 @@ describe("NON_SQL_DESTRUCTIVE_VOCABULARY", () => {
     const subject = SHIPPED_DATABASE_TYPES.find((type) => statementLanguage[type] !== null);
     const language = subject === undefined ? null : statementLanguage[subject];
     if (subject === undefined || language === null) throw new Error("no other shipped engine is granted a language");
-    // The row beside its provider, which the check accepts, is keyed by the next legacy type id named by no other
-    // planted row, and imported from a planted provider directory's destructive module: the check reads the path's
-    // shape, so no shipped provider's module is named.
-    const beside = SHIPPED_DATABASE_TYPES.find((type) => Object.hasOwn(statementLanguage, type) && type !== subject);
-    if (beside === undefined) throw new Error("no further legacy type id keys the planted row beside its provider");
     const commandText = `@/${statementLanguageFamilyDirectory(language).replace(/^src\//, "")}/command-text`;
-    // The row from another language's family module, keyed by a third legacy type id, has no subject since DuckDB's move
-    // into its provider package left two legacy type ids (backlog PP398).
+    // The row from another language's family module has no subject since PostgreSQL's and DuckDB's moves into their
+    // provider packages (#3177): no legacy engine is granted a language other than the subject's (backlog PP398).
+    // The row beside its provider, which the check accepts, is keyed by a planted type id granted no language and
+    // imported from a planted provider directory's destructive module: the check reads a key's language from the table
+    // it is handed and a row's import path by its shape, so no shipped provider's module is named.
+    const beside = "acmebeside";
     const planted = ts.createSourceFile(
       "planted.ts",
       [
@@ -255,12 +259,15 @@ describe("NON_SQL_DESTRUCTIVE_VOCABULARY", () => {
       ts.ScriptTarget.Latest,
       true,
     );
-    expect(rowsNotFromARowModule(planted)).toEqual(["acmeinline inline", `${subject} ${commandText}`]);
+    expect(rowsNotFromARowModule(planted, { ...statementLanguage, [beside]: null })).toEqual([
+      "acmeinline inline",
+      `${subject} ${commandText}`,
+    ]);
   });
 });
 
 // The two fields a row declares for the dialog rather than for the gate's yes or no (#1089, section 5.5 and E10).
-// These tests install a row of their own under the stand-in type id, postgres, which ships no row, and remove it after
+// These tests install a row of their own under the stand-in type id, libredb, which ships no row, and remove it after
 // each test, so each rule is pinned apart from any shipped vocabulary row; the readers tested here hand the text to
 // the row as written, so no grammar reads it. A shipped row's typed confirmation is pinned with its own commands in
 // its engine's own unit tests, and its safetyAnalysis: false by its census module (`sendsStatementsToModel`), which
@@ -274,7 +281,7 @@ describe("vocabularyTypedConfirmation", () => {
     remove = () => {};
   });
 
-  test.each<[DatabaseType, string]>([["postgres", "DROP TABLE users"]])(
+  test.each<[DatabaseType, string]>([["libredb", "DROP TABLE users"]])(
     "asks for nothing to be typed on %s, whose row declares no typed confirmation or which has no row",
     (type, text) => {
       expect(vocabularyTypedConfirmation(type, text)).toBeUndefined();
@@ -490,7 +497,7 @@ describe("a type outside the union (FND-1)", () => {
   });
 
   test("a type id with no row reads none, and one with a row reads it", () => {
-    expect(READERS.map(([reader, read]) => [reader, read("postgres")])).toEqual([
+    expect(READERS.map(([reader, read]) => [reader, read("libredb")])).toEqual([
       ["typeStatementLanguageRow", null],
       ["vocabularyTypedConfirmation", undefined],
       ["vocabularySendsToModel", true],

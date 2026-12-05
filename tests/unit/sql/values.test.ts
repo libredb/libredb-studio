@@ -16,12 +16,8 @@ import type { DatabaseType } from "@/lib/types";
 // a doubled quote, a backslash as data, `?` bound).
 
 describe("quoteLiteral", () => {
-  test("wraps a value in single quotes", () => {
-    expect(quoteLiteral("abc", "postgres")).toBe("'abc'");
-  });
-
   test("doubles an embedded single quote where doubling is the escape", () => {
-    expect(quoteLiteral("O'Brien", "postgres")).toBe("'O''Brien'");
+    expect(quoteLiteral("O'Brien", "libredb")).toBe("'O''Brien'");
   });
 
   test("escapes both the quote and the backslash with a backslash under the backslash-only writer", () => {
@@ -34,7 +30,7 @@ describe("quoteLiteral", () => {
   });
 
   test("leaves a backslash alone where it is data", () => {
-    expect(quoteLiteral("a\\b", "postgres")).toBe("'a\\b'");
+    expect(quoteLiteral("a\\b", "libredb")).toBe("'a\\b'");
   });
 
   test("gives the standard form to an engine that has no SQL of its own", () => {
@@ -56,10 +52,9 @@ describe("quoteLiteral", () => {
 });
 
 describe("positionalPlaceholder", () => {
-  test("spells the placeholder the driver binds for each dialect", () => {
-    expect(positionalPlaceholder("postgres", 1)).toBe("$1");
-    expect(positionalPlaceholder("postgres", 2)).toBe("$2");
-  });
+  // The placeholder each dialect's driver binds was PostgreSQL's `$n` and DuckDB's `?` until both moved into their
+  // provider packages (#3177), whose manifests state them and the provider SDK's tests hold; no legacy engine binds one
+  // (backlog PP398).
 
   test("returns null where this repo knows there is no positional bind form", () => {
     // The embedded engine declares `queryLanguage: "json"`, so no SQL statement binds anything for it. Null is the
@@ -72,12 +67,12 @@ describe("positionalPlaceholder", () => {
 // already measured in this module. A catalog that reports a default as the literal AS
 // WRITTEN is read back through this (issue #795).
 describe("unquoteLiteral", () => {
-  test("decodes a literal in the doubling dialects", () => {
-    expect(unquoteLiteral("'abc'", "postgres")).toBe("abc");
-    expect(unquoteLiteral("'it''s'", "postgres")).toBe("it's");
-    expect(unquoteLiteral("''", "postgres")).toBe("");
+  test("decodes a literal in the doubling dialects, the compatibility default's", () => {
+    expect(unquoteLiteral("'abc'", undefined)).toBe("abc");
+    expect(unquoteLiteral("'it''s'", undefined)).toBe("it's");
+    expect(unquoteLiteral("''", undefined)).toBe("");
     // A backslash is DATA here, so it survives untouched.
-    expect(unquoteLiteral("'a\\b'", "postgres")).toBe("a\\b");
+    expect(unquoteLiteral("'a\\b'", undefined)).toBe("a\\b");
   });
 
   test("decodes the backslash-only grammar, where doubling is not an escape", () => {
@@ -90,16 +85,16 @@ describe("unquoteLiteral", () => {
   test("answers undefined for text that is not exactly one literal", () => {
     // What a catalog reports for an expression default or a number, which the caller
     // passes through as written rather than decoding.
-    expect(unquoteLiteral("42", "postgres")).toBeUndefined();
-    expect(unquoteLiteral("current_timestamp()", "postgres")).toBeUndefined();
-    expect(unquoteLiteral("concat('x','y')", "postgres")).toBeUndefined();
+    expect(unquoteLiteral("42", undefined)).toBeUndefined();
+    expect(unquoteLiteral("current_timestamp()", undefined)).toBeUndefined();
+    expect(unquoteLiteral("concat('x','y')", undefined)).toBeUndefined();
     // The literal closes before the end, so stripping the outer quotes would corrupt it.
-    expect(unquoteLiteral("('a' = 'b')", "postgres")).toBeUndefined();
-    expect(unquoteLiteral("'a' = 'b'", "postgres")).toBeUndefined();
+    expect(unquoteLiteral("('a' = 'b')", undefined)).toBeUndefined();
+    expect(unquoteLiteral("'a' = 'b'", undefined)).toBeUndefined();
     // Never closed, and one lone quote.
-    expect(unquoteLiteral("'abc", "postgres")).toBeUndefined();
-    expect(unquoteLiteral("'", "postgres")).toBeUndefined();
-    expect(unquoteLiteral("", "postgres")).toBeUndefined();
+    expect(unquoteLiteral("'abc", undefined)).toBeUndefined();
+    expect(unquoteLiteral("'", undefined)).toBeUndefined();
+    expect(unquoteLiteral("", undefined)).toBeUndefined();
   });
 
   test("an unknown dialect decodes the standard form, matching what quoteLiteral writes", () => {
@@ -111,7 +106,7 @@ describe("unquoteLiteral", () => {
   // third, half-right copy of the escape rules from being written somewhere else.
   test("round-trips every value quoteLiteral can produce, on every dialect", () => {
     const values = ["", "abc", "it's", "a''b", "a\\b", "a\\", "'", "\\", "a\nb", "a\tb", "a\u0000b", "O'Brien\\"];
-    const dialects: DatabaseType[] = ["postgres", "libredb"];
+    const dialects: (DatabaseType | undefined)[] = [undefined, "libredb"];
     for (const dialect of dialects) {
       for (const value of values) {
         expect(unquoteLiteral(quoteLiteral(value, dialect), dialect)).toBe(value);
@@ -127,8 +122,7 @@ describe("unquoteLiteral", () => {
 // engine Studio bundles states one now, so every dialect writes the quoted text.
 describe("temporalLiteral", () => {
   test("every dialect, and no dialect, keeps the quoted text it had", () => {
-    expect(temporalLiteral("2026-01-27", "date", "postgres")).toBe("'2026-01-27'");
-    expect(temporalLiteral("2026-01-27 14:30:00", "timestamp", "postgres")).toBe("'2026-01-27 14:30:00'");
+    expect(temporalLiteral("2026-01-27 14:30:00", "timestamp", "libredb")).toBe("'2026-01-27 14:30:00'");
     expect(temporalLiteral("2026-01-27", "date", undefined)).toBe("'2026-01-27'");
   });
 });

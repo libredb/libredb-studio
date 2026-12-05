@@ -15,15 +15,20 @@ import {
 } from "@/lib/agent/context-snapshot";
 import { AgentRunDeadline } from "@/lib/agent/deadline";
 import { AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
-import { engineServerDialect } from "@/lib/agent/languages/engines/server";
 import { AgentRepairLedger } from "@/lib/agent/repair-ledger";
 import { assertPersistableState } from "@/lib/agent/state-guard";
-import type { AgentToolContext } from "@/lib/agent/tools";
+import type { AgentEngineSessions, AgentToolContext } from "@/lib/agent/tools";
 import type { AgentContextSnapshot, AgentRunEvent } from "@/lib/agent/types";
 import { UNTRUSTED_CONTENT_BEGIN, UNTRUSTED_CONTENT_END } from "@/lib/agent/untrusted-content";
 import { getDBConfig } from "@/lib/db-ui-config";
 import { EXTERNAL_DATABASE_TYPES } from "@/lib/db/compatibility";
-import { ConnectionError, ExecutionProfileError, QueryError, RowBudgetRefusal } from "@/lib/db/errors";
+import {
+  ConnectionError,
+  ExecutionProfileError,
+  QueryError,
+  RowBudgetRefusal,
+  StudioProfileRefusal,
+} from "@/lib/db/errors";
 import { ERROR_KINDS, type ErrorKind } from "@libredb/provider-sdk/errors";
 import { measureResultBytes, rowBudgetSentence } from "@/lib/db/read-only-budget";
 import { ExecutionArtifactStore } from "@/lib/db/operations/artifacts";
@@ -45,8 +50,6 @@ import type {
   ObjectKindSpec,
   ProviderCapabilities,
 } from "@/lib/db/types";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { TABLE_LABELS } from "../../../fixtures/provider-labels";
 import { SAMPLED_MARKER } from "../../../fixtures/sampled-schema";
 import type {
@@ -57,7 +60,13 @@ import type {
   IndexSchema,
   QueryResult,
 } from "@/lib/types";
-import type { EngineConnection } from "@/lib/db/server-catalog";
+import {
+  type EngineConnection,
+  type EngineRecord,
+  forgetServerCatalog,
+  installServerCatalog,
+  type ServerCatalog,
+} from "@/lib/db/server-catalog";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
 import { LEGACY_RUN_SESSIONS } from "../../../helpers/agent-engine-sessions";
@@ -73,15 +82,41 @@ import type { EditorCompletionNameList } from "@libredb/provider-sdk/manifest";
 import { randomUUID } from "node:crypto";
 import { logger } from "@/lib/logger";
 import { PackageFunctionError } from "@/lib/provider-host/package-functions";
-import { withCatalog } from "../../../helpers/package-catalog";
-import { plantedOverlayRun, plantedSqlOverlay } from "../../../helpers/planted-sql-overlay";
+import {
+  servingCommittedPackagesWithFunctions,
+  withCatalogInPlaceOf,
+} from "../../../helpers/committed-package-catalog";
+import {
+  packageEngineRun,
+  type PlantedRun,
+  plantedOverlayRun,
+  plantedSqlOverlay,
+} from "../../../helpers/planted-sql-overlay";
 
 // The agent's statements run through the host core's read-only execute, so this file installs one for its runs.
 beforeAll(() => installHostCore(createHostCore(), "test"));
 afterAll(forgetHostCore);
 
+// PostgreSQL is served from its provider package (#3177) with its function table, as boot admits it, so a capture on a
+// postgres connection composes the package's own catalog reads; a case that plants an engine installs its catalog in
+// place of this one.
+let SERVED: ServerCatalog;
+let POSTGRES: EngineRecord;
+beforeAll(async () => {
+  SERVED = await servingCommittedPackagesWithFunctions("provider-postgres");
+  const record = SERVED.engines.get("postgres");
+  if (record === undefined) throw new Error("the catalog serving PostgreSQL's package holds no record of postgres");
+  POSTGRES = record;
+  installServerCatalog(SERVED);
+});
+afterAll(forgetServerCatalog);
+
+/** `read` with `catalog` installed in place of the file's served one, which is installed again after. */
+const withPlanted = <T>(catalog: ServerCatalog, read: () => T | Promise<T>): Promise<T> =>
+  withCatalogInPlaceOf(() => SERVED, catalog, read);
+
 /** The provider that relays every inventory this file packs. */
-const RELAYED_BY = providerAuthor("postgres");
+const RELAYED_BY = providerAuthor("libredb");
 
 /** One object as a grounding fixture declares it, before the walk addresses it. */
 interface GroundedObject {
@@ -214,18 +249,72 @@ interface Harness {
   readonly queryReadOnly: ReturnType<typeof mock>;
   readonly artifacts: ExecutionArtifactStore<QueryResult>;
   readonly statements: () => string[];
+  /** How many times each package session of the run was asked for; every count zero on a legacy engine's run. */
+  readonly opened: () => PlantedRun["opened"];
 }
 
 const frozenClock = () => 1_000;
 
+/** What a session's execute answers for `read`: its rows under its fields, each column typed as text. */
+function executeAnswerOf(read: QueryResult) {
+  return {
+    results: [
+      rowsSource(
+        read.fields.map((name) => ({ name, type: "text" })),
+        read.rows.map((row) => read.fields.map((field) => row[field])),
+      ),
+    ],
+    warnings: [],
+    executionTimeMs: read.executionTime ?? 0,
+    pageApplied: false,
+  };
+}
+
+/**
+ * The sessions of a run whose every opener fails as `fail` does, for the failures raised before any reading leaves:
+ * a package engine's statements are sent on the sessions its run opens, never on a provider it acquires.
+ */
+function failingOpen(fail: () => never): AgentEngineSessions {
+  const opening = async (): Promise<never> => fail();
+  return { metadataTree: opening, monitoring: opening, readOnlyStatements: opening, composedStatements: opening };
+}
+
+/**
+ * A capture's context on a connection of `type`, whose statements `answer` answers by their text. On `postgres`, served
+ * from its provider package, the statements are sent on the sessions of a package engine's run (`packageEngineRun`),
+ * each answered by `answer` and recorded on `queryReadOnly`, and no provider is acquired; on a legacy engine they are
+ * sent to a provider double's `queryReadOnly`, acquired through the run's acquirer.
+ */
 function harness(
   type: DatabaseType,
   answer?: (sql: string) => Promise<QueryResult>,
   declared?: ProviderCapabilities,
 ): Harness {
   const queryReadOnly = mock(answer ?? (async (sql: string) => answerPostgres(sql)));
-  const provider = { type, queryReadOnly } as unknown as DatabaseProvider;
   const artifacts = new ExecutionArtifactStore<QueryResult>({ ttlMs: 60_000, maxArtifacts: 16 });
+  if (type === "postgres") {
+    const run = packageEngineRun(POSTGRES, {
+      mode: "agent",
+      statementLanguage: "sql",
+      connection: { id: "conn-1", name: "Orders", createdAt: new Date(0) },
+      answer: async (request) => executeAnswerOf(await queryReadOnly(request.statement)),
+    });
+    return {
+      context: {
+        ...run.context,
+        workflowType: "investigation",
+        capabilities: declared ?? capabilities,
+        labels: TABLE_LABELS,
+        artifacts,
+        clock: frozenClock,
+      },
+      queryReadOnly,
+      artifacts,
+      statements: () => queryReadOnly.mock.calls.map((call) => String(call[0])),
+      opened: () => run.opened,
+    };
+  }
+  const provider = { type, queryReadOnly } as unknown as DatabaseProvider;
 
   return {
     context: {
@@ -253,6 +342,7 @@ function harness(
     queryReadOnly,
     artifacts,
     statements: () => queryReadOnly.mock.calls.map((call) => String(call[0])),
+    opened: () => ({ metadataTree: 0, monitoring: 0, readOnlyStatements: 0, composedStatements: 0 }),
   };
 }
 
@@ -839,6 +929,10 @@ describe("the row budget pair", () => {
  * profile into an unavailable capture since #414; PostgreSQL and SQLite propagated the
  * same failure out of `captureContextSnapshot` and ended the run `internal`, or
  * `engine-unsupported` on the profile error. The asymmetry was one catch block wide.
+ *
+ * Driven on PostgreSQL served from its provider package (#3177), whose composed reads are sent on the sessions its
+ * run opens: each failure is raised by the sessions' opener (`failingOpen`), and a profile refusal is Studio's own
+ * (`StudioProfileRefusal`), which is what a package engine's opener raises and its record answers as raised.
  */
 describe("captureContextSnapshot — an environment failure on the composed path", () => {
   test("a database that cannot be reached loses the grounding, not the run", async () => {
@@ -846,9 +940,9 @@ describe("captureContextSnapshot — an environment failure on the composed path
 
     const capture = await captureContextSnapshot({
       ...h.context,
-      acquireProvider: async () => {
+      sessions: failingOpen(() => {
         throw new ConnectionError("connect ECONNREFUSED 127.0.0.1:5432", "postgres");
-      },
+      }),
     });
 
     expect(capture.kind).toBe("unavailable");
@@ -868,12 +962,12 @@ describe("captureContextSnapshot — an environment failure on the composed path
 
     const capture = await captureContextSnapshot({
       ...h.context,
-      acquireProvider: async () => {
-        throw new ExecutionProfileError(
+      sessions: failingOpen(() => {
+        throw new StudioProfileRefusal(
           "agent credential for this connection could not be decrypted",
           "AGENT_CREDENTIAL_UNRESOLVABLE",
         );
-      },
+      }),
     });
 
     expect(capture.kind).toBe("unavailable");
@@ -894,9 +988,9 @@ describe("captureContextSnapshot — an environment failure on the composed path
     const h = harness("postgres");
     const capture = await captureContextSnapshot({
       ...h.context,
-      acquireProvider: async () => {
-        throw new ExecutionProfileError("refused before any socket", "READ_ROOTS_REQUIRED");
-      },
+      sessions: failingOpen(() => {
+        throw new StudioProfileRefusal("refused before any socket", "READ_ROOTS_REQUIRED");
+      }),
     });
     expect(capture.kind).toBe("unavailable");
     if (capture.kind !== "unavailable") throw new Error("unreachable");
@@ -919,12 +1013,12 @@ describe("captureContextSnapshot — an environment failure on the composed path
 
     const capture = await captureContextSnapshot({
       ...h.context,
-      acquireProvider: async () => {
-        throw new ExecutionProfileError(
+      sessions: failingOpen(() => {
+        throw new StudioProfileRefusal(
           "the session principal holds privileges no read-only boundary can contain",
           "PROFILE_PRIVILEGES_TOO_BROAD",
         );
-      },
+      }),
     });
 
     expect(capture.kind).toBe("unavailable");
@@ -947,16 +1041,16 @@ describe("captureContextSnapshot — an environment failure on the composed path
     // The capture only reports it: plan mode and the operations workflow continue ungrounded on it (B48), and a
     // run that sends statements is the drive's to end, which needs the code to record and the error to rethrow.
     const h = harness("postgres");
-    const refusal = new ExecutionProfileError(
+    const refusal = new StudioProfileRefusal(
       "the session principal holds privileges no read-only boundary can contain",
       "PROFILE_PRIVILEGES_TOO_BROAD",
     );
 
     const capture = await captureContextSnapshot({
       ...h.context,
-      acquireProvider: async () => {
+      sessions: failingOpen(() => {
         throw refusal;
-      },
+      }),
     });
 
     if (capture.kind !== "unavailable") throw new Error("unreachable");
@@ -974,12 +1068,12 @@ describe("captureContextSnapshot — an environment failure on the composed path
 
     const capture = await captureContextSnapshot({
       ...h.context,
-      acquireProvider: async () => {
-        throw new ExecutionProfileError(
+      sessions: failingOpen(() => {
+        throw new StudioProfileRefusal(
           "the server accepted a write it should have refused",
           "PROFILE_SERVER_UNENFORCED",
         );
-      },
+      }),
     });
 
     if (capture.kind !== "unavailable") throw new Error("unreachable");
@@ -998,12 +1092,9 @@ describe("captureContextSnapshot — an environment failure on the composed path
 
     const capture = await captureContextSnapshot({
       ...h.context,
-      acquireProvider: async () => {
-        throw new ExecutionProfileError(
-          "this server identifies itself as another engine",
-          "PROFILE_UNSUPPORTED_TARGET",
-        );
-      },
+      sessions: failingOpen(() => {
+        throw new StudioProfileRefusal("this server identifies itself as another engine", "PROFILE_UNSUPPORTED_TARGET");
+      }),
     });
 
     if (capture.kind !== "unavailable") throw new Error("unreachable");
@@ -1031,9 +1122,9 @@ describe("captureContextSnapshot — an environment failure on the composed path
 
     const capture = await captureContextSnapshot({
       ...h.context,
-      acquireProvider: async () => {
-        throw new ExecutionProfileError("no read-only statement path", "PROFILE_UNSUPPORTED_BY_PROVIDER");
-      },
+      sessions: failingOpen(() => {
+        throw new StudioProfileRefusal("no read-only statement path", "PROFILE_UNSUPPORTED_BY_PROVIDER");
+      }),
     });
 
     if (capture.kind !== "unavailable") throw new Error("unreachable");
@@ -1047,9 +1138,9 @@ describe("captureContextSnapshot — an environment failure on the composed path
 
     const capture = await captureContextSnapshot({
       ...h.context,
-      acquireProvider: async () => {
-        throw new ExecutionProfileError("not on the review record", "PROFILE_ENGINE_NOT_REVIEWED");
-      },
+      sessions: failingOpen(() => {
+        throw new StudioProfileRefusal("not on the review record", "PROFILE_ENGINE_NOT_REVIEWED");
+      }),
     });
 
     if (capture.kind !== "unavailable") throw new Error("unreachable");
@@ -1064,9 +1155,9 @@ describe("captureContextSnapshot — an environment failure on the composed path
 
     const capture = await captureContextSnapshot({
       ...h.context,
-      acquireProvider: async () => {
-        throw new ExecutionProfileError("the principal cannot ask for a plan", "PROFILE_PRIVILEGES_TOO_NARROW");
-      },
+      sessions: failingOpen(() => {
+        throw new StudioProfileRefusal("the principal cannot ask for a plan", "PROFILE_PRIVILEGES_TOO_NARROW");
+      }),
     });
 
     if (capture.kind !== "unavailable") throw new Error("unreachable");
@@ -1075,19 +1166,32 @@ describe("captureContextSnapshot — an environment failure on the composed path
     expect(capture.detail).toContain("connect with a credential that holds it");
   });
 
-  test("anything that is not one of those two is this server's own bug, and propagates", async () => {
-    // The bound on the catch, asserted on this path as it is on the provider one: a
-    // `TypeError` is not a property of the user's database.
-    const h = harness("postgres");
+  test("a failure of the open that is no Studio error is the package's, and loses the grounding, not the run", async () => {
+    // A package engine's open is answered by its record (`groundingTreeTarget` and the statement session's opener in
+    // src/lib/agent/tools.ts): a value no Studio class raised is the package's own failure, answered as a not-sent
+    // `ConnectionError` and logged once, so the capture is unavailable in the unreachable database's sentence. The
+    // provider path's bound on the catch, where a `TypeError` propagates as this server's bug, is held by the provider
+    // path's own case below; no legacy engine composes a catalog any more.
+    const logged = spyOn(logger, "error").mockImplementation(() => undefined);
+    try {
+      const h = harness("postgres");
+      const words = randomUUID();
 
-    await expect(
-      captureContextSnapshot({
+      const capture = await captureContextSnapshot({
         ...h.context,
-        acquireProvider: async () => {
-          throw new TypeError("acquireProvider is not a function");
-        },
-      }),
-    ).rejects.toThrow(TypeError);
+        sessions: failingOpen(() => {
+          throw new TypeError(words);
+        }),
+      });
+
+      if (capture.kind !== "unavailable") throw new Error("unreachable");
+      expect(capture.reasonCode).toBe("CATALOG_READ_REFUSED");
+      expect(capture.detail).toContain("could not reach this postgres database to ask it for its schema");
+      expect(capture.detail).not.toContain(words);
+      expect(capture).not.toHaveProperty("profileRefusal");
+    } finally {
+      logged.mockRestore();
+    }
   });
 });
 
@@ -1291,7 +1395,7 @@ describe("captureContextSnapshot — the provider's own inventory", () => {
     expect(postgres).not.toHaveProperty("readVia");
 
     const planted = plantedSqlOverlay({ capture: { kinds: ["columns"], kindWords: [], build: () => new Map() } });
-    await withCatalog(planted.catalog, async () => {
+    await withPlanted(planted.catalog, async () => {
       const capture = await captureContextSnapshot(plantedOverlayRun(planted).context);
 
       if (capture.kind !== "captured") throw new Error(`expected a snapshot, got ${capture.kind}`);
@@ -1851,6 +1955,8 @@ describe("captureContextSnapshot — the object surface that says what each entr
     readonly listContainers: ReturnType<typeof mock>;
     /** Every profile an acquisition asked the factory for, in order. */
     readonly profiles: () => unknown[];
+    /** How many times each package session of the run was asked for; every count zero on a legacy engine's run. */
+    readonly opened: () => PlantedRun["opened"];
   }
 
   function objectHarness(
@@ -1873,7 +1979,11 @@ describe("captureContextSnapshot — the object surface that says what each entr
       readonly omitObjectSurface?: boolean;
       readonly omitContainerListing?: boolean;
       readonly listThrows?: Error;
-      /** The engine, which decides WHICH grounding reading this capture takes. */
+      /**
+       * The engine, which decides WHICH grounding reading this capture takes: on `postgres`, served from its provider
+       * package, the run's statements are sent on the sessions of a package engine's run (`packageEngineRun`), each
+       * answered as `answerPostgres` answers it, and the provider double is never acquired.
+       */
       readonly type?: DatabaseType;
     } = {},
   ): ObjectHarness {
@@ -1931,6 +2041,28 @@ describe("captureContextSnapshot — the object surface that says what each entr
       ...(options.omitContainerListing === true ? {} : { listContainers }),
     } as unknown as DatabaseProvider;
     const profiles: unknown[] = [];
+    if (options.type === "postgres") {
+      const run = packageEngineRun(POSTGRES, {
+        mode: "agent",
+        statementLanguage: "sql",
+        connection: { id: "conn-1", name: "Orders", createdAt: new Date(0) },
+        answer: async (request) => executeAnswerOf(answerPostgres(request.statement)),
+      });
+      return {
+        context: {
+          ...run.context,
+          workflowType: "investigation",
+          capabilities: modelCapabilities,
+          labels: TABLE_LABELS,
+          clock: frozenClock,
+        },
+        listObjects,
+        countObjects,
+        listContainers,
+        profiles: () => profiles,
+        opened: () => run.opened,
+      };
+    }
 
     return {
       context: {
@@ -1962,6 +2094,7 @@ describe("captureContextSnapshot — the object surface that says what each entr
       countObjects,
       listContainers,
       profiles: () => profiles,
+      opened: () => ({ metadataTree: 0, monitoring: 0, readOnlyStatements: 0, composedStatements: 0 }),
     };
   }
 
@@ -2554,8 +2687,15 @@ describe("captureContextSnapshot — the object surface that says what each entr
       expect(harness.listContainers).not.toHaveBeenCalled();
       expect(harness.countObjects).not.toHaveBeenCalled();
       expect(harness.listObjects).not.toHaveBeenCalled();
-      // No provider is acquired, so no catalog statement is sent, and nothing is charged.
+      // No provider is acquired and no package session is opened, so no catalog statement is sent, and nothing is
+      // charged.
       expect(harness.profiles()).toEqual([]);
+      expect(harness.opened()).toEqual({
+        metadataTree: 0,
+        monitoring: 0,
+        readOnlyStatements: 0,
+        composedStatements: 0,
+      });
       expect(harness.context.tracker.usage("run-1").executedStatements).toBe(0);
       expect(capture.charged).toEqual({ statements: 0, elapsedMs: 0 });
     }
@@ -2695,21 +2835,20 @@ describe("captureContextSnapshot — the object surface that says what each entr
     const capture = await captureContextSnapshot(harness.context);
 
     expect(capture.kind).toBe("captured");
-    expect(harness.listContainers).not.toHaveBeenCalled();
-    expect(harness.countObjects).not.toHaveBeenCalled();
-    expect(harness.listObjects).not.toHaveBeenCalled();
+    // A package engine's object surface is its tree, read on the run's metadata tree session: never opened.
+    expect(harness.opened().metadataTree).toBe(0);
   });
 
-  test("and acquires nothing but the read-only profile while it grounds itself", async () => {
+  test("and opens nothing but the read-only statement session while it grounds itself", async () => {
     // The property the isolated e2e asserts about a whole run, pinned here where the
-    // capture is the only thing running: one `agent-operations` acquisition is one
-    // provider whose statements cannot be inside the envelope.
+    // capture is the only thing running: a session opened under a policy that sends no statement of the model's is one
+    // whose statements are not inside the run's envelope. On a package engine no provider is acquired at all.
     const harness = objectHarness({ type: "postgres" });
 
     await captureContextSnapshot(harness.context);
 
-    expect(harness.profiles().length).toBeGreaterThan(0);
-    expect([...new Set(harness.profiles())]).toEqual(["agent-read-only"]);
+    expect(harness.profiles()).toEqual([]);
+    expect(harness.opened()).toEqual({ metadataTree: 0, monitoring: 0, readOnlyStatements: 3, composedStatements: 0 });
   });
 
   test("the enveloped dialect is grounded, kinded, and charged for the reads it took", async () => {
@@ -2926,40 +3065,10 @@ describe("captureContextSnapshot — the kind, composed on the catalog path", ()
   });
 });
 
-/**
- * The mapping is the PROVIDER's, pinned to its source (#789 ruling 5a).
- *
- * The composed path reads the ENGINE's word and a run must be told the PROVIDER's kind
- * id, or the run and the tree disagree about what a thing is. The right-hand side of
- * each engine's `catalogCapture.kindWords` is therefore a copy of its provider's own mapping, and a copy
- * that nothing checks is a copy that drifts - which is why `POSTGRES_SYSTEM_SCHEMAS` is
- * pinned the same way in `composed-sql.test.ts`. The postgres arm stays source-level,
- * because the agent side must not import a provider module.
- */
-describe("the composed kind vocabulary cannot drift from the provider's declaration", () => {
-  const readSource = (relativePath: string): string => readFileSync(join(process.cwd(), relativePath), "utf8");
-
-  const composedMap = (dialect: DatabaseType): Record<string, string> => {
-    const capture = engineServerDialect(dialect).catalogCapture;
-    return capture === "unsupported" ? {} : { ...capture.kindWords };
-  };
-  test("PostgreSQL: every relkind is mapped exactly as the provider's own CASE maps it", () => {
-    // `COUNTS_RELATION_ARM` is the CASE `postgres.ts` takes its own folder counts and
-    // listings from, so a relation this path calls a view is one its object browser
-    // draws under Views.
-    const providerArm = /const COUNTS_RELATION_ARM = `([\s\S]*?)`;/.exec(
-      readSource("src/lib/db/providers/sql/postgres.ts"),
-    )?.[1];
-    const providerMap = Object.fromEntries(
-      [...(providerArm ?? "").matchAll(/WHEN '(\w)' THEN '(\w+)'/g)].map((match) => [match[1], match[2]]),
-    );
-
-    // Non-vacuity first: a regex that stops matching turns both sides into `{}` and the
-    // comparison into a tautology.
-    expect(Object.keys(providerMap).length).toBeGreaterThan(0);
-    expect(composedMap("postgres")).toEqual(providerMap);
-  });
-});
+// The mapping is the PROVIDER's, pinned to its source (#789 ruling 5a): PostgreSQL's catalog capture `kindWords` and
+// the CASE its own folder counts are taken from both live in its provider package since #3177, so the pin that they map
+// every relkind alike is the package's (packages/provider-postgres/tests/unit/overlay.test.ts, "the catalog capture's
+// kind words map every relkind as the session's own counts map it"); no engine Studio serves states the pair in core.
 
 describe("an inventory that knows what its objects ARE", () => {
   const kinded = (overrides: Partial<AgentContextSnapshot> = {}): AgentContextSnapshot => ({
@@ -3995,7 +4104,7 @@ describe("captureContextSnapshot, a package engine's declared capture", () => {
           },
         },
       });
-      await withCatalog(planted.catalog, async () => {
+      await withPlanted(planted.catalog, async () => {
         const run = plantedOverlayRun(planted, {
           mode,
           // The run declares `table` and `view`, not `summary`, which the package's object model states.
@@ -4060,7 +4169,7 @@ describe("captureContextSnapshot, a package engine's declared capture", () => {
             new Map([[String(rows.get("columns")?.[0]?.table_name), { ...emptyTable(`${marker}-other`) }]]),
         },
       });
-      await withCatalog(planted.catalog, async () => {
+      await withPlanted(planted.catalog, async () => {
         const run = plantedOverlayRun(planted, { answer: catalogAnswer([[marker, "id", "base"]]) });
 
         const error = await captureContextSnapshot(run.context).then(

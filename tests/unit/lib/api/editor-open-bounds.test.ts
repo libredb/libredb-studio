@@ -47,10 +47,10 @@ const child = boundedChild({
     try {
       await deps.openWithinCall(
         new AbortController().signal,
-        "postgres",
+        "libredb",
         (wait) => deps.openOnce(flights, "key", {}, () => new Promise<object>(() => {}), wait),
         // The allowance, the engine's connect budget, ends 50 ms from now.
-        Date.now() - deps.connectBudgetFor("postgres") + 50,
+        Date.now() - deps.connectBudgetFor("libredb") + 50,
       );
       return "answered";
     } catch (error) {
