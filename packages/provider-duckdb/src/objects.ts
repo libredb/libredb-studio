@@ -148,9 +148,7 @@ interface DuckDBObjectSource {
    * IT IS NOT THE FLEET'S ONLY `partial` PRODUCER, and an earlier revision of this comment
    * said it was. The #789 design names three: PostgreSQL `view` and `materialized_view`,
    * where `pg_get_viewdef` answers a bare SELECT, this engine's `macro`, and Couchbase
-   * `function`, whose `definition.text` is a body. `packages/provider-postgres/src/session.ts` already answers
-   * `form: "partial"` for a relation, so changing what this record says would not leave the
-   * arm without a producer.
+   * `function`, whose `definition.text` is a body.
    */
   readonly definitionForm: ObjectSourceForm;
   /**

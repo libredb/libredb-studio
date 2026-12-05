@@ -145,8 +145,7 @@ interface IndexRow {
 export const DEFAULT_SCHEMA = "main";
 
 /**
- * The name the object browser shows: `table` in the default schema, `schema.table`
- * anywhere else. The same rule `packages/provider-postgres/src/session.ts` applies to `public`.
+ * The name the object browser shows: `table` in the default schema, `schema.table` anywhere else.
  */
 export function displayName(schemaName: string, objectName: string): string {
   return schemaName === DEFAULT_SCHEMA ? objectName : `${schemaName}.${objectName}`;

@@ -159,8 +159,7 @@ const ORACLE_CONTAINER_PATH_ENGINE: ContainerPathShapeEngine = {
 // ============================================================================
 // SQL Statements
 // ============================================================================
-// Multi-line SQL is hoisted to module scope so per-line coverage attribution
-// stays stable (repo pattern, see the SCHEMA_*_SQL consts in packages/provider-postgres/src/session.ts).
+// Multi-line SQL is hoisted to module scope so per-line coverage attribution stays stable 
 
 // Shared by getHealth() and getPerformanceMetrics().
 const CACHE_HIT_RATIO_SQL = `SELECT ROUND(

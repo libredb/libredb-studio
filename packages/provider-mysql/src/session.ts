@@ -1099,8 +1099,7 @@ function statusValue(rows: RowDataPacket[], name: string): unknown {
 // ============================================================================
 // SQL Statements
 // ============================================================================
-// Multi-line SQL is hoisted to module scope so per-line coverage attribution
-// stays stable (repo pattern, see the SCHEMA_*_SQL consts in packages/provider-postgres/src/session.ts).
+// Multi-line SQL is hoisted to module scope so per-line coverage attribution stays stable
 
 /**
  * `COALESCE(INDEX_LENGTH, 0)` in every size sum below, not just `INDEX_LENGTH`: measured

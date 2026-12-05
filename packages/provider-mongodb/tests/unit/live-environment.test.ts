@@ -99,15 +99,6 @@ describe("the CI step", () => {
   });
 });
 
-describe("the PostgreSQL check", () => {
-  test("names the job by its name", () => {
-    const named =
-      read("packages/provider-postgres/tests/live/postgres-read-only-live.ts").match(/Functional Smoke \([^)]*\)/g) ??
-      [];
-    expect(named).toEqual(["Functional Smoke (PostgreSQL, MongoDB, RabbitMQ)"]);
-  });
-});
-
 describe("the containers", () => {
   const INIT = "/repo/packages/provider-mongodb/tests/fixtures/docker/mongodb-init";
 
