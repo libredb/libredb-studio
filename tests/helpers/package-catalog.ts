@@ -780,6 +780,26 @@ export function withHostEndpoint(
   };
 }
 
+/** The billed compute a case's planted cloud engine states: a warehouse it names, or a host under either domain. */
+export const PLANTED_BILLED_COMPUTE = Object.freeze({
+  resumedWhen: "named",
+  fields: Object.freeze(["warehouse"]),
+  hostDomains: Object.freeze([".acme-cloud.example", ".acme-cloud.example.cn"]),
+} as const);
+
+/**
+ * The edit stating when an engine's connection resumes billed compute (`connection.billedCompute`), `billed`, the named
+ * form by default; its fields gain `warehouse`, the field the default names.
+ */
+export function withBilledCompute(
+  billed: Record<string, unknown> = PLANTED_BILLED_COMPUTE,
+): (engine: EditableEngine) => void {
+  return (engine) => {
+    engine.connection.fields = ["host", "port", "user", "password", "database", "warehouse"];
+    engine.connection.billedCompute = structuredClone(billed);
+  };
+}
+
 /**
  * The register row grants of an engine edited by `withHostPathFields(fields)` that offer it host files: `fields` as its
  * host path fields, each granted the identity class it asks for, since Studio admits no file for a host path field it

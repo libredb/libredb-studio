@@ -248,7 +248,7 @@ describe("useConnectionForm: applyImported fills a new connection", () => {
   test.each([
     ["oracle", { serviceName: "ORCLPDB1" }, "serviceName", "ORCLPDB1"],
     ["cassandra", { localDataCenter: "dc1" }, "localDataCenter", "dc1"],
-    ["databend", { warehouse: "wh" }, "warehouse", "wh"],
+    ["snowflake", { warehouse: "wh" }, "warehouse", "wh"],
     ["snowflake", { schema: "public" }, "schema", "public"],
   ] as const)("%s takes %p", (type, fields, read, value) => {
     const { result } = renderForm();

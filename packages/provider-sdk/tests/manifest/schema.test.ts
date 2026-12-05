@@ -266,7 +266,7 @@ describe("the manifest schema", () => {
     expect(optional("iconRect")).toEqual(["fill", "rx", "stroke"]);
     expect(optional("iconPath")).toEqual(["fill", "stroke"]);
     expect(optional("iconPolyline")).toEqual(["fill", "stroke"]);
-    expect(optional("connection")).toEqual(["hostEndpoint"]);
+    expect(optional("connection")).toEqual(["billedCompute", "hostEndpoint"]);
     // Inside each new member every fact is required.
     for (const name of [
       "writingForms",
@@ -281,6 +281,8 @@ describe("the manifest schema", () => {
       "compositeMapArrays",
       "compositeRowPositional",
       "compositeRowNamed",
+      "billedComputeAlways",
+      "billedComputeNamed",
       "columnDefinitionForm",
       "columnRestatement",
       "columnRestatementFacts",

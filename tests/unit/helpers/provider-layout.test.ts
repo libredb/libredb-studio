@@ -110,7 +110,7 @@ function refusal(made: string, type: Parameters<typeof providerTriad>[1]): strin
 }
 
 const SNOWFLAKE_LEGACY_CODE = "src/lib/db/providers/sql/snowflake/index.ts";
-const DATABEND_LEGACY_CODE = "src/lib/db/providers/sql/databend/index.ts";
+const ORACLE_LEGACY_CODE = "src/lib/db/providers/sql/oracle/index.ts";
 
 describe("the legacy layout", () => {
   test("a flat provider file", () => {
@@ -481,23 +481,27 @@ describe("the agent leg of a statement language declared as data", () => {
 describe("providerTriadViolations", () => {
   test("lists each type-id's problems", () => {
     const made = root({
-      ...without(legacyTriad("databend", DATABEND_LEGACY_CODE), DATABEND_LEGACY_CODE),
+      ...without(legacyTriad("oracle", ORACLE_LEGACY_CODE), ORACLE_LEGACY_CODE),
+      ...declaration("oracle", null),
+      ...agentLeg("oracle", "sql"),
       ...without(legacyTriad("snowflake", SNOWFLAKE_LEGACY_CODE), "tests/integration/db/snowflake-provider.test.ts"),
     });
-    const violations = providerTriadViolations(made, ["databend", "snowflake"]);
+    const violations = providerTriadViolations(made, ["oracle", "snowflake"]);
 
     expect(violations).toEqual([
-      expect.stringContaining("databend has no code"),
+      expect.stringContaining("oracle has no code"),
       expect.stringContaining("tests/integration/db/snowflake-provider.test.ts"),
     ]);
   });
 
   test("is empty when every type-id resolves", () => {
     const made = root({
-      ...legacyTriad("databend", DATABEND_LEGACY_CODE),
+      ...legacyTriad("oracle", ORACLE_LEGACY_CODE),
+      ...declaration("oracle", null),
+      ...agentLeg("oracle", "sql"),
       ...legacyTriad("snowflake", SNOWFLAKE_LEGACY_CODE),
     });
 
-    expect(providerTriadViolations(made, ["databend", "snowflake"])).toEqual([]);
+    expect(providerTriadViolations(made, ["oracle", "snowflake"])).toEqual([]);
   });
 });

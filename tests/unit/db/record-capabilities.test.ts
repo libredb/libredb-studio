@@ -197,7 +197,10 @@ const CLASSIFICATION = {
   readsFileAccessPosture: absent("no browser module reads it; the server's gates read the record's grants"),
   singleWriterFile: absent("no browser module reads it; the server's gates read the record's grants"),
   agentCredential: absent("no browser module reads it; the server reads the record's grants"),
-  resumesBilledCompute: absent("answered per connection, which a package record states none of", true),
+  resumesBilledCompute: absent(
+    "answered per connection: provider-meta spreads recordResumesBilledCompute's answer over the composed body",
+    true,
+  ),
   identifierQuoting: declared("the declared SQL statement facts' quoting; absence reads as Studio's default quoting"),
   maxIdentifierBytes: absent("a fact of the SQL Studio writes, which a package states none of"),
   statementTerminator: declared("the declared SQL statement facts' terminator of none; absence reads as a ;"),

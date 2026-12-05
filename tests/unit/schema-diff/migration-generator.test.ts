@@ -25,13 +25,6 @@ import type { EngineDeclaration } from "@libredb/provider-sdk/manifest";
 // Helpers
 // ============================================================================
 
-/** The one Databend refusal reason that starts with `opening`, read from the spec's `reasons`. */
-function databendReason(opening: string): string {
-  const matches = MIGRATION_DDL.databend.reasons.filter((reason) => reason.startsWith(opening));
-  if (matches.length !== 1) throw new Error(`${matches.length} Databend reasons start with "${opening}"`);
-  return matches[0];
-}
-
 /** The legacy engines with their committed declarations, which the census tables below read beside their modules. */
 const LEGACY = shippedEngines().filter(({ layout }) => layout === "legacy");
 
@@ -41,10 +34,6 @@ const refusesTableDdl = (declaration: EngineDeclaration): boolean => declaration
 /** Whether a declaration writes a CREATE TABLE: it writes table DDL, and its CREATE TABLE form is not refused. */
 const writesCreateTable = (declaration: EngineDeclaration): boolean =>
   declaration.migrationDdl?.tableDdl === "written" && declaration.migrationDdl.createTable.kind === "written";
-
-const DATABEND_COLUMN_MODIFICATION_REASON = databendReason("Databend has ALTER TABLE ... MODIFY COLUMN");
-const DATABEND_INDEX_REFUSAL = databendReason("Databend: Cannot generate index DDL.");
-const DATABEND_PRIMARY_KEY_REASON = databendReason("Databend's CREATE TABLE has no primary-key constraint.");
 
 const noChangesDiff: SchemaDiff = {
   tables: [],
@@ -988,85 +977,6 @@ describe("generateMigrationSQL: duckdb", () => {
       connection.disconnectSync();
       instance.closeSync();
     }
-  });
-});
-
-/**
- * The primary key of an added table on an engine whose CREATE TABLE has no primary-key constraint (design 7.2).
- *
- * Databend is such an id: `PRIMARY KEY` in any position of a CREATE TABLE is 1005 (probe L11).
- */
-describe("generateMigrationSQL: a primary key the engine cannot declare", () => {
-  const body = (sql: string): string[] => sql.split("\n").slice(1);
-
-  test("databend: an added table carries no PRIMARY KEY line and declines the key in the record's comment", () => {
-    const sql = generateMigrationSQL(makeAddedTableDiff(), "databend");
-
-    expect(sql).not.toContain("PRIMARY KEY");
-    expect(sql).toContain(`-- Databend: Cannot declare a primary key. ${DATABEND_PRIMARY_KEY_REASON}`);
-    expect(sql.indexOf("\n);")).toBeLessThan(sql.indexOf("-- Databend: Cannot declare a primary key."));
-    expect(sql).toContain("CREATE TABLE `users` (\n  `id` integer NOT NULL,");
-  });
-
-  test("databend: the unique index over the key columns is not skipped as the key's own, because no key was written", () => {
-    const diff = makeAddedTableDiff();
-    diff.tables[0].indexes = [
-      { action: "added", indexName: "users_pkey", targetColumns: ["id"], targetUnique: true, changes: [] },
-    ];
-
-    expect(generateMigrationSQL(diff, "databend")).toContain(`-- ${DATABEND_INDEX_REFUSAL}`);
-  });
-
-  test("a table with no key column writes no primary-key comment", () => {
-    const diff = makeAddedTableDiff();
-    for (const column of diff.tables[0].columns) column.targetIsPrimary = false;
-
-    expect(generateMigrationSQL(diff, "databend")).not.toContain("Cannot declare a primary key");
-  });
-});
-
-/**
- * Databend's record rows (design 7.2): no transaction wrapper, no foreign key, no index DDL the diff can carry, and
- * a column modification named in a comment whose reason says what L8 measured.
- */
-describe("generateMigrationSQL: databend", () => {
-  test("the reason says Databend HAS column modification and why the generator does not write it (I7)", () => {
-    expect(DATABEND_COLUMN_MODIFICATION_REASON).toContain("MODIFY COLUMN");
-    expect(DATABEND_COLUMN_MODIFICATION_REASON).toContain("NOT NULL on an empty table");
-    expect(DATABEND_COLUMN_MODIFICATION_REASON).toContain("default");
-    expect(DATABEND_COLUMN_MODIFICATION_REASON).not.toMatch(/no column modification/i);
-
-    const sql = generateMigrationSQL(makeModifiedTableDiff(), "databend");
-    expect(sql).toContain(`-- Databend: Cannot alter column "name". ${DATABEND_COLUMN_MODIFICATION_REASON}`);
-  });
-
-  test("added and dropped columns keep the standard spelling in backticks", () => {
-    const sql = generateMigrationSQL(makeModifiedTableDiff(), "databend");
-
-    expect(sql).toContain("ALTER TABLE `users` ADD COLUMN `phone` varchar(20);");
-    expect(sql).toContain("ALTER TABLE `users` DROP COLUMN `legacy_col`;");
-  });
-
-  test("index changes are declined in words, both added and removed", () => {
-    expect(DATABEND_INDEX_REFUSAL).toStartWith("Databend: Cannot generate index DDL.");
-    for (const make of [makeAddedTableDiff, makeModifiedTableDiff]) {
-      const sql = generateMigrationSQL(make(), "databend");
-      expect(sql).toContain(`-- ${DATABEND_INDEX_REFUSAL}`);
-      expect(sql).not.toMatch(/^(CREATE (UNIQUE )?INDEX|DROP INDEX)/m);
-    }
-  });
-
-  test("foreign keys are declined in words, added and removed", () => {
-    const sql = generateMigrationSQL(makeModifiedTableDiff(), "databend");
-
-    expect(sql).toContain("-- Databend: Cannot add a foreign key. The engine has no foreign-key constraint.");
-    expect(sql).not.toMatch(/^ALTER TABLE .*(ADD|DROP) CONSTRAINT/m);
-  });
-
-  test("no BEGIN; or COMMIT; brackets the migration", () => {
-    const sql = generateMigrationSQL(makeAddedTableDiff(), "databend");
-
-    expect(sql).not.toMatch(/^(BEGIN|COMMIT)/m);
   });
 });
 

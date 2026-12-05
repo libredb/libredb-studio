@@ -147,8 +147,6 @@ async function factoryConnect(type: DatabaseType, host: string, port: number): P
     // default one.
     queryTimeout: 1500,
     createdAt: new Date(),
-    // Databend with a user, so the guard is the first refusal.
-    ...(type === "databend" ? { user: "tester" } : {}),
   };
   return createDatabaseProvider(connection)
     .then((provider) => provider.connect())
@@ -159,7 +157,7 @@ async function factoryConnect(type: DatabaseType, host: string, port: number): P
 }
 
 /** The engines whose provider docs say how DB_HTTP_BLOCK_PRIVATE_HOSTS=true refuses a loopback destination. */
-const LOOPBACK_DOC_ENGINES: readonly DatabaseType[] = ["databend"];
+const LOOPBACK_DOC_ENGINES: readonly DatabaseType[] = [];
 
 describe("what the provider doc of Databend says about egress (FND-2 slice 2b-3b)", () => {
   // Databend dials the connection's host.

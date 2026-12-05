@@ -36,69 +36,6 @@ export const BUNDLED_CONNECTION_FORMS: Readonly<Record<BundledEngineId, Connecti
     hostIdentity: null,
     import: null,
   }),
-  databend: Object.freeze({
-    displayName: "Databend",
-    defaults: Object.freeze({ port: 8000 }),
-    tls: Object.freeze({
-      modes: Object.freeze(["disable", "require", "verify-system", "verify-ca", "verify-full"] as const),
-    }),
-    dialog: Object.freeze({
-      order: null,
-      labels: Object.freeze([Object.freeze({ field: "warehouse", text: "Warehouse" })] as const),
-      hints: Object.freeze([
-        Object.freeze({
-          field: "host",
-          text: "A host name or address, or a pasted https:// address, which is split into Host and Port. Databend Cloud: the host from Connect in the Cloud console, on port 443 with SSL mode verify-system. Self-hosted: the query node, port 8000 unless http_handler_port was changed.",
-        }),
-        Object.freeze({
-          field: "user",
-          text: "A SQL user. On Databend Cloud: cloudapp, or a user created with CREATE USER; the email you sign in to the Cloud console with is not a SQL user.",
-        }),
-        Object.freeze({
-          field: "database",
-          text: "The current database for names a statement does not qualify. Empty means default.",
-        }),
-        Object.freeze({
-          field: "warehouse",
-          text: "Databend Cloud: the warehouse= value of the DSN from Connect. A suspended warehouse resumes on the first statement, opening the connection included, because it reads the object tree, and is billed while it runs; with Warehouse set, Studio sends no background health checks. Self-hosted: leave empty unless your cluster routes requests by warehouse.",
-        }),
-        Object.freeze({
-          field: "allowInsecureAuth",
-          text: "Ticked, the password crosses the network in cleartext to this host. Databend Cloud never needs this: it serves HTTPS on port 443.",
-        }),
-      ] as const),
-      placeholders: Object.freeze([Object.freeze({ field: "database", text: "default" })] as const),
-      placement: Object.freeze([] as const),
-      options: Object.freeze([] as const),
-      shownWhen: Object.freeze([] as const),
-      absentValues: Object.freeze([] as const),
-    }),
-    hostUriSchemes: Object.freeze(["http", "https"] as const),
-    fieldRules: Object.freeze([
-      Object.freeze({
-        field: "user",
-        required:
-          "User is required: Databend signs in every request as a SQL user, root on a fresh self-hosted node. Nothing was sent.",
-        format: null,
-        charRange: null,
-        check: null,
-      }),
-      Object.freeze({
-        field: "warehouse",
-        required: null,
-        format: Object.freeze({
-          pattern: Object.freeze({ source: "^[A-Za-z0-9_-]{1,63}$", flags: "" }),
-          sentence:
-            "Warehouse must be 1 to 63 letters, digits, hyphens or underscores, as the warehouse is named in Databend Cloud. Nothing was sent.",
-        }),
-        charRange: null,
-        check: null,
-      }),
-    ] as const),
-    hostHint: null,
-    hostIdentity: null,
-    import: null,
-  }),
   db2: Object.freeze({
     displayName: "Db2 LUW",
     defaults: Object.freeze({ port: 50000 }),

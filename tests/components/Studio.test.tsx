@@ -995,7 +995,7 @@ describe("Studio", () => {
   // through the fallback, which does not count as using it; the person's setter would read a connection whose requests
   // resume billed compute with no click.
   test("deleting the open connection makes the first one left active as a fallback, never as a pick", () => {
-    const remaining = [{ id: "c2", type: "databend", name: "Cloud" }];
+    const remaining = [{ id: "c2", type: "snowflake", name: "Cloud" }];
     mockStorageGetConnections.mockReturnValue(remaining);
     connMgrOverride = { activeConnection: pgConn, connections: [pgConn, remaining[0]] };
     render(<Studio />);

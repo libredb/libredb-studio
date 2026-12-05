@@ -122,7 +122,6 @@ export const READ_QUERY_FORMS: Readonly<Record<BundledEngineId, ReadQueryForms |
       "LIMIT n, and for the next page add WHERE token(the partition key) > token(the last one read), or, within one partition, WHERE the clustering column > the last value read",
     pagesWithOffset: false,
   },
-  databend: null,
   libredb: null,
 } satisfies Record<BundledEngineId, ReadQueryForms | null>);
 

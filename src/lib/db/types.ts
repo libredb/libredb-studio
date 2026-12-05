@@ -1586,8 +1586,10 @@ export interface ProviderCapabilities {
    * sentence saying each refresh keeps the billed compute running; auto-refresh stays off until the
    * user starts it, as it does for every provider, and then polls on its timer. A request the user
    * makes still runs and still resumes the compute.
-   * Read from an unconnected provider, so the declaration answers before any connect. No manifest member states it,
-   * since the answer is the provider's for each connection (docs/providers/CONTRACT.md, clause M-63).
+   * Read from an unconnected provider, so the declaration answers before any connect. A provider package states it as
+   * data instead, its manifest's `connection.billedCompute`, which `recordResumesBilledCompute`
+   * (src/lib/db/client-capabilities.ts) reads for each connection, since the answer is the connection's
+   * (docs/providers/CONTRACT.md, clause M-63).
    *
    * Optional for the same published-interface reason as `supportsInlineRowEdit`: a required field added
    * after the fact stops every external implementer compiling. Only the literal `true` is declared,

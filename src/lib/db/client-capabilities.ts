@@ -35,7 +35,7 @@ import { studioMaintenance } from "@/lib/db/engine-facets/maintenance";
 import { QUERY_LANGUAGE_TAB_TYPES } from "@/lib/db/engine-catalog/projection";
 import { quoteTypeId } from "@/lib/db/type-id";
 import { EXPLAIN_FORMATS } from "@/lib/explain";
-import { type EngineRecord, servedEngineRecord } from "./server-catalog";
+import { type EngineConnection, type EngineRecord, servedEngineRecord } from "./server-catalog";
 import type {
   ContainerLevels,
   ContainerLevelSpec,
@@ -159,7 +159,7 @@ const NOT_OFFERED = Object.freeze({
  * - `NOT_OFFERED`'s members at its values.
  * - Every other member absent, which its reader reads as not offered: no blocking claim (an opened session's own is
  *   `sessionRunControls`'), implicit commit,
- *   metadata-only reading, agent reading or catalog session. The record's grants, not this answer, are read for its write reach, file access posture, single writer, agent credential and billed compute,
+ *   metadata-only reading, agent reading or catalog session. The record's grants, not this answer, are read for its write reach, file access posture, single writer and agent credential, a connection's billed compute is answered by `recordResumesBilledCompute`, which reads the connection,
  *   and none of an engine's SQL writing facts is stated here: the browser reads them from its catalog entry
  *   (`sqlWritingOf` in src/lib/db/sql-writing/index.ts).
  *
@@ -198,6 +198,33 @@ export function recordCapabilities(
     ...(calls.objects.tree === "offered" ? {} : { supportsObjectTree: false as const }),
     ...(model === null ? {} : capabilityModel(engine, model)),
   });
+}
+
+/**
+ * Whether a request on `connection` resumes compute `engine`'s service bills for, from the record's
+ * `connection.billedCompute` alone, so it is answered without a provider, a session or a socket: true where the record
+ * states `always`; in the named form, true where one of its fields holds a non-empty text on the connection, or where
+ * the connection's host, lower-cased and with one trailing dot dropped, ends in one of its host domains (each written
+ * with its leading dot, so a match falls on a label boundary); false where the record states none, every legacy record
+ * included, whose provider answers it through its declarations instead. The host read is the connection's own, the
+ * server's address before any tunnel opens. `POST /api/db/provider-meta` spreads `{ resumesBilledCompute: true }` over
+ * a package engine's capabilities where this answers true, and fleet health answers such a row `not-checked` before any
+ * open. It branches on no engine id.
+ */
+export function recordResumesBilledCompute(engine: EngineRecord, connection: EngineConnection): boolean {
+  const billed = engine.connection.billedCompute;
+  if (billed === null) return false;
+  if (billed.resumedWhen === "always") return true;
+  const record = connection as unknown as Readonly<Record<string, unknown>>;
+  const named = billed.fields.some((field) => {
+    const value = Object.hasOwn(record, field) ? record[field] : undefined;
+    return typeof value === "string" && value !== "";
+  });
+  if (named) return true;
+  const host = record.host;
+  if (typeof host !== "string") return false;
+  const name = host.toLowerCase().replace(/\.$/, "");
+  return billed.hostDomains.some((domain) => name.endsWith(domain));
 }
 
 /**

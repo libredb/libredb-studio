@@ -408,6 +408,23 @@ function composedHostEndpoint(
 }
 
 /**
+ * The record's billed compute (`EngineConnectionTables.billedCompute`): a frozen copy of the declaration's
+ * `connection.billedCompute`, each list copied, or null where the declaration states none. It loosens no gate: a
+ * connection it names is sent fewer background requests, never more.
+ */
+function composedBilledCompute(
+  stated: EngineDeclaration["connection"]["billedCompute"],
+): EngineConnectionTables["billedCompute"] {
+  if (stated === undefined) return null;
+  if (stated.resumedWhen === "always") return Object.freeze({ resumedWhen: "always" });
+  return Object.freeze({
+    resumedWhen: "named",
+    fields: Object.freeze([...stated.fields]),
+    hostDomains: Object.freeze([...stated.hostDomains]),
+  });
+}
+
+/**
  * The relatives `manifest` declares for `engine` (docs/providers/CONTRACT.md, clause M-14): each compatibility entry for
  * the engine whose product is not the engine's display name, in manifest order, frozen. An entry naming the engine's
  * own product is its own claim, never a relative; one whose product differs is a compatible product, whatever its
@@ -925,6 +942,7 @@ export function composeServerCatalog(
           connectionStringAccepted: tables.connectionStringAccepted[id],
           dialogOffersUri: tables.dialogOffersUri[id],
           hostEndpoint: composedHostEndpoint(engine.connection.hostEndpoint),
+          billedCompute: composedBilledCompute(engine.connection.billedCompute),
           ...composeDeclaredFieldRoles(engine.connection.declaredFields, grants.connectionFieldClasses),
         }),
         fieldRules: packageFieldRules(id, forms[id], fields, grants.connectionFieldClasses),

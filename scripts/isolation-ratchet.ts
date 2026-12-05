@@ -666,6 +666,7 @@ export const EXCEPTIONS: readonly Exception[] = [
   { file: "src/lib/types.ts", ids: ["spark"], line: '| "spark"', reason: PUBLISHED_UNION },
   { file: "src/lib/types.ts", ids: ["elasticsearch"], line: '| "elasticsearch"', reason: PUBLISHED_UNION },
   { file: "src/lib/types.ts", ids: ["opensearch"], line: '| "opensearch"', reason: PUBLISHED_UNION },
+  { file: "src/lib/types.ts", ids: ["databend"], line: '| "databend"', reason: PUBLISHED_UNION },
   { file: "src/lib/types.ts", ids: ["weaviate"], line: '| "weaviate"', reason: PUBLISHED_UNION },
   { file: "src/lib/db/types.ts", ids: ["weaviate"], line: '| "weaviate"', reason: PUBLISHED_UNION },
   { file: "src/lib/types.ts", ids: ["qdrant"], line: '| "qdrant"', reason: PUBLISHED_UNION },

@@ -6,7 +6,6 @@ import type { StatementLanguageEntry } from "./projection";
 /** Each engine's statement language data, null where it states none, read by its confirmation row and agent (M-85). */
 export const BUNDLED_STATEMENT_LANGUAGE_DATA = Object.freeze<Record<BundledEngineId, StatementLanguageEntry>>({
   cassandra: null,
-  databend: null,
   db2: null,
   duckdb: null,
   libredb: null,

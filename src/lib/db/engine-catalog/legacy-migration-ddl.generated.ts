@@ -9,15 +9,6 @@ import {
   CASSANDRA_DROP_FOREIGN_KEY,
   CASSANDRA_MODIFY_COLUMN,
 } from "@/lib/db/providers/sql/cassandra/migration-ddl";
-import {
-  DATABEND_ADD_FOREIGN_KEY,
-  DATABEND_CREATE_INDEX,
-  DATABEND_CREATE_TABLE_FOREIGN_KEY,
-  DATABEND_CREATE_TABLE_PRIMARY_KEY,
-  DATABEND_DROP_FOREIGN_KEY,
-  DATABEND_DROP_INDEX,
-  DATABEND_MODIFY_COLUMN,
-} from "@/lib/db/providers/sql/databend/migration-ddl";
 import { DB2_DROP_FOREIGN_KEY, DB2_DROP_INDEX, DB2_MODIFY_COLUMN } from "@/lib/db/providers/sql/db2/migration-ddl";
 import {
   DUCKDB_ADD_FOREIGN_KEY,
@@ -45,11 +36,8 @@ import {
 
 /** Each legacy engine's own migration DDL functions by slot, read by `MIGRATION_DDL_FUNCTIONS`. */
 export const LEGACY_MIGRATION_DDL_FUNCTIONS = Object.freeze({
-  createTablePrimaryKey: Object.freeze({
-    databend: DATABEND_CREATE_TABLE_PRIMARY_KEY,
-  }),
+  createTablePrimaryKey: Object.freeze({}),
   createTableForeignKey: Object.freeze({
-    databend: DATABEND_CREATE_TABLE_FOREIGN_KEY,
     duckdb: DUCKDB_CREATE_TABLE_FOREIGN_KEY,
   }),
   createTableRefusal: Object.freeze({
@@ -60,11 +48,9 @@ export const LEGACY_MIGRATION_DDL_FUNCTIONS = Object.freeze({
     oracle: ORACLE_COLUMN_DEF,
   }),
   createIndex: Object.freeze({
-    databend: DATABEND_CREATE_INDEX,
     snowflake: SNOWFLAKE_CREATE_INDEX,
   }),
   dropIndex: Object.freeze({
-    databend: DATABEND_DROP_INDEX,
     db2: DB2_DROP_INDEX,
     mysql: MYSQL_DROP_INDEX,
     oracle: ORACLE_DROP_INDEX,
@@ -72,12 +58,10 @@ export const LEGACY_MIGRATION_DDL_FUNCTIONS = Object.freeze({
   }),
   addForeignKey: Object.freeze({
     cassandra: CASSANDRA_ADD_FOREIGN_KEY,
-    databend: DATABEND_ADD_FOREIGN_KEY,
     duckdb: DUCKDB_ADD_FOREIGN_KEY,
   }),
   dropForeignKey: Object.freeze({
     cassandra: CASSANDRA_DROP_FOREIGN_KEY,
-    databend: DATABEND_DROP_FOREIGN_KEY,
     db2: DB2_DROP_FOREIGN_KEY,
     duckdb: DUCKDB_DROP_FOREIGN_KEY,
     mysql: MYSQL_DROP_FOREIGN_KEY,
@@ -92,7 +76,6 @@ export const LEGACY_MIGRATION_DDL_FUNCTIONS = Object.freeze({
   }),
   modifyColumn: Object.freeze({
     cassandra: CASSANDRA_MODIFY_COLUMN,
-    databend: DATABEND_MODIFY_COLUMN,
     db2: DB2_MODIFY_COLUMN,
     mysql: MYSQL_MODIFY_COLUMN,
     oracle: ORACLE_MODIFY_COLUMN,

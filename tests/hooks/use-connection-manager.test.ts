@@ -2704,7 +2704,7 @@ describe("a restore of a connection whose requests resume billed compute", () =>
   });
 
   const BILLED_ID = "billed";
-  const billed = makeConnection({ id: BILLED_ID, name: "Cloud", type: "databend", port: 443 });
+  const billed = makeConnection({ id: BILLED_ID, name: "Cloud", type: "snowflake", port: 443 });
   const plain = makeConnection({ id: "plain", name: "Local" });
 
   /** The declaration read: the billed connection declares the capability, any other does not. */

@@ -86,9 +86,6 @@ describe("src/lib/db/connection-field-rules.ts", () => {
     };
     expect(connectionFieldRefusal(planted, withFields("postgres", { apiPath: null }))).toBeUndefined();
     // A required field holding null is blank, so its required sentence answers, as the provider's does.
-    expect(connectionFieldRefusal(CONNECTION_FORM.databend, withFields("databend", { user: null }))).toBe(
-      CONNECTION_FORM.databend.fieldRules?.user?.required,
-    );
     // A secret's reading is unchanged: null is not text, so a required token is blank.
     const pat = withFields("snowflake", { authMethod: "pat", password: null });
     expect(connectionFieldRefusal(CONNECTION_FORM.snowflake, pat)).toBe(

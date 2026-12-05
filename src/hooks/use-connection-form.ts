@@ -48,7 +48,7 @@ import type {
   ServerImportAnswer,
   ServerImportReading,
 } from "@/lib/connection-import";
-import { databendNotAppliedNotice, parsePaste } from "@/lib/connection-string-parser";
+import { parsePaste } from "@/lib/connection-string-parser";
 import { pasteFormatsText } from "@/lib/connection-paste-formats";
 import { parseHostUri, tlsModeAfterScheme, withDeclaredTls, type HostUriResult } from "@/lib/connection-host-uri";
 import { newLocalId } from "@/lib/ids";
@@ -1460,8 +1460,8 @@ export function useConnectionForm({
       });
       return;
     }
-    // A spelling the parser refuses as a whole (a Databend Flight SQL or JDBC URL, a DSN holding a #, a sign-in holding
-    // a / or ?) applies nothing, its type included, and the paste stays open with its text so it can be corrected.
+    // A spelling the parser refuses as a whole applies nothing, its type included, and the paste stays open with its
+    // text so it can be corrected.
     // A refusal whose text may hold a secret (a Snowflake token or key) clears the box instead, and shows that engine's
     // form, filling nothing: its sentence names a box of that form, such as Snowflake's Private key.
     if (parsed.refusal) {
@@ -1499,9 +1499,6 @@ export function useConnectionForm({
     if (parsed.schema) setField("schema", parsed.schema);
     if (parsed.privateKeyPassphrase) setField("privateKeyPassphrase", parsed.privateKeyPassphrase);
     if (parsed.host && parsedForm.connectionFields.includes("role")) setField("role", parsed.role ?? "");
-    // A Databend paste names no consent to a cleartext password, so it clears one left ticked for another host; a
-    // parse that says nothing of it leaves it as it was, db2:// among them, the one other paste whose form shows it.
-    if (parsed.allowInsecureAuth !== undefined) setAllowInsecureAuth(parsed.allowInsecureAuth);
     // A scheme that IS the transport (https:// for ClickHouse) carries TLS that no
     // field can express. Without this the form keeps its "disable" default and the
     // connection goes out as plaintext HTTP to a TLS port.
@@ -1574,20 +1571,6 @@ export function useConnectionForm({
         tone: "warning",
         message: `TLS setting not applied: "${parsed.unmappedTLSParam}" has no equivalent among disable, require, verify-system, verify-ca and verify-full. The other fields were filled in, but SSL Mode stays "${sslMode}" - open SSL / TLS and choose one before connecting.`,
       });
-      return;
-    }
-    // A Databend paste: the parameters it did not apply, BendSQL's own named and never valued and the rest counted,
-    // then the TLS parameters it read and did not apply in Databend's own words, then a notice on what an applied one
-    // means.
-    if (parsed.ignoredParameters || parsed.unnamedParameters || parsed.cautions) {
-      const message = [
-        parsed.ignoredParameters || parsed.unnamedParameters
-          ? databendNotAppliedNotice(parsed.ignoredParameters ?? [], parsed.unnamedParameters)
-          : undefined,
-        ...(parsed.cautions ?? []),
-        parsed.notice,
-      ].filter(Boolean);
-      setTestResult({ tone: "warning", message: message.join(" ") });
       return;
     }
     setTestResult({

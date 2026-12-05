@@ -39,7 +39,7 @@ describe("credential-resolver", () => {
     delete process.env.MY_CONN_STR;
     delete process.env.SEED_API_KEY_ID;
     delete process.env.SEED_API_KEY_SECRET;
-    delete process.env.DATABEND_WAREHOUSE;
+    delete process.env.SNOWFLAKE_WAREHOUSE;
     delete process.env.S3_REGION;
     delete process.env.AGENT_USER;
     delete process.env.AGENT_PASSWORD;
@@ -105,8 +105,8 @@ describe("credential-resolver", () => {
   });
 
   it("resolves ${VAR} in warehouse", () => {
-    process.env.DATABEND_WAREHOUSE = "analytics";
-    const conn: SeedConnection = { ...baseConn, type: "databend", warehouse: "${DATABEND_WAREHOUSE}" };
+    process.env.SNOWFLAKE_WAREHOUSE = "analytics";
+    const conn: SeedConnection = { ...baseConn, type: "snowflake", warehouse: "${SNOWFLAKE_WAREHOUSE}" };
     const resolved = resolveConnectionCredentials(conn, []);
     expect(resolved.warehouse).toBe("analytics");
   });

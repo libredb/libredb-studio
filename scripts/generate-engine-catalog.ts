@@ -662,12 +662,18 @@ function laidOut(module: string, value: unknown, indent: number, head: string, t
   ];
 }
 
+/** What follows a record as ` satisfies Outer<Inner>`: the outer type's name and its one argument. */
+const SATISFIES_OUTER = /^ satisfies (\w+)<(.+)>$/;
+
 /**
  * One exported record of the generated module `module`: its docblock, its declaration up to the record, the record
- * frozen by `freeze`, `Object.freeze` or that call with a type argument, and what follows it.
+ * frozen by `freeze`, `Object.freeze` or that call with a type argument, and what follows it. An empty record is
+ * written `{}` on its declaration's line, as the formatter writes it; where that line is too wide and what follows the
+ * record is ` satisfies Outer<Inner>`, the formatter breaks the outer type's argument onto its own line, and so does
+ * this.
  *
  * @throws {Error} Naming `module`, when the docblock's or the declaration's line is wider than the line width, which
- * the formatter would break.
+ * the formatter would break, an empty record's line included where what follows it is not that one shape.
  */
 function renderedRecord(
   module: string,
@@ -677,9 +683,18 @@ function renderedRecord(
   after = "",
   freeze = "Object.freeze",
 ): string[] {
-  const lines = [`/** ${doc} */`, `${declaration} ${freeze}({`];
+  const empty = Object.keys(record).length === 0;
+  const whole = `${declaration} ${freeze}({})${after};`;
+  const broken = empty && whole.length > LINE_WIDTH ? SATISFIES_OUTER.exec(after) : null;
+  const lines = [
+    `/** ${doc} */`,
+    ...(broken !== null
+      ? [`${declaration} ${freeze}({}) satisfies ${broken[1]}<`, `  ${broken[2]}`, ">;"]
+      : [empty ? whole : `${declaration} ${freeze}({`]),
+  ];
   const wide = lines.find((line) => line.length > LINE_WIDTH);
   if (wide !== undefined) throw new Error(`A line of the generated module ${module} is too wide: ${wide}`);
+  if (empty) return lines;
   return [
     ...lines,
     ...Object.entries(record).flatMap(([id, row]) => laidOut(module, row, 2, `  ${memberKey(id)}: `, ",", id)),

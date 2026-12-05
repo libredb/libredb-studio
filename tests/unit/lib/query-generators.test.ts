@@ -484,18 +484,21 @@ describe('identifierQuoting "double-always"', () => {
 });
 
 // ============================================================================
-// The "backtick-always" declaration, which Databend makes: Databend folds a bare
-// name to lower case, so a bare `MyTable` would name `mytable`, and the "backtick"
-// arm above leaves a mixed-case name bare. This arm backticks every name.
+// The "backtick-always" declaration: an engine that folds a bare name to lower case
+// reads a bare `MyTable` as `mytable`, and the "backtick" arm above leaves a mixed-case
+// name bare. This arm backticks every name. The engine is a planted SQL package engine
+// that states no SQL generator forms, so Studio's shared forms write its statements and
+// the quoting reads the capabilities.
 // ============================================================================
 
 describe('identifierQuoting "backtick-always"', () => {
+  const planted = plantedSqlEngines().shared.engine;
   const alwaysCaps = makeCaps({ defaultPort: 8000, identifierQuoting: "backtick-always" });
 
   test("quoteIdentifier backticks every name, the mixed-case ones the backtick arm leaves bare included", () => {
-    expect(quoteIdentifier("MyTable", generatorEngine("databend"), alwaysCaps)).toBe("`MyTable`");
-    expect(quoteIdentifier("orders", generatorEngine("databend"), alwaysCaps)).toBe("`orders`");
-    expect(quoteIdentifier("a b", generatorEngine("databend"), alwaysCaps)).toBe("`a b`");
+    expect(quoteIdentifier("MyTable", planted, alwaysCaps)).toBe("`MyTable`");
+    expect(quoteIdentifier("orders", planted, alwaysCaps)).toBe("`orders`");
+    expect(quoteIdentifier("a b", planted, alwaysCaps)).toBe("`a b`");
     // The control: the "backtick" arm leaves the same name bare.
     expect(quoteIdentifier("MyTable", generatorEngine("postgres"), makeCaps({ identifierQuoting: "backtick" }))).toBe(
       "MyTable",
@@ -503,14 +506,12 @@ describe('identifierQuoting "backtick-always"', () => {
   });
 
   test("quoteIdentifier doubles an embedded backtick so it cannot terminate its quoting", () => {
-    expect(quoteIdentifier("a`b", generatorEngine("databend"), alwaysCaps)).toBe("`a``b`");
+    expect(quoteIdentifier("a`b", planted, alwaysCaps)).toBe("`a``b`");
   });
 
   test("the object path and the Count text name each segment quoted", () => {
-    expect(quoteObjectPath(["default", "MyTable"], generatorEngine("databend"), alwaysCaps)).toBe(
-      "`default`.`MyTable`",
-    );
-    expect(generators.generateCountQuery(["MyTable"], generatorEngine("databend"), alwaysCaps)).toBe(
+    expect(quoteObjectPath(["default", "MyTable"], planted, alwaysCaps)).toBe("`default`.`MyTable`");
+    expect(generators.generateCountQuery(["MyTable"], planted, alwaysCaps)).toBe(
       "SELECT COUNT(*) AS row_count\nFROM `MyTable`;",
     );
   });

@@ -778,25 +778,6 @@ function declaredMember<Member extends "fieldHints" | "fieldRules">(
 }
 
 /**
- * Databend's form checks (design 6.3), in the provider's own sentences, as its declaration states them. The provider
- * module is server code the dialog cannot import, so the warehouse pattern is a copy of its `WAREHOUSE_NAME`, and
- * tests/unit/lib/db-ui-config.test.ts holds the copy, and both sentences, to the provider's.
- */
-export const DATABEND_FIELD_RULES: Readonly<Partial<Record<ConnectionField, ConnectionFieldRule>>> = declaredMember(
-  "databend",
-  "fieldRules",
-);
-
-/**
- * The sentences the connection dialog draws under Databend's fields (design 6.1), as its declaration states them,
- * exported so the docs and the form's own refusals can be held to the same words.
- */
-export const DATABEND_FIELD_HINTS: Readonly<Partial<Record<ConnectionField, string>>> = declaredMember(
-  "databend",
-  "fieldHints",
-);
-
-/**
  * The sentences the connection dialog draws under Snowflake's fields, as its declaration states them, exported so the
  * docs can be held to them. The Host hint is drawn while the Account text does not read yet; once it reads, the
  * derived "Studio connects to" hint replaces it.

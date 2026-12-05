@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { createDatabaseProvider } from "@/lib/db/factory";
 import type { DatabaseType } from "@/lib/types";
-import { CENSUS_CONNECTION, censusConnection } from "../../helpers/census-connection";
+import { CENSUS_CONNECTION } from "../../helpers/census-connection";
 
 /**
  * `resumesBilledCompute` across every shipped provider.
@@ -15,9 +15,6 @@ import { CENSUS_CONNECTION, censusConnection } from "../../helpers/census-connec
  *
  * - Snowflake declares it from configuration alone, because every statement that needs a warehouse can resume it and
  *   bills at least a minute.
- * - Databend declares it when its connection names a Warehouse or its host is Databend Cloud's, whose older form
- *   reaches a warehouse with Warehouse empty (section 4.4 of its provider doc); its own case is below, since the
- *   census connection names neither.
  * - Every other provider keeps its pulse.
  *
  * Nothing here connects: `createDatabaseProvider` builds each provider over `CENSUS_CONNECTION`'s unconnected
@@ -39,11 +36,5 @@ describe("resumesBilledCompute across the shipped providers", () => {
   test("the record names only shipped types, and snowflake is the one declarer of the census connection", () => {
     expect(Object.keys(EXPECTED).sort()).toEqual([...SHIPPED_DATABASE_TYPES].sort());
     expect(SHIPPED_DATABASE_TYPES.filter((type) => EXPECTED[type])).toEqual(["snowflake"]);
-  });
-
-  test("databend declares it when its connection names a Warehouse, read from an unconnected provider", async () => {
-    const provider = await createDatabaseProvider({ ...censusConnection("databend"), warehouse: "census-wh" });
-    expect(provider.getCapabilities().resumesBilledCompute).toBe(true);
-    expect(provider.isConnected()).toBe(false);
   });
 });

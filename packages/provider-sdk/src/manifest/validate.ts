@@ -111,6 +111,8 @@ export const SCHEMA_REFUSAL_RULES = Object.freeze([
   "host-endpoint-with-url-form",
   "host-endpoint-scheme-duplicate",
   "host-endpoint-special-scheme",
+  "billed-compute-field-not-taken",
+  "billed-compute-names-nothing",
   "credential-warning-field-undeclared",
   "no-secret-warning-duplicate",
   "env-proxy-variable",
@@ -604,6 +606,31 @@ function hostEndpointRuleRefusals(connection: EngineDeclaration["connection"], a
       refusals.push(schemaRefusal("host-endpoint-special-scheme", schemePointer));
     listed.add(scheme);
   });
+  return refusals;
+}
+
+/** The contract's connection fields whose value is no text: a port is a number and the cleartext consent a boolean. */
+const NON_TEXT_FIELDS: readonly string[] = Object.freeze(["port", "allowInsecureAuth"]);
+
+/**
+ * The rules of an engine's billed compute the schema cannot state, at pointers under `at`: in the named form, each
+ * listed field is a field the engine takes that holds text, and the form names a field or a host domain, since one
+ * that names neither would state billed compute no connection ever resumes.
+ */
+function billedComputeRuleRefusals(connection: EngineDeclaration["connection"], at: string): SchemaRefusal[] {
+  const { billedCompute } = connection;
+  if (billedCompute === undefined || billedCompute.resumedWhen === "always") return [];
+  const refusals: SchemaRefusal[] = [];
+  const pointer = `${at}/connection/billedCompute`;
+  const fields = new Set<string>(connection.fields);
+  billedCompute.fields.forEach((field, index) => {
+    if (!fields.has(field) || NON_TEXT_FIELDS.includes(field)) {
+      refusals.push(schemaRefusal("billed-compute-field-not-taken", `${pointer}/fields/${index}`));
+    }
+  });
+  if (billedCompute.fields.length === 0 && billedCompute.hostDomains.length === 0) {
+    refusals.push(schemaRefusal("billed-compute-names-nothing", pointer));
+  }
   return refusals;
 }
 
@@ -2881,6 +2908,7 @@ function engineRuleRefusals(engine: EngineDeclaration, at: string, vocabularies:
   refusals.push(...dialogRuleRefusals(connection, at, vocabularies));
   refusals.push(...hostAndWarningRuleRefusals(connection, at));
   refusals.push(...hostEndpointRuleRefusals(connection, at));
+  refusals.push(...billedComputeRuleRefusals(connection, at));
   refusals.push(...fieldRuleRefusals(connection, at));
   refusals.push(...connectionStringRuleRefusals(connection, at));
   refusals.push(...tlsModeRuleRefusals(connection, at, vocabularies.tlsModes));
@@ -2953,14 +2981,14 @@ function schemaRefreshRuleRefusals(engine: EngineDeclaration, at: string): Schem
 
 /**
  * The rule of an engine's icon shapes the schema cannot state, at each refused stroke's pointer under `at`: a shape
- * that states it is not stroked is filled with the mark's colour, since an unfilled shape without a stroke draws
- * nothing.
+ * that states it is not stroked is filled, with the mark's colour or a fixed colour, since an unfilled shape (no fill,
+ * or fill none) without a stroke draws nothing.
  */
 function iconStrokeRuleRefusals(engine: EngineDeclaration, at: string): SchemaRefusal[] {
   const shapes = engine.presentation?.icon?.shapes ?? [];
   return shapes.flatMap((shape, index) =>
     Object.entries(shape).flatMap(([kind, drawn]: [string, { fill?: string; stroke?: string }]) =>
-      drawn.stroke === "none" && drawn.fill !== "currentColor"
+      drawn.stroke === "none" && (drawn.fill === undefined || drawn.fill === "none")
         ? [schemaRefusal("icon-stroke-unfilled", `${at}/presentation/icon/shapes/${index}/${kind}/stroke`)]
         : [],
     ),
@@ -3328,6 +3356,10 @@ export function refusalSentence(refusal: ManifestRefusal): string {
       return `The host endpoint scheme at ${at} is listed twice.`;
     case "host-endpoint-special-scheme":
       return `The host endpoint scheme at ${at} is one whose URL reader rewrites the host and drops the default port.`;
+    case "billed-compute-field-not-taken":
+      return `The billed compute field at ${at} is not a field the engine takes that holds text.`;
+    case "billed-compute-names-nothing":
+      return `The billed compute at ${at} names neither a field nor a host domain, so no connection would ever resume it.`;
     case "credential-warning-field-undeclared":
       return `The credential warning at ${at} reads a field that is not one of the engine's connection fields.`;
     case "no-secret-warning-duplicate":
@@ -3703,7 +3735,7 @@ export function refusalSentence(refusal: ManifestRefusal): string {
     case "create-table-key-type-unlisted":
       return `The Create Table form's key type at ${at} is not one of the types the form lists.`;
     case "icon-stroke-unfilled":
-      return `The icon shape at ${at} states that it is not stroked but is not filled with the mark's colour, so it would draw nothing.`;
+      return `The icon shape at ${at} states that it is not stroked but is not filled, with the mark's colour or a fixed colour, so it would draw nothing.`;
     case "sample-without-local-file":
       return `The sample at ${at} is stated for an engine that does not open a local file by its database field, which is where Studio lists the sample's copy.`;
   }

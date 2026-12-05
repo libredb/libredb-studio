@@ -1287,13 +1287,13 @@ describe("the committed declarations", () => {
     });
     expect(authored("snowflake").connection.fieldRules).toEqual(declared("snowflake").connection.fieldRules);
     expect(authored("snowflake").connection.hostHint).toBe("hostHint");
-    // Every engine's host URI schemes are authored as they are declared; vacuity: some engine declares one.
+    // Every engine's host URI schemes are authored as they are declared. Databend was the last legacy engine that
+    // declared one, so the list is empty on every declaration until another engine names a scheme.
     expect(
       differing((type, declaration) =>
         sameValue(authored(type).connection.hostUriSchemes, declaration.connection.hostUriSchemes),
       ),
     ).toEqual([]);
-    expect(SHIPPED_DATABASE_TYPES.some((type) => declared(type).connection.hostUriSchemes.length > 0)).toBe(true);
     expect(authored("postgres").connection.defaults).toEqual({ port: 5432 });
     expect(authored("libredb").location).toBe("embedded");
     expect(authored("libredb").connection.connectBudgetMs).toBeNull();
@@ -1310,7 +1310,6 @@ describe("the committed declarations", () => {
         sameValue(authored(type).connection.credentialWarnings, declaration.connection.credentialWarnings),
       ),
     ).toEqual([]);
-    expect(SHIPPED_DATABASE_TYPES.some((type) => declared(type).connection.credentialWarnings.length > 0)).toBe(true);
     expect(authored("db2").connection.readsTrustMaterial).toBe(true);
     // The authored connection string of an engine whose dialog offers a URI left: MongoDB's move took the last legacy one.
     expect(authored("snowflake").connection.connectionString).toEqual(
@@ -3175,7 +3174,6 @@ describe("the census", () => {
       "http://h",
       "https://h:8443",
       "Server=h;Database=d",
-      "BENDSQL_DSN=databend://u@h:8000/d",
       "sc://h:15002",
       "jdbc:sc://h:15002",
       "jdbc:snowflake://x.snowflakecomputing.com",

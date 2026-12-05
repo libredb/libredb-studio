@@ -8,8 +8,6 @@ import {
   connectionFieldPlaceholder,
   connectionFieldRefusal,
   connectionFieldShown,
-  DATABEND_FIELD_HINTS,
-  DATABEND_FIELD_RULES,
   DB_UI_CONFIG,
   engineConnectionForm,
   getDBConfig,
@@ -32,11 +30,7 @@ import type { EngineRecord } from "@/lib/db/server-catalog";
 import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import { UnknownProviderError } from "@/lib/db/errors";
 import type { DatabaseConnection, DatabaseType } from "@/lib/types";
-import {
-  buildDatabendConnectionOptions,
-  DATABEND_CONNECTION_SENTENCES,
-} from "@/lib/db/providers/sql/databend/connection-options";
-import { DatabendIcon, SnowflakeIcon } from "@/components/icons/db-icons";
+import { SnowflakeIcon } from "@/components/icons/db-icons";
 import {
   snowflakeAccountRefusal,
   SNOWFLAKE_FIELD_SENTENCES,
@@ -50,7 +44,6 @@ import {
   SYNTHETIC_NO_SECRET,
   SYNTHETIC_PAIR,
 } from "../../helpers/synthetic-credential-warnings";
-import { ALLOWS_PRIVATE_HOSTS } from "../../helpers/egress-decisions";
 import { legacyProviderRows } from "../../helpers/legacy-provider-builds";
 import { legacyRegisterTable } from "../../helpers/legacy-register";
 import { censusOf } from "../../helpers/engine-census";
@@ -262,7 +255,6 @@ describe("db-ui-config", () => {
       expect(isFileBased(getDBConfig("postgres"))).toBe(false);
       expect(isFileBased(getDBConfig("mysql"))).toBe(false);
       expect(isFileBased(getDBConfig("oracle"))).toBe(false);
-      expect(isFileBased(getDBConfig("databend"))).toBe(false);
     });
   });
 
@@ -470,41 +462,6 @@ describe("declared connection-field copy (#1085)", () => {
     expect(connectionFieldHint(empty, "password")).toBeUndefined();
   });
 
-  test("databend declares its label, port, fields, Warehouse, the placeholders, the exported hints and the Host box addresses (design 6.1)", () => {
-    const databend = getDBConfig("databend");
-    expect(databend).toMatchObject({
-      label: "Databend",
-      color: "text-hue-red-alt",
-      // Self-hosted's HTTP handler port. 443 comes from a DSN or an https:// paste, never the SSL mode or a host heuristic.
-      defaultPort: "8000",
-      showConnectionStringToggle: false,
-      connectionFields: ["host", "port", "user", "password", "database", "warehouse", "allowInsecureAuth"],
-    });
-    expect(databend.icon).toBe(DatabendIcon);
-    // The SSL panel and the SSH tunnel are both offered.
-    expect(offersSshTunnel(CATALOG, "databend")).toBe(true);
-    expect(takesConnectionField("databend", "warehouse")).toBe(true);
-    expect(takesConnectionField("postgres", "warehouse")).toBe(false);
-    expect(databend.fieldLabels).toEqual({ warehouse: "Warehouse" });
-    // No User example: the dialog warns against root, so its placeholder may not suggest it (SF-039).
-    expect(databend.fieldPlaceholders).toEqual({ database: "default" });
-    expect(connectionFieldPlaceholder(databend, "user", "user")).toBe("user");
-    expect(connectionFieldPlaceholder(databend, "database", "db")).toBe("default");
-    expect(databend.fieldHints).toBe(DATABEND_FIELD_HINTS);
-    expect(DATABEND_FIELD_HINTS).toEqual({
-      host: "A host name or address, or a pasted https:// address, which is split into Host and Port. Databend Cloud: the host from Connect in the Cloud console, on port 443 with SSL mode verify-system. Self-hosted: the query node, port 8000 unless http_handler_port was changed.",
-      user: "A SQL user. On Databend Cloud: cloudapp, or a user created with CREATE USER; the email you sign in to the Cloud console with is not a SQL user.",
-      database: "The current database for names a statement does not qualify. Empty means default.",
-      warehouse:
-        "Databend Cloud: the warehouse= value of the DSN from Connect. A suspended warehouse resumes on the first statement, opening the connection included, because it reads the object tree, and is billed while it runs; with Warehouse set, Studio sends no background health checks. Self-hosted: leave empty unless your cluster routes requests by warehouse.",
-      allowInsecureAuth:
-        "Ticked, the password crosses the network in cleartext to this host. Databend Cloud never needs this: it serves HTTPS on port 443.",
-    });
-    expect(databend.fieldOptions).toBeUndefined();
-    expect(hostUriSchemes(getDBConfig("databend"))).toEqual(["http", "https"]);
-    expect(databend.credentialWarnings).toBe(CREDENTIAL_WARNINGS.databend);
-  });
-
   test("every type that takes allowInsecureAuth declares its hint", () => {
     // The consent box draws the type's own sentence, with no fallback, so a type that takes the field and declares no
     // hint would draw an empty paragraph under the box (InfluxDB spec R4).
@@ -536,72 +493,16 @@ describe("declared connection-field copy (#1085)", () => {
   });
 });
 
-describe("declared field rules (Databend design 6.3)", () => {
-  const databend = (fields: Partial<DatabaseConnection>): DatabaseConnection => ({
+describe("declared field rules", () => {
+  const connection = (fields: Partial<DatabaseConnection>): DatabaseConnection => ({
     id: "c1",
-    name: "Databend",
-    type: "databend",
+    name: "Planted",
+    type: "postgres",
     host: "localhost",
     port: 8000,
     user: "root",
     createdAt: new Date(),
     ...fields,
-  });
-  const LONGEST = "w".repeat(63);
-
-  test("databend declares User required and the Warehouse rule, in the provider's own sentences", () => {
-    const config = getDBConfig("databend");
-    expect(config.fieldRules).toBe(DATABEND_FIELD_RULES);
-    expect(DATABEND_FIELD_RULES.user?.required).toBe(DATABEND_CONNECTION_SENTENCES.userRequired);
-    expect(DATABEND_FIELD_RULES.warehouse?.format?.sentence).toBe(DATABEND_CONNECTION_SENTENCES.warehouse);
-    expect(DATABEND_FIELD_RULES.warehouse?.required).toBeUndefined();
-    // Each sentence names its field first and holds no value, so a refusal never repeats what was typed.
-    expect(DATABEND_FIELD_RULES.user?.required).toStartWith("User ");
-    expect(DATABEND_FIELD_RULES.warehouse?.format?.sentence).toStartWith("Warehouse ");
-  });
-
-  test("the form's warehouse pattern is the provider's, which the dialog cannot import because it is server code", () => {
-    const source = readFileSync(path.join(ROOT, "src/lib/db/providers/sql/databend/connection-options.ts"), "utf8");
-    const declared = /const WAREHOUSE_NAME = \/(.+)\/;/.exec(source);
-    expect(declared?.[1]).toBe(DATABEND_FIELD_RULES.warehouse?.format?.pattern.source);
-    expect(DATABEND_FIELD_RULES.warehouse?.format?.pattern.flags).toBe("");
-    // The control that the two copies agree on the values that matter, not only on their spelling.
-    for (const warehouse of ["small-xy2t", "wh_1", LONGEST, `${LONGEST}w`, "small xy", "wh.1", "wh:1", " wh"]) {
-      const form = connectionFieldRefusal(getDBConfig("databend"), databend({ warehouse }));
-      let provider: string | undefined;
-      try {
-        buildDatabendConnectionOptions(databend({ warehouse }), {
-          queryTimeout: 30_000,
-          appVersion: null,
-          egress: ALLOWS_PRIVATE_HOSTS,
-        });
-      } catch (error) {
-        provider = (error as Error).message;
-      }
-      expect({ warehouse, form }).toEqual({ warehouse, form: provider });
-    }
-  });
-
-  test("connectionFieldRefusal requires User and checks Warehouse, naming the field and never the value", () => {
-    const config = getDBConfig("databend");
-    expect(connectionFieldRefusal(config, databend({ user: "" }))).toBe(DATABEND_CONNECTION_SENTENCES.userRequired);
-    expect(connectionFieldRefusal(config, databend({ user: undefined }))).toBe(
-      DATABEND_CONNECTION_SENTENCES.userRequired,
-    );
-    for (const warehouse of ["small xy", `${LONGEST}w`]) {
-      const refusal = connectionFieldRefusal(config, databend({ warehouse }));
-      expect(refusal).toBe(DATABEND_CONNECTION_SENTENCES.warehouse);
-      expect(refusal).not.toContain(warehouse);
-    }
-    // A valid Warehouse and an absent one pass.
-    expect(connectionFieldRefusal(config, databend({ warehouse: "small-xy2t" }))).toBeUndefined();
-    expect(connectionFieldRefusal(config, databend({ warehouse: LONGEST }))).toBeUndefined();
-    expect(connectionFieldRefusal(config, databend({}))).toBeUndefined();
-    expect(connectionFieldRefusal(config, databend({ warehouse: "" }))).toBeUndefined();
-    // Fields are checked in the dialog's order, so User is named before Warehouse.
-    expect(connectionFieldRefusal(config, databend({ user: "", warehouse: "small xy" }))).toBe(
-      DATABEND_CONNECTION_SENTENCES.userRequired,
-    );
   });
 
   test("only the engines whose census states field rules declare them, so no other engine's Test Connection or Save is checked", () => {
@@ -615,7 +516,7 @@ describe("declared field rules (Databend design 6.3)", () => {
       expect(
         connectionFieldRefusal(
           getDBConfig(type),
-          databend({ type, user: "", warehouse: "small xy", region: "us/east" }),
+          connection({ type, user: "", warehouse: "small xy", region: "us/east" }),
         ),
       ).toBe(undefined);
     }
@@ -687,10 +588,13 @@ describe("Host box addresses and credential warnings", () => {
     return type;
   })();
 
+  // Databend was the last legacy engine whose declaration names Host URI schemes, so no Host box takes a URI until
+  // another declaration names one.
   test("only the engines whose declaration names Host URI schemes declare hostAcceptsUri, so every other Host box takes a host alone", () => {
-    expect<readonly string[]>(ALL_TYPES.filter((type) => hostUriSchemes(getDBConfig(type)).length > 0).sort()).toEqual(
-      legacyStating(({ hostUriSchemes: schemes }) => schemes.length > 0),
+    expect(LEGACY_DECLARATIONS.filter(({ declaration }) => declaration.connection.hostUriSchemes.length > 0)).toEqual(
+      [],
     );
+    expect<readonly string[]>(ALL_TYPES.filter((type) => hostUriSchemes(getDBConfig(type)).length > 0)).toEqual([]);
   });
 
   test("hostUriSchemes reads a form's declaration, and only that form's", () => {
@@ -941,17 +845,6 @@ describe("the Snowflake entry", () => {
   });
 
   test("reads a whitespace value as before where the field is not a required secret", () => {
-    const databend = getDBConfig("databend");
-    expect(
-      connectionFieldRefusal(databend, {
-        id: "db",
-        name: "Databend",
-        type: "databend",
-        host: "localhost",
-        user: "  ",
-        createdAt: new Date(0),
-      } as DatabaseConnection),
-    ).toBeUndefined();
     // The dialog reads a padded Snowflake user as filled; connect() trims it and refuses it.
     expect(connectionFieldRefusal(snowflake, connection({ user: "  " }))).toBeUndefined();
     // A secret without `required` still reaches its format rule with a whitespace value: a planted form whose one rule

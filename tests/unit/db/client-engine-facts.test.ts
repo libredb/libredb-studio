@@ -259,7 +259,6 @@ describe("client engine facts", () => {
     expect(
       [...LEGACY_ENGINES].filter(([, { client }]) => client.languageConfirmation !== null).map(([id]) => id),
     ).toEqual(stating.filter(({ layout }) => layout === "legacy").map(({ id }) => id));
-    expect(clients.some(({ connection }) => connection.credentialWarnings.length > 0)).toBe(true);
     const offered = clients.map(({ monitoring }) => Object.values(monitoring).filter((state) => state === "offered"));
     const panelCount = Object.keys(clients[0].monitoring).length;
     expect(offered.some((panels) => panels.length === panelCount)).toBe(true);

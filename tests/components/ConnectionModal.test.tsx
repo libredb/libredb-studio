@@ -1343,8 +1343,8 @@ describe("ConnectionModal", () => {
     expect(queryByText(/postgres:\/\//)).not.toBeNull();
     // A `db2://` paste fills the fields (#786), so the list names it too.
     expect(queryByText(/db2:\/\//)).not.toBeNull();
-    // So does a Databend DSN (Databend design 6.2), in the list and in the box's placeholder.
-    expect(queryByText(/databend:\/\//)).not.toBeNull();
+    // The box's placeholder names a Databend DSN (Databend design 6.2); the list names only the engines the catalog
+    // serves, and this one serves no package engine.
     expect(document.querySelector('input[placeholder*="databend://"]')).not.toBeNull();
   });
 

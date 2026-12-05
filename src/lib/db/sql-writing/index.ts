@@ -25,7 +25,6 @@ import type { SqlWritingEntry } from "@/lib/db/engine-catalog/projection";
 import { boundFunction, type FunctionTable, slotFunctionTable } from "@/lib/db/function-table";
 import { CASSANDRA_CREATE_TABLE_KEY_CLAUSE } from "@/lib/db/providers/sql/cassandra/sql-writing";
 import { cassandraLiteral, cqlFrozenNested } from "@/lib/db/providers/sql/cassandra/typed-literals";
-import { databendLiteral } from "@/lib/db/providers/sql/databend/typed-literals";
 import { duckdbLiteral } from "@/lib/db/providers/sql/duckdb/typed-literals";
 import {
   ORACLE_BOUND_EDIT,
@@ -201,7 +200,6 @@ export const SQL_WRITING_FUNCTIONS: SqlWritingFunctions = Object.freeze({
   }),
   typedLiterals: slotFunctionTable("typedLiteral", {
     cassandra: cassandraLiteral,
-    databend: databendLiteral,
     duckdb: duckdbLiteral,
     postgres: postgresLiteral,
     snowflake: snowflakeLiteral,

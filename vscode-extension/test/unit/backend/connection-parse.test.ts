@@ -40,7 +40,7 @@ describe("connection/parse", () => {
   }
 
   it("answers a refusal with the refused type's label", () => {
-    const text = "databend://app:pa#ss@db.example:8000/shop";
+    const text = "snowflake://u@myorg-myacct/?private_key=K";
     const parsed = parseConnectionString(text);
     // Precondition: a text the parser refuses.
     assert.ok(parsed !== null && typeof parsed.refusal === "string");

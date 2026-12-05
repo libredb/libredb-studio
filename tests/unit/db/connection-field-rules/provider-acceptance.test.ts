@@ -89,8 +89,8 @@ describe("the shared field rules against their providers", () => {
       if (answer !== REFUSED) accepted.push(`${entry.label}: ${answer}`);
     }
     expect(accepted).toEqual([]);
-    // The control that the corpus reaches each dialled engine's rules at all: every one has a refused entry.
-    expect(DIALLED.length).toBeGreaterThan(0);
+    // The control that the corpus reaches each dialled engine's rules at all: every one has a refused entry. Databend's
+    // move left Snowflake the only legacy engine with field rules, so none is dialled until another states one.
     expect(DIALLED.filter((type) => (refused.get(type) ?? 0) === 0)).toEqual([]);
   });
 });

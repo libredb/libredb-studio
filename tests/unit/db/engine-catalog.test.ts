@@ -652,9 +652,9 @@ describe("the engine catalog, projected from the admitted declarations", () => {
   });
 
   test("the connection forms hold one entry per declaration, keyed in ascending id order whatever order they come in", () => {
-    const forms = projectConnectionForms([admitted("snowflake"), admitted("libredb"), admitted("databend")]);
+    const forms = projectConnectionForms([admitted("snowflake"), admitted("libredb"), admitted("cassandra")]);
 
-    expect(Object.keys(forms)).toEqual(["databend", "libredb", "snowflake"]);
+    expect(Object.keys(forms)).toEqual(["cassandra", "libredb", "snowflake"]);
     // Each entry holds the nine form members in one order, each as the declaration states it.
     const entryOf = ({ displayName, connection }: BundledDeclaration): ConnectionFormEntry => ({
       displayName,
@@ -684,10 +684,7 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     // Functions stay names, and a pattern stays its source and flags.
     expect(forms.snowflake?.hostHint).toBe("hostHint");
     expect(forms.snowflake?.fieldRules.find((rule) => rule.field === "host")?.check).toBe("hostCheck");
-    expect(forms.databend?.fieldRules.find((rule) => rule.field === "warehouse")?.format?.pattern).toEqual({
-      source: "^[A-Za-z0-9_-]{1,63}$",
-      flags: "",
-    });
+    // No legacy field rule states a format pattern since Databend's move took the last.
     // An id sorts after the id it begins with, given in either order.
     expect(Object.keys(projectConnectionForms(prefixPair()))).toEqual([SORT_PREFIX, `${SORT_PREFIX}3`]);
 
@@ -1381,7 +1378,7 @@ describe("the engine catalog, projected from the admitted declarations", () => {
       withApiKeyPair(engine);
       engine.connection.agentCredential = { form: "pair", supersededBy: ["apiKeyId", "apiKeySecret"] };
     });
-    const set = [claims, keyed, command, ...["postgres", "databend"].map(admitted)];
+    const set = [claims, keyed, command, ...["postgres", "snowflake"].map(admitted)];
     const requests = projectClaimRequests(set);
     const expected = (declaration: BundledDeclaration) => ({
       policy: declaration.policy,
@@ -1400,7 +1397,7 @@ describe("the engine catalog, projected from the admitted declarations", () => {
       },
     });
 
-    expect(Object.keys(requests)).toEqual(["acmeclaimkey", "acmeclaims", "acmecommand", "databend", "postgres"]);
+    expect(Object.keys(requests)).toEqual(["acmeclaimkey", "acmeclaims", "acmecommand", "postgres", "snowflake"]);
     for (const declaration of set) {
       expect(requests[declaration.id]).toEqual(expected(declaration));
       // Each member in the declaration's order, every key its own property.
@@ -1411,7 +1408,7 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     // a command, false where the declaration states no overlay, and the curated readings, the empty list included.
     expect(requests.postgres?.agent).toEqual({ statementLanguage: "sql", catalogReadCommandShaped: false });
     expect(requests.acmecommand?.agent).toEqual({ statementLanguage: "sql", catalogReadCommandShaped: true });
-    expect(requests.databend?.agent).toEqual({ statementLanguage: null, catalogReadCommandShaped: false });
+    expect(requests.snowflake?.agent).toEqual({ statementLanguage: null, catalogReadCommandShaped: false });
     expect(requests.postgres?.facets.agentReadings).toEqual(admitted("postgres").facets.agentReadings);
     expect(requests.acmeclaims?.facets).toEqual({ agentReadings: [] });
     // The connection claims in the declaration's vocabulary: a tunnel offered or refused with its sentence, the host
@@ -2171,7 +2168,6 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     );
     // What the committed declarations hold: patterns with a backslash and every port.
     const rendered = renderConnectionForms(forms);
-    expect(rendered).toContain('source: "^[A-Za-z0-9_-]{1,63}$"');
     const backslashed = Object.values(forms).flatMap((entry) =>
       (entry?.fieldRules ?? []).flatMap(({ format }) =>
         format !== null && format.pattern.source.includes("\\") ? [format.pattern.source] : [],
@@ -2235,6 +2231,23 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     // A sentence holding more double quotes than single ones is written in single quotes, as the formatter writes it.
     expect(renderConnectionTables(refusal('Say "no" and "yes", it\'s fine.'))).toContain(
       `acmewarned: Object.freeze({ user: 'Say "no" and "yes", it\\'s fine.' }),`,
+    );
+  });
+
+  test("an empty record is written on its declaration's line, its satisfies type broken as the formatter breaks it", () => {
+    const tables = projectConnectionTables(ADMITTED);
+    const text = renderConnectionTables({ ...tables, credentialWarnings: {} });
+
+    expect(text).toContain(
+      [
+        "export const BUNDLED_CREDENTIAL_WARNINGS = Object.freeze({}) satisfies Readonly<",
+        "  Partial<Record<BundledEngineId, readonly CredentialWarning[]>>",
+        ">;",
+      ].join("\n"),
+    );
+    // An empty record whose line fits stays whole on it.
+    expect(renderConnectionFlags({ ...tables, readsTrustMaterial: {} })).toContain(
+      "export const BUNDLED_READS_TRUST_MATERIAL: Readonly<Record<BundledEngineId, boolean>> = Object.freeze({});",
     );
   });
 

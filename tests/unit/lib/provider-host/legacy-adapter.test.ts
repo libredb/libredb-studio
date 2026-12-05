@@ -247,6 +247,7 @@ describe("the legacy adapter's records", () => {
         connectionStringAccepted: tables.connectionStringAccepted[id],
         dialogOffersUri: tables.dialogOffersUri[id],
         hostEndpoint: null,
+        billedCompute: null,
         ...composeDeclaredFieldRoles(tables.declaredFields[id], grants.legacyEngineGrants(id).connectionFieldClasses),
       } as never);
 

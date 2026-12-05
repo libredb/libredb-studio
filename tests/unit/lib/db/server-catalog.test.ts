@@ -1544,6 +1544,7 @@ describe("what the catalog composes", () => {
     expect(Object.keys(engine.fieldRules).sort()).toEqual(["connectionFields"]);
     expect(Object.keys(engine.connection).sort()).toEqual([
       "agentIdentityFields",
+      "billedCompute",
       "cacheKeyFields",
       "connectionStringAccepted",
       "credentialWarnings",

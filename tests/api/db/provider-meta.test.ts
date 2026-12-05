@@ -30,6 +30,7 @@ import {
   admittedManifest,
   plantedPresentation,
   presenting,
+  withBilledCompute,
   withCatalog,
 } from "../../helpers/package-catalog";
 import {
@@ -354,6 +355,40 @@ describe("POST /api/db/provider-meta", () => {
         runControls: "declared",
       },
     ]);
+  });
+
+  test("a package engine's connection that resumes billed compute is answered resumesBilledCompute, and one that does not states no such member", async () => {
+    const id = "acmemetabilled";
+    const catalog = composeServerCatalog(
+      [admittedFor("acme-meta-billed", admittedManifest(id, withBilledCompute()))],
+      [],
+      STUDIO_GRANT_REGISTER,
+    );
+    const answered = await withCatalog(catalog, async () => {
+      const bodies: [string, number, Record<string, unknown>][] = [];
+      for (const host of ["tenant.gw.acme-cloud.example", "db.internal"]) {
+        clearRateLimitState();
+        const connection = { id: `conn-${host}`, name: "Acme", type: id, host, port: 443, password: randomUUID() };
+        const res = await POST(
+          createMockRequest("/api/db/provider-meta", { method: "POST", body: { connection } }) as never,
+        );
+        bodies.push([host, res.status, (await parseResponseJSON(res)) as Record<string, unknown>]);
+      }
+      return bodies;
+    });
+    const engine = plantedRecord(catalog, id);
+    const declared = JSON.parse(
+      JSON.stringify(recordCapabilities(engine, declaredSessionModel(engine), servedPackage(engine).session)),
+    );
+    const [billed, plain] = answered;
+    expect([billed[0], billed[1], billed[2].capabilities]).toStrictEqual([
+      "tenant.gw.acme-cloud.example",
+      200,
+      { ...declared, resumesBilledCompute: true },
+    ]);
+    expect([plain[0], plain[1], plain[2].capabilities]).toStrictEqual(["db.internal", 200, declared]);
+    expect(Object.hasOwn(plain[2].capabilities as object, "resumesBilledCompute")).toBe(false);
+    expect(mockReadProviderDeclarations).not.toHaveBeenCalled();
   });
 
   test("a package engine's declared labels are answered, and none where it declares none", async () => {
