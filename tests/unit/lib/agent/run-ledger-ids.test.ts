@@ -60,7 +60,6 @@ const LIVE_MODULE_LANGUAGES: Readonly<Record<AgentModuleLanguageId, true>> = {
   kubectl: true,
   mongo: true,
   libredbkv: true,
-  fsquery: true,
 };
 
 /** Every language this build holds: the module languages, then each one a shipped declaration states as data. */
@@ -324,7 +323,7 @@ describe("runHeaderRefusal", () => {
   );
 
   test.each([
-    ["agent", "fsquery", "data-analysis"],
+    ["agent", "libredbkv", "query-optimization"],
     ["agent", "libredbkv", "database-assessment"],
   ] as const)(
     "in %s mode, a header whose workflow this build holds no variant of for its language is refused as unknown (%s, %s)",
@@ -359,21 +358,21 @@ describe("runHeaderRefusal", () => {
 
   test("a planning header whose language has no variant of a workflow this build holds is readable", () => {
     expect(
-      runHeaderRefusal({ mode: "planning", statementLanguage: "fsquery", workflowType: "data-analysis" }),
+      runHeaderRefusal({ mode: "planning", statementLanguage: "libredbkv", workflowType: "query-optimization" }),
     ).toBeNull();
   });
 
   test("an agent-mode header with no workflow reads as the default workflow, which every language holds", () => {
-    expect(runHeaderRefusal({ ...AGENT, statementLanguage: "fsquery" })).toBeNull();
+    expect(runHeaderRefusal({ ...AGENT, statementLanguage: "libredbkv" })).toBeNull();
   });
 
   test("an agent-mode header whose verifier is present still needs its variant", () => {
     expect(
       runHeaderRefusal({
         ...AGENT,
-        statementLanguage: "fsquery",
-        workflowType: "data-analysis",
-        verifier: "agent-data-analysis.1",
+        statementLanguage: "libredbkv",
+        workflowType: "query-optimization",
+        verifier: "agent-query-optimization.3",
       })?.field,
     ).toBe("workflowType");
   });

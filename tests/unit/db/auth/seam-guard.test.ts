@@ -588,8 +588,8 @@ describe("planted violations: each rule fails by name", () => {
         `AUTH3 names: ${LANES_FILE}:1 names snowflake`,
       ]);
       expect(
-        planted({ [LANES_FILE]: "export {};\n/** The firestore and POSTGRES rule. */\n" }, auth3NoEngineName),
-      ).toEqual([`AUTH3 names: ${LANES_FILE}:2 names firestore`, `AUTH3 names: ${LANES_FILE}:2 names postgres`]);
+        planted({ [LANES_FILE]: "export {};\n/** The mongodb and POSTGRES rule. */\n" }, auth3NoEngineName),
+      ).toEqual([`AUTH3 names: ${LANES_FILE}:2 names mongodb`, `AUTH3 names: ${LANES_FILE}:2 names postgres`]);
       expect(
         planted(
           { [LANES_FILE]: "// the embedded libredb store and a kafkaesque name\nexport {};\n" },

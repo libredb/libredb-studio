@@ -174,24 +174,29 @@ describe("mcpConnectionUnavailable", () => {
     });
   });
 
-  test("every shipped engine the exposure gate refuses is one the seed loader refuses mcp: true on", () => {
-    const unexposed = [...servedEngines().values()].filter((engine) => !engine.grants.exposable);
-    // Vacuity: a population of none would hold nothing.
-    expect(unexposed.length).toBeGreaterThan(0);
-    for (const engine of unexposed) {
-      const parsed = SeedConnectionSchema.safeParse({
-        id: "unexposed",
-        name: "Unexposed",
-        type: engine.id,
-        host: "unexposed.internal",
-        roles: ["*"],
-        mcp: true,
-      });
-      expect(parsed.success).toBe(false);
-      expect(parsed.error?.issues.map((issue) => issue.message)).toContain(
-        `mcp is not offered for ${engine.id}: the product does not expose this engine to MCP clients. Remove mcp from this connection.`,
-      );
-    }
+  test("every served engine the exposure gate refuses is one the seed loader refuses mcp: true on", async () => {
+    // Read from the record: an exposed engine's record, its exposure withdrawn, joins whatever Studio's own grants
+    // leave unexposed, so the population is never empty and the gate and the loader are held to the same grant.
+    const exposed = [...servedEngines().values()].find((engine) => engine.grants.exposable);
+    if (exposed === undefined) throw new Error("no served engine is offered to MCP");
+    await withCatalog(craftedCatalog({ [exposed.id]: { exposable: false } }), () => {
+      const unexposed = [...servedEngines().values()].filter((engine) => !engine.grants.exposable);
+      expect(unexposed.map((engine) => engine.id)).toContain(exposed.id);
+      for (const engine of unexposed) {
+        const parsed = SeedConnectionSchema.safeParse({
+          id: "unexposed",
+          name: "Unexposed",
+          type: engine.id,
+          host: "unexposed.internal",
+          roles: ["*"],
+          mcp: true,
+        });
+        expect(parsed.success).toBe(false);
+        expect(parsed.error?.issues.map((issue) => issue.message)).toContain(
+          `mcp is not offered for ${engine.id}: the product does not expose this engine to MCP clients. Remove mcp from this connection.`,
+        );
+      }
+    });
   });
 
   // A connection whose type names no provider (FND-1) has no row in any table, so its refusal is the one sentence every

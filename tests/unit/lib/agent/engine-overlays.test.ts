@@ -256,7 +256,6 @@ describe("the engine packs", () => {
     expect(agentEnginePack("mongodb")).toEqual(agentLanguagePack("mongo"));
     expect(agentEnginePack("kubernetes")).toEqual(agentLanguagePack("kubectl"));
     expect(agentEnginePack("libredb")).toBe(agentLanguagePack("libredbkv"));
-    expect(agentEnginePack("firestore")).toBe(agentLanguagePack("fsquery"));
   });
 
   test.each(SQL_ENGINES)("%s is the SQL pack member for member, with its own dialect on the server facet", (type) => {
@@ -361,7 +360,7 @@ describe("engineServerDialect", () => {
   });
 
   test("a type with no overlay holds an empty one, so its server facet is its family's own", () => {
-    for (const type of ["spark", "mongodb", "kubernetes", "libredb", "firestore"] as DatabaseType[]) {
+    for (const type of ["spark", "mongodb", "kubernetes", "libredb"] as DatabaseType[]) {
       expect(Object.keys(engineServerOverlay(type))).toEqual([]);
     }
     expect(engineServerOverlay("postgres").dialect).toBe(engineServerDialect("postgres"));
@@ -570,7 +569,7 @@ describe("the client dialect", () => {
       ),
     );
     for (const type of SQL_ENGINES) expect(Object.isFrozen(clientDialect(type))).toBe(true);
-    for (const type of ["mongodb", "kubernetes", "libredb", "firestore"] as const) {
+    for (const type of ["mongodb", "kubernetes", "libredb"] as const) {
       expect(engineClientPack(legacyAgentEngine(type), BUNDLED_CLIENT_PACKS).dialect).toBeUndefined();
     }
   });

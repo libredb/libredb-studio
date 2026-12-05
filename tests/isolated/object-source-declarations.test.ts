@@ -476,7 +476,8 @@ describe("the key-browser declaration", () => {
     if (rows.length === 0) {
       throw new Error("the key-browser census inspected 0 kinds, so it certifies nothing about the fleet");
     }
-    expect(KEY_BROWSER_KINDS.length).toBeGreaterThan(0);
+    // No legacy engine declares a key-browser kind since Firestore moved into its provider package: the equality below
+    // still refuses one that appears without its committed row, and the planted declarations certify the rules.
     expect(
       rows.filter((row) => row.kind.enumeratedBy !== undefined).map((row) => `${row.type}/${row.kind.id}`),
     ).toEqual([...KEY_BROWSER_KINDS]);
@@ -547,8 +548,7 @@ describe("the key-browser declaration", () => {
         .filter(({ capabilities }) => capabilities.keyScan?.levels !== undefined)
         .map(({ type }) => type);
       const breaches = fleet.flatMap(({ type, capabilities }) => levelBreaches(type, capabilities));
-      expect(LEVEL_SCAN_TYPES.length).toBeGreaterThan(0);
-      expect(LEVEL_SCAN_TYPES.length).toBeLessThan(CENSUS_TYPES.length);
+      // None since Firestore moved into its provider package; the equality refuses a legacy declaration without its row.
       expect(declaring).toEqual([...LEVEL_SCAN_TYPES]);
       expect(breaches).toEqual([]);
     });

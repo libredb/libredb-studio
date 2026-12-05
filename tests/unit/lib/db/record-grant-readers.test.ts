@@ -15,7 +15,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { parseGrantRegister, type RegisterRow } from "@libredb/grant-register";
 import { catalogChoice } from "@/lib/db/catalog-scope";
-import { type EngineGrants, STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
+import { type EngineGrants, legacyEngineGrants, STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { clientCapabilities } from "@/lib/db/client-capabilities";
 import { ProviderUnavailableError, UnknownProviderError } from "@/lib/db/errors";
 import { providerCacheKey, providerOwner } from "@/lib/db/provider-cache-key";
@@ -108,6 +108,12 @@ describe("the db and open readers of a grant", () => {
     const memory = connectionOf("mssql", { database: ":memory:" });
     const certificate = path.join(tmpdir(), "record-grant-readers", "client.pem");
     const exemption = Object.freeze({ column: "^opaque_id$", reason: "An opaque id no rule needs to mask." });
+    // An engine that draws no port field and whose row refuses a tunnel, read at run time: BigQuery's and Firestore's
+    // moves took the subjects this case named.
+    const portless = [...LEGACY_ENGINE_IDS].find(
+      (id) => !providerFields(id).includes("port") && legacyEngineGrants(id).sshTunnel !== null,
+    );
+    if (portless === undefined) throw new Error("no legacy engine draws no port field and refuses a tunnel");
 
     // Studio's grants, read with nothing installed: what each crafted grant below differs from.
     expect(catalogChoice(postgres, DECLARING)).toBe("honoured");
@@ -115,8 +121,7 @@ describe("the db and open readers of a grant", () => {
     expect(await keySplitsOnDeny(postgres)).toBe(false);
     expect(providerOwner(file, "owner")).toBe("owner");
     expect(await keyFramesOwner(file)).toBe(true);
-    // An engine that draws no port field and whose row refuses a tunnel: Firestore's.
-    expect(providerFields("firestore")).not.toContain("port");
+    expect(providerFields(portless)).not.toContain("port");
     expect(admittedFileConnection(file)).toBe(file);
     expect(namesInMemoryDatabase(memory, memory.type)).toBe(false);
     expect(ADMITTED_HOST_PATHS in admittedHostPathConnection({ ...postgres, clientCertificatePath: certificate })).toBe(
@@ -133,7 +138,7 @@ describe("the db and open readers of a grant", () => {
         servesOneSession: "The engine serves its object tree from the editor's session in this test.",
       },
       mssql: { singleWriterFile: true, opensLocalFile: true },
-      firestore: { sshTunnel: null },
+      [portless]: { sshTunnel: null },
     });
     await withCatalog(catalog, async () => {
       expect(catalogChoice(postgres, DECLARING)).toBe("engine-not-recorded");
@@ -142,7 +147,7 @@ describe("the db and open readers of a grant", () => {
       expect(providerOwner(file, "owner")).toBeUndefined();
       expect(await keyFramesOwner(file)).toBe(false);
       // A tunnel the record offers hands the provider the host and port core writes its local endpoint to.
-      expect(providerFields("firestore")).toEqual(expect.arrayContaining(["host", "port"]));
+      expect(providerFields(portless)).toEqual(expect.arrayContaining(["host", "port"]));
       // A file the record grants is an admitted file, and `:memory:` an in-memory database.
       expect(ADMITTED_FILE in admittedFileConnection(file)).toBe(true);
       expect(namesInMemoryDatabase(memory, memory.type)).toBe(true);

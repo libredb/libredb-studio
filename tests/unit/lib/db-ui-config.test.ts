@@ -38,7 +38,7 @@ import {
   buildDatabendConnectionOptions,
   DATABEND_CONNECTION_SENTENCES,
 } from "@/lib/db/providers/sql/databend/connection-options";
-import { DatabendIcon, FirestoreIcon, SnowflakeIcon, SparkIcon } from "@/components/icons/db-icons";
+import { DatabendIcon, SnowflakeIcon, SparkIcon } from "@/components/icons/db-icons";
 import {
   snowflakeAccountRefusal,
   SNOWFLAKE_FIELD_SENTENCES,
@@ -1268,50 +1268,6 @@ describe("the Apache Spark entry", () => {
       (database) => connectionFieldRefusal(spark, connection({ database })) !== providerSentence(database),
     );
     expect(disagreements).toEqual([]);
-  });
-});
-
-describe("the Firestore connection form (Firestore spec 4.1)", () => {
-  const config = getDBConfig("firestore");
-
-  test("asks for the project, the database and one credential, with no host, port, SSL panel, tunnel or URI mode", () => {
-    expect(config.label).toBe("Firestore");
-    expect(config.icon).toBe(FirestoreIcon);
-    expect(config.color).toBe("text-hue-lime");
-    expect(config.connectionFields).toEqual(["database", "schema", "password"]);
-    expect(config.defaultPort).toBe("");
-    expect(config.showConnectionStringToggle).toBe(false);
-    expect(offersSshTunnel(CATALOG, "firestore")).toBe(false);
-    expect(offersSslPanel("firestore")).toBe(false);
-  });
-
-  test("labels the three fields by what they hold", () => {
-    expect(connectionFieldLabel(config, "database", "Database")).toBe("Project ID");
-    expect(connectionFieldLabel(config, "schema", "Schema")).toBe("Database ID");
-    expect(connectionFieldLabel(config, "password", "Password")).toBe("Service-account key, ADC JSON or access token");
-  });
-
-  test("the credential hint says, in this order: identity and rules, the grant, billing, the token's life, when to leave it empty", () => {
-    const hint = connectionFieldHint(config, "password") ?? "";
-    const positions = [
-      "IAM identity",
-      "Firebase Security Rules do not apply",
-      "roles/datastore.viewer",
-      "billed to the project",
-      "about an hour",
-      "emulator server",
-      "operator-seeded",
-    ].map((phrase) => hint.indexOf(phrase));
-    expect(positions.every((position) => position >= 0)).toBe(true);
-    expect([...positions].sort((a, b) => a - b)).toEqual(positions);
-    expect(connectionFieldHint(config, "database")).toContain("6 to 30 lowercase letters");
-    expect(connectionFieldHint(config, "schema")).toContain("(default)");
-  });
-
-  test("declares a placeholder only for the box that draws one", () => {
-    expect(connectionFieldPlaceholder(config, "database", "")).toBe("my-project");
-    // The dialog draws its own `default` and `***` in these two boxes, so a declared value would be drawn nowhere.
-    expect(config.fieldPlaceholders).toEqual({ database: "my-project" });
   });
 });
 

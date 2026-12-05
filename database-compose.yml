@@ -4073,7 +4073,7 @@ services:
       firestore:
         condition: service_healthy
     volumes:
-      - ./docker/firestore:/seed:ro
+      - ./packages/provider-firestore/tests/fixtures/docker/firestore:/seed:ro
     entrypoint: ["python3", "/seed/seed.py"]
     command: ["--host", "firestore:8080"]
     deploy:

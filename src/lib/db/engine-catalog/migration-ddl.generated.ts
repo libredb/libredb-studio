@@ -110,13 +110,6 @@ export const BUNDLED_MIGRATION_DDL: Readonly<Record<BundledEngineId, MigrationDd
       "Elasticsearch SQL reads only; change a field by reindexing into an index whose mapping declares it.",
     ] as const),
   }),
-  firestore: Object.freeze({
-    tableDdl: "refused",
-    refusal:
-      "-- Firestore: Cannot generate table DDL. A document store keeps no schema, so there is no column definition to change.",
-    transactionWrapper: null,
-    reasons: Object.freeze(["A document store keeps no schema, so there is no column definition to change."] as const),
-  }),
   kubernetes: Object.freeze({
     tableDdl: "refused",
     refusal:

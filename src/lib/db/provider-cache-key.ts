@@ -258,13 +258,13 @@ export function providerOwner(connection: EngineConnection, owner: string | unde
  * - `managed` decides whom an empty credential signs in as: BigQuery and Firestore sign a keyless connection in with
  *   the server's own identity only when `managed` is exactly true, the operator's grant. A seed the operator demotes to
  *   `managed: false` keeps its id, server and empty credential, so without this a provider opened as the server went
- *   on serving it (`tests/api/db/demoted-seed.test.ts`). Framed after the fixed parts, before the literal-mode part,
+ *   on serving it (`tests/unit/lib/db/provider-cache-key.test.ts`). Framed after the fixed parts, before the literal-mode part,
  *   and only when exactly true, so every connection without the grant keeps the key it had.
  * - `LITERAL_SEED_FILE` (`src/lib/types.ts`) marks a seed-file row read in literal mode, which never signs in with the
  *   server's own identity, so it decides whom an empty credential signs in as just as `managed` does. The operator
  *   loader reads the mode on every call (`src/lib/seed/operator-loader.ts`), so the same record can arrive with and
  *   without it, and a provider opened without it must never be handed to the record carrying it
- *   (`tests/api/db/literal-seed-server-identity.test.ts`). Framed after `managed` and only when set, so every other
+ *   (`tests/unit/lib/db/provider-cache-key.test.ts`). Framed after `managed` and only when set, so every other
  *   connection keeps the key it had.
  */
 async function credentialDigest(

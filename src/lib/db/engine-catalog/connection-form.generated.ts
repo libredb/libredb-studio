@@ -192,43 +192,6 @@ export const BUNDLED_CONNECTION_FORMS: Readonly<Record<BundledEngineId, Connecti
     hostIdentity: null,
     import: null,
   }),
-  firestore: Object.freeze({
-    displayName: "Firestore",
-    defaults: Object.freeze({}),
-    tls: Object.freeze({ modes: Object.freeze([] as const) }),
-    dialog: Object.freeze({
-      order: null,
-      labels: Object.freeze([
-        Object.freeze({ field: "database", text: "Project ID" }),
-        Object.freeze({ field: "schema", text: "Database ID" }),
-        Object.freeze({ field: "password", text: "Service-account key, ADC JSON or access token" }),
-      ] as const),
-      hints: Object.freeze([
-        Object.freeze({
-          field: "database",
-          text: "The Google Cloud project that holds the database: 6 to 30 lowercase letters, digits and hyphens, starting with a letter. A legacy project id may carry a domain: prefix.",
-        }),
-        Object.freeze({
-          field: "schema",
-          text: "Empty for the (default) database. A named database's id is 4 to 63 lowercase letters, digits and hyphens, starting with a letter.",
-        }),
-        Object.freeze({
-          field: "password",
-          text: "Studio reads as this credential's IAM identity, and Firebase Security Rules do not apply to it. Grant a dedicated service account roles/datastore.viewer and paste its key. Every read Studio sends is billed to the project; docs/providers/firestore.md lists what each action reads. A pasted access token lasts about an hour. Leave this empty on an emulator server, or for an operator-seeded connection that uses the server's own identity.",
-        }),
-      ] as const),
-      placeholders: Object.freeze([Object.freeze({ field: "database", text: "my-project" })] as const),
-      placement: Object.freeze([] as const),
-      options: Object.freeze([] as const),
-      shownWhen: Object.freeze([] as const),
-      absentValues: Object.freeze([] as const),
-    }),
-    hostUriSchemes: Object.freeze([] as const),
-    fieldRules: Object.freeze([] as const),
-    hostHint: null,
-    hostIdentity: null,
-    import: null,
-  }),
   kubernetes: Object.freeze({
     displayName: "Kubernetes",
     defaults: Object.freeze({ port: 6443 }),

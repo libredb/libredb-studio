@@ -228,9 +228,9 @@ const USAGE = "Usage: bun scripts/generate-engine-declarations.ts --write | --ch
 
 /**
  * The environment the capability read runs in: none of the variables of the environment the generator runs in, so a
- * variable a provider reads when it is built (the Firestore provider declares no explain format when
- * `FIRESTORE_EMULATOR_HOST` is set) can never change a declaration, whether it was exported or loaded from a `.env`
- * file.
+ * variable a provider reads when it is built (the legacy Firestore provider, before it moved into its provider
+ * package, declared no explain format when `FIRESTORE_EMULATOR_HOST` was set) can never change a declaration, whether
+ * it was exported or loaded from a `.env` file.
  */
 export const CAPABILITY_READ_ENVIRONMENT: Readonly<Record<string, string>> = Object.freeze({});
 

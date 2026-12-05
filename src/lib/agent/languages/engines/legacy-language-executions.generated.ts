@@ -8,7 +8,6 @@ import { MONGO_EXECUTION } from "@/lib/agent/languages/mongo/execution";
 
 /** Each module language's execution facet, or the shared one with no tool, read by `languages/index.ts`. */
 export const LEGACY_LANGUAGE_EXECUTIONS = Object.freeze({
-  fsquery: NO_TOOL_EXECUTION,
   kubectl: KUBECTL_EXECUTION,
   libredbkv: NO_TOOL_EXECUTION,
   mongo: MONGO_EXECUTION,

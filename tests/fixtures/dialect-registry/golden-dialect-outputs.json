@@ -71,18 +71,6 @@
   "selectQuery": "SELECT\n  id,\n  name\nFROM c0.\"Order\"\"Items\"\nWHERE 1=1\nLIMIT 100",
   "countQuery": "SELECT COUNT(*) AS row_count\nFROM c0.\"Order\"\"Items\""
  },
- "firestore": {
-  "queryLanguage": "json",
-  "queryDialect": "firestore",
-  "tabType": "firestore",
-  "monacoLanguage": "firestore",
-  "offersColumnProfiling": false,
-  "offersCodeGeneration": false,
-  "offersCountQuery": true,
-  "tableQuery": "db.collection(\"Order\\\"Items\").limit(100)",
-  "selectQuery": "db.collection(\"Order\\\"Items\").limit(100)",
-  "countQuery": "db.collection(\"Order\\\"Items\").count()"
- },
  "kubernetes": {
   "queryLanguage": "json",
   "queryDialect": "kubectl",

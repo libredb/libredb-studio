@@ -400,6 +400,24 @@ function scratchDirectory(): { readonly directory: string; readonly remove: () =
  * A scratch copy of the sources the generators read, its node_modules linked to the repository's, so
  * `bun run engines:generate` runs with the copy as its repository root and never writes the committed tree.
  */
+/**
+ * The source files under src/, other than the generated modules and the language's own, that import a module in the
+ * legacy language `language`'s directory, read from their `from "..."` specifiers (the `@/` alias and relative ones).
+ */
+function handWrittenImporters(language: string): string[] {
+  const directory = path.join(ROOT, AGENT_LANGUAGES_DIRECTORY, language);
+  const inside = (file: string) => file === directory || file.startsWith(`${directory}${path.sep}`);
+  return [...new Bun.Glob("src/**/*.{ts,tsx}").scanSync({ cwd: ROOT })]
+    .map((file) => path.join(ROOT, file))
+    .filter((file) => !inside(file) && !file.endsWith(".generated.ts"))
+    .filter((file) =>
+      [...readFileSync(file, "utf8").matchAll(/from "([^"]+)"/g)].some(([, specifier = ""]) => {
+        if (specifier.startsWith("@/")) return inside(path.join(ROOT, "src", specifier.slice(2)));
+        return specifier.startsWith(".") && inside(path.resolve(path.dirname(file), specifier));
+      }),
+    );
+}
+
 function generatingCopy(): {
   readonly root: string;
   readonly generate: () => { readonly exitCode: number; readonly stderr: string };
@@ -4324,11 +4342,14 @@ describe("the legacy language index, projected from the declarations and the age
   }, 120_000);
 
   test("deleting a module language's modules and its declaration's statement language and rerunning the catalog generator leaves the language registries unedited, their generated modules loading over the remaining languages", () => {
-    // The subject is chosen by shape, never by name: the first language of the index. Its directory goes, with its
-    // engines' agent legs, and each declaration requesting it states no statement language and no overlay.
+    // The subject is chosen by shape, never by name: the first language of the index whose modules only the generated
+    // modules import. A language a hand-written module also imports (kubectl's and mongo's refusal rows, verifiers and
+    // destructive vocabularies) is not one, since deleting it would break that module; Firestore's move took the
+    // first language that was. Its directory goes, with its engines' agent legs, and each declaration requesting it
+    // states no statement language and no overlay.
     const index = projectLegacyLanguages(ADMITTED, FILES);
-    const subject = index.languages[0]?.id;
-    if (subject === undefined) throw new Error("the legacy language index holds no language");
+    const subject = index.languages.map(({ id }) => id).find((id) => handWrittenImporters(id).length === 0);
+    if (subject === undefined) throw new Error("every legacy language's modules are imported by a hand-written module");
     const requesting = ADMITTED.filter(({ agent }) => agent.statementLanguage === subject).map(({ id }) => id);
     expect(requesting.length).toBeGreaterThan(0);
     const registries = [

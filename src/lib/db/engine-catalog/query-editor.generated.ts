@@ -3,15 +3,6 @@
 
 /** Each query dialect's row, `editor.dialect`, read by `QUERY_DIALECTS` (CONTRACT.md, M-77). */
 export const BUNDLED_QUERY_DIALECTS = Object.freeze({
-  firestore: Object.freeze({
-    tabType: "firestore",
-    offersColumnProfiling: false,
-    offersCodeGeneration: false,
-    offersCountQuery: true,
-    offersSqlExport: false,
-    historyMask: null,
-    generators: null,
-  }),
   kubectl: Object.freeze({
     tabType: "kubectl",
     offersColumnProfiling: false,
@@ -43,7 +34,6 @@ export const BUNDLED_QUERY_DIALECTS = Object.freeze({
 
 /** Each tab type's editor language, `editor.language.monacoId`, read by `DIALECT_EDITORS` (CONTRACT.md, M-77). */
 export const BUNDLED_DIALECT_EDITORS = Object.freeze({
-  firestore: Object.freeze({ monacoId: "firestore" }),
   kubectl: Object.freeze({ monacoId: "kubectl" }),
   libredb: Object.freeze({ monacoId: "libredb" }),
   mongodb: Object.freeze({ monacoId: "json" }),
@@ -52,7 +42,6 @@ export const BUNDLED_DIALECT_EDITORS = Object.freeze({
 
 /** Each editor language's accent, console and console, tokenizer and completion data, read by `EDITOR_LANGUAGES`. */
 export const BUNDLED_EDITOR_LANGUAGES = Object.freeze({
-  firestore: Object.freeze({ accent: "border-hue-pink-alt/40", console: false }),
   json: Object.freeze({ accent: "border-hue-cyan/40", console: false }),
   kubectl: Object.freeze({ accent: "border-hue-teal-alt/40", console: false }),
   libredb: Object.freeze({ accent: "border-hue-violet/40", console: false }),

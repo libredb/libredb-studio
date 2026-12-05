@@ -16,7 +16,6 @@ import {
   CassandraIcon,
   Db2Icon,
   DatabendIcon,
-  FirestoreIcon,
   SparkIcon,
 } from "@/components/icons/db-icons";
 
@@ -38,7 +37,6 @@ describe("db-icons", () => {
     { name: "Db2Icon", Component: Db2Icon },
     // Databend's published icon rather than a drawn mark: fixed fills, no stroke (see its own test below).
     { name: "DatabendIcon", Component: DatabendIcon, brandAsset: true },
-    { name: "FirestoreIcon", Component: FirestoreIcon },
     { name: "SparkIcon", Component: SparkIcon },
   ];
 
@@ -98,15 +96,6 @@ describe("db-icons", () => {
       "f785f09847d68ad19488ab370ba952e1a16a4bd6a59be2fdd5b4984691904d76",
     );
     expect(html).toContain('<circle fill="#0175F2" cx="62.87" cy="46.71" r="2.28"></circle>');
-  });
-
-  test("FirestoreIcon is a stroked mark on the house 24-unit grid, drawn for Studio", () => {
-    // A document with a second one behind it, drawn for Studio: never the Firebase or Google Cloud logo.
-    const html = renderToStaticMarkup(React.createElement(FirestoreIcon));
-    expect(html).toContain('viewBox="0 0 24 24"');
-    expect(html).toContain('fill="none"');
-    expect(html).toContain('stroke="currentColor"');
-    expect([...html.matchAll(/<path /g)]).toHaveLength(5);
   });
 
   test("SparkIcon is a stroked mark on the house 24-unit grid, drawn for Studio", () => {

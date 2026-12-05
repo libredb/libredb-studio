@@ -227,7 +227,7 @@ export default defineConfig({
     },
     {
       // firestore-provider.spec.ts browses a Firestore through a stub that replays the emulator captures of
-      // tests/fixtures/firestore/. FIRESTORE_EMULATOR_HOST is read from the server environment only and sends every
+      // packages/provider-firestore/tests/fixtures/firestore/. FIRESTORE_EMULATOR_HOST is read from the server environment only and sends every
       // Firestore connection on that server to it, so this spec has a server of its own and no other spec shares it.
       name: "chromium-firestore",
       use: { ...devices["Desktop Chrome"], baseURL: `http://localhost:${firestorePort}` },

@@ -1,25 +1,24 @@
 import { expect, type Page, test } from "@playwright/test";
-import { validateFirestoreConnection } from "../src/lib/db/providers/document/firestore/connection-options";
-import { resolveFirestoreAuth } from "../src/lib/db/providers/document/firestore/credential-policy";
-import { resolveSeams } from "../src/lib/db/providers/document/firestore/seams";
 import { openConnectionDialog } from "./helpers/connection-dialog";
 
 /**
  * The Firestore connection dialog in a browser: the driver is offered, its three fields carry spec 4.1's labels and
  * hint, and Test Connection refuses before any socket an empty credential, a credential type Studio does not take and
  * a project id the id rule refuses. It runs on the second server, which sets no FIRESTORE_EMULATOR_HOST, so these are
- * the refusals a Google connection meets. Each expected sentence is computed from the module that raises it.
+ * the refusals a Google connection meets. Each expected sentence is the provider package's, written as the user reads
+ * it.
  */
 
-/** The sentence a function throws, so the browser is checked against the code's own words. */
-function refusal(run: () => unknown): string {
-  try {
-    run();
-  } catch (error) {
-    return error instanceof Error ? error.message : String(error);
-  }
-  throw new Error("expected a refusal");
-}
+/**
+ * The refusal of a credential type Studio does not take, the provider package's `unsupportedType` sentence (its
+ * src/google/credentials.ts).
+ */
+const EXTERNAL_ACCOUNT_REFUSAL =
+  'Credentials of type "external_account" are not supported: paste a service-account key JSON, an authorized-user JSON or an access token';
+
+/** The project id rule's refusal, the provider package's `projectIdRefusal` (its src/names.ts). */
+const PROJECT_ID_REFUSAL =
+  "Project ID must be 6 to 30 lowercase letters, digits or hyphens, starting with a letter and not ending with a hyphen, optionally after a legacy domain prefix such as example.com:";
 
 const EXTERNAL_ACCOUNT = JSON.stringify({
   type: "external_account",
@@ -73,25 +72,20 @@ test.describe("Firestore in the connection dialog", () => {
   test("an external_account credential is refused before any socket, and its URLs never reach the page", async ({
     page,
   }) => {
-    const expected = refusal(() =>
-      resolveFirestoreAuth({ password: EXTERNAL_ACCOUNT, managed: false }, resolveSeams({ env: {} })),
-    );
     const dialog = await openFirestore(page);
     await dialog.locator("#database").fill("demo-libredb");
     await dialog.locator("#password").fill(EXTERNAL_ACCOUNT);
     await dialog.getByRole("button", { name: "Test Connection", exact: true }).click();
     const result = dialog.getByTestId("connection-test-result");
-    await expect(result).toContainText(expected, { timeout: 15_000 });
+    await expect(result).toContainText(EXTERNAL_ACCOUNT_REFUSAL, { timeout: 15_000 });
     await expect(result).not.toContainText("169.254.169.254");
   });
 
   test("a project id the rule refuses is refused with the rule's sentence", async ({ page }) => {
-    const [expected] = validateFirestoreConnection({ database: "Bad_Project" });
-    expect(expected).toBeDefined();
     const dialog = await openFirestore(page);
     await dialog.locator("#database").fill("Bad_Project");
     await dialog.locator("#password").fill("ya29.e2e-token-value-0123456789");
     await dialog.getByRole("button", { name: "Test Connection", exact: true }).click();
-    await expect(dialog.getByTestId("connection-test-result")).toContainText(expected ?? "", { timeout: 15_000 });
+    await expect(dialog.getByTestId("connection-test-result")).toContainText(PROJECT_ID_REFUSAL, { timeout: 15_000 });
   });
 });

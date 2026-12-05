@@ -30,7 +30,6 @@ import { servedLanguageAdmission, servedLanguageData } from "./served-language-d
 import { kubectlAgentReadInput } from "./kubectl-admission";
 import { libredbkvAgentReadInput } from "./libredbkv-admission";
 import { mongoAgentReadInput } from "./mongo-admission";
-import { fsqueryAgentReadInput } from "./fsquery-admission";
 import { agentPlanExecutionSqlInput, agentQueryReadSqlInput, agentReadSqlInput } from "./statement-guard";
 import type { RegistrableOperationDescriptor } from "./types";
 
@@ -412,43 +411,6 @@ const libredbkvQueryReadDescriptor: RegistrableOperationDescriptor = {
   },
 };
 
-const FSQUERY_READ_BOUNDARY =
-  "Firestore: the provider's structural closed table, read with the console's own parser: one read of a closed table " +
-  "of four metadata reads (the root collection ids, the subcollection ids of one document the statement names in full, " +
-  "one whole collection's or collection group's document count with nothing narrowing it, and one named document's " +
-  "existence and create and update times), sent through an agent client that holds three kinds of request alone " +
-  "(listCollectionIds, a count-only runAggregationQuery with upTo, and a batchGet whose mask names no field) over the " +
-  "closed request table, so no query of documents, document listing, field read, value aggregation, nearest-neighbour " +
-  "search, explain, transaction or write can be sent. " +
-  "Document ids and paths, field names and field values are withheld: every answer is projected to collection ids, " +
-  "counts, flags and times (agent-metadata-read.ts), a collection is counted whole and never through a filter, order, " +
-  "cursor, offset, limit or projection, a listing or count past the row budget is refused, a result past the byte " +
-  "budget is refused, never truncated, and every billed request is charged to the run's read allowance before it is " +
-  "sent.";
-
-/**
- * One Firestore metadata read the model wrote, on a `firestore` connection.
- *
- * R1 on a structural boundary: the agent's client holds three kinds of metadata request alone. Its own id, and not a
- * widened `sql.query.read`, so the SQL contract and its audit action stay exactly what they were.
- */
-const fsqueryQueryReadDescriptor: RegistrableOperationDescriptor = {
-  id: "fsquery.query.read",
-  riskClass: 1,
-  accessLevel: "data-read",
-  requiredCapabilities: [],
-  resourceCost: "heavy",
-  supportsDryRun: false,
-  requiresApproval: false,
-  modelStatement: true,
-  inputSchema: fsqueryAgentReadInput,
-  verification: {
-    reviewedBy: "Firestore agent execution design review",
-    boundary: FSQUERY_READ_BOUNDARY,
-    verifiedOn: "2026-10-31",
-  },
-};
-
 /** The selector of a scoped MongoDB catalog read: a kind, a database and a collection, any of them narrowed. */
 const mongoCatalogSelectorInput = z.strictObject({
   kind: z.enum(["columns", "indexes"]).default("columns"),
@@ -647,7 +609,6 @@ const MODULE_DESCRIPTORS: readonly RegistrableOperationDescriptor[] = Object.fre
   mongoPlanEstimateDescriptor,
   mongoTableProfileDescriptor,
   libredbkvQueryReadDescriptor,
-  fsqueryQueryReadDescriptor,
 ]);
 
 /** Each composition of `canonicalDescriptors`, by the served language data it was composed from. */

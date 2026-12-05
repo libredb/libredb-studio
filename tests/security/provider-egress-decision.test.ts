@@ -41,12 +41,9 @@ import { legacyEngineIds } from "../helpers/shipped-engines";
 const GUARDED_ENGINES: readonly DatabaseType[] = legacyEngineIds().filter((type) => censusOf(type).egressGuarded);
 
 const original = process.env.DB_HTTP_BLOCK_PRIVATE_HOSTS;
-const originalEmulator = process.env.FIRESTORE_EMULATOR_HOST;
 
 afterEach(() => {
   setEgressFlag(original);
-  if (originalEmulator === undefined) delete process.env.FIRESTORE_EMULATOR_HOST;
-  else process.env.FIRESTORE_EMULATOR_HOST = originalEmulator;
 });
 
 describe("a guarded provider is built with the egress decision core took (FND-2 slice 2b)", () => {
@@ -150,9 +147,8 @@ async function factoryConnect(type: DatabaseType, host: string, port: number): P
     // default one.
     queryTimeout: 1500,
     createdAt: new Date(),
-    // Databend with a user and Firestore with a valid project id, so the guard is the first refusal on both.
+    // Databend with a user, so the guard is the first refusal.
     ...(type === "databend" ? { user: "tester" } : {}),
-    ...(type === "firestore" ? { database: "demo-project" } : {}),
   };
   return createDatabaseProvider(connection)
     .then((provider) => provider.connect())
@@ -163,18 +159,16 @@ async function factoryConnect(type: DatabaseType, host: string, port: number): P
 }
 
 /** The engines whose provider docs say how DB_HTTP_BLOCK_PRIVATE_HOSTS=true refuses a loopback destination. */
-const LOOPBACK_DOC_ENGINES: readonly DatabaseType[] = ["databend", "firestore"];
+const LOOPBACK_DOC_ENGINES: readonly DatabaseType[] = ["databend"];
 
-describe("what the provider docs of Databend and Firestore say about egress (FND-2 slice 2b-3b)", () => {
-  // Firestore reaches its emulator through FIRESTORE_EMULATOR_HOST, which the factory-built provider reads when it is
-  // built, so the case writes it first and afterEach restores it; Databend dials the connection's host.
+describe("what the provider doc of Databend says about egress (FND-2 slice 2b-3b)", () => {
+  // Databend dials the connection's host.
   test.each(LOOPBACK_DOC_ENGINES.flatMap((type) => ["127.0.0.1", "localhost"].map((host) => [type, host] as const)))(
     "%s built by createDatabaseProvider with DB_HTTP_BLOCK_PRIVATE_HOSTS true refuses the loopback address %s before any request",
     async (type, host) => {
       setEgressFlag("true");
       const server = await countingServer();
       try {
-        if (type === "firestore") process.env.FIRESTORE_EMULATOR_HOST = `${host}:${server.port}`;
         const failure = await factoryConnect(type, host, server.port);
         expect(failure).toBeInstanceOf(DatabaseConfigError);
         expect((failure as Error).message).toBe(BLOCKED_HOST);

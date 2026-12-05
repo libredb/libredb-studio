@@ -283,45 +283,6 @@ describe("AnswerCard — a plan run's statement", () => {
     expect(base.className).not.toContain("border-hue-indigo-alt/40");
   });
 
-  test("tints a Firestore statement in the firestore language its tab renders in, in pink's -alt step", () => {
-    // No guard here reads a Firestore statement, so the draft is shown beside the "not checked" chip.
-    const draft = planTimeline({
-      sql: 'db.collection("orders").where("total", ">", 100).limit(10)',
-      readOnly: false,
-      guardApplicable: false,
-      identifiers: { kind: "not-applicable" },
-    });
-    const firestore = render(<AnswerCard timeline={draft} engine={engineFor("json", "firestore")} />);
-    const block = firestore.getByTestId("agent-answer-statement");
-    expect(block.getAttribute("data-language")).toBe("firestore");
-    expect(block.className).toContain("border-hue-pink-alt/40");
-    cleanup();
-
-    const recorded = render(
-      <AnswerCard
-        timeline={planTimeline({
-          sql: 'db.collection("orders").count()',
-          readOnly: false,
-          guardApplicable: false,
-          identifiers: { kind: "not-applicable" },
-          language: "firestore",
-        })}
-      />,
-    );
-    expect(recorded.getByTestId("agent-answer-statement").className).toContain("border-hue-pink-alt/40");
-    cleanup();
-
-    // The controls: no other language's block carries it.
-    for (const [language, dialect] of [
-      ["sql", undefined],
-      ["json", undefined],
-    ] as const) {
-      const other = render(<AnswerCard timeline={draft} engine={engineFor(language, dialect)} />);
-      expect(other.getByTestId("agent-answer-statement").className).not.toContain("border-hue-pink-alt/40");
-      cleanup();
-    }
-  });
-
   test("a package engine's statement block takes the accent its entry states", () => {
     const draft = planTimeline({
       sql: '{"from": "latest", "limit": 5}',

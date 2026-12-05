@@ -80,14 +80,17 @@ const driveRoute = await import("@/app/api/agent/drive/route");
 const store = new realRunStore.AgentRunStore({ world });
 
 /**
- * A statement language this Studio serves whose pack offers no data-analysis workflow, read at run time from the served
- * packs: what a "workflow" run's header names, so the run's workflow is the field refused and not its language.
+ * A statement language this Studio serves whose pack offers no query-optimization workflow, read at run time from the
+ * served packs: what a "workflow" run's header names, so the run's workflow is the field refused and not its language.
+ * The workflow is one this build holds (the SQL pack offers it), so the refusal names the pair.
  *
- * @throws {Error} When every served pack offers the data-analysis workflow.
+ * @throws {Error} When every served pack offers the query-optimization workflow.
  */
-function languageWithoutDataAnalysis(): string {
-  const found = Object.entries(servedClientPacks()).find(([, pack]) => !Object.hasOwn(pack.variants, "data-analysis"));
-  if (found === undefined) throw new Error("no served statement language lacks the data-analysis workflow");
+function languageWithoutQueryOptimization(): string {
+  const found = Object.entries(servedClientPacks()).find(
+    ([, pack]) => !Object.hasOwn(pack.variants, "query-optimization"),
+  );
+  if (found === undefined) throw new Error("no served statement language lacks the query-optimization workflow");
   return found[0];
 }
 const ACTOR = { sessionId: OWNER, role: "user" } as const;
@@ -97,7 +100,7 @@ const event = (fields: Record<string, unknown>): AgentRunEvent => fields as unkn
 async function open(
   runId: string,
   header: { readonly statementLanguage?: string; readonly verifier?: string },
-  workflowType: "data-analysis" | "investigation" | "operations" = "data-analysis",
+  workflowType: "data-analysis" | "investigation" | "operations" | "query-optimization" = "data-analysis",
 ): Promise<void> {
   await store.openRun({
     runId,
@@ -238,9 +241,10 @@ describe("a run whose ledger names an id this Studio does not have", () => {
         id === "cobol"
           ? { statementLanguage: "cobol" }
           : id === "workflow"
-            ? { statementLanguage: languageWithoutDataAnalysis() }
+            ? { statementLanguage: languageWithoutQueryOptimization() }
             : { verifier: "agent-nonexistent.1" };
-      const workflowType = id === "verifier" ? "investigation" : "data-analysis";
+      const workflowType =
+        id === "verifier" ? "investigation" : id === "workflow" ? "query-optimization" : "data-analysis";
       await open(runId, header, workflowType);
       if (state === "finished") await finished(runId);
       if (state === "paused") await paused(runId);

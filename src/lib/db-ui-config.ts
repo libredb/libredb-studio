@@ -14,7 +14,6 @@ import {
   DuckDBIcon,
   Db2Icon,
   DatabendIcon,
-  FirestoreIcon,
   KubernetesIcon,
   SnowflakeIcon,
   SparkIcon,
@@ -125,11 +124,6 @@ export const DB_UI_CONFIG: Readonly<Record<BundledEngineId, DatabaseUIConfig>> =
   // `hue-amber` is MySQL's; its `-alt` step joins IDENTITY_ALTS with this entry, measured in
   // tests/unit/theme-accent-contrast.test.ts.
   kubernetes: branded(CONNECTION_FORM.kubernetes, KubernetesIcon, "text-hue-amber-alt"),
-  // A mark drawn for Studio, never the Firebase or Google Cloud logo: a document with a second one behind it.
-  // Every identity hue and every `-alt` step was an engine's already, so `lime` joined the identity palette with this
-  // entry: lime-800 in light and lime-400 in dark leave both closest pairs where they were (0.0205 in light, 0.0160 in
-  // dark), and the light step clears AA at 4.67 on every ground (tests/unit/theme-accent-contrast.test.ts).
-  firestore: branded(CONNECTION_FORM.firestore, FirestoreIcon, "text-hue-lime"),
   libredb: branded(CONNECTION_FORM.libredb, LibreDBIcon, "text-hue-violet"),
 };
 

@@ -273,8 +273,12 @@ const SCHEMA = JSON.parse(readFileSync(SCHEMA_FILE, "utf8")) as {
  */
 const CAPABILITIES = await readCensusCapabilities();
 
-/** A variable the Firestore provider reads when it is built, which turns its explain support off. */
-const FIRESTORE_EMULATOR_VARIABLE = "FIRESTORE_EMULATOR_HOST";
+/**
+ * A variable Studio reads when it builds a provider, set to enable PostgreSQL alone, so every other engine's provider is
+ * refused before it is built in a process that holds it.
+ */
+const AMBIENT_VARIABLE = "LIBREDB_ENABLED_PROVIDERS";
+const AMBIENT_VALUE = "postgres";
 
 /** The committed declaration of one type-id, parsed. */
 function declared(type: DatabaseType): BundledDeclaration {
@@ -1849,7 +1853,7 @@ describe("the committed declarations", () => {
   test("a variable a provider reads before it connects, set where the generator runs, changes no declaration", () => {
     const planted = Bun.spawnSync([process.execPath, SCRIPT, "--check"], {
       cwd: ROOT,
-      env: { ...process.env, [FIRESTORE_EMULATOR_VARIABLE]: "127.0.0.1:1" },
+      env: { ...process.env, [AMBIENT_VARIABLE]: AMBIENT_VALUE },
       stdout: "pipe",
       stderr: "pipe",
     });
@@ -3402,22 +3406,18 @@ describe("the census", () => {
   // The census reads every provider's capabilities: about 1.3 s idle, and it timed out at 5,003 ms on CI beside a 4-job
   // shard (run 46584628025), so it states 60 s, about twelve times that.
   test("the census reads each provider's capabilities in its stated environment, so a variable set where it runs changes none", async () => {
-    const ambient = process.env[FIRESTORE_EMULATOR_VARIABLE];
-    process.env[FIRESTORE_EMULATOR_VARIABLE] = "127.0.0.1:1";
+    const ambient = process.env[AMBIENT_VARIABLE];
+    process.env[AMBIENT_VARIABLE] = AMBIENT_VALUE;
     try {
-      const inProcess = (await createDatabaseProvider(censusConnection("firestore"))).getCapabilities();
+      // Vacuity: the variable changes what this process builds: MySQL's provider is refused here.
+      await expect(createDatabaseProvider(censusConnection("mysql"))).rejects.toThrow();
       const census = await readCensusCapabilities();
 
-      // Vacuity: the variable changes what the provider declares when it is read in this process.
-      expect(inProcess.explainFormat).toBeUndefined();
-      expect(census.firestore.explainFormat).toBeDefined();
-      expect<string | undefined>(census.firestore.explainFormat).toBe(
-        declared("firestore").editor.explainFormat ?? undefined,
-      );
+      expect(census.mysql).toEqual(CAPABILITIES.mysql);
       expect(census).toEqual(CAPABILITIES);
     } finally {
-      if (ambient === undefined) delete process.env[FIRESTORE_EMULATOR_VARIABLE];
-      else process.env[FIRESTORE_EMULATOR_VARIABLE] = ambient;
+      if (ambient === undefined) delete process.env[AMBIENT_VARIABLE];
+      else process.env[AMBIENT_VARIABLE] = ambient;
     }
   }, 60_000);
 
@@ -4398,8 +4398,7 @@ describe("the census", () => {
 
     expect(readBack.filter(([, ids]) => ids.length > 0).map(([fact, ids]) => `${fact}: ${ids.join(", ")}`)).toEqual([]);
     expect(readBack.length).toBe(3);
-    // Vacuity: some provider declares no write reach and some does, with an editor proof among them, and some declares
-    // a metadata-only answer and an inline edit refusal. A gate is held on a planted provider's write reach: the census
+    // Vacuity: some provider declares no write reach and some does, with an editor proof among them. A gate is held on a planted provider's write reach: the census
     // reader writes it as the declaration states one.
     const paths = (d: BundledDeclaration) => Object.values(d.safeguards.writePaths);
     expect(stated((d) => paths(d).every((path) => path.reach === "open")).length).toBeGreaterThan(0);
@@ -4417,8 +4416,8 @@ describe("the census", () => {
       maintenance: { reach: "open" },
       transaction: { reach: "absent", proof: null },
     });
-    expect(stated((d) => d.safeguards.metadataOnly !== null).length).toBeGreaterThan(0);
-    expect(stated((d) => d.safeguards.inlineEditRefusedColumns !== null).length).toBeGreaterThan(0);
+    // No committed declaration states a metadata-only answer or refuses inline edits by column since Firestore moved
+    // into its provider package; the segment reader still reads both facts, held by the exact-facts title after this one.
   });
 
   test("each declaration's safeguards segment holds exactly the facts the census reads back to the providers", () => {

@@ -27,6 +27,9 @@
     "packages/provider-etcd": {
       "entry": ["tests/live/etcd-agent-boundary.ts"]
     },
+    "packages/provider-firestore": {
+      "entry": ["tests/live/*.ts"]
+    },
     "packages/provider-influxdb": {
       "entry": ["tests/live/*.ts", "tests/fixtures/influxdb/agent-boundary-probe.mjs"]
     },

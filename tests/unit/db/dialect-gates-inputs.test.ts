@@ -120,6 +120,14 @@ describe("a host declaring a dialect that is not a string", () => {
 describe("capabilities that have not arrived", () => {
   test("offer nothing, while provider-meta is in flight or after it failed", () => {
     expect(gates(undefined, null)).toEqual({ profile: false, code: false, count: false });
-    expect(gates(undefined, QUERY_DIALECTS.firestore)).toEqual({ profile: false, code: false, count: false });
+    // A row that offers all three is no exception: the capabilities decide first.
+    const offering: DialectOffers = {
+      ...PLANTED_UNTEMPLATED_ROW,
+      offersColumnProfiling: true,
+      offersCodeGeneration: true,
+      offersCountQuery: true,
+    };
+    expect(gates(makeCaps(), offering)).toEqual({ profile: true, code: true, count: true });
+    expect(gates(undefined, offering)).toEqual({ profile: false, code: false, count: false });
   });
 });

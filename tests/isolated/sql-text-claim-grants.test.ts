@@ -64,18 +64,6 @@ const { NON_SQL_DESTRUCTIVE_VOCABULARY } = await import("@/lib/db/destructive-co
 const { redactStatement } = await import("@/lib/query-events/redact");
 const { hasUnreadableRun, isDangerousQuery } = await import("../helpers/browser-gate-by-type");
 
-/**
- * A legacy engine no planted grant changes whose register row grants that its text is not SQL, read at run time from
- * the register: the control of the planted mongodb grant. Refused by name when the register grants none.
- */
-function notSqlControl(): string {
-  const found = [...LEGACY_ENGINE_IDS].find(
-    (id) => !Object.hasOwn(PLANTED, id) && rowOf(id)?.grants.readsSqlText === false,
-  );
-  if (found === undefined) throw new Error("no legacy row the planted grants leave alone grants readsSqlText false");
-  return found;
-}
-
 describe("the SQL text gates", () => {
   test("each SQL text gate answers Studio's grant of its claim from the register, not the record or the declaration", () => {
     // The declarations and the register rows hold the values the planted grants differ from.
@@ -93,8 +81,8 @@ describe("the SQL text gates", () => {
     // A mongodb text granted as SQL is read as SQL: an unclosed run is unreadable, and the gate asks.
     expect(hasUnreadableRun('{"a": "\\', "mongodb")).toBe(true);
     expect(isDangerousQuery('{"a": "\\', "mongodb")).toBe(true);
-    // Another engine's claim is still granted, so the same text is not read as SQL there.
-    expect(hasUnreadableRun('{"a": "\\', notSqlControl())).toBe(false);
+    // The control that read the same text on another legacy engine granted text-not-SQL is gone: Firestore's move took
+    // the last such row the planted grants left alone (backlog PP380 plants one).
     // A row granted no decides-alone claim is read beside the SQL reading, which reads a write.
     expect(isDangerousQuery("DROP TABLE t", decidesAloneSubject)).toBe(true);
     // An mssql statement asks when its row is granted as reviewing no grammar; mysql's row reviewed its grammar, so

@@ -31,23 +31,11 @@ describe("fenceTagEngine", () => {
     expect(fenceTagEngine(engine, BUNDLED_FENCE_TAGS)).toBe(engine);
   });
 
-  test("fsquery names firestore, the agent's name for the only metadata read statement language Firestore runs", () => {
-    expect(fenceTagEngine("fsquery", BUNDLED_FENCE_TAGS)).toBe("firestore");
-    expect(isQueryFenceTag("fsquery", BUNDLED_FENCE_TAGS)).toBe(true);
-    expect(fenceTagEngine("firestore", BUNDLED_FENCE_TAGS)).toBe("firestore");
-  });
-
   test("db2 has no alias: `sqlpl` and `ibmdb2` name no engine (#786)", () => {
     // Only the type-id itself is read as naming Db2; `sqlpl` is a language, not the product.
     expect(fenceTagEngine("db2", BUNDLED_FENCE_TAGS)).toBe("db2");
     expect(fenceTagEngine("sqlpl", BUNDLED_FENCE_TAGS)).toBeNull();
     expect(fenceTagEngine("ibmdb2", BUNDLED_FENCE_TAGS)).toBeNull();
-  });
-
-  test("firestore has no alias: firebase, js and javascript name no engine", () => {
-    // `firebase` names a platform of many products, and `js` and `javascript` name a language.
-    for (const tag of ["firebase", "js", "javascript"]) expect(fenceTagEngine(tag, BUNDLED_FENCE_TAGS)).toBeNull();
-    expect(fenceTagEngine("firestore", BUNDLED_FENCE_TAGS)).toBe("firestore");
   });
 
   test("an alias names the engine it is an alias for", () => {

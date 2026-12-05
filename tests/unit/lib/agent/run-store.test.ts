@@ -752,15 +752,16 @@ describe("AgentRunStore — refuses a ledger it cannot trust", () => {
 
   test("refuses an agent-mode header whose workflow has no variant on its language, naming both", async () => {
     const { store } = storeAt();
-    // Read at run time: a bundled statement language whose pack offers no data-analysis workflow.
+    // Read at run time: a bundled statement language whose pack offers no query-optimization workflow, one this build
+    // holds (the SQL pack offers it).
     const found = Object.entries(AGENT_WORKFLOW_VARIANTS).find(
-      ([, variants]) => !Object.hasOwn(variants, "data-analysis"),
+      ([, variants]) => !Object.hasOwn(variants, "query-optimization"),
     );
-    if (found === undefined) throw new Error("every bundled statement language offers the data-analysis workflow");
+    if (found === undefined) throw new Error("every bundled statement language offers the query-optimization workflow");
     const language = found[0] as AgentStatementLanguageId;
     const { runId } = await store.openRun({
       ...OPEN_INPUT,
-      workflowType: "data-analysis",
+      workflowType: "query-optimization",
       statementLanguage: language,
     });
 
@@ -770,10 +771,10 @@ describe("AgentRunStore — refuses a ledger it cannot trust", () => {
     expect((error as AgentRunUnavailableError).refusal).toMatchObject({
       field: "workflowType",
       reason: "unknown",
-      id: "data-analysis",
+      id: "query-optimization",
     });
     expect(error.message).toBe(
-      `agent run "${runId}" names the workflow "data-analysis" in the statement language "${language}", which this LibreDB Studio does not have`,
+      `agent run "${runId}" names the workflow "query-optimization" in the statement language "${language}", which this LibreDB Studio does not have`,
     );
   });
 

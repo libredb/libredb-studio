@@ -276,14 +276,8 @@ describe("the Snowflake Schema, Database and User boxes", () => {
     expect(field("user").placeholder).toBe("user");
   });
 
-  // BigQuery's own placeholder and hint are held by its package's manifest test, which equals the legacy declaration.
-  test("say beneath Firestore's credential box what an empty box means (SF-039)", () => {
-    render(<ConnectionModal isOpen onClose={() => {}} onConnect={() => {}} />);
-    fireEvent.click(screen.getByRole("button", { name: "Firestore" }));
-    expect(screen.getByTestId("password-hint").textContent).toContain(
-      "Leave this empty on an emulator server, or for an operator-seeded connection that uses the server's own identity.",
-    );
-  });
+  // BigQuery's and Firestore's own placeholders and hints (SF-039) are held by their packages' manifest tests, each of
+  // which equals its legacy declaration.
 
   test("leave Databend's User box with the dialog's own example, never the root its warning advises against", () => {
     render(<ConnectionModal isOpen onClose={() => {}} onConnect={() => {}} />);

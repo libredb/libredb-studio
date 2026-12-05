@@ -6,7 +6,6 @@ import { DB2_SERVER_OVERLAY } from "@/lib/agent/languages/sql/engines/db2";
 import { DRUID_SERVER_OVERLAY } from "@/lib/agent/languages/sql/engines/druid";
 import { DUCKDB_SERVER_OVERLAY } from "@/lib/agent/languages/sql/engines/duckdb";
 import { ELASTICSEARCH_SERVER_OVERLAY } from "@/lib/agent/languages/sql/engines/elasticsearch";
-import { FIRESTORE_SERVER_OVERLAY } from "@/lib/agent/languages/fsquery/engines/firestore";
 import { KUBERNETES_SERVER_OVERLAY } from "@/lib/agent/languages/kubectl/engines/kubernetes";
 import { LIBREDB_SERVER_OVERLAY } from "@/lib/agent/languages/libredbkv/engines/libredb";
 import { MONGODB_SERVER_OVERLAY } from "@/lib/agent/languages/mongo/engines/mongodb";
@@ -24,7 +23,6 @@ export const LEGACY_SERVER_OVERLAYS = Object.freeze({
   druid: Object.freeze({ ...DRUID_SERVER_OVERLAY }),
   duckdb: Object.freeze({ ...DUCKDB_SERVER_OVERLAY }),
   elasticsearch: Object.freeze({ ...ELASTICSEARCH_SERVER_OVERLAY }),
-  firestore: Object.freeze({ ...FIRESTORE_SERVER_OVERLAY }),
   kubernetes: Object.freeze({ ...KUBERNETES_SERVER_OVERLAY }),
   libredb: Object.freeze({ ...LIBREDB_SERVER_OVERLAY }),
   mongodb: Object.freeze({ ...MONGODB_SERVER_OVERLAY }),

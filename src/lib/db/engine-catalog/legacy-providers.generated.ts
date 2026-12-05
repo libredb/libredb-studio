@@ -12,8 +12,6 @@ export const LEGACY_PROVIDERS: Readonly<Record<BundledEngineId, () => Promise<Le
   duckdb: () => import("@/lib/db/providers/sql/duckdb/index").then((loaded) => loaded.DUCKDB_LEGACY_PROVIDER),
   elasticsearch: () =>
     import("@/lib/db/providers/sql/search/index").then((loaded) => loaded.ELASTICSEARCH_LEGACY_PROVIDER),
-  firestore: () =>
-    import("@/lib/db/providers/document/firestore/index").then((loaded) => loaded.FIRESTORE_LEGACY_PROVIDER),
   kubernetes: () =>
     import("@/lib/db/providers/platform/kubernetes/index").then((loaded) => loaded.KUBERNETES_LEGACY_PROVIDER),
   libredb: () => import("@/lib/db/providers/embedded/libredb").then((loaded) => loaded.LIBREDB_LEGACY_PROVIDER),

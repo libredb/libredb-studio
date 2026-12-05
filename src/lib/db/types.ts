@@ -586,7 +586,7 @@ export function offersCodeGeneration(
  * PromQL counts series at an instant, which is not the row count this action promises.
  *
  * An engine with a dialect row is offered it only where its row's `offersCountQuery` (`dialect`, from the engine's
- * catalog entry) says so, which Firestore's alone does, and its row states no request templates: a template writes a
+ * catalog entry) says so, which no row states today, and its row states no request templates: a template writes a
  * tree click's request and Generate Query's, never a count (docs/providers/CONTRACT.md, clause M-50), so a row stating
  * templates is offered no count whatever its `offersCountQuery` states, and no menu draws a count its writer refuses.
  *
@@ -680,7 +680,6 @@ export type ExplainFormat =
   | "databend-text"
   | "bigquery-dryrun"
   | "snowflake-json"
-  | "firestore-explain"
   | "spark-text";
 
 /**
@@ -1099,8 +1098,8 @@ export interface ProviderCapabilities {
    * `"kubectl"` is the Kubernetes provider's: one statement of a read-only kubectl subset per run. It landed through one
    * record in each registry and no arm anywhere else.
    *
-   * `"firestore"` is the Firestore provider's: one statement of a read-only subset of the Admin SDK's query chain per
-   * run, `db.collection(...)` and the rest of its chain.
+   * `"firestore"` is the Firestore provider's, served from its provider package: one statement of a read-only subset of
+   * the Admin SDK's query chain per run, `db.collection(...)` and the rest of its chain.
    *
    * Those arms are now records keyed by the dialects the bundled declarations state: a dialect a bundled declaration
    * states has its row in `QUERY_DIALECTS` (`src/lib/db/query-dialects.ts`) and `DIALECT_EDITORS`
