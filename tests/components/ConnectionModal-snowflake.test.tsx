@@ -265,17 +265,6 @@ describe("the Snowflake Schema, Database and User boxes", () => {
     for (const id of ["user", "database", "schema"]) expect(field(id).placeholder).toBe("");
   });
 
-  test("leave Trino's Schema box as it was, its sentence and placeholders included", () => {
-    render(<ConnectionModal isOpen onClose={() => {}} onConnect={() => {}} />);
-    fireEvent.click(screen.getByRole("button", { name: "Trino" }));
-    expect((field("schema").closest("div") as HTMLElement).textContent).toContain(
-      "Run SHOW SCHEMAS to list the catalog's schemas.",
-    );
-    expect(field("schema").placeholder).toBe("default");
-    expect(field("database").placeholder).toBe("tpch");
-    expect(field("user").placeholder).toBe("user");
-  });
-
   // BigQuery's and Firestore's own placeholders and hints (SF-039) are held by their packages' manifest tests, each of
   // which equals its legacy declaration.
 

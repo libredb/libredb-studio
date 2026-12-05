@@ -11,7 +11,6 @@
  "provider postgres": "679bfcb1686fcef81a284ed52a9eed05b7ca66af131defa27000e3513cdbc468",
  "provider snowflake": "da456dbc41331eedc0a35ac6c44cc8b11e785060194f2a573a851e844bc6e30d",
  "provider spark": "841c62fd39a1dd11390fb9d7a53e568eda8bcbadc0ec6038880e1603fa77cd12",
- "provider trino": "5ba5931f0260893a42dd250bb49ea461b890bc853e6a09cd19da328efdf44ebe",
  "sql port=null quoting=undefined": "679bfcb1686fcef81a284ed52a9eed05b7ca66af131defa27000e3513cdbc468",
  "sql port=null quoting=double": "679bfcb1686fcef81a284ed52a9eed05b7ca66af131defa27000e3513cdbc468",
  "sql port=null quoting=double-always": "da456dbc41331eedc0a35ac6c44cc8b11e785060194f2a573a851e844bc6e30d",

@@ -974,9 +974,9 @@ describe("one gate for every engine, reading the record's confirmation reader", 
       expect(await run(handed, "acmegate", "FLUSHALL")).toBe("428");
       expect(await run(handed, "acmegate", "GET k")).toBe("run");
 
-      // A connection of the stand-in's type read with postgres's record answers postgres's record's verdict.
-      expect(await run(servedEngineRecord("postgres"), STAND_IN_TYPE, "FLUSHALL")).toBe(reads("postgres", "FLUSHALL"));
-      expect(await run(servedEngineRecord("postgres"), STAND_IN_TYPE, "FLUSHALL")).toBe("run");
+      // A connection of the stand-in's type read with MySQL's record answers MySQL's record's verdict.
+      expect(await run(servedEngineRecord("mysql"), STAND_IN_TYPE, "FLUSHALL")).toBe(reads("mysql", "FLUSHALL"));
+      expect(await run(servedEngineRecord("mysql"), STAND_IN_TYPE, "FLUSHALL")).toBe("run");
     } finally {
       remove();
     }

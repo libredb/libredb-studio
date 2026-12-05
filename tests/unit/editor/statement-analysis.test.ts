@@ -107,7 +107,7 @@ const NOTE = "SELECT 1;\n-- note";
  * The texts of the stand-in vocabulary row (tests/helpers/stand-in-vocabulary.ts), installed for the whole file so
  * every `readingOfType(STAND_IN_TYPE)` below reads it: the row asks about one operation, `wipe`, a text ask of `/App/`
  * before `WIPE_PREFIX`, a text ask of `/a` before `WIPE_TWO`, and the connection's name before `WIPE_ALL`, a delete of
- * every key. Trino's grammar reads each of them as no write, so the row's asks are the whole answer.
+ * every key. PostgreSQL's grammar reads each of them as no write, so the row's asks are the whole answer.
  */
 const WIPE_PREFIX = "wipe-prefix /App/";
 const WIPE_TWO = "wipe-two /a/ /b/";
@@ -180,7 +180,13 @@ const CASES: readonly Case[] = [
     ...at(22),
     expected: confirm("BEGIN\n  DELETE FROM t;\nEND;", 0, 27),
   },
-  { id: "RT20", type: "trino", text: "SELECT 1;", ...selected(0, 9), expected: run("SELECT 1", 0, 9) },
+  {
+    id: "RT20",
+    type: "oracle",
+    text: "SELECT 1 FROM dual;",
+    ...selected(0, 19),
+    expected: run("SELECT 1 FROM dual", 0, 19),
+  },
   {
     id: "RT21",
     type: "mysql",
@@ -389,7 +395,11 @@ const NAME_MISSING: readonly string[] = ["S3"];
  */
 const capabilitiesOf = new Map<DatabaseType, ProviderCapabilities>();
 let removeStandIn: () => void = () => {};
-beforeAll(() => {
+/**
+ * Installs this file's stand-in row; a test that reads the stand-in's type without its row removes it and calls this
+ * again.
+ */
+function installFileStandIn(): void {
   removeStandIn = installStandInVocabulary({
     operations: new Set(["wipe"]),
     read: (text) => (text.startsWith("wipe") ? ["wipe"] : []),
@@ -400,7 +410,8 @@ beforeAll(() => {
       return undefined;
     },
   });
-});
+}
+beforeAll(installFileStandIn);
 afterAll(() => removeStandIn());
 beforeAll(async () => {
   const types = [...new Set(ALL_CASES.map((c) => c.type))];
@@ -724,36 +735,42 @@ describe("confirmationVerdict", () => {
       read: (text) => [text.trim().split(/\s+/)[0].toUpperCase()],
       decidesAlone: false,
     };
-    const postgres = readingOfType("postgres");
-    expect(postgres.row).toBeNull();
-    expect(postgres.grammar).toEqual(resolveSqlGrammar("postgres"));
-    expect(postgres.explainReading).toBe("declared");
-    const reading: StatementReading = { ...postgres, row: firstWord };
+    // The stand-in row sits under PostgreSQL's type, so this test reads that type without it.
+    removeStandIn();
+    try {
+      const postgres = readingOfType("postgres");
+      expect(postgres.row).toBeNull();
+      expect(postgres.grammar).toEqual(resolveSqlGrammar("postgres"));
+      expect(postgres.explainReading).toBe("declared");
+      const reading: StatementReading = { ...postgres, row: firstWord };
 
-    // The engine's type has no row and reads a SELECT as a read; the reading's row asks about it.
-    expect(isDangerousQuery("SELECT 1", "postgres")).toBe(false);
-    expect(confirmationVerdict("SELECT 1", postgres, "census")).toStrictEqual({ decision: "run" });
-    expect(confirmationVerdict("SELECT 1", reading, "census")).toStrictEqual({
-      decision: "confirm",
-      unreadable: false,
-      typedConfirmation: null,
-    });
-    // A statement the row names no listed operation of runs, and a SQL write still asks beside the row.
-    expect(confirmationVerdict("VALUES (1)", reading, "census")).toStrictEqual({ decision: "run" });
-    expect(confirmationVerdict("DELETE FROM t", reading, "census")).toMatchObject({ decision: "confirm" });
+      // The engine's type has no row and reads a SELECT as a read; the reading's row asks about it.
+      expect(isDangerousQuery("SELECT 1", "postgres")).toBe(false);
+      expect(confirmationVerdict("SELECT 1", postgres, "census")).toStrictEqual({ decision: "run" });
+      expect(confirmationVerdict("SELECT 1", reading, "census")).toStrictEqual({
+        decision: "confirm",
+        unreadable: false,
+        typedConfirmation: null,
+      });
+      // A statement the row names no listed operation of runs, and a SQL write still asks beside the row.
+      expect(confirmationVerdict("VALUES (1)", reading, "census")).toStrictEqual({ decision: "run" });
+      expect(confirmationVerdict("DELETE FROM t", reading, "census")).toMatchObject({ decision: "confirm" });
 
-    // The explain claim is read as the reading says: PostgreSQL's grammar declares that EXPLAIN ANALYZE executes, so a
-    // planned write runs under the declared value and asks where the reading takes either value.
-    expect(resolveSqlGrammar("postgres").explainExecutesWithAnalyze).toBe(true);
-    expect(confirmationVerdict("EXPLAIN UPDATE t SET x = 1", postgres, "census")).toStrictEqual({ decision: "run" });
-    expect(
-      confirmationVerdict("EXPLAIN UPDATE t SET x = 1", { ...postgres, explainReading: "either" }, "census"),
-    ).toStrictEqual({ decision: "confirm", unreadable: false, typedConfirmation: null });
-    for (const explainReading of ["declared", "either"] as const) {
-      expect([
-        explainReading,
-        confirmationVerdict("EXPLAIN ANALYZE DELETE FROM t", { ...postgres, explainReading }, "census"),
-      ]).toMatchObject([explainReading, { decision: "confirm" }]);
+      // The explain claim is read as the reading says: PostgreSQL's grammar declares that EXPLAIN ANALYZE executes, so a
+      // planned write runs under the declared value and asks where the reading takes either value.
+      expect(resolveSqlGrammar("postgres").explainExecutesWithAnalyze).toBe(true);
+      expect(confirmationVerdict("EXPLAIN UPDATE t SET x = 1", postgres, "census")).toStrictEqual({ decision: "run" });
+      expect(
+        confirmationVerdict("EXPLAIN UPDATE t SET x = 1", { ...postgres, explainReading: "either" }, "census"),
+      ).toStrictEqual({ decision: "confirm", unreadable: false, typedConfirmation: null });
+      for (const explainReading of ["declared", "either"] as const) {
+        expect([
+          explainReading,
+          confirmationVerdict("EXPLAIN ANALYZE DELETE FROM t", { ...postgres, explainReading }, "census"),
+        ]).toMatchObject([explainReading, { decision: "confirm" }]);
+      }
+    } finally {
+      installFileStandIn();
     }
   });
 

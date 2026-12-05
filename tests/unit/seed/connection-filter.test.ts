@@ -199,9 +199,9 @@ describe("filterByRoles: engine-specific fields", () => {
       ),
     ).toThrow(/Elasticsearch-only/);
   });
-  it("carries a Trino connection's session schema through to the managed connection", () => {
+  it("carries a Spark connection's session schema through to the managed connection", () => {
     const [managed] = filterByRoles(
-      [{ ...baseConn, type: "trino", port: 8080, database: "memory", schema: "default" }],
+      [{ ...baseConn, type: "spark", port: 15002, database: "memory", schema: "default" }],
       ["user"],
     );
 

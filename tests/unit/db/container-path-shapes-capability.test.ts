@@ -65,7 +65,7 @@ function sourceFiles(dir: string): string[] {
 
 /**
  * The type-id a provider file serves: its basename, or its directory's name when the provider is
- * split across modules (`trino/objects.ts` is trino), or, in a directory that serves two type-ids,
+ * split across modules (`duckdb/objects.ts` is duckdb), or, in a directory that serves two type-ids,
  * the one its declared table names (a file of a directory the declared table maps, marked by one of
  * its prefixes). A shared file of such a directory serves both, so it maps to the two names joined, which
  * no type-id is, and a caller there is reported as unmappable rather than credited to either.
@@ -80,7 +80,7 @@ function providerTypeId(file: string): string {
 /**
  * Each file whose mapped name is no type-id this census knows, paired with that name.
  *
- * A caller in a third layout (`sql/helpers.ts`, `trino/statements.ts`) maps to a name no engine
+ * A caller in a third layout (`sql/helpers.ts`, `duckdb/statements.ts`) maps to a name no engine
  * has, and without this the only failure is a set mismatch that names neither the file nor why.
  */
 function unknownTypeIds(files: readonly string[]): Array<[string, string]> {
@@ -120,16 +120,16 @@ describe("the declaration follows the check (#1147)", () => {
     const declared = declaredDirectory();
     expect(
       unknownTypeIds([
-        path.join(providers, "sql/trino/objects.ts"),
+        path.join(providers, "sql/duckdb/objects.ts"),
         path.join(providers, "sql/mysql.ts"),
         path.join(providers, "sql/helpers.ts"),
-        path.join(providers, "sql/trino/statements.ts"),
+        path.join(providers, "sql/duckdb/statements.ts"),
         declared.prefixed,
         declared.shared,
       ]),
     ).toEqual([
       ["src/lib/db/providers/sql/helpers.ts", "helpers"],
-      ["src/lib/db/providers/sql/trino/statements.ts", "statements"],
+      ["src/lib/db/providers/sql/duckdb/statements.ts", "statements"],
       [repoRelative(declared.shared), declared.typeIds],
     ]);
   });

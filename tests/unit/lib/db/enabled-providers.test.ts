@@ -59,7 +59,7 @@ const { composeServerCatalog } = await import("@/lib/db/server-catalog-compose")
 const { STUDIO_GRANT_REGISTER } = await import("@/lib/db/claim-grants");
 const { admittedFor, admittedManifest } = await import("../../../helpers/package-catalog");
 
-const VSCODE_LIST = "postgres,trino,mysql";
+const VSCODE_LIST = "postgres,libredb,mysql";
 
 afterEach(() => {
   delete process.env.LIBREDB_ENABLED_PROVIDERS;
@@ -76,11 +76,11 @@ describe("enabledProviderTypes", () => {
   });
   test("the VS Code list parses in order", () => {
     process.env.LIBREDB_ENABLED_PROVIDERS = VSCODE_LIST;
-    expect(enabledProviderTypes()).toEqual(["postgres", "trino", "mysql"]);
+    expect(enabledProviderTypes()).toEqual(["postgres", "libredb", "mysql"]);
   });
   test("entries are trimmed, empty ones dropped, duplicates kept once", () => {
-    process.env.LIBREDB_ENABLED_PROVIDERS = " postgres , ,trino,postgres,, libredb ";
-    expect(enabledProviderTypes()).toEqual(["postgres", "trino", "libredb"]);
+    process.env.LIBREDB_ENABLED_PROVIDERS = " postgres , ,cassandra,postgres,, libredb ";
+    expect(enabledProviderTypes()).toEqual(["postgres", "cassandra", "libredb"]);
   });
   test("an entry that is not a type id throws naming it", () => {
     process.env.LIBREDB_ENABLED_PROVIDERS = "postgres,postgresql";
@@ -103,11 +103,11 @@ describe("readEnabledProviders, the one reading enabledProviderTypes and the SQL
     expect(readEnabledProviders()).toEqual({ kind: "every" });
   });
   test("a list is the types it names, as enabledProviderTypes answers them", () => {
-    process.env.LIBREDB_ENABLED_PROVIDERS = " postgres , ,trino,postgres";
-    expect(readEnabledProviders()).toEqual({ kind: "listed", types: ["postgres", "trino"] });
+    process.env.LIBREDB_ENABLED_PROVIDERS = " postgres , ,cassandra,postgres";
+    expect(readEnabledProviders()).toEqual({ kind: "listed", types: ["postgres", "cassandra"] });
   });
   test("a value that cannot be read is refused with the error enabledProviderTypes throws, not thrown", () => {
-    process.env.LIBREDB_ENABLED_PROVIDERS = "trino,postgresql";
+    process.env.LIBREDB_ENABLED_PROVIDERS = "cassandra,postgresql";
     const read = readEnabledProviders();
     expect(read.kind).toBe("refused");
     expect(read.kind === "refused" ? read.error : undefined).toBeInstanceOf(DatabaseConfigError);

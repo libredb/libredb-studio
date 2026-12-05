@@ -278,7 +278,7 @@ describe("NON_SQL_DESTRUCTIVE_VOCABULARY", () => {
 });
 
 // The two fields a row declares for the dialog rather than for the gate's yes or no (#1089, section 5.5 and E10).
-// These tests install a row of their own under the stand-in type id, trino, which ships no row, and remove it after
+// These tests install a row of their own under the stand-in type id, postgres, which ships no row, and remove it after
 // each test, so each rule is pinned apart from any shipped vocabulary row; the readers tested here hand the text to
 // the row as written, so no grammar reads it. A shipped row's typed confirmation is pinned with its own commands in
 // its engine's own unit tests, and its safetyAnalysis: false by its census module (`sendsStatementsToModel`), which

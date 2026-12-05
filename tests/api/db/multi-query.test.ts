@@ -1535,10 +1535,11 @@ describe("POST /api/db/multi-query: a type that declares a console text bound", 
   });
 
   test("a type that declares no bound is split and run as before", async () => {
+    // The stand-in is PostgreSQL's record, so the unbounded type here is MySQL.
     const res = await POST(
       createMockRequest("/api/db/multi-query", {
         method: "POST",
-        body: { connection: validConnection, sql: "SELECT 1; SELECT 2" },
+        body: { connection: { ...validConnection, type: "mysql" }, sql: "SELECT 1; SELECT 2" },
       }) as never,
     );
     expect(res.status).toBe(200);

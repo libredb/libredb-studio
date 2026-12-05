@@ -64,7 +64,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
       "sql/search/opensearch-engine-facets.ts",
       "sql/snowflake/engine-facets.ts",
       "sql/spark/engine-facets.ts",
-      "sql/trino/engine-facets.ts",
     ],
   },
   {
@@ -78,7 +77,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
       "sql/oracle-migration-ddl.ts",
       "sql/snowflake/migration-ddl.ts",
       "sql/spark/migration-ddl.ts",
-      "sql/trino/migration-ddl.ts",
     ],
   },
   {
@@ -95,7 +93,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
       "sql/search/index.ts",
       "sql/snowflake/index.ts",
       "sql/spark/index.ts",
-      "sql/trino/index.ts",
     ],
   },
   {
@@ -122,7 +119,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
       "sql/snowflake/sql-writing.ts",
       "sql/snowflake/typed-literals.ts",
       "sql/spark/typed-literals.ts",
-      "sql/trino/typed-literals.ts",
     ],
   },
 ];

@@ -122,7 +122,7 @@ function refuseSecondLine(text: string): string | undefined {
 }
 /**
  * The stand-in record's typed ask: its row asks about one operation, `wipe`, and asks for the connection's name before
- * `wipe-all`, a delete of every key (case C9), and nothing else. Trino's grammar reads `wipe-all` as no write.
+ * `wipe-all`, a delete of every key (case C9), and nothing else. PostgreSQL's grammar reads `wipe-all` as no write.
  */
 const WIPE_ALL = "wipe-all";
 const WIPE_ALL_ASK: StandInFields = {

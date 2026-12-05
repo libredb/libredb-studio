@@ -575,7 +575,7 @@ describe("useQueryAdapter", () => {
   });
 
   // A row's loosening claim counts only where the engine's register row grants it: the stand-in row decides alone and
-  // Trino's register row does not grant that claim, so its text is still read as SQL under Trino's grammar.
+  // PostgreSQL's register row does not grant that claim, so its text is still read as SQL under PostgreSQL's grammar.
   test("asks about a statement a row's unlisted claim would spare", async () => {
     const remove = installStandInVocabulary({});
     try {

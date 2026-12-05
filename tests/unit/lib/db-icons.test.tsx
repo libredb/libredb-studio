@@ -9,7 +9,6 @@ import {
   LibreDBIcon,
   ElasticsearchIcon,
   OpenSearchIcon,
-  TrinoIcon,
   CassandraIcon,
   Db2Icon,
   DatabendIcon,
@@ -26,7 +25,6 @@ describe("db-icons", () => {
     // icon is only covered because its name was added here (#424 Phase 1).
     { name: "ElasticsearchIcon", Component: ElasticsearchIcon },
     { name: "OpenSearchIcon", Component: OpenSearchIcon },
-    { name: "TrinoIcon", Component: TrinoIcon },
     { name: "CassandraIcon", Component: CassandraIcon },
     { name: "Db2Icon", Component: Db2Icon },
     // Databend's published icon rather than a drawn mark: fixed fills, no stroke (see its own test below).

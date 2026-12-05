@@ -49,7 +49,7 @@ import type { AgentToolContext } from "@/lib/agent/tools";
 import { ExecutionArtifactStore } from "@/lib/db/operations/artifacts";
 import { ExecutionBudgetTracker } from "@/lib/db/operations/budgets";
 import { withheldErrorMessage } from "@/lib/db/operations/provider-text";
-import { createCanonicalOperationRegistry, sqlExplainAnalyzeDescriptor } from "@/lib/db/operations/descriptors";
+import { createCanonicalOperationRegistry } from "@/lib/db/operations/descriptors";
 import { createTargetScope } from "@/lib/db/operations/policy";
 import type { AgentCredentialForm, DatabaseProvider, ProviderCapabilities, QueryResult } from "@/lib/db/types";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -65,7 +65,6 @@ import {
   ConnectionError,
   DatabaseConfigError,
   ExecutionProfileError,
-  RefusedBeforeSendError,
   StudioTimeoutRefusal,
   TimeoutError,
   UnknownProviderError,
@@ -87,7 +86,6 @@ import { TUNNEL_ROUTE, type DatabaseType, type SSHTunnelConfig, type WithTunnelR
 import { providerFields } from "@/lib/db/provider-connection";
 import { REFUSED_CONNECTION_FIELDS } from "@/lib/db/connection-fields";
 import { CassandraTransportError } from "@/lib/db/providers/sql/cassandra/transport";
-import { TrinoTransportError } from "@/lib/db/providers/sql/trino/transport";
 import { censusOf } from "../helpers/engine-census";
 import { legacyProviderBuild, legacyProviderRows } from "../helpers/legacy-provider-builds";
 import { legacyEngineIds } from "../helpers/shipped-engines";
@@ -624,80 +622,6 @@ describe("createDatabaseProvider", () => {
     expect(sent.at(-1)).toBe("SELECT x FROM probe.t");
   });
 
-  test("the execution context rides along to trino: queryReadOnly answers only under the agent profile", async () => {
-    const conn = makeConnection("trino", { port: 8080, database: "tpch" });
-    const profiled = await createDatabaseProvider(conn, {}, { readOnly: true, sendsStatements: true });
-    const editor = await createDatabaseProvider(conn);
-    if (profiled.queryReadOnly === undefined || editor.queryReadOnly === undefined) throw new Error("no queryReadOnly");
-    // A transport under the read-only access control, which refuses every function, table procedure and catalog
-    // management, on a server with one catalog that lists none, so only the context tells the two apart.
-    const sent: string[] = [];
-    const answer = (fieldNames: string[], rows: unknown[][]) => ({
-      rows: rows.map((row) => Object.fromEntries(fieldNames.map((name, at) => [name, row[at]]))),
-      fieldNames,
-      columnTypes: null,
-      queryId: "20261101_000000_00001_libre",
-      operation: null,
-      affectedRows: null,
-      warnings: [],
-      stats: {
-        state: null,
-        elapsedMs: 1,
-        cpuMs: null,
-        queuedMs: null,
-        processedRows: null,
-        processedBytes: null,
-        peakMemoryBytes: null,
-      },
-      endedTransaction: false,
-    });
-    const transport = {
-      beginReadOnlyTransaction: async () => "tx",
-      rollback: async () => undefined,
-      query: async (statement: string) => {
-        sent.push(statement);
-        if (statement === "SHOW CATALOGS") return answer(["Catalog"], [["system"]]);
-        if (statement.startsWith("SHOW FUNCTIONS")) return answer(["Function", "Function Type"], []);
-        if (statement.startsWith("SELECT * FROM TABLE(")) {
-          throw new TrinoTransportError(
-            "unknown-object",
-            "line 1:21: Table function not registered",
-            "FUNCTION_NOT_FOUND",
-          );
-        }
-        if (statement.startsWith("DROP CATALOG")) {
-          throw new TrinoTransportError("auth", "Access Denied: Cannot drop catalog", "PERMISSION_DENIED");
-        }
-        if (statement.startsWith("ALTER TABLE")) {
-          throw new TrinoTransportError(
-            "auth",
-            "Access Denied: Cannot execute table procedure LIBREDB_NO_SUCH_PROCEDURE on system.runtime.nodes",
-            "PERMISSION_DENIED",
-          );
-        }
-        return answer(["x"], [[1]]);
-      },
-    };
-    for (const provider of [profiled, editor]) {
-      Object.assign(provider, { ensureConnected: () => undefined, transport });
-    }
-    await expect(editor.queryReadOnly("SELECT 1", AGENT_BUDGET)).rejects.toThrow(
-      "Read-only execution requires a provider opened under the agent read-only profile",
-    );
-    expect(sent).toEqual([]);
-    await expect(profiled.queryReadOnly("SELECT 1", AGENT_BUDGET)).resolves.toMatchObject({ rows: [{ x: 1 }] });
-    expect(sent.at(-1)).toBe("SELECT 1");
-  });
-
-  test('creates provider for type "trino"', async () => {
-    // `database` carries the CATALOG, the way a PostgreSQL connection carries a
-    // database: a coordinator fronts many of them and a connection pins one.
-    const conn = makeConnection("trino", { port: 8080, database: "tpch" });
-    const provider = await createDatabaseProvider(conn);
-    expect(provider).toBeDefined();
-    expect(provider.type).toBe("trino");
-  });
-
   test('creates provider for type "databend"', async () => {
     // Over a password to a non-loopback host without TLS, and with no Warehouse: the constructor validates nothing
     // and opens nothing (Databend design 2.3), so the provider is built and declares SQL, the Databend plan format
@@ -767,7 +691,6 @@ describe("createDatabaseProvider", () => {
       elasticsearch: { port: 9200 },
       opensearch: { port: 9200 },
       clickhouse: { port: 8123, database: "demo" },
-      trino: { port: 8080, database: "tpch" },
       cassandra: { port: 9042, database: "probe", localDataCenter: "datacenter1" } as Partial<DatabaseConnection>,
       libredb: { database: CENSUS_LIBREDB_FILE },
       // The shared password is the access token: a key-pair connection with no key is refused before the build.
@@ -823,7 +746,6 @@ describe("createDatabaseProvider", () => {
       elasticsearch: { port: 9200 },
       opensearch: { port: 9200 },
       clickhouse: { port: 8123, database: "demo" },
-      trino: { port: 8080, database: "tpch" },
       cassandra: { port: 9042, database: "probe", localDataCenter: "datacenter1" } as Partial<DatabaseConnection>,
       libredb: { database: CENSUS_LIBREDB_FILE },
       // The shared password is the access token: a key-pair connection with no key is refused before the build.
@@ -3461,28 +3383,6 @@ describe("acquireExecutionProfileProvider", () => {
       }
     },
   );
-
-  test("trino refuses an executed plan before anything is sent, the gate the explain-analyze descriptor's capability check is not", async () => {
-    // `sql.explain.analyze` requires only `supportsExplain`, which Trino declares for the editor's Explain button, so
-    // the refusal of a plan execution on Trino's agent path is the provider's statement fence: only a SELECT is sent.
-    expect(sqlExplainAnalyzeDescriptor.requiredCapabilities).toEqual(["supportsExplain"]);
-    const provider = await createDatabaseProvider(
-      makeConnection("trino", { port: 8080, database: "tpch" }),
-      {},
-      { readOnly: true, sendsStatements: true },
-    );
-    if (provider.queryReadOnly === undefined) throw new Error("no queryReadOnly");
-    const sent: string[] = [];
-    Object.assign(provider, {
-      ensureConnected: () => undefined,
-      transport: { query: async (statement: string) => sent.push(statement) },
-    });
-    const error: unknown = await provider
-      .queryReadOnly("EXPLAIN ANALYZE SELECT 1", AGENT_BUDGET)
-      .catch((e: unknown) => e);
-    expect(error).toBeInstanceOf(RefusedBeforeSendError);
-    expect(sent).toEqual([]);
-  });
 
   test("serves the SAME engine under the operations profile, whose open proves nothing", async () => {
     // Both directions of the workflow-aware engine gate, on one connection. The
@@ -6172,7 +6072,7 @@ describe("cached connection query timeout", () => {
 // before the provider is built, and every sealing provider digests `this.config`.
 // The routes digest the record the request RESOLVED, which still names the far end.
 // These assertions drive BOTH sides through the real factory: the left-hand digest
-// is the exact expression `postgres.ts` and `trino/index.ts` evaluate.
+// is the exact expression `postgres.ts` evaluates.
 // ============================================================================
 
 describe("a tunnelled provider fingerprints the far end (X23)", () => {

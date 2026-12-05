@@ -28,7 +28,6 @@ function thrownBy(run: () => void): unknown {
 describe("assertMaintenanceOffered: the engine facets row before any provider", () => {
   test("a declared operation passes for its engine", () => {
     expect(() => assertMaintenanceOffered(servedEngineRecord("postgres"), "vacuum")).not.toThrow();
-    expect(() => assertMaintenanceOffered(servedEngineRecord("trino"), "kill")).not.toThrow();
   });
 
   test("an operation the engine does not offer is refused by name, with the operations it offers", () => {

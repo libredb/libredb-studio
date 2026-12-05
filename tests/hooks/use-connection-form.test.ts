@@ -71,7 +71,7 @@ const DEFAULT_PORTS: Record<string, string> = {
 // list that omitted `user` while the provider authenticated with it. The real table is the
 // authority; tests/unit/lib/db-ui-config.test.ts derives it from the provider sources.
 const MOCK_CONNECTION_FIELDS: Record<string, string[]> = {
-  trino: ["host", "port", "user", "password", "database", "schema"],
+  spark: ["host", "port", "password", "database", "schema"],
   libredb: ["database"],
   duckdb: ["database"],
   // The planted engine that takes a user and no database.
@@ -3588,7 +3588,7 @@ describe("useConnectionForm", () => {
     expect(body.apiKeySecret).toBeUndefined();
   });
 
-  test("buildConnection includes the Trino schema", async () => {
+  test("buildConnection includes the Spark schema", async () => {
     const fetchMock = mockGlobalFetch({
       "/api/db/test-connection": { ok: true, json: { success: true, latency: 20 } },
     });
@@ -3597,7 +3597,7 @@ describe("useConnectionForm", () => {
     act(() => result.current.setType("postgres"));
 
     act(() => {
-      result.current.setType("trino");
+      result.current.setType("spark");
       result.current.setSchema("default");
     });
 
@@ -3612,15 +3612,15 @@ describe("useConnectionForm", () => {
     expect(body.schema).toBe("default");
   });
 
-  test.each(["default", ""])("saving an edited Trino connection writes schema %s", async (schema) => {
+  test.each(["default", ""])("saving an edited Spark connection writes schema %s", async (schema) => {
     mockGlobalFetch({
       "/api/db/test-connection": { ok: true, json: { success: true } },
     });
     const onConnect = mock<(connection: DatabaseConnection) => void>(() => {});
     const editConnection: DatabaseConnection = {
-      id: "trino-1",
-      name: "Trino",
-      type: "trino",
+      id: "spark-1",
+      name: "Spark",
+      type: "spark",
       host: "localhost",
       database: "memory",
       schema: "tiny",
@@ -3660,13 +3660,13 @@ describe("useConnectionForm", () => {
     expect(body.schema).toBeUndefined();
   });
 
-  test("populates the Trino schema in edit mode, and clears it when there is none", () => {
+  test("populates the Spark schema in edit mode, and clears it when there is none", () => {
     const withSchema: DatabaseConnection = {
       id: "m1",
       name: "Shop",
-      type: "trino",
-      host: "trino.internal",
-      port: 8080,
+      type: "spark",
+      host: "spark.internal",
+      port: 10000,
       database: "memory",
       schema: "default",
       createdAt: new Date(),
@@ -3674,9 +3674,9 @@ describe("useConnectionForm", () => {
     const withoutSchema: DatabaseConnection = {
       id: "m2",
       name: "Other",
-      type: "trino",
-      host: "trino-2.internal",
-      port: 8080,
+      type: "spark",
+      host: "spark-2.internal",
+      port: 10000,
       database: "memory",
       createdAt: new Date(),
     };
@@ -3699,7 +3699,7 @@ describe("useConnectionForm", () => {
     act(() => result.current.setType("postgres"));
 
     act(() => {
-      result.current.setType("trino");
+      result.current.setType("spark");
       result.current.setSchema("default");
     });
 

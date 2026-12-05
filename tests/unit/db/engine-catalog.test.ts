@@ -2480,14 +2480,14 @@ describe("the engine catalog, projected from the admitted declarations", () => {
       expect(readFileSync(queryEditor, "utf8")).toBe(queryEditorText);
       expect(run("--check", "--out", dir).exitCode).toBe(0);
 
-      // Trino's readsSqlText edited by hand in the generated SQL text module is named, and only that module.
+      // PostgreSQL's readsSqlText edited by hand in the generated SQL text module is named, and only that module.
       const sqlText = path.join(dir, "sql-text.generated.ts");
       const sqlTextText = readFileSync(sqlText, "utf8");
-      const trinoEntry = /^ {2}trino: Object\.freeze\(\{$[\s\S]*?^ {2}\}\),$/m.exec(sqlTextText)?.[0] ?? "";
-      expect(trinoEntry).toContain("readsSqlText: true,");
+      const postgresEntry = /^ {2}postgres: Object\.freeze\(\{$[\s\S]*?^ {2}\}\),$/m.exec(sqlTextText)?.[0] ?? "";
+      expect(postgresEntry).toContain("readsSqlText: true,");
       writeFileSync(
         sqlText,
-        sqlTextText.replace(trinoEntry, trinoEntry.replace("readsSqlText: true,", "readsSqlText: false,")),
+        sqlTextText.replace(postgresEntry, postgresEntry.replace("readsSqlText: true,", "readsSqlText: false,")),
       );
       const staleSqlText = run("--check", "--out", dir);
       expect(staleSqlText.exitCode).toBe(1);

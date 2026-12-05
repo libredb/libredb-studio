@@ -699,6 +699,7 @@ export const EXCEPTIONS: readonly Exception[] = [
   { file: "src/lib/types.ts", ids: ["kubernetes"], line: '| "kubernetes"', reason: PUBLISHED_UNION },
   { file: "src/lib/types.ts", ids: ["mssql"], line: '| "mssql"', reason: PUBLISHED_UNION },
   { file: "src/lib/types.ts", ids: ["mongodb"], line: '| "mongodb"', reason: PUBLISHED_UNION },
+  { file: "src/lib/types.ts", ids: ["trino"], line: '| "trino"', reason: PUBLISHED_UNION },
 ];
 
 const GOVERNANCE_STORE =
@@ -716,40 +717,10 @@ export const PATH_EXCEPTIONS: readonly PathException[] = [
 /** The reviewed claims that a single-consumer contract member gains its second consumer with a legacy engine's move. */
 export const SECOND_CONSUMER_PENDING: readonly SecondConsumerPending[] = [
   {
-    member: "engines[].presentation.icon.shapes[].circle.stroke",
-    engines: ["cassandra", "duckdb", "mysql", "postgres", "trino"],
-    reason:
-      'each legacy mark draws a filled circle without its own stroke (fill="currentColor" stroke="none"): PostgreSQLIcon, MySQLIcon, TrinoIcon, CassandraIcon and DuckDBIcon in src/components/icons/db-icons.tsx, the icons of their DB_UI_CONFIG rows',
-  },
-  {
     member: "engines[].sample",
     engines: ["libredb"],
     reason:
       "the built-in sample of an engine that has not moved into its provider package is a row of SAMPLES in src/lib/seed/samples.ts, which states the same label, file name, asset, digest and size this member carries: LibreDB's sample.libredb",
-  },
-  {
-    member: "engines[].sqlWriting.export.compositeLiterals",
-    engines: ["duckdb", "trino"],
-    reason:
-      "each legacy typed literal writer writes the engine's array, map and row containers from their declared types, which this member states as data when it moves: duckdbLiteral (lists, MAP and STRUCT) and trinoLiteral (ARRAY, MAP and ROW), bound in src/lib/db/sql-writing/index.ts",
-  },
-  {
-    member: "engines[].sqlWriting.export.compositeLiterals.array|compositeArrayCall",
-    engines: ["trino"],
-    reason:
-      "Trino's legacy typed literal writer reads an array declared by its call name, array(T), and writes ARRAY[ its elements ]: trinoValue in src/lib/db/providers/sql/trino/typed-literals.ts, bound through trinoLiteral",
-  },
-  {
-    member: "engines[].sqlWriting.export.compositeLiterals.row|compositeRowPositional",
-    engines: ["trino"],
-    reason:
-      "Trino's legacy typed literal writer writes a row's values by position inside ROW( ): trinoValue in src/lib/db/providers/sql/trino/typed-literals.ts, bound through trinoLiteral",
-  },
-  {
-    member: "engines[].migrationDdl.createTable.primaryKey|migrationDecline",
-    engines: ["databend", "spark", "trino"],
-    reason:
-      "each legacy migration DDL writer declines a CREATE TABLE primary key in one comment line after the statement: DATABEND_CREATE_TABLE_PRIMARY_KEY, SPARK_CREATE_TABLE_PRIMARY_KEY and TRINO_CREATE_TABLE_PRIMARY_KEY, each in its engine's migration-ddl.ts",
   },
   {
     member: "engines[].migrationDdl.modifyColumn|columnRestatement",

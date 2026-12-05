@@ -1189,10 +1189,10 @@ const ASKED = {
 };
 
 /**
- * Studio's stand-in type for a console text bound, `STAND_IN_TYPE` of tests/helpers/stand-in-vocabulary.ts, which this
- * package's tests cannot import: trino, whose record states no text bound of its own.
+ * The stand-in type for a console text bound: mysql, a legacy SQL type whose record states no text bound of its own and
+ * which is not `WIRE`'s type, so a case can hold the bounded connection beside an unbounded one.
  */
-const TEXT_BOUND_STAND_IN = "trino";
+const TEXT_BOUND_STAND_IN = "mysql";
 
 /**
  * Installs a served catalog in which the stand-in's record holds a frozen statement language row that reads no
@@ -2063,11 +2063,11 @@ describe("query/target", () => {
   });
 
   it("asks for the row's text on a statement its engine's row asks typed text of, off production", async () => {
-    // Studio's stand-in type, `STAND_IN_TYPE` of tests/helpers/stand-in-vocabulary.ts, which this package's tests
-    // cannot import: its record's statement language row is replaced by a frozen row that asks about one operation,
+    // A stand-in type, as `STAND_IN_TYPE` of tests/helpers/stand-in-vocabulary.ts is Studio's, which this package's
+    // tests cannot import: its record's statement language row is replaced by a frozen row that asks about one operation,
     // `wipe`, and asks for a text before `wipe-lease <id>`, installed as the sibling cases install a record, so the
-    // ask read is the row's. Trino's grammar reads the text as no write, so the row's ask is the whole answer.
-    const standIn = "trino";
+    // ask read is the row's. MySQL's grammar reads the text as no write, so the row's ask is the whole answer.
+    const standIn = "mysql";
     const lease = crypto.randomUUID();
     const revoke = `wipe-lease ${lease}`;
     const row: DestructiveVocabulary = Object.freeze({
@@ -2181,20 +2181,20 @@ describe("query/target", () => {
 
   it("offers a confirmation for a statement a row's claim would spare when Studio's review record does not list the claim", async () => {
     // A row that decides alone is the gate's whole answer only where the engine's register row grants its claim
-    // (`legacyEngineGrants`); this one is planted under trino, whose text is SQL, so the DROP is read as SQL.
+    // (`legacyEngineGrants`); this one is planted under mysql, whose text is SQL, so the DROP is read as SQL.
     const table = NON_SQL_DESTRUCTIVE_VOCABULARY as unknown as Record<string, unknown>;
-    assert.equal(Object.hasOwn(table, "trino"), false);
-    table.trino = { operations: new Set<string>(), read: () => [], decidesAlone: true };
+    assert.equal(Object.hasOwn(table, "mysql"), false);
+    table.mysql = { operations: new Set<string>(), read: () => [], decidesAlone: true };
     try {
-      const trino = await openedOn(fakeProvider({ getCapabilities: () => SQL_CAPS }), { ...WIRE, type: "trino" });
+      const mysql = await openedOn(fakeProvider({ getCapabilities: () => SQL_CAPS }), { ...WIRE, type: "mysql" });
       const drop = "DROP TABLE t";
-      assert.deepEqual(shaped(await target(trino.handlers, drop, 0)), {
+      assert.deepEqual(shaped(await target(mysql.handlers, drop, 0)), {
         statement: drop,
         range: { start: 0, end: drop.length },
         confirmation: ASKED,
       });
     } finally {
-      delete table.trino;
+      delete table.mysql;
     }
   });
 

@@ -144,13 +144,16 @@ describe("the query route's open wait, with the real factory", () => {
     clearRateLimitState();
     const address = listener.address();
     if (address === null || typeof address === "string") throw new Error("The listener has no TCP address.");
-    // Trino bounds nothing of its own on a server that accepts and never answers, so only the open's deadline ends it.
+    // PostgreSQL's own bound on an open is its pool's acquire timeout, many times the budget a case sets here, so on a
+    // server that accepts and never answers only the open's deadline ends it.
     const connection = {
       id: randomUUID(),
       name: "never answers",
-      type: "trino",
+      type: "postgres",
       host: "127.0.0.1",
       port: address.port,
+      user: "studio",
+      password: randomUUID(),
       database: "studio",
     };
     budgetOverride = 40;
@@ -189,13 +192,16 @@ describe("the query route's open wait, with the real factory", () => {
     clearRateLimitState();
     const address = listener.address();
     if (address === null || typeof address === "string") throw new Error("The listener has no TCP address.");
-    // Trino bounds nothing of its own on a server that accepts and never answers, so only the open's deadline ends it.
+    // PostgreSQL's own bound on an open is its pool's acquire timeout, many times the budget a case sets here, so on a
+    // server that accepts and never answers only the open's deadline ends it.
     const connection = {
       id: randomUUID(),
       name: "never answers",
-      type: "trino",
+      type: "postgres",
       host: "127.0.0.1",
       port: address.port,
+      user: "studio",
+      password: randomUUID(),
       database: "studio",
     };
     budgetOverride = 40;

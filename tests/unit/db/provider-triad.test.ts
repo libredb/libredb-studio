@@ -599,3 +599,27 @@ test("druid lives in its package, its statement language sql with no agent leg i
   );
   expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "db", "providers", "sql", "druid"))).toBe(false);
 });
+
+test("trino lives in the package layout with no agent leg", () => {
+  const manifest = JSON.parse(
+    readFileSync(path.join(REPOSITORY_ROOT, "packages", "provider-trino", "libredb-provider.json"), "utf8"),
+  ) as {
+    readonly engines: readonly { readonly id: string; readonly statementLanguageData?: { name: string } | null }[];
+  };
+
+  expect(manifest.engines.map((engine) => [engine.id, engine.statementLanguageData ?? null])).toEqual([
+    ["trino", null],
+  ]);
+  expect(SHIPPED_DATABASE_TYPES).not.toContain("trino");
+  expect(providerTriadViolations(REPOSITORY_ROOT, ["trino"])).toEqual([]);
+  expect(providerTriad(REPOSITORY_ROOT, "trino")).toMatchObject({
+    type: "trino",
+    layout: "package",
+    agent: null,
+  });
+  expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "db", "providers", "sql", "trino"))).toBe(false);
+  expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "db", "engine-declarations", "trino.json"))).toBe(false);
+  expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "agent", "languages", "sql", "engines", "trino.ts"))).toBe(
+    false,
+  );
+});

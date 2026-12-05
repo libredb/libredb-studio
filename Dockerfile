@@ -49,6 +49,7 @@ COPY packages/provider-s3/package.json ./packages/provider-s3/
 COPY packages/provider-snmp/package.json ./packages/provider-snmp/
 COPY packages/provider-sparkplug/package.json ./packages/provider-sparkplug/
 COPY packages/provider-sqlite/package.json ./packages/provider-sqlite/
+COPY packages/provider-trino/package.json ./packages/provider-trino/
 COPY packages/provider-weaviate/package.json ./packages/provider-weaviate/
 RUN bun install --frozen-lockfile
 

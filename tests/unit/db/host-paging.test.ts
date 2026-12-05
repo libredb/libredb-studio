@@ -143,6 +143,70 @@ describe("the host's page writer", () => {
   });
 });
 
+/** The planted engine's host paging under the offset-limit clause, with no unpaged ending. */
+function offsetLimitPaging(): HostPaging {
+  const paging = composeHostPaging({ clause: "offset-limit", unpagedEndings: [] }, PLANTED_GRAMMAR, REVIEWED);
+  if (paging === null) throw new Error("a reviewed planted engine is host-paged");
+  return paging;
+}
+
+describe("the host's page writer under the offset-limit clause", () => {
+  test("an offset-limit clause puts OFFSET before LIMIT on a page past the first", () => {
+    expect(prepareHostPage(offsetLimitPaging(), "SELECT * FROM t", { limit: 50, offset: 100 })).toEqual({
+      query: "SELECT * FROM t OFFSET 100 LIMIT 50",
+      wasLimited: true,
+      limit: 50,
+      offset: 100,
+    });
+    // Before a trailing comment and a terminator, where the limiter placed its bound.
+    expect(prepareHostPage(offsetLimitPaging(), "SELECT * FROM t -- note", { limit: 5, offset: 10 }).query).toBe(
+      "SELECT * FROM t OFFSET 10 LIMIT 5 -- note",
+    );
+  });
+
+  test("an offset-limit clause transposes the bound it appended and not an identical pair inside a comment", () => {
+    const prepared = prepareHostPage(offsetLimitPaging(), "SELECT * FROM (SELECT 1) t /* LIMIT 50 OFFSET 100 */", {
+      limit: 50,
+      offset: 100,
+    });
+
+    expect(prepared.query).toBe("SELECT * FROM (SELECT 1) t OFFSET 100 LIMIT 50 /* LIMIT 50 OFFSET 100 */");
+    expect(prepared.wasLimited).toBe(true);
+  });
+
+  test("an offset-limit clause writes LIMIT n alone at offset 0", () => {
+    expect(prepareHostPage(offsetLimitPaging(), "SELECT * FROM t", { limit: 50 })).toEqual({
+      query: "SELECT * FROM t LIMIT 50",
+      wasLimited: true,
+      limit: 50,
+      offset: 0,
+    });
+  });
+
+  test("an offset-limit clause leaves a statement the limiter did not touch as written", () => {
+    for (const statement of ["SHOW CATALOGS", "EXPLAIN SELECT * FROM t", "SELECT 1; SELECT 2"]) {
+      expect(prepareHostPage(offsetLimitPaging(), statement, { limit: 50, offset: 100 })).toEqual({
+        query: statement,
+        wasLimited: false,
+        limit: 50,
+        offset: 100,
+      });
+    }
+  });
+
+  test("an offset-limit clause leaves a statement that carries its own OFFSET m LIMIT n alone", () => {
+    const statement = "SELECT * FROM t OFFSET 1 LIMIT 3";
+
+    expect(prepareHostPage(offsetLimitPaging(), statement, { limit: 50 })).toEqual({
+      query: statement,
+      wasLimited: false,
+      limit: 50,
+      offset: 0,
+    });
+    expect(prepareHostPage(offsetLimitPaging(), statement, { limit: 50, offset: 100 }).query).toBe(statement);
+  });
+});
+
 describe("the host's page writer against the bundled providers", () => {
   /** What a prepare answers, or the class and message of what it throws. */
   function answerOf(prepare: () => unknown): unknown {

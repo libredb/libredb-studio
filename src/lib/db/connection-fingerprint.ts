@@ -90,8 +90,7 @@ export const NO_DECLARED_FIELDS: readonly string[] = Object.freeze([]);
  *   (`packages/provider-couchbase/src/connection.ts`). PostgreSQL is the LIVE population: it
  *   declares two editable kinds.
  * - `schema` is Trino's session schema and is sent as the `X-Trino-Schema` submission header
- *   (`TrinoHttpTransport` constructor and `submitHeaders()` in
- *   `src/lib/db/providers/sql/trino/http-transport.ts`), which is what an UNQUALIFIED name in the
+ *   (`submitHeaders()` of the transport in Trino's provider package), which is what an UNQUALIFIED name in the
  *   applied statement resolves against. Trino declares an editable kind, so this population is live
  *   too. The normal path is qualified: measured on Trino 476, `SHOW CREATE FUNCTION` answers
  *   `memory.app.plus_one`, so the case needs a user edit that drops the qualification, which the

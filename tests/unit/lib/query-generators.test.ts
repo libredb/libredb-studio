@@ -453,69 +453,7 @@ describe("generateSelectQuery", () => {
 });
 
 // ============================================================================
-// Trino (issue #424 Phase 2) - the first engine here that reaches the generators
-// through DECLARED capabilities alone: 8080 is a generic HTTP port and no branch
-// may infer a dialect from it, so `identifierQuoting: "double"` and
-// `statementTerminator: "none"` are what steer every string below. Each was run
-// against Trino 476 through POST /v1/statement and accepted.
-// ============================================================================
-
-describe("Trino (declared capabilities, port 8080) generation", () => {
-  const trinoCaps = makeCaps({
-    defaultPort: 8080,
-    identifierQuoting: "double",
-    statementTerminator: "none",
-  });
-
-  test("generateTableQuery emits no trailing semicolon", () => {
-    // Not cosmetic. Measured: `SELECT * FROM tpch.sf1.nation LIMIT 50;` is
-    // "line 1:39: mismatched input ';'. Expecting: <EOF>" - the terminator is not in
-    // Trino's grammar, so a generated statement carrying one cannot run at all.
-    expect(generateTableQuery(["nation"], generatorEngine("trino"), trinoCaps)).toBe("SELECT * FROM nation");
-  });
-
-  test("generateSelectQuery emits the column list unquoted and no terminator", () => {
-    // Live: the same five lines answer the two columns. Unquoted lowercase names
-    // round-trip because Trino folds an unquoted identifier to lower case.
-    expect(generateSelectQuery(["nation"], sampleColumns, generatorEngine("trino"), trinoCaps)).toBe(
-      "SELECT\n  id,\n  name\nFROM nation\nWHERE 1=1\nLIMIT 100",
-    );
-  });
-
-  test("quoteIdentifier quotes only a name that would not round-trip bare", () => {
-    // The declared "double" arm, reached before any engine row. Measured on 476:
-    // `SELECT nationkey FROM tpch.sf1.nation LIMIT 1` and `SELECT "nationkey" ...`
-    // both return the column, so quoting a plain lowercase name would only add noise.
-    expect(quoteIdentifier("nationkey", generatorEngine("trino"), trinoCaps)).toBe("nationkey");
-    expect(quoteIdentifier("NationKey", generatorEngine("trino"), trinoCaps)).toBe('"NationKey"');
-    expect(quoteIdentifier("weird name", generatorEngine("trino"), trinoCaps)).toBe('"weird name"');
-  });
-
-  test("quoteIdentifier doubles an embedded double quote so it cannot terminate its quoting", () => {
-    // Verified via `SELECT 1 AS "a""b"`, which returns the column name `a"b`.
-    expect(quoteIdentifier('a"b', generatorEngine("trino"), trinoCaps)).toBe('"a""b"');
-  });
-
-  test("quoteObjectPath keeps the catalog.schema.table separators intact", () => {
-    // Three levels rather than two, which is what a catalog adds: measured,
-    // `SELECT * FROM tpch.sf1.nation LIMIT 50` resolves fully qualified.
-    expect(quoteObjectPath(["tpch", "sf1", "nation"], generatorEngine("trino"), trinoCaps)).toBe("tpch.sf1.nation");
-    expect(quoteObjectPath(["tpch", "sf1", "Nation"], generatorEngine("trino"), trinoCaps)).toBe('tpch.sf1."Nation"');
-  });
-
-  test("a backtick is never emitted for this dialect", () => {
-    // The trap #424 Phase 1 recorded, in the other direction: a generic port does not
-    // say which quote character an HTTP engine uses. Measured, Trino refuses a backtick
-    // outright - "backquoted identifiers are not supported; use double quotes to
-    // quote identifiers" - so a generator that wrote MySQL's form here would produce
-    // a statement no Trino coordinator can parse.
-    expect(quoteIdentifier("Weird", generatorEngine("trino"), trinoCaps)).not.toContain("`");
-    expect(generateSelectQuery(["nation"], sampleColumns, generatorEngine("trino"), trinoCaps)).not.toContain("`");
-  });
-});
-
-// ============================================================================
-// The "double-always" declaration: the "double" arm above leaves a plain lowercase
+// The "double-always" declaration: the "double" arm leaves a plain lowercase
 // name bare and lets a `$` through bare, and a read policy that refuses a bare `$`
 // refused Studio's own Count of a table named `a$b`; this arm quotes every name.
 // The engine is a planted SQL package engine that states no SQL generator forms, so

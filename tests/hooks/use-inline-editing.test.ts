@@ -3188,7 +3188,6 @@ describe("useInlineEditing", () => {
     ["mysql", "float"],
     ["duckdb", "REAL"],
     ["duckdb", "FLOAT"],
-    ["trino", "real"],
   ] as const)("a %s %s key is still refused, because that word is 32 bits there", async (type, declared) => {
     // The other side, and why the dialect has to be read rather than the word. MEASURED
     // 2026-09-18 on the live engines:
@@ -3201,8 +3200,6 @@ describe("useInlineEditing", () => {
     //   DuckDB            `zz_flt(r REAL, f FLOAT, d DOUBLE)` holding 0.1: the driver
     //                     hands the two 32-bit columns over as 0.10000000149011612 and
     //                     the DOUBLE as 0.1, and `r::DOUBLE = 0.1` answered false.
-    //   Trino             not measured here - no engine was reachable - so it keeps the
-    //                     refusal, which is the closed side of the same rule.
     //
     // 1.5 is exact at both widths, which is the point: what is refused is the WIDTH the
     // decimal will be read back at, and on these dialects nothing in front of us states it.

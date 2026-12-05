@@ -66,6 +66,9 @@ export interface ReadQueryForms {
 
 const LIMIT_OFFSET = "LIMIT n OFFSET m";
 
+/** The paging words of the `offset-limit` clause, which no legacy row pages with. */
+const OFFSET_LIMIT = "OFFSET m LIMIT n";
+
 /**
  * An exhaustive Record over the bundled ids, `BundledEngineId`, checked on its literal, so a bundled engine cannot join
  * without someone answering and a row for an engine no longer bundled fails the typecheck. `null` is an engine whose
@@ -109,7 +112,6 @@ export const READ_QUERY_FORMS: Readonly<Record<BundledEngineId, ReadQueryForms |
     pagesWithOffset: true,
     rowLimit: { own: "FETCH FIRST, OFFSET ... FETCH or LIMIT", add: "FETCH FIRST n ROWS ONLY" },
   },
-  trino: null,
   // CQL: no WITH, VALUES, TABLE or EXPLAIN, and no OFFSET (each a syntax error), so the next page is asked for by token
   // across partitions and by clustering key within one; the agent path reads the connection's keyspace and
   // system_schema only.
@@ -152,14 +154,16 @@ function frozenRows<T extends Record<string, ReadQueryForms | null>>(rows: T): R
 
 /**
  * The paging words of each clause a package engine's declared paging may state (`sqlText.paging.clause`): an exhaustive
- * Record over the schema's clause values, so a clause the schema adds fails the typecheck until it has words. They are
- * the words a legacy row of the same clause holds, so a package engine's forms agree with its declared paging by
- * construction and state no paging words of their own.
+ * Record over the schema's clause values, so a clause the schema adds fails the typecheck until it has words. Each names
+ * the order the host's page writer writes for that clause (`prepareHostPage`), limit-offset's being the words a legacy
+ * row of the same clause holds, so a package engine's forms agree with its declared paging by construction and state
+ * no paging words of their own.
  */
 const CLAUSE_PAGING_WORDS: Readonly<
   Record<DeclaredHostPaging["clause"], Pick<ReadQueryForms, "paging" | "pagesWithOffset">>
 > = Object.freeze({
   "limit-offset": Object.freeze({ paging: LIMIT_OFFSET, pagesWithOffset: true }),
+  "offset-limit": Object.freeze({ paging: OFFSET_LIMIT, pagesWithOffset: true }),
 });
 
 /**

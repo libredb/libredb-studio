@@ -425,6 +425,14 @@
         "typescript": "^6.0.3",
       },
     },
+    "packages/provider-trino": {
+      "name": "@libredb/provider-trino",
+      "version": "0.1.0",
+      "devDependencies": {
+        "esbuild": "0.28.2",
+        "typescript": "^6.0.3",
+      },
+    },
     "packages/provider-weaviate": {
       "name": "@libredb/provider-weaviate",
       "version": "0.1.0",
@@ -862,6 +870,8 @@
     "@libredb/provider-sparkplug": ["@libredb/provider-sparkplug@workspace:packages/provider-sparkplug"],
 
     "@libredb/provider-sqlite": ["@libredb/provider-sqlite@workspace:packages/provider-sqlite"],
+
+    "@libredb/provider-trino": ["@libredb/provider-trino@workspace:packages/provider-trino"],
 
     "@libredb/provider-weaviate": ["@libredb/provider-weaviate@workspace:packages/provider-weaviate"],
 

@@ -11,11 +11,6 @@ describe("quoteIdentifier", () => {
   test("wraps a name in the quoting characters the dialect uses", () => {
     expect(quoteIdentifier("name", "postgres")).toBe('"name"');
     expect(quoteIdentifier("name", "oracle")).toBe('"name"');
-    // Trino, measured on 476: `SELECT "nationkey" FROM tpch.sf1.nation LIMIT 1` returns
-    // the column, and a backtick is refused outright - "backquoted identifiers are not
-    // supported; use double quotes to quote identifiers". So the standard default arm
-    // is the right one for this id, and it is asserted rather than assumed.
-    expect(quoteIdentifier("name", "trino")).toBe('"name"');
     expect(quoteIdentifier("name", "mysql")).toBe("`name`");
     expect(quoteIdentifier("name", "databend")).toBe("`name`");
   });
@@ -30,8 +25,6 @@ describe("quoteIdentifier", () => {
 
   test("doubles an embedded closing quote character", () => {
     expect(quoteIdentifier('a"b', "postgres")).toBe('"a""b"');
-    // Measured on Trino 476: `SELECT 1 AS "a""b"` answers a column named `a"b`.
-    expect(quoteIdentifier('a"b', "trino")).toBe('"a""b"');
     expect(quoteIdentifier("a`b", "mysql")).toBe("`a``b`");
     // Databend reads a backtick name in every sql_dialect, and a doubled backtick is
     // its only escape there (measured, probe L4): a backslash stays data.

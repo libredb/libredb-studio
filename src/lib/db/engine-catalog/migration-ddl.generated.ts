@@ -219,28 +219,4 @@ export const BUNDLED_MIGRATION_DDL: Readonly<Record<BundledEngineId, MigrationDd
       "Spark accepts a primary key only as an informational NOT ENFORCED constraint, in a catalog that implements constraints.",
     ] as const),
   }),
-  trino: Object.freeze({
-    tableDdl: "written",
-    transactionWrapper: null,
-    createTable: Object.freeze({
-      kind: "written",
-      primaryKey: "createTablePrimaryKey",
-      foreignKey: "createTableForeignKey",
-    }),
-    columnDef: "columnDefStandard",
-    createIndex: "createIndex",
-    dropIndex: "dropIndex",
-    addForeignKey: "addForeignKey",
-    dropForeignKey: "dropForeignKey",
-    addColumn: "addColumnStandard",
-    dropColumn: "dropColumnStandard",
-    modifyColumn: "modifyColumn",
-    dropTable: "dropTableStandard",
-    reasons: Object.freeze([
-      "Whether a column can be retyped is the connector's answer, not Trino's; run the change in the system the catalog points at.",
-      "Trino: Cannot generate index DDL. Indexes belong to the connector's underlying system, not Trino SQL.",
-      "The engine has no foreign-key constraint.",
-      "Trino SQL has no primary-key constraint.",
-    ] as const),
-  }),
 });

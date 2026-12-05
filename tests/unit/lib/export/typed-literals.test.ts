@@ -69,44 +69,6 @@ describe("typedLiteral: postgres", () => {
   });
 });
 
-describe("typedLiteral: trino", () => {
-  test("types nothing without a declaration", () => {
-    expect(typedLiteral("1", undefined, "trino", scalar)).toBeUndefined();
-  });
-
-  test("hands a value its type has no literal form for to the generic writer", () => {
-    expect(typedLiteral("x", "bigint", "trino", scalar)).toBe("<x>");
-    expect(typedLiteral("not base64!", "varbinary", "trino", scalar)).toBe("<not base64!>");
-    expect(typedLiteral(true, "boolean", "trino", scalar)).toBe("<true>");
-    expect(typedLiteral({ a: 1 }, "json", "trino", scalar)).toBe(`JSON '{"a":1}'`);
-  });
-
-  test("writes a double or real NaN and infinity as a typed literal, nested ones included", () => {
-    expect(typedLiteral("NaN", "double", "trino", scalar)).toBe("DOUBLE 'NaN'");
-    expect(typedLiteral(-Infinity, "double", "trino", scalar)).toBe("DOUBLE '-Infinity'");
-    expect(typedLiteral("Infinity", "real", "trino", scalar)).toBe("REAL 'Infinity'");
-    expect(typedLiteral(["NaN", 1.5], "array(double)", "trino", scalar)).toBe("ARRAY[DOUBLE 'NaN', 1.5]");
-    // A text column may hold the word itself.
-    expect(typedLiteral("NaN", "varchar", "trino", scalar)).toBe("<NaN>");
-  });
-
-  test("reads a multi-word type as an unnamed row field", () => {
-    expect(
-      typedLiteral([1, "2024-01-01 00:00:00.000 UTC"], "row(integer, timestamp(3) with time zone)", "trino", scalar),
-    ).toBe("ROW(1, TIMESTAMP '2024-01-01 00:00:00.000 UTC')");
-    expect(typedLiteral([1.5], "row(double precision)", "trino", scalar)).toBe("ROW(<1.5>)");
-  });
-
-  test("reads an unnamed row field and refuses a composite of the wrong shape", () => {
-    expect(typedLiteral([1, "x"], "row(integer, varchar)", "trino", scalar)).toBe("ROW(1, <x>)");
-    expect(typedLiteral([1, "x"], 'row("a b" integer, c varchar)', "trino", scalar)).toBe("ROW(1, <x>)");
-    expect(() => typedLiteral([1], "row(a integer, b varchar)", "trino", scalar)).toThrow(UnwritableValue);
-    expect(() => typedLiteral({}, "row(a integer)", "trino", scalar)).toThrow(UnwritableValue);
-    expect(() => typedLiteral("x", "array(integer)", "trino", scalar)).toThrow(UnwritableValue);
-    expect(() => typedLiteral([], "map(varchar, integer)", "trino", scalar)).toThrow(UnwritableValue);
-  });
-});
-
 describe("typedLiteral: duckdb", () => {
   test("types only a composite or interval cell with a declaration", () => {
     expect(typedLiteral([1], undefined, "duckdb", scalar)).toBeUndefined();
