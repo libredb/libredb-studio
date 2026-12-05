@@ -84,14 +84,13 @@ const operationsArc = [reads("sessions"), reportOn("One session has been blocked
  */
 const arcOn = (engine: EvalEngine) => {
   if (engine === "package") return [reads("storage"), reportOn("The database file is ninety-one percent full.")];
-  // Db2 offers the table statistics and health readings alone (its declaration's `agentReadings`), so its arc reads the
-  // table statistics.
-  if (engine === "db2") return [reads("table-stats"), reportOn("One table holds most of the database's rows.")];
+  // DuckDB offers no sessions reading (its declaration's `agentReadings`), so its arc reads the table statistics.
+  if (engine === "duckdb") return [reads("table-stats"), reportOn("One table holds most of the database's rows.")];
   return operationsArc;
 };
 
 describe("the operations arc, on every engine including one agent mode otherwise refuses", () => {
-  for (const engine of ["postgres", "package", "db2"] as const) {
+  for (const engine of ["postgres", "package", "duckdb"] as const) {
     test(`${engine}: takes a reading, settles it as an artifact, and answers`, async () => {
       const run = await open(engine);
 
@@ -105,7 +104,7 @@ describe("the operations arc, on every engine including one agent mode otherwise
       // Oracle preset gets is `context-unavailable`, never a `context-captured` with a
       // zero count: this run read nothing, and a count would state that this database
       // has no tables.
-      const grounded = engine === "db2" ? ["context-unavailable"] : ["context-captured"];
+      const grounded = engine === "duckdb" ? ["context-unavailable"] : ["context-captured"];
       expect(drive.kinds).toEqual([
         "run-started",
         "driver-resolved",
@@ -265,7 +264,7 @@ describe("an operations run is grounded in the objects its readings will name (#
       // before, and exactly as an engine whose provider cannot describe itself would
       // — so the capture is refused and the run continues ungrounded, which is why
       // this workflow still reaches MySQL, MongoDB and Redis at all.
-      const run = mode === "agent" ? await open("db2") : await openPlan("db2");
+      const run = mode === "agent" ? await open("duckdb") : await openPlan("duckdb");
 
       const drive = await run.drive([answersProse("Nothing to add.")]);
 

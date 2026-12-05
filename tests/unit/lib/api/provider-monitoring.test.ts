@@ -228,8 +228,8 @@ describe("providerMonitoring", () => {
     const monitoring = monitoringOf(provider, new AbortController().signal, ROUTE);
 
     const data = await monitoring.readDashboard({ includeIndexes: false });
-    const db2 = await monitoringOf(
-      createMockProvider({ type: "db2" }),
+    const libredb = await monitoringOf(
+      createMockProvider({ type: "libredb" }),
       new AbortController().signal,
       ROUTE,
     ).readDashboard({});
@@ -242,7 +242,7 @@ describe("providerMonitoring", () => {
     expect(data.errors).toEqual({ activeSessions: failed.message });
     expect(data.notOffered).toEqual([]);
     expect(data.timestamp).toBeInstanceOf(Date);
-    expect(db2.notOffered).toHaveLength(5);
+    expect(libredb.notOffered).toHaveLength(4);
     expect(await monitoring.readPoolStats()).toBe(stats);
     expect(monitoring.poolStatsOffered).toBe(true);
     expect(monitoringOf(providerOf(), new AbortController().signal, ROUTE).poolStatsOffered).toBe(false);
@@ -839,20 +839,20 @@ describe("granted reads", () => {
   });
 
   test("a granted panel read of a panel the session does not offer answers not-offered and reads nothing", async () => {
-    const row = engineFacetsFor("db2").monitoring;
+    const row = engineFacetsFor("libredb").monitoring;
     const unoffered = MONITORING_PANELS.filter((panel) => row[panel] === "not-offered");
-    const db2 = createMockProvider({ type: "db2" });
-    const lacking = Object.assign(providerOf(), { getStorageStats: undefined });
+    const libredb = createMockProvider({ type: "libredb" });
+    const lacking = Object.assign(providerOf(), { getPerformanceMetrics: undefined });
     const grant = minuteGrant();
 
-    expect(unoffered).toContain("storage");
-    expect(await readGrantedPanel(providerMonitoringTarget(db2), { panel: "storage" }, grant)).toEqual({
+    expect(unoffered).toContain("performance");
+    expect(await readGrantedPanel(providerMonitoringTarget(libredb), { panel: "performance" }, grant)).toEqual({
       kind: "not-offered",
     });
-    expect(await readGrantedPanel(providerMonitoringTarget(lacking), { panel: "storage" }, grant)).toEqual({
+    expect(await readGrantedPanel(providerMonitoringTarget(lacking), { panel: "performance" }, grant)).toEqual({
       kind: "not-offered",
     });
-    expect(mockOf(db2.getStorageStats)).not.toHaveBeenCalled();
+    expect(mockOf(libredb.getPerformanceMetrics)).not.toHaveBeenCalled();
     expect(grant.held).toEqual([]);
   });
 

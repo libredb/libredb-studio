@@ -312,10 +312,47 @@ describe("providers:pack", () => {
         heldNames: STUDIO_HELD_NAMES,
         deadlineMs: 10_000,
         onLateSettle: () => undefined,
+        nativeAddons: "declared",
       });
       const fixtureManifest = JSON.parse(fs.readFileSync(path.join(FIXTURE, MANIFEST_FILE_NAME), "utf8"));
       expect(admission.admitted ? admission.engines : admission.refusal.sentence).toEqual(
         fixtureManifest.engines.map((engine: { id: string }) => engine.id),
+      );
+    },
+    BUNDLING_TIMEOUT_MS,
+  );
+
+  test(
+    "a package declaring runtime.native may hold exactly its declared addons",
+    () => {
+      const declared = ["dist/native/acme.linux-x64.node", "dist/native/acme.darwin-arm64.node"];
+      const planted = root({
+        ...writingPackage(
+          "provider-native",
+          "@libredb/provider-native",
+          { ...PLAIN_ENTRY, [declared[0] as string]: "not an addon\n" },
+          minimalManifest("native", {
+            native: [
+              {
+                package: "acme-native",
+                version: "1.0.0",
+                targets: [
+                  { os: "linux", cpu: "x64", file: declared[0] },
+                  { os: "darwin", cpu: "arm64", file: declared[1] },
+                ],
+                nodeApi: 8,
+              },
+            ],
+          }),
+        ),
+      });
+      const out = fresh("out");
+      const result = pack(planted, out);
+      expect(result.refusals).toEqual([]);
+      expect(result.packed.map((packed) => packed.name)).toEqual(["@libredb/provider-native"]);
+      const artifact = artifactDirectoryOf(out, { name: "@libredb/provider-native", version: "1.0.0" });
+      expect(Object.keys(contents(artifact)).sort()).toEqual(
+        ["dist/index.mjs", declared[0] as string, MANIFEST_FILE_NAME, "package.json"].sort(),
       );
     },
     BUNDLING_TIMEOUT_MS,
@@ -337,8 +374,8 @@ describe("providers:pack", () => {
         ...writingPackage(
           "provider-declared",
           "@libredb/provider-declared",
-          PLAIN_ENTRY,
-          minimalManifest("declared", { native: [] }),
+          { ...PLAIN_ENTRY, "dist/acme.node": "not an addon\n", "dist/other.node": "not an addon\n" },
+          minimalManifest("declared", { native: [{ targets: [{ os: "linux", cpu: "x64", file: "dist/acme.node" }] }] }),
         ),
         ...writingPackage("provider-types", "@libredb/provider-types", {
           ...PLAIN_ENTRY,
@@ -360,7 +397,7 @@ describe("providers:pack", () => {
         `${PREFIX}: @libredb/provider-bare 1.0.0: dist/index.mjs imports "left-pad", which is neither a relative path inside the package nor a Node.js built-in`,
         `${PREFIX}: @libredb/provider-bare 1.0.0: dist/util.cjs imports "ws", which is neither a relative path inside the package nor a Node.js built-in`,
         wroteNothing(at("provider-bare")),
-        `${PREFIX}: @libredb/provider-declared 1.0.0: its manifest declares runtime.native, which this Studio does not admit yet`,
+        `${PREFIX}: @libredb/provider-declared 1.0.0: dist/other.node is a native addon its manifest does not declare under runtime.native`,
         wroteNothing(at("provider-declared")),
         `${PREFIX}: @libredb/provider-types 1.0.0: dist/extra.mts is a TypeScript file, which a package of this contract does not hold`,
         `${PREFIX}: @libredb/provider-types 1.0.0: dist/types.d.ts is a TypeScript file, which a package of this contract does not hold`,

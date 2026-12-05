@@ -12,7 +12,7 @@ import type { DatabaseType } from "@/lib/types";
  */
 export const HELD_BACK: Readonly<Partial<Record<DatabaseType, string>>> = Object.freeze({
   duckdb: "@duckdb/node-api is a native addon per platform, and the VSIX is packed without dependencies.",
-  db2: "db2-node is a native addon per platform, and the VSIX is packed without dependencies.",
+  db2: "its provider package loads a native addon per platform, and the VSIX carries none: its bundled step keeps no native addon.",
 });
 
 /**

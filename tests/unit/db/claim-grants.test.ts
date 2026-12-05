@@ -308,15 +308,15 @@ describe("Studio's grant of each policy and MCP claim", () => {
     const own = "Connections of this engine refuse a denied file access for a reason of their own.";
     // A record that refuses a denied file access, crafted on db2, whose committed row refuses none.
     const recorded = `Connections of this engine refuse a denied file access, as its record says ${crypto.randomUUID()}`;
-    const refusing = rowWith("db2", { deniedFileAccessRefusal: recorded });
+    const refusing = rowWith("duckdb", { deniedFileAccessRefusal: recorded });
     const refusalOf = (engine: string, deniedFileAccessRefusal: string | null, row = shippedRow(engine)) =>
       grantOf(engine, request({ deniedFileAccessRefusal }), row).deniedFileAccessRefusal;
 
-    expect(legacyRegisterTable("deniedFileAccessRefusal").db2).toBeNull();
-    expect(refusalOf("db2", own, refusing)).toBe(own);
+    expect(legacyRegisterTable("deniedFileAccessRefusal").duckdb).toBeNull();
+    expect(refusalOf("duckdb", own, refusing)).toBe(own);
     expect(refusalOf("postgres", own)).toBe(own);
     expect(refusalOf(UNRECORDED, own)).toBe(own);
-    expect(refusalOf("db2", null, refusing)).toBe(recorded);
+    expect(refusalOf("duckdb", null, refusing)).toBe(recorded);
     expect(refusalOf(UNRECORDED, null)).toBe(UNGRANTED_DENIED_FILE_ACCESS_SENTENCE);
     expect(refusalOf("postgres", null)).toBeNull();
     expect(UNGRANTED_DENIED_FILE_ACCESS_SENTENCE).toBe(
@@ -713,27 +713,6 @@ describe("Studio's grant of each connection claim", () => {
     },
   );
 
-  test("a refused tunnel request keeps its own sentence, one offered against a refusing record takes the record's, and one offered where no record exists takes core's own", () => {
-    const own = "This engine does not run through an SSH tunnel for a reason of its own. Turn the tunnel off.";
-    // A record that refuses a tunnel, crafted on db2, whose committed row refuses none.
-    const recorded = `This engine does not run through an SSH tunnel, as its record says ${crypto.randomUUID()}`;
-    const refusing = rowWith("db2", { sshTunnel: recorded });
-    const of = (engine: string, sshTunnel: ConnectionClaims["sshTunnel"], row = shippedRow(engine)) =>
-      grantOf(engine, request({}, {}, { sshTunnel }), row).sshTunnel;
-
-    expect(legacyRegisterTable("sshTunnel").db2).toBeNull();
-    expect(legacyRegisterTable("sshTunnel").postgres).toBeNull();
-    expect(of("postgres", { offered: false, refusal: own })).toBe(own);
-    expect(of("db2", { offered: false, refusal: own }, refusing)).toBe(own);
-    expect(of(UNRECORDED, { offered: false, refusal: own })).toBe(own);
-    expect(of("db2", { offered: true }, refusing)).toBe(recorded);
-    expect(of(UNRECORDED, { offered: true })).toBe(UNGRANTED_SSH_TUNNEL_SENTENCE);
-    expect(of("postgres", { offered: true })).toBeNull();
-    expect(UNGRANTED_SSH_TUNNEL_SENTENCE).toBe(
-      "This engine does not run through an SSH tunnel: Studio holds no grant that its provider reaches its server only through the one address a tunnel forwards. Turn the tunnel off.",
-    );
-  });
-
   test("a legacy engine's declared field is granted its class only where its register row grants that class", () => {
     for (const type of SHIPPED_DATABASE_TYPES) {
       const declared = BUNDLED_DECLARED_FIELDS[type];
@@ -1106,16 +1085,16 @@ describe("the register's legacy rows the grant reader reads", () => {
   /** A register of two rows structured-cloned from the committed register, postgres's and db2's. */
   const twoRowRegister = () => {
     const committed = readGrantRegister(SHIPPED_DATABASE_TYPES);
-    const rows = ["postgres", "db2"].map((engine) => committed.rowFor({ legacy: LEGACY_KEY, engine }));
-    return parseGrantRegister(structuredClone(rows), ["postgres", "db2"]);
+    const rows = ["postgres", "duckdb"].map((engine) => committed.rowFor({ legacy: LEGACY_KEY, engine }));
+    return parseGrantRegister(structuredClone(rows), ["postgres", "duckdb"]);
   };
 
   test("legacyGrantRows answers each engine's legacy row of the register in the engines' order, frozen", () => {
     const register = twoRowRegister();
-    const rows = legacyGrantRows(register, ["db2", "postgres"]);
+    const rows = legacyGrantRows(register, ["duckdb", "postgres"]);
 
-    expect(Object.keys(rows)).toEqual(["db2", "postgres"]);
-    expect(rows.db2).toBe(register.rowFor({ legacy: LEGACY_KEY, engine: "db2" }) as never);
+    expect(Object.keys(rows)).toEqual(["duckdb", "postgres"]);
+    expect(rows.duckdb).toBe(register.rowFor({ legacy: LEGACY_KEY, engine: "duckdb" }) as never);
     expect(rows.postgres).toBe(register.rowFor({ legacy: LEGACY_KEY, engine: "postgres" }) as never);
     expect(Object.isFrozen(rows)).toBe(true);
     expect(Object.isFrozen(rows.postgres)).toBe(true);
@@ -1124,11 +1103,11 @@ describe("the register's legacy rows the grant reader reads", () => {
   });
 
   test("grantEngineClaims refuses by name a register row of another engine", () => {
-    expect(() => grantOf("db2", request(), rowWith("postgres"))).toThrow(
-      "grantEngineClaims was handed the register row of postgres for db2",
+    expect(() => grantOf("duckdb", request(), rowWith("postgres"))).toThrow(
+      "grantEngineClaims was handed the register row of postgres for duckdb",
     );
     // Vacuity: the same row keyed to the engine it is handed for is read.
-    expect(grantOf("db2", request(), rowWith("db2")).writeReach).toBe(legacyRegisterTable("writeReach").db2);
+    expect(grantOf("duckdb", request(), rowWith("duckdb")).writeReach).toBe(legacyRegisterTable("writeReach").duckdb);
   });
 
   test("the test helpers refuse by name an id with no legacy row, never reading another engine's SQL text request", () => {
@@ -1154,8 +1133,8 @@ describe("the register's legacy rows the grant reader reads", () => {
   });
 
   test("legacyGrantRows refuses an engine the register holds no legacy row for, naming it", () => {
-    expect(() => legacyGrantRows(twoRowRegister(), ["postgres", "db2", "duckdb"])).toThrow(
-      "the grant register holds no legacy row for duckdb, an engine the legacy adapter serves",
+    expect(() => legacyGrantRows(twoRowRegister(), ["postgres", "duckdb", "libredb"])).toThrow(
+      "the grant register holds no legacy row for libredb, an engine the legacy adapter serves",
     );
   });
 
@@ -1167,25 +1146,24 @@ describe("the register's legacy rows the grant reader reads", () => {
 
   test("legacyAgentCredentials answers each engine's agent credential of its legacy row, each superseding field found among the fields it is handed, frozen", () => {
     // No legacy row names a superseding field since Elasticsearch moved into its provider package, so PostgreSQL's row
-    // is crafted to name the API key pair, beside Db2's and DuckDB's committed rows.
-    const rows = legacyGrantRows(readGrantRegister(SHIPPED_DATABASE_TYPES), ["db2", "duckdb"]);
+    // is crafted to name the API key pair, beside LibreDB's and DuckDB's committed rows.
+    const rows = legacyGrantRows(readGrantRegister(SHIPPED_DATABASE_TYPES), ["libredb", "duckdb"]);
     const credentials = legacyAgentCredentials(
       {
-        db2: (rows.db2 as RegisterRow).grants,
+        libredb: (rows.libredb as RegisterRow).grants,
         duckdb: (rows.duckdb as RegisterRow).grants,
         postgres: supersededBy("apiKeyId", "apiKeySecret"),
       },
       BODY_CONNECTION_FIELDS,
     );
 
-    expect(Object.keys(credentials)).toEqual(["db2", "duckdb", "postgres"]);
+    expect(Object.keys(credentials)).toEqual(["libredb", "duckdb", "postgres"]);
     expect(credentials.postgres).toEqual({ form: "pair", supersededBy: ["apiKeyId", "apiKeySecret"] });
-    expect(credentials.db2).toEqual({ form: "pair", supersededBy: [] });
+    expect(credentials.libredb).toBeNull();
     expect(credentials.duckdb).toBeNull();
     expect(Object.isFrozen(credentials)).toBe(true);
     expect(Object.isFrozen(credentials.postgres)).toBe(true);
     expect(Object.isFrozen(credentials.postgres?.supersededBy)).toBe(true);
-    expect(Object.isFrozen(credentials.db2?.supersededBy)).toBe(true);
   });
 
   test("legacyAgentCredentials reads no engine's connection row: a drawn text field of another engine narrows, which the agent credential census refuses", () => {

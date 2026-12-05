@@ -19,14 +19,14 @@ connections:
     managed: true
     color: "#10B981"
 
-  - id: "test-db2"
-    name: "Test Db2"
-    type: db2
-    host: db2.internal
-    port: 50000
+  - id: "test-analytics"
+    name: "Test Analytics"
+    type: postgres
+    host: analytics.internal
+    port: 5432
     database: appdb
     user: "devuser"
-    password: "${TEST_DB2_PASSWORD}"
+    password: "${TEST_ANALYTICS_PASSWORD}"
     environment: staging
     group: "Backend"
     roles: ["*"]

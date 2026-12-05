@@ -1659,56 +1659,8 @@ describe("a provider the profile seam should never hand out", () => {
   });
 });
 
-describe("an engine whose paging clause is its own", () => {
-  // Db2 pages with ORDER BY ... OFFSET ... FETCH, so every text that names a paging clause must read the connection's
-  // engine, not one engine's words for all.
-  const DB2_PAGING = "ORDER BY ... OFFSET m ROWS FETCH NEXT n ROWS ONLY";
-  const db2 = (rows: Record<string, unknown>[]) => {
-    const queryReadOnly = mock(async () => ({ rows, fields: ["id"], rowCount: rows.length, executionTime: 1 }));
-    const provider = {
-      getCapabilities: () => ({}),
-      queryReadOnly,
-      prepareQuery: (query: string, options: { limit?: number; offset?: number } = {}) => ({
-        query,
-        wasLimited: false,
-        limit: options.limit ?? 0,
-        offset: options.offset ?? 0,
-      }),
-    };
-    return { queryReadOnly, context: fakeContext(provider as unknown as Partial<DatabaseProvider>, "db2") };
-  };
-
-  test("an offset on a query with its own FETCH FIRST is refused with Db2's paging clause", async () => {
-    const { queryReadOnly, context } = db2([]);
-    const result = await direct(
-      { connection_id: "seed:fake", sql: "SELECT id FROM numbers FETCH FIRST 5 ROWS ONLY", offset: 10 },
-      undefined,
-      context,
-    );
-    expect(result).toEqual({
-      isError: true,
-      content: [
-        {
-          type: "text",
-          text: `This query has its own FETCH FIRST, OFFSET ... FETCH or LIMIT, so it cannot be paged with offset. Remove it and page with offset, or page it in SQL: ${DB2_PAGING}.`,
-        },
-      ],
-    });
-    expect(queryReadOnly).not.toHaveBeenCalled();
-  });
-
-  test("more rows than a query that cannot be paged holds are hinted with Db2's paging clause", async () => {
-    const { context } = db2([{ id: 1 }, { id: 2 }]);
-    const result = await direct(
-      { connection_id: "seed:fake", sql: "SELECT id FROM numbers FETCH FIRST 2 ROWS ONLY", max_rows: 1 },
-      undefined,
-      context,
-    );
-    expect(result.structuredContent?.pagination).toMatchObject({ hasMore: true, nextOffset: null, wasLimited: false });
-    expect(result.structuredContent?.hint).toBe(moreRowsThanPageableHint("db2"));
-    expect(result.structuredContent?.hint).toContain(`Page it in SQL: ${DB2_PAGING}.`);
-  });
-});
+// An engine whose paging clause is its own was driven here on Db2, which moved into its provider package; the texts that
+// name each engine's clause are tests/unit/mcp/read-query-limits.test.ts.
 
 describe("the registration", () => {
   test.each(["legacy", "pinned"] as const)(

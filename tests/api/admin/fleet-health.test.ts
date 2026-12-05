@@ -135,7 +135,7 @@ const connections = [
   {
     id: "conn-2",
     name: "Staging DB",
-    type: "db2",
+    type: "duckdb",
     host: "staging.example.com",
     port: 1521,
     database: "staging",
@@ -851,7 +851,7 @@ describe("fleet health on the host core", () => {
           return real.panelCall(session, request, ctx, ports);
         },
       }),
-      () => rowsOf(connections, undefined, new Set(["db2"])),
+      () => rowsOf(connections, undefined, new Set(["duckdb"])),
     );
 
     expect(health).toHaveLength(2);
@@ -860,7 +860,7 @@ describe("fleet health on the host core", () => {
     expect(rows[0]?.databaseSizeBytes).toBe(268435456);
     expect("databaseSizeBytes" in (rows[1] as object)).toBe(false);
     const postgres = providers.get("postgres");
-    const overviewless = providers.get("db2");
+    const overviewless = providers.get("duckdb");
     if (postgres === undefined || overviewless === undefined) throw new Error("A provider per row was expected.");
     expect((postgres.getOverview as Mocked).mock.calls).toEqual([[]]);
     expect((overviewless.getHealth as Mocked).mock.calls).toEqual([[]]);

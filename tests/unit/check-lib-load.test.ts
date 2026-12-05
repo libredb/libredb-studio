@@ -712,6 +712,25 @@ describe("the packed library's admission and opens", () => {
     ]);
   });
 
+  test("a bundled host leaves a package's native addon external rather than refusing to bundle it", () => {
+    const planted = plantedLibrary([LISTED], {
+      esm: providersEntry("esm", MATCHING, `throw ${REFUSED_CONNECT};`),
+      cjs: providersEntry("cjs", MATCHING, `throw ${REFUSED_CONNECT};`),
+    });
+    // The package's loader requires its addon only when its driver is first used, as a napi-rs loader does.
+    write(planted.packageDir, {
+      "dist/providers/@acme/provider-listed/1.0.0/dist/index.mjs":
+        'export const loadDriver = () => import("./binding.cjs");\nexport default {};\n',
+      "dist/providers/@acme/provider-listed/1.0.0/dist/binding.cjs":
+        'module.exports = require("./addon.linux-x64-gnu.node");\n',
+      "dist/providers/@acme/provider-listed/1.0.0/dist/addon.linux-x64-gnu.node": "\u0000ELF",
+    });
+    expect(bundledHostFailures(planted.packageDir, planted.root, { env: planted.env, timeoutMs: 60_000 })).toEqual({
+      packages: 1,
+      failures: [],
+    });
+  });
+
   /**
    * An engine that states a state directory writes beneath Studio's data directory on its first open, which is the
    * directory of `STORAGE_SQLITE_PATH` or of `./data/libredb-storage.db` under the working directory (src/lib/data-dir.ts).

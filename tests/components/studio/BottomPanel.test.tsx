@@ -866,10 +866,10 @@ describe("BottomPanel", () => {
 
   test("the pivot is handed the active engine's SQL writing from its catalog entry", () => {
     const catalog = bundledClientCatalog();
-    const activeConnection = { id: "pivot-c", name: "pivot", type: "db2", createdAt: new Date(0) };
+    const activeConnection = { id: "pivot-c", name: "pivot", type: "duckdb", createdAt: new Date(0) };
     const props = createDefaultProps({ mode: "pivot", activeConnection });
     render(<BottomPanel {...(props as React.ComponentProps<typeof BottomPanel>)} />, { catalog });
-    expect(capturedPivotTableProps.sqlWriting).toBe(sqlWritingOf(servedEngine(catalog, "db2")));
+    expect(capturedPivotTableProps.sqlWriting).toBe(sqlWritingOf(servedEngine(catalog, "duckdb")));
     expect(capturedPivotTableProps.sqlWriting).not.toBeNull();
     cleanup();
     // No connection: no writing is handed, so the pivot writes Studio's no-connection writing.

@@ -34,9 +34,9 @@ import type { QueryResult } from "@/lib/types";
 
 /**
  * The collector of one result's declared types is the SDK's (`@libredb/provider-sdk/sql`), shared with the provider
- * packages; SQLite and Db2 call it directly, the Postgres results spread it through their wrapper below, and SQL
- * Server's, MySQL's and Oracle's packages through their own. Each wrapper and its table move into its engine's
- * package with that engine.
+ * packages; SQLite and Db2 call it directly from their packages, the Postgres results spread it through their wrapper
+ * below, and SQL Server's, MySQL's and Oracle's packages through their own. Each wrapper and its table move into its
+ * engine's package with that engine.
  */
 export { declaredColumnTypes };
 

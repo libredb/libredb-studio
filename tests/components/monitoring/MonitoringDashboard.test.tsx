@@ -855,11 +855,11 @@ describe("MonitoringDashboard draws only the panels an engine offers", () => {
     },
   );
 
-  test("the engines above include Db2 and DuckDB, whose offers tell the tabs apart", () => {
+  test("the engines above include LibreDB and PostgreSQL, whose offers tell the tabs apart", () => {
     const titles = (type: BundledEngineId) =>
       PANEL_OF_TAB.filter(([, panel]) => ENGINE_FACETS[type].monitoring[panel] === "offered").map(([title]) => title);
-    expect(titles("db2")).toEqual(["Overview", "Tables"]);
-    expect(titles("duckdb")).toEqual(["Overview", "Tables", "Storage"]);
+    expect(titles("libredb")).toEqual(["Overview", "Tables", "Storage"]);
+    expect(titles("postgres")).toEqual(["Overview", "Performance", "Queries", "Sessions", "Tables", "Storage"]);
   });
 
   test("draws every tab and no not-offered line for an engine that offers every panel", async () => {

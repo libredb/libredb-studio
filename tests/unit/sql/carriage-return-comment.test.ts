@@ -1,13 +1,12 @@
 import { describe, test, expect } from "bun:test";
 import { isDangerousQuery } from "../../helpers/browser-gate-by-type";
 import { inspectAgentStatement } from "@/lib/db/operations/statement-guard";
-import { Db2Provider } from "@/lib/db/providers/sql/db2";
 import { applyQueryLimit } from "@/lib/db/utils/query-limiter";
 import { checkReadOnlyStatement } from "@/lib/mcp/guards/execution-fence";
 import { resolveSqlGrammar } from "@/lib/sql/grammar";
 import { hasLoneCarriageReturnInLineComment } from "@/lib/sql/spans";
 import { readStatementEnd } from "@/lib/sql/statement-end";
-import type { DatabaseConnection, DatabaseType } from "@/lib/types";
+import type { DatabaseType } from "@/lib/types";
 
 /**
  * A lone carriage return inside a `--` comment ends the comment on some engines and is comment text on others, and one
@@ -123,25 +122,5 @@ describe("the row limiter leaves such a text unbounded rather than place a bound
     expect(applyQueryLimit(UNAMBIGUOUS[0], 50, 0, {}, "postgres").sql).toBe(
       "SELECT id FROM t -- note\r\nWHERE id = 1 LIMIT 50",
     );
-  });
-
-  const connection = (type: DatabaseType) =>
-    ({ id: "c", name: "c", type, host: "h", port: 1, user: "u", password: "p", database: "d" }) as DatabaseConnection;
-
-  test("Db2 reaches the same decision in its own clause builder", () => {
-    const providers = [new Db2Provider(connection("db2"))];
-    for (const provider of providers) {
-      for (const sql of READS) {
-        for (const offset of [0, 100]) {
-          expect(provider.prepareQuery(sql, { limit: 50, offset })).toEqual({
-            query: sql,
-            wasLimited: false,
-            limit: 50,
-            offset,
-          });
-        }
-      }
-      expect(provider.prepareQuery(UNAMBIGUOUS[0], { limit: 50 }).wasLimited).toBe(true);
-    }
   });
 });

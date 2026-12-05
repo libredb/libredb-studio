@@ -520,10 +520,6 @@ describe("composeEstimatingExplain", () => {
     expect(agentReadSqlInput.safeParse({ sql }).success).toBe(false);
   });
 
-  test("refuses a dialect whose estimating EXPLAIN this milestone has not verified", () => {
-    expect(() => composeEstimatingExplain("db2", "SELECT 1")).toThrow(AgentComposedSqlError);
-  });
-
   test("refuses a blank statement rather than composing a bare EXPLAIN", () => {
     expect(() => composeEstimatingExplain("postgres", "   ")).toThrow(AgentComposedSqlError);
   });
@@ -1120,66 +1116,5 @@ describe("composeCatalogRead — the agent's exclusion set cannot drift from the
  * from SYSIBM.COLUMNS, which keeps no stored value, the schemas the system owns are left out by SYSCAT.SCHEMATA.OWNERTYPE rather than by their names, and each kind is pinned whole here, a
  * selector's literals included.
  */
-describe("composeCatalogRead — Db2", () => {
-  // A schema created implicitly is owned by SYSIBM, so the system's tables are told apart by their own owner.
-  const EXCLUDED = (schema: string, table: string) =>
-    `EXISTS (SELECT 1 FROM SYSCAT.TABLES o WHERE o.TABSCHEMA = ${schema} AND o.TABNAME = ${table} AND o.OWNERTYPE <> 'S')`;
-
-  test("each kind is exactly the statement below, every catalog view named by its schema", () => {
-    const selector = { schema: "APP", table: "ORDERS" };
-    // SYSIBM.COLUMNS, which keeps no stored value: SYSCAT.COLUMNS keeps HIGH2KEY and LOW2KEY, and the agent user's
-    // seed revokes it from PUBLIC. Its ISO type names are spelled as SYSCAT spells them.
-    expect(composeCatalogRead("db2", { ...selector, kind: "columns" })).toBe(
-      'SELECT RTRIM(c.TABLE_SCHEMA) AS "table_schema", c.TABLE_NAME AS "table_name", c.COLUMN_NAME AS "column_name", ' +
-        "CASE c.DATA_TYPE WHEN 'CHARACTER VARYING' THEN 'VARCHAR' WHEN 'GRAPHIC VARYING' THEN 'VARGRAPHIC' " +
-        "WHEN 'CHARACTER LARGE OBJECT' THEN 'CLOB' WHEN 'DOUBLE-BYTE CHARACTER LARGE OBJECT' THEN 'DBCLOB' " +
-        "WHEN 'BINARY LARGE OBJECT' THEN 'BLOB' WHEN 'DOUBLE PRECISION' THEN 'DOUBLE' " +
-        "WHEN 'USER-DEFINED' THEN c.UDT_NAME ELSE c.DATA_TYPE END AS \"data_type\", " +
-        "CASE c.IS_NULLABLE WHEN 'YES' THEN 'Y' ELSE 'N' END AS \"is_nullable\", " +
-        'c.ORDINAL_POSITION AS "ordinal_position" ' +
-        `FROM SYSIBM.COLUMNS c WHERE ${EXCLUDED("c.TABLE_SCHEMA", "c.TABLE_NAME")} AND c.TABLE_SCHEMA = 'APP' AND c.TABLE_NAME = 'ORDERS' ` +
-        "ORDER BY c.TABLE_SCHEMA, c.TABLE_NAME, c.ORDINAL_POSITION",
-    );
-    expect(composeCatalogRead("db2", { ...selector, kind: "relations" })).toBe(
-      'SELECT RTRIM(r.TABSCHEMA) AS "table_schema", r.TABNAME AS "table_name", k.COLNAME AS "column_name", ' +
-        'RTRIM(r.REFTABSCHEMA) AS "referenced_schema", r.REFTABNAME AS "referenced_table", ' +
-        'p.COLNAME AS "referenced_column" ' +
-        "FROM SYSCAT.REFERENCES r " +
-        "JOIN SYSCAT.KEYCOLUSE k ON k.TABSCHEMA = r.TABSCHEMA AND k.TABNAME = r.TABNAME AND k.CONSTNAME = r.CONSTNAME " +
-        "JOIN SYSCAT.KEYCOLUSE p ON p.TABSCHEMA = r.REFTABSCHEMA AND p.TABNAME = r.REFTABNAME " +
-        "AND p.CONSTNAME = r.REFKEYNAME AND p.COLSEQ = k.COLSEQ " +
-        `WHERE ${EXCLUDED("r.TABSCHEMA", "r.TABNAME")} AND r.TABSCHEMA = 'APP' AND r.TABNAME = 'ORDERS' ` +
-        "ORDER BY r.TABSCHEMA, r.TABNAME, r.CONSTNAME, k.COLSEQ",
-    );
-    expect(composeCatalogRead("db2", { ...selector, kind: "indexes" })).toBe(
-      'SELECT RTRIM(i.TABSCHEMA) AS "table_schema", i.TABNAME AS "table_name", i.INDNAME AS "index_name", ' +
-        "CASE WHEN i.UNIQUERULE IN ('P', 'U') THEN 'YES' ELSE 'NO' END AS \"is_unique\", " +
-        "CASE WHEN i.UNIQUERULE = 'P' THEN 'YES' ELSE 'NO' END AS \"is_primary\", " +
-        'u.COLNAME AS "column_name" ' +
-        "FROM SYSCAT.INDEXES i JOIN SYSCAT.INDEXCOLUSE u ON u.INDSCHEMA = i.INDSCHEMA AND u.INDNAME = i.INDNAME " +
-        `WHERE ${EXCLUDED("i.TABSCHEMA", "i.TABNAME")} AND i.TABSCHEMA = 'APP' AND i.TABNAME = 'ORDERS' ` +
-        "ORDER BY i.TABSCHEMA, i.TABNAME, i.INDNAME, u.COLSEQ",
-    );
-    expect(composeCatalogRead("db2", { ...selector, kind: "statistics" })).toBe(
-      'SELECT RTRIM(t.TABSCHEMA) AS "table_schema", t.TABNAME AS "table_name", NULLIF(t.CARD, -1) AS "estimated_rows" ' +
-        "FROM SYSCAT.TABLES t WHERE t.TYPE IN ('T', 'S') AND t.OWNERTYPE <> 'S' AND t.TABSCHEMA = 'APP' " +
-        "AND t.TABNAME = 'ORDERS' ORDER BY t.TABSCHEMA, t.TABNAME",
-    );
-  });
-
-  test("no kind names a catalog view without its schema, and each passes the agent's input guard", () => {
-    for (const kind of ["columns", "relations", "indexes", "statistics"] as const) {
-      const sql = composeCatalogRead("db2", { kind });
-      expect(guardAccepts(sql), kind).toBe(true);
-      for (const [, source] of sql.matchAll(/\b(?:FROM|JOIN)\s+([A-Za-z_$#][\w$#.]*)/g)) {
-        expect(source.startsWith("SYSCAT.") || source === "SYSIBM.COLUMNS", `${kind}: ${source}`).toBe(true);
-      }
-      // No kind reads an object that keeps stored values of other tables' columns.
-      expect(sql, kind).not.toMatch(/SYSCAT\.COLUMNS|SYSIBM\.SYSCOLUMNS|SYSSTAT\.|HIGH2KEY|LOW2KEY|COLVALUE/);
-    }
-  });
-
-  test("it composes no estimating plan, since Db2's EXPLAIN writes into the explain tables", () => {
-    expect(() => composeEstimatingExplain("db2", "SELECT 1")).toThrow(AgentComposedSqlError);
-  });
-});
+// Db2's catalog reads left with its overlay: packages/provider-db2/tests/unit/overlay.test.ts holds each kind's
+// statement, and its refused estimating plan, byte for byte against Studio's answers before the move.

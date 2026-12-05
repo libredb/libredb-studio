@@ -5,27 +5,6 @@ import type { MigrationDdlEntry } from "./projection";
 
 /** Each engine's migration DDL, its data and its function names, read by `MIGRATION_DDL` (CONTRACT.md, M-80). */
 export const BUNDLED_MIGRATION_DDL: Readonly<Record<BundledEngineId, MigrationDdlEntry>> = Object.freeze({
-  db2: Object.freeze({
-    tableDdl: "written",
-    transactionWrapper: null,
-    createTable: Object.freeze({
-      kind: "written",
-      primaryKey: "createTablePrimaryKeyStandard",
-      foreignKey: "createTableForeignKeyStandard",
-    }),
-    columnDef: "columnDefStandard",
-    createIndex: "createIndexStandard",
-    dropIndex: "dropIndex",
-    addForeignKey: "addForeignKeyStandard",
-    dropForeignKey: "dropForeignKey",
-    addColumn: "addColumnStandard",
-    dropColumn: "dropColumnStandard",
-    modifyColumn: "modifyColumn",
-    dropTable: "dropTableStandard",
-    reasons: Object.freeze([
-      "Db2 changes a column with ALTER COLUMN ... SET DATA TYPE and may leave the table REORG-pending; write the change by hand.",
-    ] as const),
-  }),
   duckdb: Object.freeze({
     tableDdl: "written",
     transactionWrapper: Object.freeze({ begin: "BEGIN;", commit: "COMMIT;" }),

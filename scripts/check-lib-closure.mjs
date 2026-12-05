@@ -43,6 +43,9 @@ import { fileURLToPath } from "node:url";
  */
 const RELATIVE_SPECIFIER = /(?:\brequire\(|\bimport\(|\bfrom\s*|\bimport\s*)(["'])(\.\/[^"']+)\1/g;
 
+/** The extension of a native addon's file, which a module may require and which is no module itself. */
+const NATIVE_ADDON_EXTENSION = ".node";
+
 /** The static forms of {@link RELATIVE_SPECIFIER} alone: what a host loads with the entry, before any dynamic import. */
 const STATIC_SPECIFIER = /(?:\brequire\(|\bfrom\s*|\bimport\s*)(["'])(\.\/[^"']+)\1/g;
 
@@ -125,6 +128,8 @@ function packageFailures(distDir, entry, closure, engines) {
 /**
  * Every dist file the entry requires or imports, directly or through another, the entry included, sorted: each
  * relative specifier resolved against the directory of the file that holds it, as POSIX paths relative to the dist.
+ * A specifier ending in `.node` names a native addon, machine code a bundled package's loader requires per platform,
+ * only some of which a build ships (scripts/bundled-providers.ts `--native-target`), so it is no module of the closure.
  * @param {string} distDir
  * @param {string} entry
  * @returns {string[]}
@@ -138,6 +143,7 @@ export function moduleClosure(distDir, entry, specifier = RELATIVE_SPECIFIER) {
     seen.add(file);
     const text = fs.readFileSync(path.join(distDir, file), "utf8");
     for (const match of text.matchAll(specifier)) {
+      if (match[2].endsWith(NATIVE_ADDON_EXTENSION)) continue;
       pending.push(path.posix.normalize(path.posix.join(path.posix.dirname(file), match[2])));
     }
   }

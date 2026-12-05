@@ -177,9 +177,9 @@ describe("Studio's SQL writing, composed from the declarations", () => {
   });
 
   test("a hook the declaration states as null is left out, and a placeholder or temporal literal stated as null is null", () => {
-    const db2 = SQL_WRITING.db2;
-    expect(BUNDLED_SQL_WRITING.db2.insertDocuments).toBeNull();
-    expect(Object.keys(db2)).toEqual([
+    const libredb = SQL_WRITING.libredb;
+    expect(BUNDLED_SQL_WRITING.libredb.insertDocuments).toBeNull();
+    expect(Object.keys(libredb)).toEqual([
       "escapeLiteral",
       "unescapeLiteral",
       "quoteIdentifier",
@@ -188,8 +188,8 @@ describe("Studio's SQL writing, composed from the declarations", () => {
       "inlineEdit",
       "export",
     ]);
-    expect(Object.keys(db2.inlineEdit)).toEqual(["instantTypeNames", "exactDecimalTypeNames", "float64TypeNames"]);
-    expect(Object.keys(db2.export)).toEqual([
+    expect(Object.keys(libredb.inlineEdit)).toEqual(["instantTypeNames", "exactDecimalTypeNames", "float64TypeNames"]);
+    expect(Object.keys(libredb.export)).toEqual([
       "ddlTypes",
       "standsAlone",
       "bareSpelling",
@@ -204,7 +204,7 @@ describe("Studio's SQL writing, composed from the declarations", () => {
     for (const id of unbound) {
       expect({ id, placeholder: SQL_WRITING[id].placeholder }).toEqual({ id, placeholder: null });
     }
-    expect(SQL_WRITING.db2.temporalLiteral).toBeNull();
+    expect(SQL_WRITING.libredb.temporalLiteral).toBeNull();
     // Every hook stated by name is there, bound. No committed declaration states the declared type rewrite or the
     // CREATE TABLE key, so duckdb's entry states both, each bound from a function table holding duckdb's own.
     const rewriteDeclared = (declared: string) => `frozen<${declared}>`;
@@ -315,14 +315,14 @@ describe("Studio's SQL writing, composed from the declarations", () => {
   });
 
   test("a function name Studio holds none for is refused by name at its slot, a name it holds only at another slot included", () => {
-    const db2 = BUNDLED_SQL_WRITING.db2;
+    const libredb = BUNDLED_SQL_WRITING.libredb;
     expect(() =>
       composeSqlWriting(
-        "db2",
-        { ...db2, export: { ...db2.export, typedLiteral: "typedLiteral" } },
+        "libredb",
+        { ...libredb, export: { ...libredb.export, typedLiteral: "typedLiteral" } },
         SQL_WRITING_FUNCTIONS,
       ),
-    ).toThrow('db2 names the function "typedLiteral", which Studio holds no function for.');
+    ).toThrow('libredb names the function "typedLiteral", which Studio holds no function for.');
     const postgres = BUNDLED_SQL_WRITING.postgres;
     expect(() =>
       composeSqlWriting("postgres", { ...postgres, escapeLiteral: "binaryLiteral" }, SQL_WRITING_FUNCTIONS),

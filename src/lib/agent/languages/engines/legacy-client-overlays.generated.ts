@@ -4,12 +4,6 @@ import type { AgentEngineClientOverlays } from "@/lib/agent/languages/pack";
 
 /** Each legacy engine's family and client dialect, projected from its declaration, read by `engines/client.ts`. */
 export const LEGACY_CLIENT_OVERLAYS = Object.freeze({
-  db2: Object.freeze({
-    family: "sql",
-    overlay: Object.freeze({
-      dialect: Object.freeze({ catalogRead: "supported", planEstimate: "unsupported", catalogCapture: "unsupported" }),
-    }),
-  }),
   duckdb: Object.freeze({
     family: "sql",
     overlay: Object.freeze({

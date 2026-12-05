@@ -33,6 +33,7 @@ import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { DEFAULT_POOL_CONFIG } from "@/lib/db/types";
 import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
+import { setExtraCaCerts } from "../../../helpers/extra-ca-certs";
 import { packageConnectBudget, packageEnvironment, packageOpenContext } from "@/lib/provider-host/open-context";
 import { ADMITTED_HOST_PATHS, LITERAL_SEED_FILE, TUNNEL_FAR_END } from "@/lib/types";
 import { setEgressFlag } from "../../../helpers/egress-flag";
@@ -298,7 +299,7 @@ describe("the open context of a provider package's engine", () => {
       engine.connection.readsTrustMaterial = true;
     });
     const before = process.env.NODE_EXTRA_CA_CERTS;
-    process.env.NODE_EXTRA_CA_CERTS = `/nonexistent-${randomUUID()}/ca.pem`;
+    setExtraCaCerts(`/nonexistent-${randomUUID()}/ca.pem`);
     try {
       const notRead = packageOpenContext({
         connection: connectionOf(plain),
@@ -321,8 +322,8 @@ describe("the open context of a provider package's engine", () => {
       expect(error).toBeInstanceOf(DatabaseConfigError);
       expect(error.message.startsWith("Invalid NODE_EXTRA_CA_CERTS:")).toBe(true);
     } finally {
-      if (before === undefined) delete process.env.NODE_EXTRA_CA_CERTS;
-      else process.env.NODE_EXTRA_CA_CERTS = before;
+      // The refused file is kept per process until forgotten, so the census below reads the variable afresh.
+      setExtraCaCerts(before);
     }
   });
 

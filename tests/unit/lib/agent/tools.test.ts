@@ -4061,8 +4061,8 @@ describe("inspectSchemaTool — the server composes the catalog statement", () =
     naming the folded spelling does not.
   */
   test.each([
-    ["db2", "MAIN"],
-    ["db2", "Sales"],
+    ["duckdb", "MAIN"],
+    ["duckdb", "Sales"],
     ["duckdb", "MAIN"],
     ["duckdb", "Sales"],
   ] as const)("on %s the schema selector %s is declared exactly as supplied", async (type, schema) => {
@@ -4225,7 +4225,7 @@ describe("readCatalog — the extension-ownership fallback retry", () => {
     expect(h.queryReadOnly).toHaveBeenCalledTimes(1);
   });
 
-  test.each(["db2", "duckdb"] as const)(
+  test.each(["duckdb"] as const)(
     "on %s the same error is not retried, because only PostgreSQL composes the ownership tests",
     async (type) => {
       const h = harness({ connection: { ...connection, type } }, async () => {
@@ -4327,17 +4327,6 @@ describe("inspectPlanTool — the estimating variant only", () => {
 
     expect(outcome.kind).not.toBe("refused");
     expect(h.queryReadOnly).toHaveBeenCalled();
-  });
-
-  test("a dialect with no verified estimating form is refused before any provider is acquired", async () => {
-    const h = harness({ connection: { ...connection, type: "db2" } });
-
-    const outcome = await inspectPlanTool(h.context, { sql: "SELECT 1" });
-
-    if (outcome.kind !== "unavailable") throw new Error("expected unavailable");
-    expect(outcome.reasonCode).toBe("INVALID_TOOL_INPUT");
-    expect(outcome.detail).toBe("UNSUPPORTED_DIALECT");
-    expect(h.acquireProvider).not.toHaveBeenCalled();
   });
 
   test("the prefix engines are sent no mode, because their prefix is the request", async () => {
@@ -5785,7 +5774,7 @@ describe("profileTableTool — the model names a table, the server decides the r
   });
 
   test("an engine with no verified profile composition is refused, not composed on a guess", () => {
-    const outcome = plan(harness({ connection: { ...connection, type: "db2" } }), { table: "orders" });
+    const outcome = plan(harness({ connection: { ...connection, type: "duckdb" } }), { table: "orders" });
 
     if (outcome.kind !== "unavailable") throw new Error("expected unavailable");
     expect(outcome.reasonCode).toBe("INVALID_TOOL_INPUT");
@@ -5962,7 +5951,7 @@ function curatedHarness(
     actor: { sessionId: "session-1", role: "user" },
     // A connection type that offers every operational reading. Snowflake, whose provider had no read-only statement
     // path at all, held this place until it moved into its provider package (backlog PP392).
-    connection: { ...connection, type: "db2" },
+    connection: { ...connection, type: "duckdb" },
     capabilities,
     labels: TABLE_LABELS,
     registry: createCanonicalOperationRegistry(),

@@ -256,7 +256,7 @@ describe("SeedConnectionSchema", () => {
   });
 
   it("accepts every valid database type", () => {
-    const allTypes = ["postgres", "db2", "libredb"];
+    const allTypes = ["postgres", "duckdb", "libredb"];
     for (const type of allTypes) {
       const result = SeedConnectionSchema.safeParse({ ...validConn, type });
       expect(result.success).toBe(true);
@@ -306,7 +306,7 @@ describe("SeedConfigSchema", () => {
       version: "1",
       connections: [
         { id: "dup", name: "A", type: "postgres", host: "h", roles: ["*"] },
-        { id: "dup", name: "B", type: "db2", host: "h", roles: ["*"] },
+        { id: "dup", name: "B", type: "postgres", host: "h", roles: ["*"] },
       ],
     });
     expect(result.success).toBe(false);
@@ -317,10 +317,10 @@ describe("SeedConfigSchema", () => {
       version: "1",
       connections: [
         { id: "pg", name: "A", type: "postgres", host: "h", roles: ["*"] },
-        { id: "other", name: "B", type: "db2", host: "h", roles: ["*"] },
+        { id: "other", name: "B", type: "postgres", host: "h", roles: ["*"] },
         { id: "pg", name: "C", type: "postgres", host: "h", roles: ["*"] },
         { id: "pg", name: "D", type: "postgres", host: "h", roles: ["*"] },
-        { id: "other", name: "E", type: "db2", host: "h", roles: ["*"] },
+        { id: "other", name: "E", type: "postgres", host: "h", roles: ["*"] },
       ],
     });
     if (result.success) throw new Error("the premise: repeated ids are refused");
@@ -533,15 +533,17 @@ describe("SeedConnectionSchema: the MCP opt-in where MCP is not offered (#1089)"
   });
 });
 
-describe("SeedConnectionSchema: Db2's consent to a cleartext password (#786)", () => {
-  const db2 = {
+// The schema has no type gate on these fields, so a legacy engine's seed carries them: Db2, whose consent to a
+// cleartext password was the first, is its provider package's now.
+describe("SeedConnectionSchema: the consent to a cleartext password (#786)", () => {
+  const seed = {
     id: "warehouse",
     name: "Warehouse",
-    type: "db2",
-    host: "db2.internal",
-    port: 50000,
+    type: "postgres",
+    host: "pg.internal",
+    port: 5432,
     database: "TESTDB",
-    user: "db2inst1",
+    user: "reader",
     password: "secret",
     roles: ["*"],
   };
@@ -549,48 +551,48 @@ describe("SeedConnectionSchema: Db2's consent to a cleartext password (#786)", (
   // zod strips an undeclared key, so the consent would validate and vanish, and the provider would
   // then refuse a connection whose seed file did set it.
   it("carries the consent through validation", () => {
-    const result = SeedConnectionSchema.safeParse({ ...db2, allowInsecureAuth: true });
+    const result = SeedConnectionSchema.safeParse({ ...seed, allowInsecureAuth: true });
 
     expect(result.success).toBe(true);
     expect(result.data?.allowInsecureAuth).toBe(true);
   });
 
   it("rejects a consent that is not a boolean, naming the field", () => {
-    const result = SeedConnectionSchema.safeParse({ ...db2, allowInsecureAuth: "yes" });
+    const result = SeedConnectionSchema.safeParse({ ...seed, allowInsecureAuth: "yes" });
 
     expect(result.success).toBe(false);
     expect(result.error?.issues.map((issue) => issue.path.join("."))).toEqual(["allowInsecureAuth"]);
   });
 
-  // The schema has no type gate on this field: `db2` is only a valid seed to carry it.
+  // The schema has no type gate on this field: `postgres` is only a valid seed to carry it.
   it("warehouse survives parsing (zod strips an undeclared key)", () => {
-    const result = SeedConnectionSchema.safeParse({ ...db2, warehouse: "small-xy2t" });
+    const result = SeedConnectionSchema.safeParse({ ...seed, warehouse: "small-xy2t" });
 
     expect(result.success).toBe(true);
     expect(result.data?.warehouse).toBe("small-xy2t");
   });
 
   it("rejects a warehouse that is not a string, naming the field", () => {
-    const result = SeedConnectionSchema.safeParse({ ...db2, warehouse: 42 });
+    const result = SeedConnectionSchema.safeParse({ ...seed, warehouse: 42 });
 
     expect(result.success).toBe(false);
     expect(result.error?.issues.map((issue) => issue.path)).toEqual([["warehouse"]]);
   });
 
-  // The schema has no type gate on this field either: `db2` is only a valid seed to carry it.
+  // The schema has no type gate on this field either: `postgres` is only a valid seed to carry it.
   it("region survives parsing (zod strips an undeclared key)", () => {
-    const result = SeedConnectionSchema.safeParse({ ...db2, region: "eu-central-1" });
+    const result = SeedConnectionSchema.safeParse({ ...seed, region: "eu-central-1" });
 
     expect(result.success).toBe(true);
     expect(result.data?.region).toBe("eu-central-1");
   });
 
   it("leaves region absent when the seed names none", () => {
-    expect(SeedConnectionSchema.safeParse(db2).data?.region).toBeUndefined();
+    expect(SeedConnectionSchema.safeParse(seed).data?.region).toBeUndefined();
   });
 
   it("rejects a region that is not a string, naming the field", () => {
-    const result = SeedConnectionSchema.safeParse({ ...db2, region: 1 });
+    const result = SeedConnectionSchema.safeParse({ ...seed, region: 1 });
 
     expect(result.success).toBe(false);
     expect(result.error?.issues.map((issue) => issue.path)).toEqual([["region"]]);
@@ -662,7 +664,7 @@ describe("SeedConfigSchema: a field a legacy engine declares for itself", () => 
     expect(number.success).toBe(false);
     expect(number.error?.issues.map((issue) => issue.path.join("."))).toEqual(["connections.0.brokerLane"]);
     // Another legacy engine, which declares no such field, strips it as any key its schema does not name.
-    const other = parsed(entry("db2", { brokerLane: lane }));
+    const other = parsed(entry("duckdb", { brokerLane: lane }));
     expect(other.success).toBe(true);
     expect(Object.hasOwn(other.data?.connections[0] ?? {}, "brokerLane")).toBe(false);
     const [otherListed] = filterByRoles(other.data?.connections ?? [], ["admin"]);
@@ -1350,7 +1352,6 @@ describe("SeedConnectionSchema: a connectionString the provider does not read (S
 
   it("covers both populations, so neither loop below can pass empty", () => {
     expect(accepting).toContain("postgres");
-    expect(accepting).toContain("db2");
     expect(refusing.length).toBeGreaterThan(0);
     expect(accepting.length + refusing.length).toBe(SHIPPED_DATABASE_TYPES.length);
   });
@@ -1563,17 +1564,6 @@ describe("SeedConnectionSchema: an agent credential", () => {
     expect(issues("postgres", { agentPassword: "${AGENT_PASSWORD}" })).toEqual([["agentPassword", passwordAlone]]);
     expect(issues("postgres", { agentUser: "", agentPassword: "${AGENT_PASSWORD}" })).toEqual([
       ["agentPassword", passwordAlone],
-    ]);
-  });
-
-  it("refuses an agent credential beside connectionString, naming the fields the engine takes from its own row", () => {
-    expect(
-      issues("db2", { connectionString: "${DB2_URL}", agentUser: "agent", agentPassword: "${AGENT_PASSWORD}" }),
-    ).toEqual([
-      [
-        "connectionString",
-        'Seed connection "store" sets an agent credential beside connectionString, which the provider ignores for the agent: move the value into the separate fields a db2 seed takes (host, port, user, password, database, allowInsecureAuth), or remove the agent credential.',
-      ],
     ]);
   });
 
@@ -2010,7 +2000,6 @@ describe("SeedConnectionSchema: the grants it reads", () => {
   };
   const agentPassword = `\${AGENT_${randomUUID().replaceAll("-", "_").toUpperCase()}}`;
   const pg = { id: "store", name: "Store", type: "postgres", host: "db.internal", roles: ["*"] };
-  const db2 = { ...pg, type: "db2" };
   const pair = { agentUser: "agent", agentPassword };
 
   it("the seed schema reads each refusal's grant from the engine record its type names, not Studio's table", () => {
@@ -2018,7 +2007,7 @@ describe("SeedConnectionSchema: the grants it reads", () => {
     expect(SeedConnectionSchema.safeParse({ ...pg, mcp: true }).success).toBe(true);
     expect(SeedConnectionSchema.safeParse({ ...pg, password: "${PG_SECRET}", readOnly: true }).success).toBe(false);
     expect(SeedConnectionSchema.safeParse({ ...pg, ...pair }).success).toBe(true);
-    expect(SeedConnectionSchema.safeParse({ ...db2, password: "${DB2_SECRET}", ...pair }).success).toBe(true);
+    expect(SeedConnectionSchema.safeParse({ ...pg, password: "${PG_SECRET}", ...pair }).success).toBe(true);
 
     expect(issuesUnder(craftedCatalog({ postgres: { exposable: false } }), { ...pg, mcp: true })).toEqual([
       [
@@ -2040,12 +2029,14 @@ describe("SeedConnectionSchema: the grants it reads", () => {
       ]),
     );
     const superseded = craftedCatalog({
-      db2: { agentCredential: Object.freeze({ form: "pair", supersededBy: Object.freeze(["password"] as const) }) },
+      postgres: {
+        agentCredential: Object.freeze({ form: "pair", supersededBy: Object.freeze(["password"] as const) }),
+      },
     });
-    expect(issuesUnder(superseded, { ...db2, password: "${DB2_SECRET}", ...pair })).toEqual([
+    expect(issuesUnder(superseded, { ...pg, password: "${PG_SECRET}", ...pair })).toEqual([
       [
         "agentUser",
-        'Seed connection "store" sets an agent credential beside password, which the db2 provider signs in with in preference to a user and password, so the agent and MCP would run under the connection\'s own credential. Remove password or the agent credential.',
+        'Seed connection "store" sets an agent credential beside password, which the postgres provider signs in with in preference to a user and password, so the agent and MCP would run under the connection\'s own credential. Remove password or the agent credential.',
       ],
     ]);
     expect(issuesUnder(craftedCatalog({ postgres: { agentCredentialRequired: true } }), { ...pg, mcp: true })).toEqual([

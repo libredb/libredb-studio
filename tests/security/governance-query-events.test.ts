@@ -33,7 +33,7 @@ const PASSWORDS = [
  */
 const STATEMENTS: readonly { readonly engine: DatabaseType; readonly statement: string }[] = [
   { engine: "postgres", statement: `CREATE USER audit_probe PASSWORD '${PASSWORDS[0]}'` },
-  { engine: "db2", statement: `ALTER USER audit_probe IDENTIFIED BY ${PASSWORDS[1]}` },
+  { engine: "duckdb", statement: `ALTER USER audit_probe IDENTIFIED BY ${PASSWORDS[1]}` },
   { engine: "postgres", statement: `SET PASSWORD FOR 'ann'@'%' = '${PASSWORDS[2]}'` },
   { engine: "postgres", statement: `ALTER LOGIN audit_probe WITH PASSWORD = N'${PASSWORDS[3]}'` },
   { engine: "postgres", statement: `SELECT dblink_connect('postgresql://app:${PASSWORDS[4]}@orders.internal/db')` },

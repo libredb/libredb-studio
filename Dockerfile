@@ -28,6 +28,7 @@ COPY packages/provider-couchbase/package.json ./packages/provider-couchbase/
 COPY packages/provider-druid/package.json ./packages/provider-druid/
 COPY packages/provider-elasticsearch/package.json ./packages/provider-elasticsearch/
 COPY packages/provider-databend/package.json ./packages/provider-databend/
+COPY packages/provider-db2/package.json ./packages/provider-db2/
 COPY packages/provider-etcd/package.json ./packages/provider-etcd/
 COPY packages/provider-firestore/package.json ./packages/provider-firestore/
 COPY packages/provider-influxdb/package.json ./packages/provider-influxdb/
@@ -67,11 +68,18 @@ RUN bun install --frozen-lockfile
 # its own built on deps, and the builder below stays Node only. It writes into
 # an existing empty directory outside the source tree, as the step requires
 # (scripts/bundled-providers.ts); the runner copies that directory to
-# /app/providers. A packed package is JavaScript with no native addon (the pack
-# step refuses one), so the result does not depend on the build platform.
+# /app/providers. A packed package is JavaScript, but for the native addons its
+# manifest declares under runtime.native (Db2's driver, one per platform): the
+# step keeps only the glibc addon for the build arch (--native-target), which the
+# test line then requires, so the directory is this image's platform's.
 FROM deps AS bundled-providers
 COPY . .
-RUN mkdir /usr/src/bundled-providers && bun scripts/bundled-providers.ts --out /usr/src/bundled-providers
+RUN set -eux; \
+    ARCH="$(bun -e 'console.log(process.arch)')"; \
+    mkdir /usr/src/bundled-providers; \
+    bun scripts/bundled-providers.ts --out /usr/src/bundled-providers --native-target "linux-${ARCH}-glibc"; \
+    test -f "/usr/src/bundled-providers/@libredb/provider-db2/0.1.0/dist/db2-node/db2-node.linux-${ARCH}-gnu.node"; \
+    test "$(find /usr/src/bundled-providers -name '*.node' | wc -l)" -eq 1
 
 # Build with Node.js to avoid Bun/QEMU segfaults on ARM64.
 # trixie-slim keeps the toolchain consistent with the oven/bun deps stage, but
@@ -166,13 +174,6 @@ RUN node scripts/build-lock-module.mjs
 # image DOES load would otherwise surface as a provider failing at runtime, long
 # after the build went green.
 #
-# db2-node (#786) is the opposite of the @duckdb case: one package with all
-# eight prebuilt addons at its root, which its index.js reaches through static
-# require literals, so file tracing copies every one of them into
-# .next/standalone/node_modules/db2-node and nothing else needs a COPY. Only
-# that traced tree reaches the runner, so only it is pruned, to the glibc addon
-# for the build arch (glob plus $ARCH, as above), then counted and loaded:
-# builder and runner share the trixie-slim base, so a load here is a load there.
 RUN set -eux; \
     bash scripts/lib/prune-standalone-payload.sh .next/standalone; \
     rm -rf public/screenshots .next/standalone/public/screenshots; \
@@ -184,10 +185,6 @@ RUN set -eux; \
       rm -rf "$root/better-sqlite3/deps" "$root/better-sqlite3/src" "$root/better-sqlite3/binding.gyp"; \
       true; \
     done; \
-    find .next/standalone/node_modules/db2-node -maxdepth 1 -type f -name 'db2-node.*.node' ! -name "db2-node.linux-${ARCH}-gnu.node" -delete; \
-    test -f ".next/standalone/node_modules/db2-node/db2-node.linux-${ARCH}-gnu.node"; \
-    test "$(find .next/standalone/node_modules/db2-node -name '*.node' | wc -l)" -eq 1; \
-    node -e "require('/usr/src/app/.next/standalone/node_modules/db2-node')"; \
     test -f "node_modules/@duckdb/node-bindings-linux-${ARCH}/libduckdb.so"; \
     test -d "node_modules/@img/sharp-libvips-linux-${ARCH}"; \
     test -f "node_modules/better-sqlite3/prebuilds/linux-${ARCH}.node"; \
@@ -285,6 +282,10 @@ ENV SEED_ASSETS_DIR=/app/seed-assets
 # "Bundled providers directory").
 COPY --from=bundled-providers /usr/src/bundled-providers ./providers
 ENV LIBREDB_BUNDLED_PROVIDERS_DIR=/app/providers
+
+# The Db2 driver's addon, which the bundled-providers stage kept for this
+# platform, loads under this runtime (its x64 builds need libgcc_s.so.1).
+RUN node -e "require('/app/providers/@libredb/provider-db2/0.1.0/dist/db2-node/index.cjs')"
 
 # Create non-root user for security
 #

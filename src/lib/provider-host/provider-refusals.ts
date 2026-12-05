@@ -105,7 +105,7 @@ export const PROVIDER_REFUSAL_RULES = Object.freeze({
   PROVIDER_SCHEMA_INVALID: SCHEMA_REFUSAL_RULES,
   PROVIDER_MODULE_FORMAT: Object.freeze(["entry-commonjs", "package-scope-unreadable", "typescript-module"] as const),
   PROVIDER_LOAD_FAILED: Object.freeze(["closure-outside", ...LOADER_REFUSAL_REASONS] as const),
-  PROVIDER_NATIVE_UNSUPPORTED: Object.freeze(["native-file", "native-declared"] as const),
+  PROVIDER_NATIVE_UNSUPPORTED: Object.freeze(["native-file", "native-declared", "native-undeclared"] as const),
   PROVIDER_RECORD_INVALID: Object.freeze([...DEFINITION_REFUSAL_RULES, "record-proxy", "manifest-differs"] as const),
   PROVIDER_CATALOG_CONFLICT: CATALOG_CONFLICT_RULES,
 });
@@ -204,6 +204,7 @@ const ADMISSION_SENTENCES: Readonly<Record<string, Readonly<Record<string, strin
   PROVIDER_NATIVE_UNSUPPORTED: {
     "native-file": "its directory holds a native addon, a .node file, which this Studio does not admit yet",
     "native-declared": "its manifest declares native packages, which this Studio does not admit yet",
+    "native-undeclared": "its directory holds a native addon its manifest does not declare under runtime.native",
   },
   PROVIDER_RECORD_INVALID: {
     "record-proxy": "its record's implementation or function table is a Proxy",

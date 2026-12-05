@@ -457,7 +457,7 @@ export function analyzeUnderGrammar(sql: string, grammar: SqlGrammar): ParsedQue
   // statement WRITES, committing at most `limit` of them while the UI reported a
   // truncated result set (#287). The operative keyword is reported as its own type
   // rather than as a blanket OTHER: the consumers of `type` outside this
-  // module - `sql-base.ts` and `db2/index.ts` - test `=== "SELECT"` and
+  // module - `sql-base.ts` - test `=== "SELECT"` and
   // nothing else, so the honest answer costs nothing.
   // `MERGE`, which the union cannot name, falls through to OTHER.
   //

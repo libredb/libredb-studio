@@ -1189,10 +1189,10 @@ const ASKED = {
 };
 
 /**
- * The stand-in type for a console text bound: db2, a legacy SQL type whose record states no text bound of its own and
+ * The stand-in type for a console text bound: duckdb, a legacy SQL type whose record states no text bound of its own and
  * which is not `WIRE`'s type, so a case can hold the bounded connection beside an unbounded one.
  */
-const TEXT_BOUND_STAND_IN = "db2";
+const TEXT_BOUND_STAND_IN = "duckdb";
 
 /**
  * Installs a served catalog in which the stand-in's record holds a frozen statement language row that reads no
@@ -2054,8 +2054,8 @@ describe("query/target", () => {
     // A stand-in type, as `STAND_IN_TYPE` of tests/helpers/stand-in-vocabulary.ts is Studio's, which this package's
     // tests cannot import: its record's statement language row is replaced by a frozen row that asks about one operation,
     // `wipe`, and asks for a text before `wipe-lease <id>`, installed as the sibling cases install a record, so the
-    // ask read is the row's. Db2's grammar reads the text as no write, so the row's ask is the whole answer.
-    const standIn = "db2";
+    // ask read is the row's. DuckDB's grammar reads the text as no write, so the row's ask is the whole answer.
+    const standIn = "duckdb";
     const lease = crypto.randomUUID();
     const revoke = `wipe-lease ${lease}`;
     const row: DestructiveVocabulary = Object.freeze({
@@ -2159,20 +2159,20 @@ describe("query/target", () => {
 
   it("offers a confirmation for a statement a row's claim would spare when Studio's review record does not list the claim", async () => {
     // A row that decides alone is the gate's whole answer only where the engine's register row grants its claim
-    // (`legacyEngineGrants`); this one is planted under db2, whose text is SQL, so the DROP is read as SQL.
+    // (`legacyEngineGrants`); this one is planted under duckdb, whose text is SQL, so the DROP is read as SQL.
     const table = NON_SQL_DESTRUCTIVE_VOCABULARY as unknown as Record<string, unknown>;
-    assert.equal(Object.hasOwn(table, "db2"), false);
-    table.db2 = { operations: new Set<string>(), read: () => [], decidesAlone: true };
+    assert.equal(Object.hasOwn(table, "duckdb"), false);
+    table.duckdb = { operations: new Set<string>(), read: () => [], decidesAlone: true };
     try {
-      const db2 = await openedOn(fakeProvider({ getCapabilities: () => SQL_CAPS }), { ...WIRE, type: "db2" });
+      const duckdb = await openedOn(fakeProvider({ getCapabilities: () => SQL_CAPS }), { ...WIRE, type: "duckdb" });
       const drop = "DROP TABLE t";
-      assert.deepEqual(shaped(await target(db2.handlers, drop, 0)), {
+      assert.deepEqual(shaped(await target(duckdb.handlers, drop, 0)), {
         statement: drop,
         range: { start: 0, end: drop.length },
         confirmation: ASKED,
       });
     } finally {
-      delete table.db2;
+      delete table.duckdb;
     }
   });
 

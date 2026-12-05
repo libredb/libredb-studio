@@ -577,7 +577,7 @@ describe("CommandPalette", () => {
       connections: [
         mockPostgresConnection,
         { ...mockPostgresConnection, id: "test-duckdb-1", name: "Test DuckDB", type: "duckdb" },
-        { ...mockPostgresConnection, id: "test-db2-1", name: "Test Db2", type: "db2", port: 50000 },
+        { ...mockPostgresConnection, id: "test-db2-1", name: "Test Db2", type: "duckdb", port: 50000 },
       ],
     });
     const { getByTestId } = render(<CommandPalette {...props} />);

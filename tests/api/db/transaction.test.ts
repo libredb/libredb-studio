@@ -492,13 +492,13 @@ describe("POST /api/db/transaction", () => {
       // Server moved into its provider package, so Oracle's record is read with its statement grammar planted to run
       // in batches.
       body: {
-        connection: { ...validConnection, type: "db2" },
+        connection: { ...validConnection, type: "duckdb" },
         action: "query",
         sql: "SELECT 1 AS a; SELECT 2 AS b",
       },
     });
 
-    const data = await withCatalog(craftedCatalog({}, { db2: batchScriptGrammar() }), async () =>
+    const data = await withCatalog(craftedCatalog({}, { duckdb: batchScriptGrammar() }), async () =>
       parseResponseJSON<Record<string, unknown>>(await POST(req as never)),
     );
     expect(mockTxProvider.queryInTransaction).toHaveBeenCalledTimes(1);
@@ -597,10 +597,10 @@ describe("POST /api/db/transaction", () => {
     };
     const run = async (sql: string) => {
       // The stand-in carries its connection's engine; the suite's beforeEach hands every later test the shared one.
-      mockGetOrCreateProvider.mockImplementation(async () => ({ ...mockTxProvider, type: "db2" }) as never);
+      mockGetOrCreateProvider.mockImplementation(async () => ({ ...mockTxProvider, type: "duckdb" }) as never);
       const req = createMockRequest("/api/db/transaction", {
         method: "POST",
-        body: { connection: { ...validConnection, type: "db2" }, action: "query", sql },
+        body: { connection: { ...validConnection, type: "duckdb" }, action: "query", sql },
       });
       const res = await POST(req as never);
       return { res, data: await parseResponseJSON<ScriptAnswer>(res) };
@@ -712,12 +712,14 @@ describe("POST /api/db/transaction", () => {
       const req = createMockRequest("/api/db/transaction", {
         method: "POST",
         body: {
-          connection: { ...validConnection, type: "db2" },
+          connection: { ...validConnection, type: "duckdb" },
           action: "query",
           sql: "BEGIN\n  UPDATE t SET a = 1;\nEND;\n/",
         },
       });
-      const res = await withCatalog(craftedCatalog({}, { db2: proceduralScriptGrammar() }), () => POST(req as never));
+      const res = await withCatalog(craftedCatalog({}, { duckdb: proceduralScriptGrammar() }), () =>
+        POST(req as never),
+      );
 
       expect(res.status).toBe(200);
       const sent = String((mockTxProvider.queryInTransaction.mock.calls[0] as unknown[])[0]);
@@ -773,7 +775,7 @@ describe("POST /api/db/transaction", () => {
         for (const sql of ["UPDATE t SET a = 1; UPDATE t SET a = 2", "UPDATE t SET a = 1"]) {
           const req = createMockRequest("/api/db/transaction", {
             method: "POST",
-            body: { connection: { ...validConnection, type: "db2", queryTimeout }, action: "query", sql },
+            body: { connection: { ...validConnection, type: "duckdb", queryTimeout }, action: "query", sql },
           });
           // oxlint-disable-next-line no-await-in-loop -- one request at a time, each read before the next.
           const res = await POST(req as never);

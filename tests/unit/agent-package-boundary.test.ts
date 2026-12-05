@@ -344,9 +344,9 @@ describe("the scanner reads what it claims to read", () => {
       expect(isAgentModule(path.join(ROOT, agentFile))).toBe(true);
     }
     // A provider's own agent read and agent boundary files are not agent modules: each legacy engine's census module
-    // lists its own (`agentBoundaryFiles`, tests/helpers/engine-census/).
+    // lists its own (`agentBoundaryFiles`, tests/helpers/engine-census/). No legacy engine lists one since Db2's move
+    // into its provider package (backlog PP397).
     const providerAgentFiles = legacyEngineIds().flatMap((id) => censusOf(id).agentBoundaryFiles);
-    expect(providerAgentFiles.length).toBeGreaterThan(0);
     for (const ordinaryFile of [
       "src/components/studio/BottomPanel.tsx",
       "src/lib/db/operations/execution.ts",

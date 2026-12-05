@@ -278,19 +278,6 @@ describe("classifying an objective into a workflow", () => {
     },
   );
 
-  test("on a Db2 connection in agent mode the model is not offered query optimization", async () => {
-    replies("query-optimization");
-
-    const classification = await classifyAgentWorkflow("this select takes 40 seconds", {
-      statementLanguage: statementLanguage.db2 ?? undefined,
-      workflows: openWorkflows("agent", legacyAgentEngine("db2")),
-    });
-
-    expect(classification).toEqual({ workflowType: "investigation", outcome: "unclassified" });
-    expect(lastCall?.system).not.toContain("query-optimization:");
-    expect(lastCall?.system).toContain("\ndatabase-assessment:");
-  });
-
   test("a narrowed prompt and the full prompt of one language are two prompts", async () => {
     await classifyAgentWorkflow("this select takes 40 seconds", { statementLanguage: "sql" });
     const full = lastCall?.system;

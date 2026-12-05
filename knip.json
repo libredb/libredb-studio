@@ -27,6 +27,9 @@
     "packages/provider-couchbase": {
       "entry": ["tests/fixtures/couchbase/8.0.2/agent-boundary/*.mjs"]
     },
+    "packages/provider-db2": {
+      "entry": ["tests/live/*.ts", "tests/helpers/open-child.mjs"]
+    },
     "packages/provider-druid": {
       "entry": ["tests/fixtures/druid/37.0.0/agent-boundary/probe.mjs"]
     },

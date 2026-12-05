@@ -75,7 +75,7 @@ const SEED_ONLY = {
 const NATIVE = {
   package: "exampledb-native-linux-x64",
   version: "1.2.3",
-  targets: [{ os: "linux", cpu: "x64", libc: "glibc" }],
+  targets: [{ os: "linux", cpu: "x64", libc: "glibc", file: "dist/acme.linux-x64-gnu.node" }],
   nodeApi: 8,
 };
 
@@ -9842,6 +9842,36 @@ describe("the runtime state directory", () => {
       "The state directory variable at /runtime/stateDirectory/environment is not one the manifest declares in runtime.env.",
     );
     expect(JSON.stringify(refusalsFor(stated("acme-state", "ACME_STATE_ROOT", ["ACME_HOME"])))).not.toContain(purpose);
+  });
+});
+
+describe("runtime native packages", () => {
+  const declaring = (target: Json) => manifest((m) => (m.runtime.native = [{ ...NATIVE, targets: [target] }]));
+  const FILE = "/runtime/native/0/targets/0/file";
+
+  test("runtime.native states each target's addon file", () => {
+    expect(refusalsFor(declaring({ os: "linux", cpu: "x64", libc: "glibc", file: "dist/acme.node" }))).toEqual([]);
+    expect(refusalsFor(declaring({ os: "darwin", cpu: "arm64", file: "acme.darwin-arm64.node" }))).toEqual([]);
+    expect(refusalsFor(declaring({ os: "linux", cpu: "x64", libc: "glibc" }))).toEqual([
+      refusal("missing-key", "/runtime/native/0/targets/0", "file"),
+    ]);
+    for (const file of [
+      "dist/acme.so",
+      "dist/acme.NODE",
+      "../acme.node",
+      "./acme.node",
+      "/dist/acme.node",
+      "dist//acme.node",
+      ".node",
+    ]) {
+      expect([file, refusalsFor(declaring({ os: "linux", cpu: "x64", file }))]).toEqual([
+        file,
+        [refusal("pattern-mismatch", FILE)],
+      ]);
+    }
+    expect(refusalsFor(declaring({ os: "linux", cpu: "x64", file: `${"a".repeat(252)}.node` }))).toEqual([
+      refusal("out-of-range", FILE),
+    ]);
   });
 });
 

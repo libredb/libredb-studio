@@ -428,7 +428,7 @@ describe("a package SQL engine's written-in words", () => {
     // A plan drive on one connection whose engine grounds under the operations profile, its labels the legacy
     // provider's own but the statement language: a legacy label of the words, then the package engine's answer.
     const connection = {
-      ...connectionOf("db2"),
+      ...connectionOf("duckdb"),
       id: `conn_${randomUUID()}`,
       database: "app",
       user: "reader",

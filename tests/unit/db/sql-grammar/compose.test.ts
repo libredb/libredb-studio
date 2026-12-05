@@ -201,14 +201,14 @@ describe("Studio's SQL grammar, composed from the declarations", () => {
   });
 
   test("a function name Studio holds none for is refused by name at its slot, a name it holds only at another slot included", () => {
-    const db2 = BUNDLED_SQL_TEXT.db2;
+    const duckdb = BUNDLED_SQL_TEXT.duckdb;
     expect(() =>
       composeSqlGrammar(
-        "db2",
-        { ...db2, completion: { ...db2.completion, formatSegment: "formatSegment" } },
+        "duckdb",
+        { ...duckdb, completion: { ...duckdb.completion, formatSegment: "formatSegment" } },
         SQL_GRAMMAR_FUNCTIONS,
       ),
-    ).toThrow('db2 names the function "formatSegment", which Studio holds no function for.');
+    ).toThrow('duckdb names the function "formatSegment", which Studio holds no function for.');
     const postgres = BUNDLED_SQL_TEXT.postgres;
     expect(() =>
       composeSqlGrammar(

@@ -45,6 +45,7 @@ COPY packages/provider-couchbase/package.json ./packages/provider-couchbase/
 COPY packages/provider-druid/package.json ./packages/provider-druid/
 COPY packages/provider-elasticsearch/package.json ./packages/provider-elasticsearch/
 COPY packages/provider-databend/package.json ./packages/provider-databend/
+COPY packages/provider-db2/package.json ./packages/provider-db2/
 COPY packages/provider-etcd/package.json ./packages/provider-etcd/
 COPY packages/provider-firestore/package.json ./packages/provider-firestore/
 COPY packages/provider-influxdb/package.json ./packages/provider-influxdb/
@@ -84,11 +85,18 @@ RUN bun install --frozen-lockfile
 # its own built on deps, and the builder below stays Node only. It writes into
 # an existing empty directory outside the source tree, as the step requires
 # (scripts/bundled-providers.ts); the runner copies that directory to
-# /app/providers. A packed package is JavaScript with no native addon (the pack
-# step refuses one), so the result does not depend on the build platform.
+# /app/providers. A packed package is JavaScript, but for the native addons its
+# manifest declares under runtime.native (Db2's driver, one per platform): the
+# step keeps only the musl addon for the build arch (--native-target), which the
+# test line then requires, so the directory is this image's platform's.
 FROM deps AS bundled-providers
 COPY . .
-RUN mkdir /usr/src/bundled-providers && bun scripts/bundled-providers.ts --out /usr/src/bundled-providers
+RUN set -eux; \
+    ARCH="$(bun -e 'console.log(process.arch)')"; \
+    mkdir /usr/src/bundled-providers; \
+    bun scripts/bundled-providers.ts --out /usr/src/bundled-providers --native-target "linux-${ARCH}-musl"; \
+    test -f "/usr/src/bundled-providers/@libredb/provider-db2/0.1.0/dist/db2-node/db2-node.linux-${ARCH}-musl.node"; \
+    test "$(find /usr/src/bundled-providers -name '*.node' | wc -l)" -eq 1
 
 # Build with Node.js to avoid Bun/QEMU segfaults on ARM64.
 #
@@ -190,11 +198,6 @@ RUN node scripts/build-lock-module.mjs
 #                keyed on $(node -p process.arch) rather than on the libc alone:
 #                each leg of the manifest is built for its own arch, so keeping
 #                the other one is 2.3 MB no process in THIS image can open.
-#   db2-node   - one package with all eight prebuilt addons at its root (#786),
-#                traced into .next/standalone by its static require literals and
-#                copied by no explicit COPY, so only that tree is pruned, to the
-#                musl addon for $ARCH. The x64 one NEEDS libgcc_s.so.1, which the
-#                load probe proves this base provides; builder and runner share it.
 #
 # The asserts are the point of the step, not decoration: an over-eager glob that
 # deleted the payload the image actually loads would otherwise surface as a
@@ -208,15 +211,11 @@ RUN set -eux; \
       rm -rf "$root/better-sqlite3/deps" "$root/better-sqlite3/src" "$root/better-sqlite3/binding.gyp"; \
       true; \
     done; \
-    find .next/standalone/node_modules/db2-node -maxdepth 1 -type f -name 'db2-node.*.node' ! -name "db2-node.linux-${ARCH}-musl.node" -delete; \
     rm -rf public/screenshots .next/standalone/public/screenshots; \
     bash scripts/lib/prune-standalone-payload.sh .next/standalone; \
     test -f "node_modules/@duckdb/node-bindings-linux-${ARCH}-musl/libduckdb.so"; \
     test -d "node_modules/@img/sharp-libvips-linuxmusl-${ARCH}"; \
     test -f "node_modules/better-sqlite3/prebuilds/linuxmusl-${ARCH}.node"; \
-    test -f ".next/standalone/node_modules/db2-node/db2-node.linux-${ARCH}-musl.node"; \
-    test "$(find .next/standalone/node_modules/db2-node -name '*.node' | wc -l)" -eq 1; \
-    node -e "require('/usr/src/app/.next/standalone/node_modules/db2-node')"; \
     test -f .next/standalone/server.js; \
     test ! -e .next/standalone/src; \
     test ! -e .next/standalone/packages; \
@@ -345,6 +344,10 @@ ENV SEED_ASSETS_DIR=/app/seed-assets
 # "Bundled providers directory").
 COPY --chown=nextjs:nodejs --from=bundled-providers /usr/src/bundled-providers ./providers
 ENV LIBREDB_BUNDLED_PROVIDERS_DIR=/app/providers
+
+# The Db2 driver's addon, which the bundled-providers stage kept for this
+# platform, loads under this runtime (its x64 builds need libgcc_s.so.1).
+RUN node -e "require('/app/providers/@libredb/provider-db2/0.1.0/dist/db2-node/index.cjs')"
 
 # Group 0 with the owner's bits on the two paths the app writes at run time, so
 # an arbitrary UID whose only group is 0 can write them, which is how

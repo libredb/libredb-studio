@@ -1711,7 +1711,7 @@ export interface ProviderCapabilities {
    * How a preview reads each column, for an engine whose driver misreads some column types
    * when they are selected as they are (#786).
    *
-   * Absent means a preview is `SELECT *`, which is every engine but Db2. Present, the object
+   * Absent means a preview is `SELECT *`, which is every engine today. Present, the object
    * browser's preview names every column and reads each through the first rule whose `type`
    * matches its declared type, so a column the driver would misread arrives as text it reads
    * correctly, and a column it cannot read at all is left out and named in a comment above the

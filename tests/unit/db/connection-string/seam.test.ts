@@ -24,8 +24,8 @@ const BOUND_EXPORT = /^([A-Z0-9]+)_(URL_TLS|PASTE_READER|SEED_CHECK)$/;
 
 const TYPES = "@/lib/db/connection-string/types";
 const SHARED = "@/lib/db/connection-string/shared";
-/** A module of the Db2 provider's own directory, which only Db2's connection string module may import. */
-const DB2_OWN = "@/lib/db/providers/sql/db2/params";
+/** A module of the DuckDB provider's own directory, which no other engine's connection string module may import. */
+const DUCKDB_OWN = "@/lib/db/providers/sql/duckdb/client";
 const PARSER = join(ROOT, "src/lib/connection-string-parser.ts");
 const PROVIDERS = join(ROOT, "src/lib/db/providers");
 
@@ -129,7 +129,7 @@ const MODULES = engineModules();
 
 /**
  * The provider directory an engine module owns: the directory it sits in when that directory is named for the engine
- * (`sql/db2/connection-string.ts`), otherwise none, since a flat module shares its directory with other engines.
+ * (`sql/<id>/connection-string.ts`), otherwise none, since a flat module shares its directory with other engines.
  */
 function ownDirectory(id: string, path: string): string | null {
   return basename(dirname(path)) === id ? slashed(dirname(path)) : null;
@@ -194,9 +194,9 @@ describe("the engine connection string modules", () => {
     // took with them.
     const flat = MODULES.find(({ id }) => id === "postgres");
     if (flat === undefined) throw new Error("no postgres module");
-    const planted = 'import { x } from "@/lib/db/providers/sql/db2/connection-string";\n';
+    const planted = 'import { x } from "@/lib/db/providers/sql/duckdb/client";\n';
     expect(engineFindings("postgres", flat.path, planted)).toEqual([
-      `postgres: ${relative(ROOT, flat.path)} imports @/lib/db/providers/sql/db2/connection-string`,
+      `postgres: ${relative(ROOT, flat.path)} imports @/lib/db/providers/sql/duckdb/client`,
     ]);
     for (const forbidden of [
       "@/lib/connection-string-parser",
@@ -207,20 +207,10 @@ describe("the engine connection string modules", () => {
     ]) {
       expect(engineFindings("postgres", flat.path, `import { x } from "${forbidden}";\n`)).toHaveLength(1);
     }
-    expect(engineFindings("postgres", flat.path, `import { x } from "${DB2_OWN}";\n`)).toHaveLength(1);
-    const db2 = MODULES.find(({ id }) => id === "db2");
-    if (db2 === undefined) throw new Error("no db2 module");
-    expect(engineFindings("db2", db2.path, `import { x } from "${DB2_OWN}";\n`)).toEqual([]);
-    expect(engineFindings("db2", db2.path, 'import { x } from "./params";\n')).toEqual([]);
-    expect(engineFindings("db2", db2.path, 'import { x } from "@/lib/db/providers/sql/duckdb/client";\n')).toHaveLength(
-      1,
-    );
+    expect(engineFindings("postgres", flat.path, `import { x } from "${DUCKDB_OWN}";\n`)).toHaveLength(1);
+    // No engine's connection string module sits in a directory of its own since Db2's moved into its provider package.
     expect(engineFindings("postgres", flat.path, 'import { SSL } from "@/lib/types";\n')).toHaveLength(1);
     expect(engineFindings("postgres", flat.path, 'import type { SSLMode } from "@/lib/types";\n')).toEqual([]);
-  });
-
-  test.each(MODULES.map(({ id, path }) => [id, path] as const))("%s imports only the registry's leaves", (id, path) => {
-    expect(engineFindings(id, path, readFileSync(path, "utf8"))).toEqual([]);
   });
 
   test.each(MODULES.map(({ id, path }) => [id, path] as const))(

@@ -113,14 +113,14 @@ describe("the read-only mode is part of no identity digest (#1089)", () => {
   });
 });
 
-describe("providerCacheKey frames Db2's consent to a cleartext password (#786)", () => {
-  const db2: DatabaseConnection = { ...base, type: "db2", port: 50000, database: "TESTDB" };
-
+// The key frames the field whatever the engine, as the warehouse below; Db2's package took the last legacy engine
+// that takes it.
+describe("providerCacheKey frames the consent to a cleartext password (#786)", () => {
   test("a connection whose consent was taken back is not handed the provider opened under it", async () => {
-    const consented = await providerCacheKey({ ...db2, allowInsecureAuth: true });
+    const consented = await providerCacheKey({ ...base, allowInsecureAuth: true });
 
-    expect(consented).not.toBe(await providerCacheKey(db2));
-    expect(await providerCacheKey({ ...db2, allowInsecureAuth: false })).toBe(await providerCacheKey(db2));
+    expect(consented).not.toBe(await providerCacheKey(base));
+    expect(await providerCacheKey({ ...base, allowInsecureAuth: false })).toBe(await providerCacheKey(base));
   });
 });
 

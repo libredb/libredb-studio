@@ -75,34 +75,13 @@ describe("migration dialect regressions (#284)", () => {
     }
   }
 
-  test("Db2 has no transaction wrapper", () => {
-    const sql = generateMigrationSQL(diff({ action: "removed" }), "db2");
-    expect(sql).toContain("DROP TABLE");
-    expect(sql).not.toMatch(/^(BEGIN|COMMIT)/m);
-  });
-
   // Oracle's DEFAULT before NOT NULL left with Oracle's move into its provider package, whose migration DDL declines the
   // added and modified column forms (the parity ledger's migrationDdl gap).
 
-  for (const dialect of ["db2"] as const) {
-    test(`${dialect}: drop indexes and foreign keys before their columns`, () => {
-      const sql = generateMigrationSQL(
-        diff({
-          columns: [{ action: "removed", columnName: "old", changes: [] }],
-          indexes: [{ action: "removed", indexName: "idx_old", changes: [] }],
-          foreignKeys: [{ action: "removed", columnName: "old", changes: [] }],
-        }),
-        dialect,
-      );
-      expect(sql.indexOf("DROP INDEX")).toBeLessThan(sql.indexOf("DROP COLUMN"));
-      expect(sql.indexOf("DROP CONSTRAINT")).toBeLessThan(sql.indexOf("DROP COLUMN"));
-      expect(sql).toContain('DROP INDEX "idx_old";');
-      expect(sql).toContain('ALTER TABLE "items" DROP CONSTRAINT "fk_items_old";');
-      expect(sql).not.toContain("IF EXISTS");
-    });
+  for (const dialect of ["duckdb"] as const) {
   }
 
-  for (const dialect of ["db2"] as const) {
+  for (const dialect of ["duckdb"] as const) {
     test(`${dialect}: object names cannot escape generated comments with a newline`, () => {
       const attack = "x\r\nDELETE FROM valuable;\n--";
       const sql = generateMigrationSQL(

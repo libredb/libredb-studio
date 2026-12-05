@@ -93,6 +93,7 @@ COPY packages/provider-couchbase/package.json ./packages/provider-couchbase/
 COPY packages/provider-druid/package.json ./packages/provider-druid/
 COPY packages/provider-elasticsearch/package.json ./packages/provider-elasticsearch/
 COPY packages/provider-databend/package.json ./packages/provider-databend/
+COPY packages/provider-db2/package.json ./packages/provider-db2/
 COPY packages/provider-etcd/package.json ./packages/provider-etcd/
 COPY packages/provider-firestore/package.json ./packages/provider-firestore/
 COPY packages/provider-influxdb/package.json ./packages/provider-influxdb/
@@ -132,11 +133,18 @@ RUN bun install --frozen-lockfile
 # its own built on deps, and the builder below stays Node only. It writes into
 # an existing empty directory outside the source tree, as the step requires
 # (scripts/bundled-providers.ts); the runner copies that directory to
-# /app/providers. A packed package is JavaScript with no native addon (the pack
-# step refuses one), so the result does not depend on the build platform.
+# /app/providers. A packed package is JavaScript, but for the native addons its
+# manifest declares under runtime.native (Db2's driver, one per platform): the
+# step keeps only the musl addon for the build arch (--native-target), which the
+# test line then requires, so the directory is this image's platform's.
 FROM deps AS bundled-providers
 COPY . .
-RUN mkdir /usr/src/bundled-providers && bun scripts/bundled-providers.ts --out /usr/src/bundled-providers
+RUN set -eux; \
+    ARCH="$(bun -e 'console.log(process.arch)')"; \
+    mkdir /usr/src/bundled-providers; \
+    bun scripts/bundled-providers.ts --out /usr/src/bundled-providers --native-target "linux-${ARCH}-musl"; \
+    test -f "/usr/src/bundled-providers/@libredb/provider-db2/0.1.0/dist/db2-node/db2-node.linux-${ARCH}-musl.node"; \
+    test "$(find /usr/src/bundled-providers -name '*.node' | wc -l)" -eq 1
 
 # The BUILD still runs on the official, version-pinned Node: `next build` is the
 # step most sensitive to the toolchain, and pinning it keeps this file's output
@@ -185,12 +193,6 @@ RUN node scripts/build-lock-module.mjs
 # traced copy is the only one the image has (docs/TOOLCHAIN.md, "The provider
 # loader"); deleting the whole scope booted to "Cannot find module".
 #
-# db2-node (#786) stays, as every engine but DuckDB does. It is one package
-# with all eight prebuilt addons at its root, traced into the standalone tree by
-# its static require literals and copied by no explicit COPY, so that tree is
-# pruned to the musl addon for $ARCH (about 2.4 MB compressed) and the builder's
-# own copy, which never reaches the runner, goes whole.
-#
 # `test` lines, not decoration: a glob that deleted the payload this image
 # actually loads would otherwise surface as a provider failure long after the
 # build went green.
@@ -203,10 +205,6 @@ RUN set -eux; \
     ARCH="$(node -p 'process.arch')"; \
     find node_modules/better-sqlite3/prebuilds -maxdepth 1 -type f -name '*.node' ! -name "linuxmusl-${ARCH}.node" -delete; \
     rm -rf .next/standalone/node_modules/better-sqlite3 .next/standalone/node_modules/@libredb/libredb; \
-    find .next/standalone/node_modules/db2-node -maxdepth 1 -type f -name 'db2-node.*.node' ! -name "db2-node.linux-${ARCH}-musl.node" -delete; \
-    rm -rf node_modules/db2-node; \
-    test -f ".next/standalone/node_modules/db2-node/db2-node.linux-${ARCH}-musl.node"; \
-    test "$(find .next/standalone/node_modules/db2-node -name '*.node' | wc -l)" -eq 1; \
     rm -rf public/screenshots .next/standalone/public/screenshots; \
     bash scripts/lib/prune-standalone-payload.sh .next/standalone; \
     test -f "node_modules/better-sqlite3/prebuilds/linuxmusl-${ARCH}.node"; \
@@ -301,10 +299,10 @@ COPY --chown=nextjs:nodejs --from=builder /usr/src/app/THIRD_PARTY_NOTICES.txt .
 # the group of .next, and not recursive, so no file is copied into a new layer.
 RUN chgrp 0 /app/data /app/.next && chmod g=u /app/data && chmod g=u,+t /app/.next
 
-# The db2-node load probe belongs here and not in the builder: this runtime is
+# The Db2 driver's addon load probe belongs in the runner: this runtime is
 # Alpine's own nodejs, not the builder's node image, and the x64 musl addon
 # NEEDS libgcc_s.so.1, which only a require under this runtime proves present.
-RUN node -e "require('/app/node_modules/db2-node')"
+RUN node -e "require('/app/providers/@libredb/provider-db2/0.1.0/dist/db2-node/index.cjs')"
 
 COPY --chmod=755 docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 COPY docker/bind-address.mjs /usr/local/lib/libredb-studio/bind-address.mjs

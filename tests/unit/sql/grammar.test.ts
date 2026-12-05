@@ -199,7 +199,7 @@ describe("the grammar module", () => {
 describe("hashRunIsAmbiguous", () => {
   test("is true only where the reading is the undecided one", () => {
     expect(hashRunIsAmbiguous(DEFAULT_SQL_GRAMMAR)).toBe(true);
-    expect(hashRunIsAmbiguous(resolveSqlGrammar("db2"))).toBe(false);
+    expect(hashRunIsAmbiguous(resolveSqlGrammar("duckdb"))).toBe(false);
   });
 });
 
@@ -232,40 +232,6 @@ describe("hashRunIsAmbiguous", () => {
 const LEGACY_TYPES: readonly DatabaseType[] = legacyEngineIds();
 
 /**
- * Db2 LUW, every fact probed 2026-10-03 on DB2/LINUXX8664 12.1.0.0 through db2-node 1.0.22, the
- * driver the provider uses (#786). Each statement below answered as quoted.
- */
-describe("db2", () => {
-  const grammar = resolveSqlGrammar("db2");
-
-  test("`#` is code: the rest of the line is not hidden", () => {
-    // `SELECT 1 AS a FROM SYSIBM.SYSDUMMY1 # note` and `SELECT 1 # 2 AS a FROM SYSIBM.SYSDUMMY1`
-    // are both SQLCODE -104, an unexpected token at the `#`.
-    expect(grammar.hash).toBe("code");
-  });
-
-  test("block comments nest", () => {
-    // `SELECT 1 AS a /* a /* b */ FROM SYSIBM.SYSDUMMY1 */ FROM SYSIBM.SYSDUMMY1` answers the
-    // row, and `SELECT 1 AS a /* a /* b */ FROM SYSIBM.SYSDUMMY1` is SQLCODE -104: the inner `*/`
-    // did not close the run.
-    expect(grammar.blockComment).toBe("nesting");
-  });
-
-  test("`q'…'` and `//` are not in the grammar", () => {
-    // `SELECT q'[x]' AS a FROM SYSIBM.SYSDUMMY1` and `SELECT 1 AS a FROM SYSIBM.SYSDUMMY1 // note`
-    // are both SQLCODE -104.
-    expect(grammar.alternateQuoting).toBe(false);
-    expect(grammar.doubleSlashComment).toBe(false);
-  });
-
-  test("`[…]` is left at the compatibility default", () => {
-    // `SELECT 1 AS [a] FROM SYSIBM.SYSDUMMY1` is SQLCODE -104, so it is no name quote, but SQL PL
-    // writes an array element as `a[1]` and no subscript reading was established for plain SQL.
-    expect(grammar.bracket).toBe(DEFAULT_SQL_GRAMMAR.bracket);
-  });
-});
-
-/**
  * How a script is cut (#1312). Each non-default row was measured in the end-to-end pass of
  * 2026-10-03/04 before the fact existed, the cost quoted beside it.
  */
@@ -280,12 +246,9 @@ describe("script", () => {
     });
   });
 
-  test.each<DatabaseType>(["postgres", "db2", "duckdb"])(
-    "%s keeps the default: every code `;` ends a statement",
-    (type) => {
-      expect(resolveSqlGrammar(type).script).toEqual(DEFAULT_SQL_GRAMMAR.script);
-    },
-  );
+  test.each<DatabaseType>(["postgres", "duckdb"])("%s keeps the default: every code `;` ends a statement", (type) => {
+    expect(resolveSqlGrammar(type).script).toEqual(DEFAULT_SQL_GRAMMAR.script);
+  });
 });
 
 // Whether `\\` escapes inside every `'…'` and `"…"`. MySQL is the dialect that escapes by

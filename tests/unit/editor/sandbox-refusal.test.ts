@@ -4,7 +4,6 @@ import { resolveSqlGrammar } from "@/lib/sql/grammar";
 import { recordCapabilities } from "@/lib/db/client-capabilities";
 import { declaredSessionModel, type EngineRecord, servedPackage } from "@/lib/db/server-catalog";
 import { PostgresProvider } from "@/lib/db/providers/sql/postgres";
-import { Db2Provider } from "@/lib/db/providers/sql/db2";
 import type { DatabaseConnection, DatabaseType } from "@/lib/types";
 import { publishedServerCatalog } from "../../helpers/planted-client-catalog";
 
@@ -27,8 +26,8 @@ function connection(type: DatabaseType, extra: Partial<DatabaseConnection> = {})
   } as DatabaseConnection;
 }
 
-// The providers' own declarations, not copies, so this pins what the editor will read: MySQL's from the record its
-// provider package's committed manifest is served as, the capabilities `POST /api/db/provider-meta` answers the browser
+// The providers' own declarations, not copies, so this pins what the editor will read: MySQL's and Db2's from the record
+// their provider package's committed manifest is served as, the capabilities `POST /api/db/provider-meta` answers the browser
 // from.
 const mysqlRecord = publishedServerCatalog().engines.get("mysql") as EngineRecord;
 const mysqlCaps = recordCapabilities(
@@ -37,7 +36,8 @@ const mysqlCaps = recordCapabilities(
   servedPackage(mysqlRecord).session,
 );
 const pgCaps = new PostgresProvider(connection("postgres")).getCapabilities();
-const db2Caps = new Db2Provider(connection("db2", { user: "db2inst1" })).getCapabilities();
+const db2Record = publishedServerCatalog().engines.get("db2") as EngineRecord;
+const db2Caps = recordCapabilities(db2Record, declaredSessionModel(db2Record), servedPackage(db2Record).session);
 
 const onMysql = (sql: string) =>
   sandboxRefusal(
@@ -49,7 +49,7 @@ const onMysql = (sql: string) =>
 const onPostgres = (sql: string) =>
   sandboxRefusal(sql, resolveSqlGrammar("postgres"), pgCaps.implicitCommitStatements, pgCaps.implicitCommitExceptions);
 const onDb2 = (sql: string) =>
-  sandboxRefusal(sql, resolveSqlGrammar("db2"), db2Caps.implicitCommitStatements, db2Caps.implicitCommitExceptions);
+  sandboxRefusal(sql, db2Record.statementGrammar, db2Caps.implicitCommitStatements, db2Caps.implicitCommitExceptions);
 
 describe("sandboxRefusal", () => {
   test("SANDBOX refuses a statement the served MySQL record declares as committing implicitly, and runs a declared exception", () => {
@@ -78,7 +78,7 @@ describe("sandboxRefusal", () => {
     expect(onPostgres("INSERT INTO t VALUES (1); COMMIT")).toBe(
       "SANDBOX cannot run COMMIT: it would make the changes permanent, and the rollback that follows would undo nothing. Turn SANDBOX off to commit.",
     );
-    expect(sandboxRefusal("COMMIT", resolveSqlGrammar("db2"), undefined, undefined)).toContain("cannot run COMMIT");
+    expect(sandboxRefusal("COMMIT", resolveSqlGrammar("duckdb"), undefined, undefined)).toContain("cannot run COMMIT");
   });
 
   test("refuses ROLLBACK and ABORT, which would end the transaction early", () => {

@@ -412,12 +412,14 @@ describe("bridgedConsole", () => {
   });
 
   test("a bridged session's panels are its engine's row", () => {
-    for (const type of ["postgres", "db2"] as const) {
+    for (const type of ["postgres", "libredb"] as const) {
       const { session } = bridgedConsole(createMockProvider({ type }), {});
       expect(session.panels).toBe(engineFacetsFor(type).monitoring);
     }
     expect(Object.values(engineFacetsFor("postgres").monitoring).every((offer) => offer === "offered")).toBe(true);
-    expect(Object.values(engineFacetsFor("db2").monitoring).filter((offer) => offer === "not-offered")).toHaveLength(5);
+    expect(
+      Object.values(engineFacetsFor("libredb").monitoring).filter((offer) => offer === "not-offered"),
+    ).toHaveLength(4);
   });
 
   test("a panel whose member the legacy provider does not hold is not offered on its session, and a provider holding every member keeps its engine's row", async () => {

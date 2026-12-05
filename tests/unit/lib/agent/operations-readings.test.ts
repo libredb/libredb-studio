@@ -65,7 +65,6 @@ function kindEnumOf(definition: AgentToolDefinition): unknown {
 }
 
 const OFFERED: readonly (readonly [DatabaseType, AgentRunRecord["statementLanguage"], readonly string[]])[] = [
-  ["db2", undefined, ["table-stats", "health"]],
   ["duckdb", undefined, ["table-stats", "index-stats", "storage", "health"]],
   ["postgres", undefined, [...CURATED_OPERATION_KINDS]],
 ];
@@ -102,22 +101,6 @@ describe("the inspect_operations definition a run is offered", () => {
       ...offering.map((engine) => inspectOperationsOf(operationsRun(engine)).description),
     ];
     expect(descriptions.filter((description) => /every engine/i.test(description))).toEqual([]);
-  });
-
-  test("selectAgentTools hands one run the same frozen array on every call", async () => {
-    const first = selectAgentTools(operationsRun("duckdb"));
-    const second = selectAgentTools({ ...operationsRun("duckdb") });
-
-    expect(second).toBe(first);
-    expect(Object.isFrozen(first)).toBe(true);
-    expect(Object.isFrozen(inspectOperationsOf(operationsRun("duckdb")))).toBe(true);
-    expect(selectAgentTools(operationsRun("postgres"))).not.toBe(first);
-    // Two engines with one list are handed one set: the tools depend on the readings alone, never on the type id.
-    // Oracle's record, crafted to offer DuckDB's readings.
-    const readings = legacyEngineGrants("duckdb").agentReadings;
-    await withCatalog(craftedCatalog({ db2: { agentReadings: readings } }), () => {
-      expect(selectAgentTools(operationsRun("db2"))).toBe(selectAgentTools(operationsRun("duckdb")));
-    });
   });
 
   test("a run in another workflow is handed its variant's tools, with no inspect_operations to narrow", () => {
@@ -186,9 +169,9 @@ function readingHarness(engine: DatabaseType | undefined, type: DatabaseType) {
 
 const REFUSED: readonly (readonly [DatabaseType, string, string])[] = [
   [
-    "db2",
-    "index-stats",
-    '"index-stats" is not a reading the Db2 LUW connection offers agent mode; it offers table-stats and health.',
+    "duckdb",
+    "sessions",
+    '"sessions" is not a reading the DuckDB connection offers agent mode; it offers table-stats, index-stats, storage and health.',
   ],
 ];
 

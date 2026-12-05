@@ -101,66 +101,6 @@ async function keyFramesOwner(connection: DatabaseConnection): Promise<boolean> 
 }
 
 describe("the db and open readers of a grant", () => {
-  test("each db and open reader answers the connection's installed record's grant, not Studio's table", async () => {
-    const postgres = connectionOf("postgres", { host: "db.internal", port: 5432, user: "app" });
-    // A server engine whose crafted record below opens a local file that one handle holds.
-    const file = connectionOf("db2", { database: path.join(tmpdir(), "record-grant-readers.db") });
-    const memory = connectionOf("db2", { database: ":memory:" });
-    const certificate = path.join(tmpdir(), "record-grant-readers", "client.pem");
-    const exemption = Object.freeze({ column: "^opaque_id$", reason: "An opaque id no rule needs to mask." });
-    // An engine that draws no port field and whose row refuses a tunnel, read at run time: BigQuery's and Firestore's
-    // moves took the subjects this case named.
-    const portless = [...LEGACY_ENGINE_IDS].find(
-      (id) => !providerFields(id).includes("port") && legacyEngineGrants(id).sshTunnel !== null,
-    );
-    if (portless === undefined) throw new Error("no legacy engine draws no port field and refuses a tunnel");
-
-    // Studio's grants, read with nothing installed: what each crafted grant below differs from.
-    expect(catalogChoice(postgres, DECLARING)).toBe("honoured");
-    expect(clientCapabilities("postgres", DECLARING).maskingExemptColumns).toBeUndefined();
-    expect(await keySplitsOnDeny(postgres)).toBe(false);
-    expect(providerOwner(file, "owner")).toBe("owner");
-    expect(await keyFramesOwner(file)).toBe(true);
-    expect(providerFields(portless)).not.toContain("port");
-    expect(admittedFileConnection(file)).toBe(file);
-    expect(namesInMemoryDatabase(memory, memory.type)).toBe(false);
-    expect(ADMITTED_HOST_PATHS in admittedHostPathConnection({ ...postgres, clientCertificatePath: certificate })).toBe(
-      false,
-    );
-    expect(sessionCapacity(postgres, postgres.type)).toBe("several");
-
-    const catalog = craftedCatalog({
-      postgres: {
-        serverLevelAtCatalogChoice: false,
-        maskingExemptColumns: exemption,
-        readsFileAccessPosture: true,
-        hostPathFields: Object.freeze(["clientCertificatePath"] as const),
-        servesOneSession: "The engine serves its object tree from the editor's session in this test.",
-      },
-      db2: { singleWriterFile: true, opensLocalFile: true },
-      [portless]: { sshTunnel: null },
-    });
-    await withCatalog(catalog, async () => {
-      expect(catalogChoice(postgres, DECLARING)).toBe("engine-not-recorded");
-      expect(clientCapabilities("postgres", DECLARING).maskingExemptColumns).toBe(exemption);
-      expect(await keySplitsOnDeny(postgres)).toBe(true);
-      expect(providerOwner(file, "owner")).toBeUndefined();
-      expect(await keyFramesOwner(file)).toBe(false);
-      // A tunnel the record offers hands the provider the host and port core writes its local endpoint to.
-      expect(providerFields(portless)).toEqual(expect.arrayContaining(["host", "port"]));
-      // A file the record grants is an admitted file, and `:memory:` an in-memory database.
-      expect(ADMITTED_FILE in admittedFileConnection(file)).toBe(true);
-      expect(namesInMemoryDatabase(memory, memory.type)).toBe(true);
-      const admitted = admittedHostPathConnection({
-        ...postgres,
-        clientCertificatePath: certificate,
-      }) as WithAdmittedHostPaths;
-      expect(admitted[ADMITTED_HOST_PATHS]).toEqual({ clientCertificatePath: certificate });
-      expect(sessionCapacity(postgres, postgres.type)).toBe("one");
-    });
-    expect(serverCatalogInstalled()).toBe(false);
-  });
-
   test("each db and open reader refuses a refused package's engine as ProviderUnavailableError, and the provider's fields as an unknown type", async () => {
     const catalog = composeServerCatalog(
       [],

@@ -19,7 +19,6 @@ import { agentEnginePack } from "@/lib/agent/languages/engines";
 import { runServerPack } from "@/lib/agent/languages/engines/server";
 import { RUN_HEADER_VOCABULARY } from "@/lib/agent/run-ledger-ids";
 import { agentReadingsOf } from "@/lib/agent/tools";
-import { legacyEngineGrants } from "@/lib/db/claim-grants";
 import { ExecutionProfileError, ProviderUnavailableError, UnknownProviderError } from "@/lib/db/errors";
 import { serverCatalogInstalled } from "@/lib/db/server-catalog";
 import { type AdmittedForCatalog, composeServerCatalog } from "@/lib/db/server-catalog-compose";
@@ -58,46 +57,31 @@ function expectNotReviewed(error: unknown, type: string): void {
   expect((error as ExecutionProfileError).message).toBe(notReviewedSentence(type));
 }
 
-/**
- * A legacy engine with agent readings that the crafted catalog below leaves as it is (not postgres, duckdb or
- * oracle), read at run time so the vacuity line is held by whichever such engine ships, throwing when none is left.
- */
-function untouchedReadingEngine(): DatabaseType {
-  const found = [...LEGACY_ENGINE_IDS].find(
-    (id) => !["postgres", "duckdb", "db2"].includes(id) && legacyEngineGrants(id).agentReadings.length > 0,
-  );
-  if (found === undefined) throw new Error("no legacy engine outside the crafted catalog holds agent readings");
-  return found as DatabaseType;
-}
-
 describe("the agent readers of a grant", () => {
   test("each agent reader answers the engine record's installed grant, not Studio's table", async () => {
     // Studio's grants, read with nothing installed: what each crafted grant below differs from.
     expect(agentEnginePack("postgres").id).toBe("sql");
-    expect(RUN_HEADER_VOCABULARY.hasReading("db2")).toBe(true);
-    expect(agentReadingsOf("db2").length).toBeGreaterThan(0);
+    expect(RUN_HEADER_VOCABULARY.hasReading("duckdb")).toBe(true);
+    expect(agentReadingsOf("duckdb").length).toBeGreaterThan(0);
     expect(thrownBy(() => assertStatementsReviewed("duckdb"))).toBeNull();
     // No legacy engine is unreviewed since Snowflake's move, so no crafted grant opens one (backlog PP392).
 
     const catalog = craftedCatalog({
       postgres: { statementLanguage: null },
-      duckdb: { agentExecution: false },
-      db2: { agentReadings: Object.freeze([]) },
+      duckdb: { agentExecution: false, agentReadings: Object.freeze([]) },
     });
     await withCatalog(catalog, () => {
       expect(thrownBy(() => agentEnginePack("postgres"))).toEqual(
         new Error("no engine pack for postgres: Studio grants it no statement language"),
       );
-      expect(RUN_HEADER_VOCABULARY.hasReading("db2")).toBe(false);
-      expect(agentReadingsOf("db2")).toEqual([]);
+      expect(RUN_HEADER_VOCABULARY.hasReading("duckdb")).toBe(false);
+      expect(agentReadingsOf("duckdb")).toEqual([]);
       expectNotReviewed(
         thrownBy(() => assertStatementsReviewed("duckdb")),
         "duckdb",
       );
-      // Vacuity: an engine the crafted catalog leaves as it is reads its own grant.
-      const untouched = untouchedReadingEngine();
-      expect(RUN_HEADER_VOCABULARY.hasReading(untouched)).toBe(true);
-      expect(agentReadingsOf(untouched)).toEqual(legacyEngineGrants(untouched).agentReadings);
+      // No legacy engine with agent readings is left outside the crafted catalog since Oracle's and Db2's moves into
+      // their provider packages, so no untouched engine holds the vacuity line here (backlog PP397).
     });
     expect(serverCatalogInstalled()).toBe(false);
   });

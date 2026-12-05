@@ -26,6 +26,7 @@ import {
   PACKAGE_ENGINE,
   plantedPackageCatalog,
 } from "../../fakes/package-catalog";
+import { committedPackageCatalog } from "../../fakes/package-catalog";
 import { MONGO, PG, SRV, wireMongo, wirePg } from "../../fakes/profiles";
 import { TEST_PASSWORD } from "../../fakes/credentials";
 
@@ -120,8 +121,10 @@ describe("readProfiles", () => {
   it("keeps every external type id, the ones the channel does not enable included (rule 5)", () => {
     const heldBack = Object.keys(HELD_BACK);
     assert.ok(heldBack.length > 0);
-    for (const type of heldBack) assert.ok((EXTERNAL_DATABASE_TYPES as readonly string[]).includes(type), type);
-    for (const type of EXTERNAL_DATABASE_TYPES) {
+    // Db2 is held back as a bundled provider package's engine, so the served set is the legacy records and its package.
+    const { engines } = committedPackageCatalog("provider-db2");
+    for (const type of heldBack) assert.equal(engines.get(type)?.client.location, "external", type);
+    for (const type of new Set([...EXTERNAL_DATABASE_TYPES, ...heldBack])) {
       assert.deepEqual(invalid({ ...PG, type }), valid({ ...PG, type }), type);
     }
   });

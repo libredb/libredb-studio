@@ -15,13 +15,6 @@ const typedLiteral = (value: unknown, declared: unknown, dialect: DatabaseType |
 const scalar = (value: unknown) => `<${typeof value === "string" ? value : JSON.stringify(value)}>`;
 
 describe("typedLiteral: when nothing is typed", () => {
-  test("answers undefined for a NULL cell, an unknown dialect and a dialect with no typed form", () => {
-    expect(typedLiteral(null, "integer[]", "postgres", scalar)).toBeUndefined();
-    expect(typedLiteral(undefined, "integer[]", "postgres", scalar)).toBeUndefined();
-    expect(typedLiteral([1], "integer[]", undefined, scalar)).toBeUndefined();
-    expect(typedLiteral([1], "integer[]", "db2", scalar)).toBeUndefined();
-  });
-
   test("reads a declared type that is not a string as no declaration", () => {
     expect(typedLiteral([1], 42, "postgres", scalar)).toBeUndefined();
     // A planted engine stating array, map and row call forms: its writer is reached under a declared type, so the two

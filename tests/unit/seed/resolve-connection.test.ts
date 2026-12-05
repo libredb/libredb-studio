@@ -26,7 +26,7 @@ import {
 const FIXTURES = path.resolve(__dirname, "../../fixtures/seed-connections");
 process.env.SEED_CONFIG_PATH = path.join(FIXTURES, "multi-role-config.yaml");
 process.env.ADMIN_PG_PASS = "admin-secret";
-process.env.USER_DB2_PASS = "user-secret";
+process.env.USER_ANALYTICS_PASS = "user-secret";
 process.env.SHARED_PG_PASS = "shared-secret";
 process.env.BOTH_PG_PASS = "both-secret";
 

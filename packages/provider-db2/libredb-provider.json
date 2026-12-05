@@ -1,0 +1,828 @@
+{
+  "contract": "0.1",
+  "runtime": {
+    "entry": "dist/index.mjs",
+    "native": [
+      {
+        "package": "db2-node",
+        "version": "1.0.25",
+        "targets": [
+          {
+            "os": "darwin",
+            "cpu": "arm64",
+            "file": "dist/db2-node/db2-node.darwin-arm64.node"
+          },
+          {
+            "os": "darwin",
+            "cpu": "x64",
+            "file": "dist/db2-node/db2-node.darwin-x64.node"
+          },
+          {
+            "os": "linux",
+            "cpu": "arm64",
+            "libc": "glibc",
+            "file": "dist/db2-node/db2-node.linux-arm64-gnu.node"
+          },
+          {
+            "os": "linux",
+            "cpu": "arm64",
+            "libc": "musl",
+            "file": "dist/db2-node/db2-node.linux-arm64-musl.node"
+          },
+          {
+            "os": "linux",
+            "cpu": "x64",
+            "libc": "glibc",
+            "file": "dist/db2-node/db2-node.linux-x64-gnu.node"
+          },
+          {
+            "os": "linux",
+            "cpu": "x64",
+            "libc": "musl",
+            "file": "dist/db2-node/db2-node.linux-x64-musl.node"
+          },
+          {
+            "os": "win32",
+            "cpu": "arm64",
+            "file": "dist/db2-node/db2-node.win32-arm64-msvc.node"
+          },
+          {
+            "os": "win32",
+            "cpu": "x64",
+            "file": "dist/db2-node/db2-node.win32-x64-msvc.node"
+          }
+        ],
+        "nodeApi": 8
+      }
+    ]
+  },
+  "calls": {
+    "console": {
+      "execute": {
+        "honours": [
+          "params",
+          "offset",
+          "readOnly"
+        ]
+      },
+      "cancel": "not-offered",
+      "endScope": "not-offered",
+      "transaction": "offered"
+    },
+    "objects": {
+      "tree": "offered",
+      "source": "offered",
+      "keyScan": "not-offered"
+    },
+    "maintenance": {
+      "run": "offered",
+      "preview": "not-offered"
+    },
+    "monitoring": {
+      "panel": "offered",
+      "poolStats": "not-offered"
+    }
+  },
+  "engines": [
+    {
+      "id": "db2",
+      "displayName": "Db2 LUW",
+      "location": "external",
+      "connection": {
+        "fields": [
+          "host",
+          "port",
+          "user",
+          "password",
+          "database",
+          "connectionString",
+          "allowInsecureAuth"
+        ],
+        "declaredFields": [],
+        "defaults": {
+          "port": 50000
+        },
+        "seedOnly": null,
+        "refused": [],
+        "connectionString": {
+          "accepted": true,
+          "dialogOffersUri": false,
+          "scheme": "db2",
+          "urlTls": null,
+          "paste": {
+            "reader": null,
+            "catchAll": false,
+            "formats": [
+              "db2://"
+            ],
+            "urlForm": {
+              "schemes": [
+                {
+                  "scheme": "db2",
+                  "defaultPort": 50000,
+                  "tls": null
+                }
+              ],
+              "user": true,
+              "database": true,
+              "queryParameter": null
+            }
+          },
+          "seedCheck": null
+        },
+        "tls": {
+          "modes": [
+            "disable",
+            "require",
+            "verify-system",
+            "verify-ca",
+            "verify-full"
+          ]
+        },
+        "readsTrustMaterial": true,
+        "sshTunnel": {
+          "offered": true
+        },
+        "hostPathFields": [],
+        "opensLocalFile": false,
+        "serverLevelWithoutDatabase": false,
+        "agentCredential": {
+          "form": "pair",
+          "supersededBy": []
+        },
+        "dialog": {
+          "order": null,
+          "labels": [],
+          "hints": [
+            {
+              "field": "allowInsecureAuth",
+              "text": "With no SSL mode this driver sends the password in cleartext, so the connection is refused unless this is ticked. Choose an SSL mode under SSL / TLS instead wherever the server offers one."
+            }
+          ],
+          "placeholders": [],
+          "placement": [],
+          "options": [],
+          "shownWhen": [],
+          "absentValues": []
+        },
+        "hostUriSchemes": [],
+        "credentialWarnings": [],
+        "fieldRules": [],
+        "hostHint": null,
+        "hostIdentity": null,
+        "import": null,
+        "connectBudgetMs": null
+      },
+      "facets": {
+        "monitoring": {
+          "overview": "offered",
+          "performance": "not-offered",
+          "slowQueries": "not-offered",
+          "activeSessions": "not-offered",
+          "tables": "offered",
+          "indexes": "not-offered",
+          "storage": "not-offered"
+        },
+        "maintenance": [
+          "analyze",
+          "optimize"
+        ],
+        "maintenanceSpecs": [
+          {
+            "operation": "analyze",
+            "label": "Run Statistics",
+            "perEntity": true,
+            "global": false,
+            "title": null,
+            "description": null,
+            "confirmation": null,
+            "preview": false,
+            "kinds": [
+              "table",
+              "materialized_query_table"
+            ]
+          },
+          {
+            "operation": "optimize",
+            "label": "Reorganize Table",
+            "perEntity": true,
+            "global": false,
+            "title": null,
+            "description": null,
+            "confirmation": null,
+            "preview": false,
+            "kinds": [
+              "table",
+              "materialized_query_table"
+            ]
+          }
+        ],
+        "agentReadings": [
+          "table-stats",
+          "health"
+        ]
+      },
+      "agent": {
+        "statementLanguage": "sql",
+        "overlay": {
+          "dialect": {
+            "catalogRead": {
+              "compose": {
+                "columns": "catalogColumns",
+                "relations": "catalogRelations",
+                "indexes": "catalogIndexes",
+                "statistics": "catalogStatistics"
+              },
+              "declaredSchema": null,
+              "retry": null,
+              "commandShaped": false,
+              "mapRows": null
+            },
+            "planEstimate": null,
+            "profileComposition": null,
+            "statistics": null,
+            "catalogCapture": null
+          },
+          "grounding": null
+        }
+      },
+      "statementLanguageData": null,
+      "editor": {
+        "commitKeyword": "COMMIT",
+        "consentDeadline": null,
+        "fenceAliases": [],
+        "explainFormat": null,
+        "dialect": null,
+        "language": {
+          "queryLanguage": "sql",
+          "monacoId": "sql",
+          "accent": "border-hue-blue/40",
+          "console": false
+        },
+        "schemaRefresh": {
+          "source": "(CREATE|DROP|ALTER|TRUNCATE)\\b",
+          "flags": "i"
+        },
+        "implicitCommit": {
+          "statements": [
+            "BEGIN",
+            "CALL"
+          ],
+          "exceptions": []
+        }
+      },
+      "sqlText": {
+        "readsSqlText": true,
+        "grammar": {
+          "hash": "code",
+          "bracket": "quoted-identifier",
+          "blockComment": "nesting",
+          "alternateQuoting": false,
+          "doubleSlashComment": false,
+          "backslashAlwaysEscapes": false,
+          "tripleQuotedStrings": false,
+          "backtickBackslashEscapes": false,
+          "dollarTags": true,
+          "doubleQuoteBackslashEscapes": null,
+          "singleQuoteBackslashEscapes": null,
+          "rawStrings": false,
+          "hintsAreCode": false,
+          "lineCommentBackslashContinues": false,
+          "lineCommentEndsAtCarriageReturn": false,
+          "script": {
+            "blocks": "none",
+            "separatorLine": null,
+            "unit": "statement",
+            "terminatedStatements": []
+          },
+          "trailingLimitClauses": [],
+          "nonNumericRowBounds": [],
+          "confirmForms": [],
+          "confirmCodeForms": [],
+          "confirmFormsWhen": [],
+          "confirmExemptForms": [],
+          "formatterLanguage": "postgresql",
+          "completionWords": {
+            "keywords": [],
+            "functions": []
+          },
+          "confirmConfigKeys": null,
+          "explainExecutesWithAnalyze": false
+        },
+        "redaction": {
+          "kind": "sql",
+          "nameQuote": null
+        },
+        "updateTarget": {
+          "dashCommentNeedsSeparator": false,
+          "extraQueryOpeners": [],
+          "extraSetOperators": []
+        },
+        "completion": {
+          "formatSegment": null,
+          "readQuotedQualifier": null
+        }
+      },
+      "sqlWriting": {
+        "escapeLiteral": "literalStandard",
+        "unescapeLiteral": "unquoteStandard",
+        "quoteIdentifier": "identifierDoubleQuoted",
+        "placeholder": "placeholderQuestion",
+        "temporalLiteral": null,
+        "inlineEdit": {
+          "instantTypeNames": [
+            "date",
+            "date32",
+            "datetime",
+            "datetime2",
+            "datetime64",
+            "datetimeoffset",
+            "smalldatetime",
+            "timestamp",
+            "timestamptz"
+          ],
+          "exactDecimalTypeNames": [
+            "number",
+            "numeric",
+            "decimal",
+            "dec",
+            "money",
+            "smallmoney"
+          ],
+          "float64TypeNames": [
+            "double",
+            "float8",
+            "float64",
+            "binary_double"
+          ],
+          "boundEdit": null
+        },
+        "export": {
+          "ddlTypes": {
+            "text": "CLOB",
+            "integer": "BIGINT",
+            "numeric": "DOUBLE PRECISION",
+            "boolean": "BOOLEAN",
+            "timestamp": "TIMESTAMP",
+            "binary": "BLOB"
+          },
+          "standsAlone": [],
+          "bareSpelling": [],
+          "typeVocabulary": {
+            "bareTypeFamily": {
+              "text": [
+                "character varying",
+                "varchar",
+                "varchar2",
+                "nvarchar",
+                "nvarchar2",
+                "character",
+                "char",
+                "nchar",
+                "text",
+                "ntext",
+                "tinytext",
+                "mediumtext",
+                "longtext",
+                "clob",
+                "nclob",
+                "enum",
+                "set",
+                "uniqueidentifier",
+                "rowid"
+              ],
+              "integer": [
+                "year"
+              ],
+              "numeric": [
+                "numeric",
+                "decimal",
+                "number",
+                "binary_double",
+                "binary_float",
+                "money"
+              ],
+              "boolean": [],
+              "timestamp": [
+                "timestamp",
+                "timestamp without time zone",
+                "timestamp with time zone",
+                "datetime",
+                "datetime2",
+                "smalldatetime",
+                "datetimeoffset"
+              ],
+              "binary": [
+                "binary",
+                "varbinary",
+                "raw",
+                "blob",
+                "tinyblob",
+                "mediumblob",
+                "longblob",
+                "bytea",
+                "image"
+              ]
+            },
+            "floatType": {
+              "source": "^(double( precision)?|real|float\\d*|binary_(double|float))$",
+              "flags": "i"
+            },
+            "exactNumericType": {
+              "source": "^(numeric|decimal|number|decfloat)(\\s*\\(\\s*\\d+\\s*(,\\s*-?\\d+\\s*)?\\))?$",
+              "flags": "i"
+            },
+            "numericWrapper": {
+              "source": "^\\s*(?:Nullable|LowCardinality)\\((.*)\\)\\s*$",
+              "flags": ""
+            }
+          },
+          "binaryLiteral": "binaryBinaryHex",
+          "nonFinite": {
+            "NaN": "NULL",
+            "Infinity": "NULL",
+            "-Infinity": "NULL"
+          },
+          "insertForm": "values",
+          "rewriteDeclared": null,
+          "declareFromSample": null,
+          "typedLiteral": null,
+          "columnWriters": null,
+          "createTableKey": null
+        },
+        "insertDocuments": null,
+        "forms": {
+          "createTable": null,
+          "inlineRowEdit": "offered",
+          "testData": "offered"
+        }
+      },
+      "migrationDdl": {
+        "tableDdl": "written",
+        "transactionWrapper": null,
+        "createTable": {
+          "kind": "written",
+          "primaryKey": "createTablePrimaryKeyStandard",
+          "foreignKey": "createTableForeignKeyStandard"
+        },
+        "columnDef": "columnDefStandard",
+        "createIndex": "createIndexStandard",
+        "dropIndex": {
+          "decline": "-- Db2 LUW: Cannot drop this index. Db2 drops an index with a bare DROP INDEX <index>, with no IF EXISTS; write the index change by hand."
+        },
+        "addForeignKey": "addForeignKeyStandard",
+        "dropForeignKey": {
+          "decline": "-- Db2 LUW: Cannot drop this foreign key. Db2 drops a foreign key with a bare ALTER TABLE ... DROP CONSTRAINT <name>, with no IF EXISTS; write the change by hand."
+        },
+        "addColumn": "addColumnStandard",
+        "dropColumn": "dropColumnStandard",
+        "modifyColumn": {
+          "decline": "-- Db2 LUW: Cannot alter column \"{name}\". Db2 changes a column with ALTER COLUMN ... SET DATA TYPE and may leave the table REORG-pending; write the change by hand."
+        },
+        "dropTable": "dropTableStandard",
+        "reasons": [
+          "Db2 drops a foreign key with a bare ALTER TABLE ... DROP CONSTRAINT <name>, with no IF EXISTS; write the change by hand.",
+          "Db2 drops an index with a bare DROP INDEX <index>, with no IF EXISTS; write the index change by hand.",
+          "Db2 changes a column with ALTER COLUMN ... SET DATA TYPE and may leave the table REORG-pending; write the change by hand."
+        ]
+      },
+      "sqlGenerators": null,
+      "sqlStatements": {
+        "identifierQuoting": "double",
+        "terminator": "semicolon",
+        "previewTimeWindow": null,
+        "writtenIn": null,
+        "selectRowBound": "limit",
+        "constantPredicate": true,
+        "multiRowInsert": true
+      },
+      "policy": {
+        "writeReach": "open",
+        "readsFileAccessPosture": false,
+        "deniedFileAccessRefusal": null,
+        "singleWriterFile": false,
+        "readRootsRequired": false,
+        "agentCredentialForm": "pair",
+        "maskingExemptColumns": null
+      },
+      "mcp": {
+        "exposable": true,
+        "statementRead": true,
+        "metadataReadChangesState": false,
+        "agentCredentialRequired": false
+      },
+      "safeguards": {
+        "writePaths": {
+          "editor": {
+            "reach": "open"
+          },
+          "objectEdit": {
+            "reach": "open"
+          },
+          "maintenance": {
+            "reach": "open"
+          },
+          "transaction": {
+            "reach": "open"
+          }
+        },
+        "metadataOnly": null,
+        "inlineEditRefusedColumns": {
+          "type": "^(CLOB|DBCLOB|BLOB)$",
+          "reason": "Not editable inline: db2-node writes nothing, and reports no error, for a value bound to a CLOB, DBCLOB or BLOB column declared 32768 bytes or longer (docs/providers/db2.md, K24). Change it with an UPDATE of your own that writes the value as a literal."
+        }
+      },
+      "objects": {
+        "containerLevels": [
+          {
+            "id": "schema",
+            "label": "Schema",
+            "labelPlural": "Schemas"
+          }
+        ],
+        "containerPathShapes": "exact",
+        "containerNameSpelling": null,
+        "objectKinds": [
+          {
+            "id": "table",
+            "role": "relation",
+            "label": "Table",
+            "labelPlural": "Tables",
+            "hasSource": false,
+            "sourceLanguage": null,
+            "hasColumns": true,
+            "acceptsSourceEdits": false,
+            "childKinds": [],
+            "attachedTo": null,
+            "acceptsRowWrites": true,
+            "enumeratedBy": null,
+            "countIsListing": false,
+            "machineNames": null,
+            "group": null
+          },
+          {
+            "id": "view",
+            "role": "relation",
+            "label": "View",
+            "labelPlural": "Views",
+            "hasSource": true,
+            "sourceLanguage": "sql",
+            "hasColumns": true,
+            "acceptsSourceEdits": false,
+            "childKinds": [],
+            "attachedTo": null,
+            "acceptsRowWrites": false,
+            "enumeratedBy": null,
+            "countIsListing": false,
+            "machineNames": null,
+            "group": null
+          },
+          {
+            "id": "materialized_query_table",
+            "role": "relation",
+            "label": "Materialized Query Table",
+            "labelPlural": "Materialized Query Tables",
+            "hasSource": true,
+            "sourceLanguage": "sql",
+            "hasColumns": true,
+            "acceptsSourceEdits": false,
+            "childKinds": [],
+            "attachedTo": null,
+            "acceptsRowWrites": false,
+            "enumeratedBy": null,
+            "countIsListing": false,
+            "machineNames": null,
+            "group": null
+          },
+          {
+            "id": "alias",
+            "role": "config",
+            "label": "Alias",
+            "labelPlural": "Aliases",
+            "hasSource": false,
+            "sourceLanguage": null,
+            "hasColumns": false,
+            "acceptsSourceEdits": false,
+            "childKinds": [],
+            "attachedTo": null,
+            "acceptsRowWrites": false,
+            "enumeratedBy": null,
+            "countIsListing": false,
+            "machineNames": null,
+            "group": null
+          },
+          {
+            "id": "sequence",
+            "role": "config",
+            "label": "Sequence",
+            "labelPlural": "Sequences",
+            "hasSource": false,
+            "sourceLanguage": null,
+            "hasColumns": false,
+            "acceptsSourceEdits": false,
+            "childKinds": [],
+            "attachedTo": null,
+            "acceptsRowWrites": false,
+            "enumeratedBy": null,
+            "countIsListing": false,
+            "machineNames": null,
+            "group": null
+          },
+          {
+            "id": "module",
+            "role": "group",
+            "label": "Module",
+            "labelPlural": "Modules",
+            "hasSource": false,
+            "sourceLanguage": null,
+            "hasColumns": false,
+            "acceptsSourceEdits": false,
+            "childKinds": [
+              "procedure",
+              "function"
+            ],
+            "attachedTo": null,
+            "acceptsRowWrites": false,
+            "enumeratedBy": null,
+            "countIsListing": false,
+            "machineNames": null,
+            "group": null
+          },
+          {
+            "id": "procedure",
+            "role": "routine",
+            "label": "Procedure",
+            "labelPlural": "Procedures",
+            "hasSource": true,
+            "sourceLanguage": "sql",
+            "hasColumns": false,
+            "acceptsSourceEdits": false,
+            "childKinds": [],
+            "attachedTo": null,
+            "acceptsRowWrites": false,
+            "enumeratedBy": null,
+            "countIsListing": false,
+            "machineNames": null,
+            "group": null
+          },
+          {
+            "id": "function",
+            "role": "routine",
+            "label": "Function",
+            "labelPlural": "Functions",
+            "hasSource": true,
+            "sourceLanguage": "sql",
+            "hasColumns": false,
+            "acceptsSourceEdits": false,
+            "childKinds": [],
+            "attachedTo": null,
+            "acceptsRowWrites": false,
+            "enumeratedBy": null,
+            "countIsListing": false,
+            "machineNames": null,
+            "group": null
+          },
+          {
+            "id": "trigger",
+            "role": "attached",
+            "label": "Trigger",
+            "labelPlural": "Triggers",
+            "hasSource": true,
+            "sourceLanguage": "sql",
+            "hasColumns": false,
+            "acceptsSourceEdits": false,
+            "childKinds": [],
+            "attachedTo": "table",
+            "acceptsRowWrites": false,
+            "enumeratedBy": null,
+            "countIsListing": false,
+            "machineNames": null,
+            "group": null
+          }
+        ],
+        "rowActions": [],
+        "containersNameKinds": false,
+        "tablesNeedContainer": false,
+        "tablesAreDerivedGroupings": false,
+        "agentWalkScope": null,
+        "schemaDiffScope": null,
+        "maskedNameKinds": [],
+        "declaresForeignKeys": true
+      },
+      "grants": {
+        "grants": {
+          "writeReach": "open",
+          "readsFileAccessPosture": false,
+          "deniedFileAccessRefusal": null,
+          "singleWriterFile": false,
+          "readRootsRequired": false,
+          "agentCredentialForm": null,
+          "maskingExemptColumns": null,
+          "exposable": true,
+          "statementRead": true,
+          "metadataReadChangesState": false,
+          "agentCredentialRequired": false,
+          "opensLocalFile": false,
+          "hostPathFields": [],
+          "serverLevelWithoutDatabase": false,
+          "sshTunnel": null,
+          "agentCredential": {
+            "form": "pair",
+            "supersededBy": []
+          },
+          "statementLanguage": "sql",
+          "agentReadings": [
+            "table-stats",
+            "health"
+          ],
+          "catalogReadCommandShaped": false,
+          "servesOneSession": null,
+          "agentExecution": true,
+          "ownWords": "scrubbed",
+          "redaction": {
+            "kind": "sql",
+            "nameQuote": null
+          },
+          "readsSqlText": true,
+          "confirmExemptForms": [],
+          "decidesAlone": false,
+          "grammarSha256": "fed30e2ef394b30ad5a5249fdafd92fb84afde6bdb3fa68e0612ce64e73cf6ee",
+          "languageSha256": null,
+          "connectionFieldClasses": []
+        },
+        "reasons": {
+          "statementRead": "Opened on its own: run_read_query runs under the boundary agent mode uses, a user checked before every statement, on the statement's own connection, to hold nothing but CONNECT and SELECT (packages/provider-db2/src/agent-read.ts).",
+          "agentExecution": "The boundary is the user's: one holding CONNECT and SELECT, proven before every statement to hold nothing else that writes and to reach no code, view, sequence or control that runs with another's authority, with every statement a fullselect in a unit of work rolled back on a connection of its own."
+        }
+      },
+      "presentation": {
+        "labels": {
+          "entityName": "Table",
+          "entityNamePlural": "Tables",
+          "rowName": "row",
+          "rowNamePlural": "rows",
+          "selectAction": "Select Top 50",
+          "generateAction": "Generate Query",
+          "analyzeAction": "Run Statistics",
+          "vacuumAction": "Reorganize Table",
+          "searchPlaceholder": "Search tables or columns...",
+          "analyzeGlobalLabel": "Run Analyze",
+          "analyzeGlobalTitle": "Update Statistics",
+          "analyzeGlobalDesc": "Updates the planner's statistics for all tables in the database to improve query optimization.",
+          "vacuumGlobalLabel": "Run Vacuum",
+          "vacuumGlobalTitle": "Reclaim Space",
+          "vacuumGlobalDesc": "Removes dead rows from tables and returns space to the operating system.",
+          "vacuumActionOperation": "optimize"
+        },
+        "icon": {
+          "shapes": [
+            {
+              "ellipse": {
+                "cx": 8,
+                "cy": 5.5,
+                "rx": 5,
+                "ry": 2.2
+              }
+            },
+            {
+              "path": {
+                "d": "M3 5.5v13c0 1.2 2.2 2.2 5 2.2s5-1 5-2.2v-13"
+              }
+            },
+            {
+              "path": {
+                "d": "M3 12c0 1.2 2.2 2.2 5 2.2s5-1 5-2.2"
+              }
+            },
+            {
+              "path": {
+                "d": "M16.5 10.2c0-1 .8-1.7 1.8-1.7s1.8.7 1.8 1.7c0 1.7-3.6 2.9-3.6 5.1h3.7"
+              }
+            }
+          ]
+        },
+        "color": "hue-purple"
+      }
+    }
+  ],
+  "compatibility": [
+    {
+      "engine": "db2",
+      "product": "Db2 LUW",
+      "versions": {
+        "kind": "list",
+        "list": [
+          "12.1.0.0"
+        ]
+      },
+      "tested": [
+        {
+          "version": "12.1.0.0"
+        }
+      ],
+      "notes": [
+        "Db2 LUW 12.1, the icr.io/db2_community/db2 image Studio's database-compose.yml names, measured at 12.1.0.0 through db2-node 1.0.25."
+      ]
+    }
+  ]
+}

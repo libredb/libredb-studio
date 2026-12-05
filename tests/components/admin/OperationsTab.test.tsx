@@ -1271,7 +1271,7 @@ describe("OperationsTab", () => {
       {
         id: "c2",
         name: "Oracle Prod",
-        type: "db2",
+        type: "duckdb",
         host: "localhost",
         port: 50000,
         database: "prod",
@@ -1410,7 +1410,7 @@ describe("OperationsTab", () => {
       {
         id: "c2",
         name: "Oracle Prod",
-        type: "db2",
+        type: "duckdb",
         host: "localhost",
         port: 50000,
         database: "prod",
@@ -1453,7 +1453,7 @@ describe("OperationsTab", () => {
       {
         id: "c2",
         name: "Oracle Prod",
-        type: "db2",
+        type: "duckdb",
         host: "localhost",
         port: 50000,
         database: "prod",
@@ -1487,7 +1487,7 @@ describe("OperationsTab", () => {
 
     // handleConnectionChange found c2 and updated the selection
     expect(container.textContent).toContain("Oracle Prod");
-    expect(container.textContent).toContain("(Db2 LUW)");
+    expect(container.textContent).toContain("(DuckDB)");
   });
 
   // =========================================================================
@@ -3407,9 +3407,9 @@ describe("OperationsTab", () => {
   });
 
   test("draws no Sessions card where the engine does not offer sessions", async () => {
-    expect(ENGINE_FACETS.db2.monitoring.activeSessions).toBe("not-offered");
-    expect(ENGINE_FACETS.db2.monitoring.tables).toBe("offered");
-    mockConnectionsList = [connectionOfType("db2")];
+    expect(ENGINE_FACETS.libredb.monitoring.activeSessions).toBe("not-offered");
+    expect(ENGINE_FACETS.libredb.monitoring.tables).toBe("offered");
+    mockConnectionsList = [connectionOfType("libredb")];
     mockActiveConnectionId = "c-facets";
     let view: ReturnType<typeof render>;
     await act(async () => {
@@ -3482,9 +3482,9 @@ describe("OperationsTab", () => {
   });
 
   test("draws the Tables card and no sentence for an engine that offers table statistics on addressable rows", async () => {
-    expect(ENGINE_FACETS.db2.monitoring.tables).toBe("offered");
-    expect(ENGINE_FACETS.db2.monitoring.activeSessions).toBe("not-offered");
-    mockConnectionsList = [connectionOfType("db2")];
+    expect(ENGINE_FACETS.libredb.monitoring.tables).toBe("offered");
+    expect(ENGINE_FACETS.libredb.monitoring.activeSessions).toBe("not-offered");
+    mockConnectionsList = [connectionOfType("libredb")];
     mockActiveConnectionId = "c-facets";
     mockMetadata = {
       capabilities: { supportsMaintenance: false, maintenanceOperations: [], tablesAreDerivedGroupings: false },

@@ -778,10 +778,10 @@ describe("POST /api/db/multi-query", () => {
     const executed = () => (mockProvider.query as ReturnType<typeof mock>).mock.calls.map((call) => call[0]);
 
     // No engine Studio bundles states a batch script since SQL Server moved into its provider package, so the batch
-    // cases read Db2's record with its statement grammar planted to run in batches between GO lines.
-    beforeAll(() => installServerCatalog(craftedCatalog({}, { db2: batchScriptGrammar() })));
+    // cases read DuckDB's record with its statement grammar planted to run in batches between GO lines.
+    beforeAll(() => installServerCatalog(craftedCatalog({}, { duckdb: batchScriptGrammar() })));
     afterAll(forgetServerCatalog);
-    const batches = { ...validConnection, type: "db2", port: 50000 };
+    const batches = { ...validConnection, type: "duckdb", database: ":memory:" };
 
     test("a batch is ONE provider call, sent whole and unbounded", async () => {
       const sql = "DECLARE @x INT = 5; SELECT @x * 2 AS doubled;\nGO\nSELECT 3 AS c";
@@ -940,14 +940,14 @@ describe("POST /api/db/multi-query", () => {
   // reads Db2's record with its statement grammar planted to run procedural units between `/` lines.
   describe("procedural units", () => {
     const executed = () => (mockProvider.query as ReturnType<typeof mock>).mock.calls.map((call) => call[0]);
-    beforeAll(() => installServerCatalog(craftedCatalog({}, { db2: proceduralScriptGrammar() })));
+    beforeAll(() => installServerCatalog(craftedCatalog({}, { duckdb: proceduralScriptGrammar() })));
     afterAll(forgetServerCatalog);
 
     test("a procedural unit is one call that keeps its END;, and the `/` line is never sent", async () => {
       const req = createMockRequest("/api/db/multi-query", {
         method: "POST",
         body: {
-          connection: { ...validConnection, type: "db2", port: 50000 },
+          connection: { ...validConnection, type: "duckdb", port: 50000 },
           sql: "CREATE PROCEDURE p AS BEGIN UPDATE emp SET a = 1; END;\n/\nBEGIN p; END;",
         },
       });

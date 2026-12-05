@@ -28,6 +28,18 @@ import "../helpers/mock-navigation";
 const OPERATOR_ENGINE = "acmeformoperator";
 const OPERATOR_ONLY = ["acmeHostNote", "acmeKeyPath"] as const;
 const OPERATOR_DRAWN = "acmeDrawnNote";
+/**
+ * A planted package engine that takes the consent to a cleartext password and reads its own `acmeformconsent://` URL
+ * with a user and a database, as Db2's package does (#786), and the catalog that serves it: no legacy engine takes the
+ * consent since Db2's move.
+ */
+const CONSENT_ENGINE = "acmeformconsent";
+const consentCatalog = plantedClientCatalog([CONSENT_ENGINE], [], {
+  [CONSENT_ENGINE]: (engine) => {
+    (engine.connection.fields as string[]).push("allowInsecureAuth");
+    withUrlForm({ schemes: [[CONSENT_ENGINE, 50000, null]], user: true, database: true })(engine);
+  },
+}).client;
 /** A planted package engine that takes the API key pair, rendered in a catalog that serves it. */
 const KEY_PAIR_ENGINE = "acmeformkeypair";
 const KEY_PAIR_CATALOG = plantedClientCatalog([KEY_PAIR_ENGINE]).client;
@@ -58,7 +70,7 @@ const operatorCatalog = plantedClientCatalog(
 const sshTunnelCatalogs: ClientCatalog[] = [];
 
 const DEFAULT_PORTS: Record<string, string> = {
-  db2: "1521",
+  duckdb: "1521",
   acmeformauthdb: "27017",
   acmeformsasl: "9092",
   mssql: "1433",
@@ -89,8 +101,8 @@ const MOCK_CONNECTION_FIELDS: Record<string, string[]> = {
   acmeformsasl: ["host", "port", "saslMechanism", "user", "password"],
   // No database: one connection is one cluster (#1089 6.1).
   etcd: ["host", "port", "user", "password"],
-  // The consent to a cleartext password is a field of Db2's own (#786).
-  db2: ["host", "port", "user", "password", "database", "allowInsecureAuth"],
+  // The planted engine that takes the consent to a cleartext password, as Db2's package does (#786).
+  acmeformconsent: ["host", "port", "user", "password", "database", "allowInsecureAuth"],
   // The planted engine that takes core's warehouse field.
   acmeformwarehouse: ["host", "port", "user", "password", "database", "warehouse"],
   bigquery: ["database", "schema", "password", "location"],
@@ -275,7 +287,7 @@ const guardedPostgres = (): ClientCatalog => withGrants(bundledClientCatalog(), 
  * dialog saves on its defaults, rather than the first such shipped engine in id order, which need not save on them.
  */
 const OPEN_OTHER_THAN_POSTGRES: DatabaseType = (() => {
-  const type = (["mysql", "duckdb", "db2"] as const).find((candidate) => writeReach[candidate] === "open");
+  const type = (["mysql", "duckdb"] as const).find((candidate) => writeReach[candidate] === "open");
   if (type === undefined) throw new Error("no networked stand-in has write reach open");
   return type;
 })();
@@ -349,12 +361,12 @@ describe("useConnectionForm", () => {
     createdAt: new Date(),
   };
 
-  test("Db2's consent to a cleartext password is written only while it is ticked with no TLS, and reopens (#786)", async () => {
+  test("the consent to a cleartext password is written only while it is ticked with no TLS, and reopens (#786)", async () => {
     const onConnect = mock((_connection: DatabaseConnection) => {});
     const editConnection: DatabaseConnection = {
       id: "warehouse",
       name: "Warehouse",
-      type: "db2",
+      type: CONSENT_ENGINE as DatabaseType,
       host: "db2.internal",
       port: 50000,
       user: "db2inst1",
@@ -371,7 +383,7 @@ describe("useConnectionForm", () => {
           onConnect,
           onTestConnection: async () => ({ success: true }),
         }),
-      { initialProps: { connection: editConnection } },
+      { initialProps: { connection: editConnection }, catalog: consentCatalog },
     );
     expect(result.current.allowInsecureAuth).toBe(true);
     await act(async () => {
@@ -537,10 +549,10 @@ describe("useConnectionForm", () => {
     const { result } = renderHook(() => useConnectionForm(defaultProps));
 
     act(() => {
-      result.current.setType("db2");
+      result.current.setType("duckdb");
     });
 
-    expect(result.current.type).toBe("db2");
+    expect(result.current.type).toBe("duckdb");
   });
 
   // ── Populate from editConnection ───────────────────────────────────────────
@@ -584,7 +596,7 @@ describe("useConnectionForm", () => {
     const editConn: DatabaseConnection = {
       id: "edit-first-commit",
       name: "Committed First",
-      type: "db2",
+      type: "duckdb",
       host: "db.first-commit.example",
       port: 1521,
       createdAt: new Date(),
@@ -609,7 +621,7 @@ describe("useConnectionForm", () => {
       return form;
     });
 
-    expect(firstCommit.type).toBe("db2");
+    expect(firstCommit.type).toBe("duckdb");
     expect(firstCommit.host).toBe("db.first-commit.example");
     expect(firstCommit.name).toBe("Committed First");
   });
@@ -749,7 +761,7 @@ describe("useConnectionForm", () => {
         | undefined;
 
     const changed: Record<string, unknown> = {
-      type: "db2",
+      type: "duckdb",
       port: "1521",
       host: "db.example.com",
       mongoConnectionMode: "connectionString",
@@ -783,7 +795,7 @@ describe("useConnectionForm", () => {
     const securedDb2: DatabaseConnection = {
       id: "db2-x",
       name: "Db2 X",
-      type: "db2",
+      type: "duckdb",
       host: "db2.x",
       port: 50000,
       createdAt: new Date(),
@@ -1055,7 +1067,7 @@ describe("useConnectionForm", () => {
     const editConn: DatabaseConnection = {
       id: "edit-closed",
       name: "Closed But Editing",
-      type: "db2",
+      type: "duckdb",
       host: "closed.example.com",
       port: 1521,
       database: "closeddb",
@@ -1942,26 +1954,6 @@ describe("useConnectionForm", () => {
     expect(result.current.testResult!.message).toContain("parsed successfully");
   });
 
-  test("handlePasteConnectionString fills the Db2 fields from a db2:// URL, with ?security=SSL as verified TLS (#786)", () => {
-    const { result } = renderHook(() => useConnectionForm(defaultProps));
-
-    act(() => {
-      result.current.setPasteInput("db2://db2inst1:secret@db2.example.com:50001/TESTDB?security=SSL");
-    });
-    act(() => {
-      result.current.handlePasteConnectionString();
-    });
-
-    expect(result.current.type).toBe("db2");
-    expect(result.current.host).toBe("db2.example.com");
-    expect(result.current.port).toBe("50001");
-    expect(result.current.user).toBe("db2inst1");
-    expect(result.current.password).toBe("secret");
-    expect(result.current.database).toBe("TESTDB");
-    expect(result.current.sslMode).toBe("verify-system");
-    expect(result.current.testResult!.tone).toBe("success");
-  });
-
   // ── TLS carried in the pasted string's query string ────────────────────────
 
   test("handlePasteConnectionString applies a postgres sslmode from the query string", () => {
@@ -2072,8 +2064,8 @@ describe("useConnectionForm", () => {
     expect(result.current.testResult).not.toBeNull();
     expect(result.current.testResult!.tone).toBe("error");
     expect(result.current.testResult!.message).toContain("Could not parse");
-    // The list of formats it names includes every scheme the parser reads, `db2://` among them (#786).
-    expect(result.current.testResult!.message).toContain("db2://");
+    // The list of formats it names is every scheme the served engines read (#786).
+    expect(result.current.testResult!.message).toContain(pasteFormatsText(bundledClientCatalog().engines));
   });
 
   // ── environment defaults to 'other' ────────────────────────────────────────
@@ -2128,7 +2120,7 @@ describe("useConnectionForm", () => {
     const editConn: DatabaseConnection = {
       id: "edit-1",
       name: "Edit Conn",
-      type: "db2",
+      type: "duckdb",
       host: "localhost",
       port: 1521,
       createdAt: new Date(),
@@ -2156,7 +2148,7 @@ describe("useConnectionForm", () => {
 
     const types = result.current.dbTypes.map((t: { value: string }) => t.value);
     expect(types).toContain("postgres");
-    expect(types).toContain("db2");
+    expect(types).toContain("duckdb");
 
     // Each entry has value, label, icon, color
     const first = result.current.dbTypes[0];
@@ -2610,7 +2602,7 @@ describe("useConnectionForm", () => {
     const conn: DatabaseConnection = {
       id: "c1",
       name: "Big owner",
-      type: "db2",
+      type: "duckdb",
       host: "db2.internal",
       port: 50000,
       database: "app",
@@ -2630,7 +2622,7 @@ describe("useConnectionForm", () => {
     const conn: DatabaseConnection = {
       id: "c1",
       name: "Big owner",
-      type: "db2",
+      type: "duckdb",
       host: "db2.internal",
       port: 50000,
       database: "app",
@@ -2662,11 +2654,11 @@ describe("useConnectionForm", () => {
     const skipping: DatabaseConnection = {
       id: "c1",
       name: "Big owner",
-      type: "db2",
+      type: "duckdb",
       skipObjectScan: true,
       createdAt: new Date(),
     };
-    const scanning: DatabaseConnection = { id: "c2", name: "Small", type: "db2", createdAt: new Date() };
+    const scanning: DatabaseConnection = { id: "c2", name: "Small", type: "duckdb", createdAt: new Date() };
 
     const { result, rerender } = renderHook((props) => useConnectionForm(props), {
       initialProps: { ...defaultProps, editConnection: skipping },
@@ -4446,7 +4438,7 @@ describe("the Region check before Test Connection and Save", () => {
 describe("a paste and the fields of the form it replaces", () => {
   // Each setup step runs in its own act, so a step after one that chooses the engine reads that engine.
   const paste = (text: string, ...setups: ((form: ReturnType<typeof useConnectionForm>) => void)[]) => {
-    const { result } = renderHook(() => useConnectionForm(defaultPasteProps));
+    const { result } = renderHook(() => useConnectionForm(defaultPasteProps), { catalog: consentCatalog });
     for (const setup of setups) act(() => setup(result.current));
     act(() => result.current.setPasteInput(text));
     act(() => result.current.handlePasteConnectionString());
@@ -4459,24 +4451,26 @@ describe("a paste and the fields of the form it replaces", () => {
     editConnection: null as DatabaseConnection | null,
   };
 
-  test("a db2:// paste keeps the consent the form held for the same server, and never one given for another engine", () => {
-    // Db2's form shares the box: a paste naming the server the form already holds keeps what the user ticked for it.
-    const db2 = paste("db2://db2inst1:pw@db2.example:50000/TESTDB", (form) => {
-      form.setType("db2");
+  test("a paste keeps the consent the form held for the same server, and never one given for another engine", () => {
+    // The planted consent engine's form shares the box: a paste naming the server the form already holds keeps what
+    // the user ticked for it.
+    const url = `${CONSENT_ENGINE}://db2inst1:pw@db2.example:50000/TESTDB`;
+    const same = paste(url, (form) => {
+      form.setType(CONSENT_ENGINE as DatabaseType);
       form.setHost("db2.example");
       form.setAllowInsecureAuth(true);
     });
-    expect(db2.current.type).toBe("db2");
-    expect(db2.current.allowInsecureAuth).toBe(true);
-    // A consent given for another engine is that engine's, so a db2:// paste over it does not inherit it (SF-002).
-    const fromPostgres = paste("db2://db2inst1:pw@db2.example:50000/TESTDB", (form) => form.setAllowInsecureAuth(true));
+    expect(same.current.type).toBe(CONSENT_ENGINE);
+    expect(same.current.allowInsecureAuth).toBe(true);
+    // A consent given for another engine is that engine's, so a paste over it does not inherit it (SF-002).
+    const fromPostgres = paste(url, (form) => form.setAllowInsecureAuth(true));
     expect(fromPostgres.current.allowInsecureAuth).toBe(false);
   });
 
   test("a paste of another engine's string clears a leftover warehouse too, which that engine never sends", () => {
     const result = paste(
       "postgres://app:pw@db.example.com:5432/prod",
-      (form) => form.setType("db2"),
+      (form) => form.setType("duckdb"),
       (form) => form.setWarehouse("w1"),
     );
     expect(result.current.type).toBe("postgres");

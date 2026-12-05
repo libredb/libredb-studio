@@ -69,7 +69,10 @@ describe("hasResultOrder", () => {
   });
 
   test("reads a bracketed identifier as an identifier under a grammar that quotes names in brackets", () => {
-    expect(hasResultOrder("SELECT * FROM [ORDER BY id]", resolveSqlGrammar("db2"))).toBe(false);
+    const quotedNames = plantedSqlGrammar((facts) => {
+      facts.bracket = "quoted-identifier";
+    });
+    expect(hasResultOrder("SELECT * FROM [ORDER BY id]", quotedNames)).toBe(false);
   });
 
   /**

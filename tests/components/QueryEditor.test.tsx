@@ -664,7 +664,7 @@ describe("QueryEditor", () => {
   // and a package engine with the formatter language its grammar states (held below on a planted engine).
   test.each([
     ["postgres", "postgresql"],
-    ["db2", "postgresql"],
+    ["duckdb", "postgresql"],
     [undefined, "postgresql"],
   ] as const)("FORMAT on a %s connection formats as %s", (databaseType, language) => {
     mockSqlFormat.mockClear();
@@ -2245,7 +2245,7 @@ describe("QueryEditor", () => {
     const props = createDefaultProps({
       value: "SELECT r'C:\\' AS a",
       language: "sql",
-      databaseType: "db2",
+      databaseType: "duckdb",
       capabilities: { ...defaultCapabilities, supportsSqlFormat: false },
     });
     const { queryByText, queryByTestId } = render(React.createElement(QueryEditor, props));
@@ -2989,7 +2989,7 @@ describe("QueryEditor", () => {
 });
 
 describe("QueryEditor completion dialect", () => {
-  test.each(["db2", "duckdb"] as const)(
+  test.each(["duckdb"] as const)(
     "disposes and replaces completions when switching PostgreSQL to %s and back",
     (dialect) => {
       mockUseMonacoReturn = { Range: class {} };
@@ -3232,7 +3232,10 @@ describe("QueryEditor completion addresses (#1397)", () => {
     } as unknown as Capabilities;
     const calls = mockRegisterSQLCompletionProvider.mock.calls as unknown as [unknown, SchemaCompletionCache][];
     const spelled = render(
-      React.createElement(QueryEditor, createDefaultProps({ capabilities: spelledCapabilities, databaseType: "db2" })),
+      React.createElement(
+        QueryEditor,
+        createDefaultProps({ capabilities: spelledCapabilities, databaseType: "duckdb" }),
+      ),
     );
     const spelling = calls[calls.length - 1][1].containerSpelling!;
     expect(spelling.quotePath(["lake", "a.b", "t"])).toBe("`lake`.`a`.`b`.`t`");
@@ -3240,7 +3243,7 @@ describe("QueryEditor completion addresses (#1397)", () => {
     spelled.unmount();
     const oracle = { queryLanguage: "sql", defaultPort: 1521 } as unknown as Capabilities;
     const plain = render(
-      React.createElement(QueryEditor, createDefaultProps({ capabilities: oracle, databaseType: "db2" })),
+      React.createElement(QueryEditor, createDefaultProps({ capabilities: oracle, databaseType: "duckdb" })),
     );
     expect(calls[calls.length - 1][1].containerSpelling).toBeUndefined();
     plain.unmount();
@@ -3430,7 +3433,7 @@ describe("QueryEditor and a databaseType outside DatabaseType (FND-1)", () => {
 
   test("a host that drops the type while the capabilities stay gets the named error at its boundary", () => {
     const capabilities = { ...defaultCapabilities, defaultPort: 1521 };
-    const { rerender, queryByTestId } = render(editorUnder({ databaseType: "db2", capabilities }));
+    const { rerender, queryByTestId } = render(editorUnder({ databaseType: "duckdb", capabilities }));
     expect(caught).toHaveLength(0);
     expect(queryByTestId("mock-monaco-editor")).not.toBeNull();
     rerender(editorUnder({ capabilities }));

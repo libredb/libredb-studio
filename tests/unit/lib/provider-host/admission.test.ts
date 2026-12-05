@@ -216,12 +216,17 @@ function verifiedFromWalk(written: Written, overrides: Partial<VerifiedPackage> 
 }
 
 /** Admits `pkg` with the host validator, or `validator`. */
-function admit(pkg: VerifiedPackage, validator: ManifestValidator = VALIDATOR): Promise<PackageAdmission> {
+function admit(
+  pkg: VerifiedPackage,
+  validator: ManifestValidator = VALIDATOR,
+  nativeAddons: "declared" | "refused" = "refused",
+): Promise<PackageAdmission> {
   return admitPackage(pkg, {
     validator,
     heldNames: STUDIO_HELD_NAMES,
     deadlineMs: DEADLINE_MS,
     onLateSettle: () => undefined,
+    nativeAddons,
   });
 }
 
@@ -582,7 +587,12 @@ describe("before the import", () => {
     const own = names();
     const manifest = manifestFor(own.id);
     manifest.runtime.native = [
-      { package: "acme-native", version: "1.0.0", targets: [{ os: "linux", cpu: "x64" }], nodeApi: 8 },
+      {
+        package: "acme-native",
+        version: "1.0.0",
+        targets: [{ os: "linux", cpu: "x64", file: "dist/acme.node" }],
+        nodeApi: 8,
+      },
     ];
     const written = write({ name: own.name, id: own.id, manifest });
     const refusal = refusalOf(await admit(verified(written)));
@@ -591,6 +601,52 @@ describe("before the import", () => {
       `PROVIDER_NATIVE_UNSUPPORTED: ${own.name} 1.0.0: its manifest declares native packages, which this Studio does not admit yet`,
     );
     expect(fs.existsSync(written.sentinel)).toBe(false);
+  });
+
+  test("a bundled package's declared native addons are admitted, an operator's are not", async () => {
+    // The addons are empty files named `.node`: no step before the import reads one, and no entry here loads one.
+    const declaring = (files: Readonly<Record<string, string>>, declared: readonly string[]) => {
+      const own = names();
+      const manifest = manifestFor(own.id);
+      manifest.runtime.native = [
+        {
+          package: "acme-native",
+          version: "1.0.0",
+          targets: declared.map((file, index) => ({ os: "linux", cpu: index === 0 ? "x64" : "arm64", file })),
+          nodeApi: 8,
+        },
+      ];
+      return write({ name: own.name, id: own.id, manifest, files });
+    };
+    const two = ["dist/native/acme.linux-x64.node", "dist/native/acme.linux-arm64.node"];
+
+    const held = declaring({ [two[0] as string]: "" }, two);
+    expect(await outcome(verified(held))).toBe("PROVIDER_NATIVE_UNSUPPORTED native-file");
+    expect(fs.existsSync(held.sentinel)).toBe(false);
+    const admittedHeld = await admit(verified(held), VALIDATOR, "declared");
+    expect(admittedHeld.admitted ? admittedHeld.engines : admittedHeld.refusal.sentence).toEqual([held.id]);
+    expect(fs.existsSync(held.sentinel)).toBe(true);
+
+    const none = declaring({}, two);
+    expect(await outcome(verified(none))).toBe("PROVIDER_NATIVE_UNSUPPORTED native-declared");
+    const admittedNone = await admit(verified(none), VALIDATOR, "declared");
+    expect(admittedNone.admitted ? admittedNone.engines : admittedNone.refusal.sentence).toEqual([none.id]);
+
+    for (const extra of ["dist/native/other.node", "dist/native/ACME.LINUX-X64.NODE", "acme.linux-x64.node"]) {
+      const undeclared = declaring({ [two[0] as string]: "", [extra]: "" }, two);
+      const refusal = refusalOf(await admit(verified(undeclared), VALIDATOR, "declared"));
+      expect([extra, refusal.code, refusal.rule]).toEqual([extra, "PROVIDER_NATIVE_UNSUPPORTED", "native-undeclared"]);
+      expect(refusal.sentence).toBe(
+        `PROVIDER_NATIVE_UNSUPPORTED: ${undeclared.name} 1.0.0: its directory holds a native addon its manifest does not declare under runtime.native`,
+      );
+      expect(fs.existsSync(undeclared.sentinel)).toBe(false);
+    }
+
+    // With no runtime.native, a bundled package's .node file is refused as an operator's is.
+    const plain = write({ files: { "dist/acme.node": "" } });
+    const refusal = refusalOf(await admit(verified(plain), VALIDATOR, "declared"));
+    expect([refusal.code, refusal.rule]).toEqual(["PROVIDER_NATIVE_UNSUPPORTED", "native-file"]);
+    expect(fs.existsSync(plain.sentinel)).toBe(false);
   });
 
   test("an engine id already served is refused", async () => {
@@ -1250,6 +1306,7 @@ describe("the import and the record", () => {
       heldNames: STUDIO_HELD_NAMES,
       deadlineMs: 50,
       onLateSettle: () => settled(),
+      nativeAddons: "refused",
     });
     expect(lateAnswer.admitted || [lateAnswer.refusal.code, lateAnswer.refusal.rule, "cause" in lateAnswer]).toEqual([
       "PROVIDER_LOAD_FAILED",

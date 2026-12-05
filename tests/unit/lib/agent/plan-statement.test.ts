@@ -241,15 +241,15 @@ describe("the drafted statement is read out of the closing prose", () => {
     model's Oracle SQL as PostgreSQL and report the run as answered (#396 review).
   */
   test("a block tagged for another engine is not this run's deliverable", () => {
-    const text = ["```db2", "SELECT 1;", "```"].join("\n");
+    const text = ["```duckdb", "SELECT 1;", "```"].join("\n");
 
     expect(readPlanStatement(text, BUNDLED_FENCE_TAGS, bundledDraftConnection("postgres"))).toEqual({
       kind: "absent",
     });
-    expect(readPlanStatement(text, BUNDLED_FENCE_TAGS, bundledDraftConnection("db2"))).toEqual({
+    expect(readPlanStatement(text, BUNDLED_FENCE_TAGS, bundledDraftConnection("duckdb"))).toEqual({
       kind: "statement",
       sql: "SELECT 1;",
-      tag: "db2",
+      tag: "duckdb",
     });
   });
 

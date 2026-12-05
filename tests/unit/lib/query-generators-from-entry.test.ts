@@ -329,7 +329,7 @@ describe("the generators read the engine's catalog entry", () => {
     expect(stated).toBeLessThan(catalog.engines.length);
 
     // A crafted copy stating a quoting by a name Studio holds no function for is refused.
-    const source = catalog.engines.find(({ id }) => id === "db2") as ClientEngine;
+    const source = catalog.engines.find(({ id }) => id === "duckdb") as ClientEngine;
     const crafted = structuredClone(source) as { -readonly [K in keyof ClientEngine]: ClientEngine[K] } & {
       client: { sqlGenerators: unknown };
     };

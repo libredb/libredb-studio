@@ -295,10 +295,10 @@ describe("filterByRoles: engine-specific fields", () => {
     expect(Object.hasOwn(other, "acmeHostNote")).toBe(false);
   });
 
-  it("carries a Db2 connection's consent to a cleartext password through (#786)", () => {
+  it("carries a connection's consent to a cleartext password through (#786)", () => {
     // Dropped here, the provider would refuse a seed whose file did set the consent.
-    const [managed] = filterByRoles([{ ...baseConn, type: "db2", port: 50000, allowInsecureAuth: true }], ["user"]);
-    const [none] = filterByRoles([{ ...baseConn, type: "db2", port: 50000 }], ["user"]);
+    const [managed] = filterByRoles([{ ...baseConn, type: "postgres", port: 5432, allowInsecureAuth: true }], ["user"]);
+    const [none] = filterByRoles([{ ...baseConn, type: "postgres", port: 5432 }], ["user"]);
 
     expect(managed.allowInsecureAuth).toBe(true);
     expect(none.allowInsecureAuth).toBeUndefined();
@@ -500,11 +500,11 @@ describe("projectSeedConnection: the agent credential grant it reads", () => {
   const pair = { agentUser: "agent_reader", agentPassword: "${AGENT_PASSWORD}" };
 
   it("the projection reads the superseding fields from the engine record its type names", () => {
-    const db2 = { ...baseConn, type: "db2" as const, password: randomUUID(), ...pair };
-    // Studio's grant, read with nothing installed: db2's legacy row names no superseding field.
+    const db2 = { ...baseConn, type: "postgres" as const, password: randomUUID(), ...pair };
+    // Studio's grant, read with nothing installed: postgres's legacy row names no superseding field.
     expect(projectSeedConnection(db2, ["admin"]).agentUser).toBe("agent_reader");
 
-    const catalog = withEngineRecord(composeServerCatalog([], [], STUDIO_GRANT_REGISTER), "db2", (engine) => ({
+    const catalog = withEngineRecord(composeServerCatalog([], [], STUDIO_GRANT_REGISTER), "postgres", (engine) => ({
       ...engine,
       grants: Object.freeze({
         ...engine.grants,
@@ -514,7 +514,7 @@ describe("projectSeedConnection: the agent credential grant it reads", () => {
     installServerCatalog(catalog);
     try {
       expect(() => projectSeedConnection(db2, ["admin"])).toThrow(
-        'Seed connection "test" carries an agent credential beside password, which the db2 provider signs in with in preference to a user and password.',
+        'Seed connection "test" carries an agent credential beside password, which the postgres provider signs in with in preference to a user and password.',
       );
     } finally {
       forgetServerCatalog();

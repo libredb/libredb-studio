@@ -1,7 +1,7 @@
 import { describe, test, expect } from "bun:test";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { PostgreSQLIcon, LibreDBIcon, Db2Icon } from "@/components/icons/db-icons";
+import { PostgreSQLIcon, LibreDBIcon } from "@/components/icons/db-icons";
 
 describe("db-icons", () => {
   const icons = [
@@ -9,7 +9,6 @@ describe("db-icons", () => {
     { name: "LibreDBIcon", Component: LibreDBIcon },
     // This list is hand-written and NOT enforced by any type, so a new provider's
     // icon is only covered because its name was added here (#424 Phase 1).
-    { name: "Db2Icon", Component: Db2Icon },
   ];
 
   for (const { name, Component } of icons) {

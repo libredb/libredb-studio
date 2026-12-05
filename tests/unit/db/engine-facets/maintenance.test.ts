@@ -30,21 +30,8 @@ describe("assertMaintenanceOffered: the engine facets row before any provider", 
     expect(() => assertMaintenanceOffered(servedEngineRecord("postgres"), "vacuum")).not.toThrow();
   });
 
-  test("an operation the engine does not offer is refused by name, with the operations it offers", () => {
-    const error = thrownBy(() => assertMaintenanceOffered(servedEngineRecord("db2"), "vacuum"));
-    expect(error).toBeInstanceOf(FacetNotOfferedError);
-    const refusal = error as FacetNotOfferedError;
-    expect(refusal.code).toBe(ApiErrorCode.FACET_NOT_OFFERED);
-    expect(refusal.provider).toBe("db2");
-    expect(refusal.facet).toBe("maintenance");
-    expect(refusal.operation).toBe("vacuum");
-    expect(refusal.message).toBe(
-      maintenanceNotOfferedSentence(CONNECTION_FORM.db2.label, '"vacuum"', ["analyze", "optimize"]),
-    );
-    expect(refusal.message).toBe(
-      '"vacuum" is not a maintenance operation LibreDB Studio offers on Db2 LUW, which offers analyze, optimize; no connection was opened and nothing was run.',
-    );
-  });
+  // No legacy engine offers some maintenance but not VACUUM since Oracle's and Db2's moves into their provider packages,
+  // whose own tests hold the refusal of an operation an engine does not offer (backlog PP397).
 
   test("an engine that offers no maintenance refuses every operation and says it offers none", () => {
     // A planted package engine whose declaration offers no maintenance.

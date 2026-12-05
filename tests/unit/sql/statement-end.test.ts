@@ -184,18 +184,17 @@ describe("readStatementEnd", () => {
     });
 
     test.each<[string, string, DatabaseType]>([
-      ["a table name opening with a hash", "SELECT * FROM #tmp", "db2"],
-      ["an identifier carrying a hash", "SELECT * FROM EMP WHERE ID# = 1", "db2"],
+      ["a table name opening with a hash", "SELECT * FROM #tmp", "duckdb"],
       ["a PostgreSQL XOR operator", "SELECT flags # 5 AS x FROM t", "postgres"],
     ])("a code grammar keeps %s as the statement's own text and allows the cut", (_label, sql, type) => {
       expect(readStatementEnd(sql, resolveSqlGrammar(type))).toEqual({ end: sql.length, rewritable: true });
     });
 
     test("a code grammar still splits off the trivia that dialect does have", () => {
-      const db2 = resolveSqlGrammar("db2");
+      const duckdb = resolveSqlGrammar("duckdb");
 
-      expect(split("SELECT * FROM #tmp -- daily", db2)).toEqual(["SELECT * FROM #tmp", " -- daily"]);
-      expect(split("SELECT * FROM #t FETCH NEXT 10 ROWS ONLY;", db2)).toEqual([
+      expect(split("SELECT * FROM #tmp -- daily", duckdb)).toEqual(["SELECT * FROM #tmp", " -- daily"]);
+      expect(split("SELECT * FROM #t FETCH NEXT 10 ROWS ONLY;", duckdb)).toEqual([
         "SELECT * FROM #t FETCH NEXT 10 ROWS ONLY",
         ";",
       ]);
@@ -217,15 +216,19 @@ describe("readStatementEnd", () => {
     const SUBSCRIPT = plantedSqlGrammar((facts) => {
       facts.bracket = "subscript";
     });
+    // The quoted-name rows read a planted grammar that states that reading, as Db2's package does.
+    const QUOTED_NAME = plantedSqlGrammar((facts) => {
+      facts.bracket = "quoted-identifier";
+    });
 
     test.each<[string, string, SqlGrammar]>([
       ["an array literal", "SELECT [1,2] AS a", SUBSCRIPT],
       ["a map subscript whose key carries a close bracket", "SELECT m['a]b'] AS v", SUBSCRIPT],
-      ["a bracket-quoted name", "SELECT [a--b] FROM t", resolveSqlGrammar("db2")],
+      ["a bracket-quoted name", "SELECT [a--b] FROM t", QUOTED_NAME],
       ["an array literal that ENDS the statement", "SELECT [1,2]", SUBSCRIPT],
       ["a nested array that ends the statement", "SELECT [[1,2],[3,4]]", SUBSCRIPT],
       ["a subscript that ends the statement", "SELECT m['a]b']", SUBSCRIPT],
-      ["a bracket-quoted name that ends the statement", "SELECT [a--b]", resolveSqlGrammar("db2")],
+      ["a bracket-quoted name that ends the statement", "SELECT [a--b]", QUOTED_NAME],
     ])("keeps %s inside the statement and allows the cut", (_label, sql, grammar) => {
       expect(readStatementEnd(sql, grammar)).toEqual({ end: sql.length, rewritable: true });
     });

@@ -10,8 +10,9 @@
  * step writes and git ignores:
  * 1. removes `.lib-build/` if present and makes it again; it touches no other path of the repository;
  * 2. runs the bundled step (`buildBundledProviders`, scripts/bundled-providers.ts) into a new directory under the
- *    temporary root, since that step writes nothing inside the repository, copies the result to
- *    `.lib-build/providers` and removes the temporary directory;
+ *    temporary root, since that step writes nothing inside the repository, keeping every declared native addon, since
+ *    the published library runs on whatever platform installs it, copies the result to `.lib-build/providers` and
+ *    removes the temporary directory;
  * 3. admits `.lib-build/providers` as a bundled providers directory through the server's own boot admission
  *    (`bootAdmission`, src/lib/provider-host/boot.ts), against Studio's grant register with each staged package's
  *    manifest grants and the module languages' MCP statement tools, so the build applies every set rule the server's boot applies;
@@ -191,6 +192,7 @@ async function stageInto(staging: string, options: StageOptions): Promise<readon
       out: bundled,
       temporaryRoot: options.temporaryRoot,
       environment: options.environment,
+      nativeFiles: "all",
     });
     if (refusals.length > 0) return refusals;
     fs.cpSync(bundled, providers, { recursive: true });

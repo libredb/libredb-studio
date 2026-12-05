@@ -236,7 +236,6 @@
     "cytoscape": "3.34.4",
     "cytoscape-fcose": "2.2.0",
     "date-fns": "^4.4.0",
-    "db2-node": "1.0.25",
     "elkjs": "^0.12.0",
     "embla-carousel-react": "^8.6.0",
     "framer-motion": "^14.0.0",

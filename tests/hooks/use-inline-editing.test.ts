@@ -1017,7 +1017,7 @@ describe("useInlineEditing", () => {
   test("binds the edited value in the placeholder form the dialect's driver expects", async () => {
     const cases: Array<{ type: DatabaseConnection["type"]; sql: string }> = [
       { type: "postgres", sql: `UPDATE users SET "name" = $1 WHERE "id" = $2` },
-      { type: "db2", sql: `UPDATE users SET "name" = ? WHERE "id" = ?` },
+      { type: "duckdb", sql: `UPDATE users SET "name" = ? WHERE "id" = ?` },
     ];
 
     for (const { type, sql } of cases) {
@@ -2082,7 +2082,7 @@ describe("useInlineEditing", () => {
     // an unquoted name (Oracle, Db2) keeps its case, and the answer is read by that name.
     const cases: Array<[DatabaseConnection["type"], string]> = [
       ["postgres", '"key_rows"'],
-      ["db2", '"key_rows"'],
+      ["duckdb", '"key_rows"'],
     ];
     for (const [type, quoted] of cases) {
       const seen: string[] = [];
@@ -2125,6 +2125,8 @@ describe("useInlineEditing", () => {
    * `[{"2":1,"ID":1}]`, because Db2 names an unnamed result column by its position. A
    * JavaScript object lists an integer-like key before every other key, so the count comes
    * FIRST in `Object.values`. A count given a name of its own is answered under that name.
+   * Db2 is served by its provider package, so the edits below run on PostgreSQL's dialect, the answer still shaped as
+   * Db2 shapes it.
    */
   function answerLikeDb2(countsByKey: Record<string, number>) {
     const seen: string[] = [];
@@ -2153,12 +2155,12 @@ describe("useInlineEditing", () => {
       }),
     });
 
-  test("saves a Db2 edit of the row keyed 2, whose count column the engine names `2`", async () => {
+  test("saves an edit of the row keyed 2 where the engine names the count column `2`, as Db2 does", async () => {
     answerLikeDb2({ "2": 1 });
 
     const { result } = renderHook(() =>
       useInlineEditing({
-        activeConnection: makeConnection({ type: "db2" }),
+        activeConnection: makeConnection({ type: "postgres" }),
         currentTab: db2Tab(),
         executeQuery: mockExecuteQuery,
       }),
@@ -2179,12 +2181,12 @@ describe("useInlineEditing", () => {
     expect(updateCalls()).toHaveLength(1);
   });
 
-  test("refuses a Db2 edit of the row keyed 1 when two rows carry that key", async () => {
+  test("refuses an edit of the row keyed 1 when two rows carry that key, answered as Db2 answers", async () => {
     answerLikeDb2({ "1": 2 });
 
     const { result } = renderHook(() =>
       useInlineEditing({
-        activeConnection: makeConnection({ type: "db2" }),
+        activeConnection: makeConnection({ type: "postgres" }),
         currentTab: db2Tab(),
         executeQuery: mockExecuteQuery,
       }),

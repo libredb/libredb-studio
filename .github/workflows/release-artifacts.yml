@@ -327,14 +327,15 @@ jobs:
           test -f "$SMOKE_DIR/node/node.exe"
           # Issue #114 constraint: the drivers must load on Windows with the
           # BUNDLED runtime. The native bindings are the real Windows-prebuild
-          # risk, and these two probes require them from the payload root:
-          # better-sqlite3, and db2-node (#786), whose win32-x64-msvc addon
+          # risk, and these two probes require them from the payload:
+          # better-sqlite3 from its root, and db2-node (#786) from the Db2
+          # provider package under providers/, whose win32-x64-msvc addon
           # imports VCRUNTIME140.dll. The pure-JS drivers carry no prebuild
           # risk: a provider package bundles its own driver into its dist
           # (node-oracledb in Thin mode among them), so it loads with the
           # package itself.
           (cd "$SMOKE_DIR" && ./node/node.exe -e "require('better-sqlite3')(':memory:').close(); console.log('db driver probe ok')")
-          (cd "$SMOKE_DIR" && ./node/node.exe -e "const m = require('db2-node'); if (typeof m.Client !== 'function') { throw new Error('db2-node loaded without Client'); } console.log('db2-node probe ok')")
+          (cd "$SMOKE_DIR" && ./node/node.exe -e "const m = require('./providers/@libredb/provider-db2/0.1.0/dist/db2-node/index.cjs'); if (typeof m.Client !== 'function') { throw new Error('db2-node loaded without Client'); } console.log('db2-node probe ok')")
           # Zero-config boot through the launcher: storage defaults under
           # %LOCALAPPDATA%\LibreDB\Studio, bind defaults to loopback, and
           # the first run must print generated admin credentials.
@@ -921,6 +922,12 @@ jobs:
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: "1.4.4"
+
+      - name: Install dependencies
+        # The AppImage writes its own bundled providers directory with the
+        # bundled step (scripts/build-desktop-appimage.sh), which packs the
+        # provider packages from this checkout.
+        uses: ./.github/actions/bun-install
 
       - name: Setup Rust toolchain
         # The runner images ship rustup; the Tauri 2.11 dependency tree needs

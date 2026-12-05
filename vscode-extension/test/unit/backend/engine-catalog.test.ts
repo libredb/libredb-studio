@@ -333,7 +333,7 @@ describe("engines/list's projection", () => {
       .map((record) => record.client.connectionString.paste?.formats ?? [])
       .find((named) => named.length > 0);
     assert.ok(first !== undefined, "no engine of the picker names a paste format");
-    assert.ok(formats.startsWith(`${first.join(", ")}, `));
+    assert.ok(formats.startsWith(first.join(", ")));
   });
 
   it("keeps the picker's order whatever order the enabled list has", () => {

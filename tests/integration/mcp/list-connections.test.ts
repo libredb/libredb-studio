@@ -207,10 +207,7 @@ describe("the answer", () => {
     // a row names a tool exactly when agent mode executes on the engine, MCP offers it, its statement read is open
     // and its language declares a facet, and then the facet's own tool. No legacy engine is closed since Snowflake, the
     // last, moved into its provider package, so every seed below is open (backlog PP392).
-    const seeds = [
-      { id: "mainframe", type: "db2", host: "127.0.0.1", port: 50000, database: "SAMPLE" },
-      { id: "kv", type: "libredb", database: join(dir, "kv.libredb") },
-    ];
+    const seeds = [{ id: "kv", type: "libredb", database: join(dir, "kv.libredb") }];
     writeSeedFile(dir, seeds);
     const session = await connectClient(serve);
     try {

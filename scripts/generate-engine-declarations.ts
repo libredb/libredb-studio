@@ -196,6 +196,7 @@ import type { AgentStatisticsReading } from "../src/lib/agent/schema-stats";
 import type { AgentProfileComposition } from "../src/lib/agent/table-profile";
 import { SHIPPED_DATABASE_TYPES } from "../src/lib/db/compatibility";
 import type { BundledEngineId } from "../src/lib/db/engine-catalog/catalog.generated";
+import { CONNECTION_STRING_FUNCTIONS, composeConnectionString } from "../src/lib/db/connection-string";
 import { composeMigrationDdl, MIGRATION_DDL_FUNCTIONS } from "../src/lib/db/migration-ddl";
 import { QUERY_DIALECTS } from "../src/lib/db/query-dialects";
 import { composeSqlEngineGenerators, SQL_GENERATOR_FUNCTIONS } from "../src/lib/db/query-generators";
@@ -314,8 +315,10 @@ const TYPE_PATTERN_FLAGS: readonly string[] = ["", "i", "u", "iu"];
 /**
  * The engine's authored segments a Studio function table binds, `migrationDdl` and `sqlGenerators`, answered unchanged
  * once every function name they give is bound through Studio's migration DDL and SQL generator function tables, the
- * generator forms only where the declaration states them, so a name Studio holds no function for stops this script by
- * name rather than reaching a committed declaration (docs/providers/CONTRACT.md, clauses M-15, M-80 and M-81). The
+ * generator forms only where the declaration states them, and its connection string's URL TLS reader, paste reader and
+ * seed check through Studio's connection string function table, so a name Studio holds no function for stops this
+ * script by name rather than reaching a committed declaration (docs/providers/CONTRACT.md, clauses M-15, M-80 and
+ * M-81). The
  * modules that hold the tables also compose every engine when they load, from the generated modules `--write` has just
  * written, which refuse the same name first; this call states the dependency rather than keeping an import for its
  * side effect.
@@ -327,6 +330,8 @@ export function boundSegments(
   authored: AuthoredMembers,
 ): Pick<AuthoredMembers, "migrationDdl" | "sqlGenerators"> {
   const { migrationDdl, sqlGenerators } = authored;
+  const { scheme, urlTls, paste, seedCheck } = authored.connection.connectionString;
+  composeConnectionString(type, { scheme, urlTls, paste, seedCheck }, CONNECTION_STRING_FUNCTIONS);
   composeMigrationDdl(type, migrationDdl, MIGRATION_DDL_FUNCTIONS);
   if (sqlGenerators !== null) composeSqlEngineGenerators(type, sqlGenerators, SQL_GENERATOR_FUNCTIONS);
   return { migrationDdl, sqlGenerators };

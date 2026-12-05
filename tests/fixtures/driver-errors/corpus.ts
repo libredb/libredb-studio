@@ -6,9 +6,11 @@
  * whose classification test holds their answers, and their entries left the golden file by index. So did MySQL's
  * `Query execution was interrupted` message and its four field sets of an `errno` beside a `sqlState`, the inputs whose
  * answer only MySQL's rules gave; MySQL's other fields stay, answered by the shared words as before. So did Oracle's ten
- * messages and its eight `errorNum` field sets, which its package's classification test holds. The second provider
- * stays the label `oracle`: the classification writes the label into a message and reads nothing else of it, so each
- * entry the golden file keeps is the answer it recorded before the move.
+ * messages and its eight `errorNum` field sets, which its package's classification test holds. Db2's two field sets of
+ * an access refusal's SQLCODE, `-1060` beside `08004` and `-30082` alone, left the same way with Db2's rules for its
+ * provider package, whose error tests hold their answers. The second provider stays the label `oracle`: the
+ * classification writes the label into a message and reads nothing else of it, so each entry the golden file keeps is
+ * the answer it recorded before the move.
  */
 
 /** Messages, as drivers spell them, each reaching one branch of the classification or none. */
@@ -48,8 +50,6 @@ export const CORPUS_FIELDS: readonly Readonly<Record<string, unknown>>[] = [
   { sqlState: "42000", errno: 1064 },
   { errno: 1226 },
   { errno: 1142 },
-  { sqlstate: "08004", sqlcode: -1060 },
-  { sqlcode: -30082 },
   { sqlstate: "42704", sqlcode: -204 },
   { code: "ECANCELED" },
   { code: "EPIPE" },
