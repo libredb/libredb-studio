@@ -72,7 +72,7 @@ function importsOf(file: string, text = readFileSync(file, "utf8")): ImportRef[]
   return refs;
 }
 
-/** `src/lib/db/providers/sql/mssql-sql-writing.ts` as the alias `@/lib/db/providers/sql/mssql-sql-writing`. */
+/** `src/lib/db/providers/sql/oracle-sql-writing.ts` as the alias `@/lib/db/providers/sql/oracle-sql-writing`. */
 const aliasOf = (repoPath: string): string => `@/${repoPath.replace(/^src\//, "").replace(/\.ts$/, "")}`;
 
 /**
@@ -308,39 +308,39 @@ describe("SQL writing seam", () => {
   });
 
   test("a planted cross-engine import is caught", () => {
-    const mssql = ENGINE_MODULES.find(({ id }) => id === "mssql");
-    if (mssql === undefined) throw new Error("mssql module not found");
-    const planted = `import { ORACLE_BOUND_EDIT } from "@/lib/db/providers/sql/oracle-sql-writing";\n${readFileSync(mssql.absPath, "utf8")}`;
-    expect(forbiddenImports(mssql.absPath, planted)).toEqual(["@/lib/db/providers/sql/oracle-sql-writing"]);
-    expect(forbiddenImports(mssql.absPath, `import { SQL_WRITING } from "@/lib/db/sql-writing";\n`)).toEqual([
+    const oracle = ENGINE_MODULES.find(({ id }) => id === "oracle");
+    if (oracle === undefined) throw new Error("oracle module not found");
+    const planted = `import { SNOWFLAKE_DECLARE_FROM_SAMPLE } from "@/lib/db/providers/sql/snowflake/sql-writing";\n${readFileSync(oracle.absPath, "utf8")}`;
+    expect(forbiddenImports(oracle.absPath, planted)).toEqual(["@/lib/db/providers/sql/snowflake/sql-writing"]);
+    expect(forbiddenImports(oracle.absPath, `import { SQL_WRITING } from "@/lib/db/sql-writing";\n`)).toEqual([
       "@/lib/db/sql-writing",
     ]);
-    expect(forbiddenImports(mssql.absPath, `export * from "@/lib/sql/values";\n`)).toEqual(["@/lib/sql/values"]);
-    expect(forbiddenImports(mssql.absPath, `const v = await import("@/lib/sql/identifier");\n`)).toEqual([
+    expect(forbiddenImports(oracle.absPath, `export * from "@/lib/sql/values";\n`)).toEqual(["@/lib/sql/values"]);
+    expect(forbiddenImports(oracle.absPath, `const v = await import("@/lib/sql/identifier");\n`)).toEqual([
       "@/lib/sql/identifier",
     ]);
-    expect(forbiddenImports(mssql.absPath, `import { type X, Y } from "@/lib/types";\n`)).toEqual(["@/lib/types"]);
-    expect(forbiddenImports(mssql.absPath, `import type { DatabaseType } from "@/lib/types";\n`)).toEqual([]);
+    expect(forbiddenImports(oracle.absPath, `import { type X, Y } from "@/lib/types";\n`)).toEqual(["@/lib/types"]);
+    expect(forbiddenImports(oracle.absPath, `import type { DatabaseType } from "@/lib/types";\n`)).toEqual([]);
     // Only the engine's own sibling is allowed: another engine's typed writer is not.
     expect(
       forbiddenImports(
-        mssql.absPath,
+        oracle.absPath,
         `import { postgresLiteral } from "./postgres-typed-literals";\n`,
-        ownTypedLiterals(mssql),
+        ownTypedLiterals(oracle),
       ),
     ).toEqual(["./postgres-typed-literals"]);
     expect(
       forbiddenImports(
-        mssql.absPath,
+        oracle.absPath,
         `import { postgresLiteral } from "@/lib/db/providers/sql/postgres-typed-literals";\n`,
-        ownTypedLiterals(mssql),
+        ownTypedLiterals(oracle),
       ),
     ).toEqual(["@/lib/db/providers/sql/postgres-typed-literals"]);
     expect(
       forbiddenImports(
-        mssql.absPath,
+        oracle.absPath,
         `import { buildResultExport } from "@/lib/export/result-export";\n`,
-        ownTypedLiterals(mssql),
+        ownTypedLiterals(oracle),
       ),
     ).toEqual(["@/lib/export/result-export"]);
     const cassandra = ENGINE_MODULES.find(({ id }) => id === "cassandra");
@@ -357,10 +357,10 @@ describe("SQL writing seam", () => {
   test("an importer is found by either spelling of the sibling", () => {
     const sibling = TYPED_LITERAL_MODULES.find(({ ownerId }) => ownerId === "postgres");
     if (sibling === undefined) throw new Error("postgres typed writer sibling not found");
-    const mssql = join(SRC, "lib", "db", "providers", "sql", "mssql-sql-writing.ts");
-    expect(resolvedPath(mssql, "./postgres-typed-literals")).toBe(sibling.absPath);
-    expect(resolvedPath(mssql, "@/lib/db/providers/sql/postgres-typed-literals")).toBe(sibling.absPath);
-    expect(resolvedPath(mssql, "typescript")).toBeUndefined();
+    const oracle = join(SRC, "lib", "db", "providers", "sql", "oracle-sql-writing.ts");
+    expect(resolvedPath(oracle, "./postgres-typed-literals")).toBe(sibling.absPath);
+    expect(resolvedPath(oracle, "@/lib/db/providers/sql/postgres-typed-literals")).toBe(sibling.absPath);
+    expect(resolvedPath(oracle, "typescript")).toBeUndefined();
   });
 
   // Spec 5.4: the inline editor reads its key column kinds and bound edits from the registry,

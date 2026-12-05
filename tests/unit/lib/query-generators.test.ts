@@ -141,11 +141,6 @@ describe("generateTableQuery", () => {
     expect(result).toContain('SELECT * FROM "users"');
   });
 
-  test("MSSQL (port 1433) carries no TOP", () => {
-    const result = generateTableQuery(["users"], generatorEngine("mssql"), makeCaps({ defaultPort: 1433 }));
-    expect(result).toBe("SELECT * FROM users;");
-  });
-
   // #424 Phase 1, measured 2026-08-19 against Elasticsearch 9.1.4 and OpenSearch
   // 3.8.0. Elasticsearch SQL has no statement terminator in its grammar: the
   // generator's own `SELECT * FROM orders LIMIT 50;` answered
@@ -427,18 +422,6 @@ describe("generateSelectQuery", () => {
       makeCaps({ defaultPort: 1521 }),
     );
     expect(result).toContain("FETCH FIRST 100 ROWS ONLY");
-    expect(result).toContain("id");
-    expect(result).toContain("name");
-  });
-
-  test("MSSQL uses TOP 100", () => {
-    const result = generateSelectQuery(
-      ["users"],
-      sampleColumns,
-      generatorEngine("mssql"),
-      makeCaps({ defaultPort: 1433 }),
-    );
-    expect(result).toContain("SELECT TOP 100");
     expect(result).toContain("id");
     expect(result).toContain("name");
   });
@@ -1026,7 +1009,6 @@ describe("quoteTypedName (#1435)", () => {
     for (const [type, caps] of [
       ["postgres", makeCaps({ defaultPort: 5432 })],
       ["mysql", makeCaps({ defaultPort: 3306 })],
-      ["mssql", makeCaps({ defaultPort: 1433 })],
       ["oracle", makeCaps({ defaultPort: 1521 })],
       ["postgres", makeCaps({ identifierQuoting: "double" })],
       ["postgres", makeCaps({ identifierQuoting: "double-always" })],
@@ -1043,9 +1025,6 @@ describe("quoteTypedName (#1435)", () => {
       '"Ürün Tablo"',
     );
     expect(quoteTypedName("başlık", generatorEngine("mysql"), makeCaps({ defaultPort: 3306 }))).toBe("`başlık`");
-    expect(quoteTypedName("weird name", generatorEngine("mssql"), makeCaps({ defaultPort: 1433 }))).toBe(
-      "[weird name]",
-    );
     // `quoteIdentifier` alone would leave this bare on Oracle; the typed name keeps its case only quoted.
     expect(quoteTypedName("A$B", generatorEngine("oracle"), makeCaps({ defaultPort: 1521 }))).toBe('"A$B"');
     expect(quoteTypedName("2fast", generatorEngine("postgres"), makeCaps({ defaultPort: 5432 }))).toBe('"2fast"');
@@ -1063,7 +1042,6 @@ describe("quoteIdentifier", () => {
       '"when"',
     );
     expect(quoteIdentifier("when", generatorEngine("mysql"), makeCaps({ defaultPort: 3306 }), always)).toBe("`when`");
-    expect(quoteIdentifier("when", generatorEngine("mssql"), makeCaps({ defaultPort: 1433 }), always)).toBe("[when]");
     expect(quoteIdentifier("WHEN", generatorEngine("oracle"), makeCaps({ defaultPort: 1521 }), always)).toBe('"WHEN"');
     expect(
       quoteIdentifier("when", generatorEngine("postgres"), makeCaps({ identifierQuoting: "double" }), always),
@@ -1108,13 +1086,6 @@ describe("quoteIdentifier", () => {
     );
   });
 
-  test("SQL Server: preserves case unquoted, bracket-quotes special names", () => {
-    expect(quoteIdentifier("Customer", generatorEngine("mssql"), makeCaps({ defaultPort: 1433 }))).toBe("Customer");
-    expect(quoteIdentifier("weird name", generatorEngine("mssql"), makeCaps({ defaultPort: 1433 }))).toBe(
-      "[weird name]",
-    );
-  });
-
   test("MongoDB (json): never quotes (collection name used as-is)", () => {
     expect(
       quoteIdentifier("Customer", generatorEngine("mongodb"), makeCaps({ queryLanguage: "json", defaultPort: null })),
@@ -1126,8 +1097,6 @@ describe("quoteIdentifier", () => {
     expect(quoteIdentifier('we"ird', generatorEngine("postgres"), makeCaps({ defaultPort: 5432 }))).toBe('"we""ird"');
     // MySQL: embedded backtick is doubled
     expect(quoteIdentifier("we`ird", generatorEngine("mysql"), makeCaps({ defaultPort: 3306 }))).toBe("`we``ird`");
-    // SQL Server: embedded closing bracket is doubled
-    expect(quoteIdentifier("we]ird", generatorEngine("mssql"), makeCaps({ defaultPort: 1433 }))).toBe("[we]]ird]");
     // Oracle: embedded double-quote is doubled
     expect(quoteIdentifier('we"ird', generatorEngine("oracle"), makeCaps({ defaultPort: 1521 }))).toBe('"we""ird"');
   });
@@ -1218,7 +1187,6 @@ describe("shouldRefreshSchema", () => {
 // ============================================================================
 
 describe("the generated statement addresses an object by its path", () => {
-  const mssqlCaps = makeCaps({ defaultPort: 1433 });
   // A planted SQL package engine that states no SQL generator forms, so Studio's shared forms write its statements, as
   // they wrote the ones the live cases below were measured with; and the fixture capabilities those cases were written
   // against.
@@ -1230,11 +1198,11 @@ describe("the generated statement addresses an object by its path", () => {
 
   // --- A. an object outside the session default container ------------------
 
-  test("SQL Server qualifies a table in a non-default schema", () => {
+  test("a table in a non-default schema is qualified", () => {
     // Reproduced in the browser on SQL Server 2022 against `libredb_objects`:
     // clicking `app.customers` generated `SELECT TOP 50 * FROM customers;` and the
-    // server answered `Invalid object name 'customers'.`
-    expect(generateTableQuery(["libredb_objects", "app", "customers"], generatorEngine("mssql"), mssqlCaps)).toBe(
+    // server answered `Invalid object name 'customers'.` Read here on the shared forms, since the address is Studio's.
+    expect(generateTableQuery(["libredb_objects", "app", "customers"], shared, sharedCaps)).toBe(
       "SELECT * FROM libredb_objects.app.customers;",
     );
   });

@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "953e33fc0c9fae1a2ff4220241bdf797488963aebaa0d58e2cee0790427d81f9";
+export const MANIFEST_SCHEMA_SHA256 = "7161ca19e76f99b8ddabe0aadee84fd30e44403a79c84f0263fdc3a18a380247";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -2382,17 +2382,21 @@ export type SqlGenerators = {
 /** The count Generate Count Query writes for the engine, COUNT(*) where the engine's is the shared one: one aggregate call over every row, a letter, then letters, digits or underscores, then (*), up to 64 characters, so it fills one expression of the statement Studio writes and never adds a clause or a statement. */
 export type CountExpression = string;
 
-/** The facts of the SQL statements Studio writes for an SQL engine and of the statements its agent is told to write, each read as a legacy provider's own capability or label is read. Stated only by an engine whose query language is sql, and left out where the engine states none, which reads as Studio's default quoting, a statement ending with ;, an unwindowed preview and no written-in words; a member stating every fact at its none value is refused, since the member left out says the same. Every fact is required inside it, written at its none value where the engine has none. */
+/** The facts of the SQL statements Studio writes for an SQL engine and of the statements its agent is told to write, each read as a legacy provider's own capability or label is read. Stated only by an engine whose query language is sql, and left out where the engine states none, which reads as Studio's default quoting, a statement ending with ;, an unwindowed preview, no written-in words and a LIMIT row bound; a member stating every fact at its none value is refused, since the member left out says the same. Every fact is required inside it, written at its none value where the engine has none. */
 export interface SqlStatements {
   readonly identifierQuoting: StatementIdentifierQuoting;
   readonly terminator: StatementTerminator;
   readonly previewTimeWindow: PreviewTimeWindow;
   /** The words the engine's SQL statements are written in, said as agent mode's and a statement plan's written-in sentence exactly as a statement language data's agent text writtenIn is said, and only for a run whose engine's register row grants its statement language; null where a model asked for a statement writes the engine's SQL unprompted. An engine stating statement language data states its words there, so it states null here. */
   readonly writtenIn: AgentTextWrittenIn | null;
+  readonly selectRowBound: SelectRowBound;
 }
 
 /** How the statements Studio writes for the engine quote a name, ahead of the quote function its SQL generator forms name, or null for Studio's default, which leaves bare a name that round-trips bare in lower case and double-quotes any other. double and backtick quote only a name that would not round-trip bare, with that character doubled inside; double-always and backtick-always quote every name. */
 export type StatementIdentifierQuoting = "double" | "backtick" | "double-always" | "backtick-always" | null;
+
+/** Where Generate Query's SELECT bounds its rows. limit: after the WHERE, as LIMIT 100. top: at the head, as SELECT TOP 100, with no LIMIT, for a grammar that takes no LIMIT clause. limit is the none value. */
+export type SelectRowBound = "limit" | "top";
 
 /** Whether a statement Studio writes for the engine ends with ;. semicolon: it does. none: the engine's grammar takes no terminator, so no statement Studio writes ends with one, and a one-statement selection the editor sends is read through the statement splitter, which drops its trailing ;. */
 export type StatementTerminator = "semicolon" | "none";

@@ -7,7 +7,6 @@ import {
   MySQLIcon,
   MongoDBIcon,
   OracleIcon,
-  MSSQLIcon,
   LibreDBIcon,
   DruidIcon,
   ElasticsearchIcon,
@@ -25,7 +24,6 @@ describe("db-icons", () => {
     { name: "MySQLIcon", Component: MySQLIcon },
     { name: "MongoDBIcon", Component: MongoDBIcon },
     { name: "OracleIcon", Component: OracleIcon },
-    { name: "MSSQLIcon", Component: MSSQLIcon },
     { name: "LibreDBIcon", Component: LibreDBIcon },
     { name: "DruidIcon", Component: DruidIcon },
     // This list is hand-written and NOT enforced by any type, so a new provider's

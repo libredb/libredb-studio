@@ -30,7 +30,6 @@ const jsonCaps = capsOf({
   containerLevels: [{ id: "schema", label: "Database", labelPlural: "Databases" }],
 });
 const postgresCaps = capsOf({ defaultPort: 5432 });
-const mssqlCaps = capsOf({ defaultPort: 1433 });
 const oracleCaps = capsOf({ defaultPort: 1521 });
 
 // The insecure-context harness, as in tests/components/copy-button.test.tsx: an absent
@@ -148,7 +147,7 @@ describe("TestDataGenerator", () => {
     // The target moved onto `quoteObjectPath` (#789) while the column list kept a
     // hardcoded `"`, so the two halves of one statement spoke different dialects.
     // A column whose name needs quoting is what separates them: MySQL backticks it,
-    // SQL Server brackets it, and `"order date"` is what MySQL reads as a string
+    // PostgreSQL double-quotes it, and `"order date"` is what MySQL reads as a string
     // literal rather than a column, so the INSERT did not parse at all.
     const awkward: DetailedObject = {
       ...schema,
@@ -178,12 +177,12 @@ describe("TestDataGenerator", () => {
         onClose={mock(() => {})}
         tablePath={["shop", "employees"]}
         tableSchema={awkward}
-        databaseType="mssql"
-        capabilities={mssqlCaps}
+        databaseType="postgres"
+        capabilities={postgresCaps}
         onExecuteQuery={mock(() => {})}
       />,
     );
-    expect(container.textContent ?? "").toContain("[order date]");
+    expect(container.textContent ?? "").toContain('"order date"');
   });
 
   test("quotes by the connection's type, never the port its declaration names", () => {
@@ -1069,7 +1068,8 @@ describe("TestDataGenerator", () => {
   // This modal's product is a statement it can RUN. `INSERT INTO customers` is not a
   // statement about the object that was clicked wherever two containers hold that label -
   // measured live on SQL Server, which holds `libredb_objects.app.customers` and
-  // `shop.dbo.customers` - so it wrote rows into whichever one the connection defaulted to.
+  // `shop.dbo.customers` - so it wrote rows into whichever one the connection defaulted to. Read here on PostgreSQL's
+  // record, since the statement's address is Studio's own.
 
   const customers: DetailedObject = {
     name: "customers",
@@ -1086,8 +1086,8 @@ describe("TestDataGenerator", () => {
         onClose={mock(() => {})}
         tablePath={["shop", "dbo", "customers"]}
         tableSchema={customers}
-        databaseType="mssql"
-        capabilities={mssqlCaps}
+        databaseType="postgres"
+        capabilities={postgresCaps}
         onExecuteQuery={mock(() => {})}
       />,
     );

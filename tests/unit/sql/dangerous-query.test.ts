@@ -175,7 +175,7 @@ describe("isDangerousQuery's cost grows with its text and no faster", () => {
     ["column lists nested in CTE bodies", "oracle", 180, (k) => `SELECT 1 FROM t ${"AS (WITH a (".repeat(k)}`],
     [
       "WITH statements nested in CTE bodies",
-      "mssql",
+      "db2",
       180,
       (k) => `${"WITH a AS (".repeat(k)}SELECT 1${") SELECT 1".repeat(k)}`,
     ],

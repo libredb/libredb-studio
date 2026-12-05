@@ -121,7 +121,7 @@ describe("the declaration follows the check (#1147)", () => {
     expect(
       unknownTypeIds([
         path.join(providers, "sql/trino/objects.ts"),
-        path.join(providers, "sql/mssql.ts"),
+        path.join(providers, "sql/mysql.ts"),
         path.join(providers, "sql/helpers.ts"),
         path.join(providers, "sql/trino/statements.ts"),
         declared.prefixed,

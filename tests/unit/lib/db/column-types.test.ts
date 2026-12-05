@@ -6,7 +6,6 @@
 
 import { describe, test, expect } from "bun:test";
 import {
-  mssqlColumnTypes,
   mysqlColumnType,
   mysqlColumnTypes,
   oracleColumnTypes,
@@ -183,13 +182,5 @@ describe("the per-driver result wrappers", () => {
       columnTypes: { ID: "NUMBER" },
     });
     expect(oracleColumnTypes(undefined)).toEqual({});
-  });
-
-  test("mssql: the declaration is read off a type object and off a type factory alike", () => {
-    const factory = Object.assign(() => ({}), { declaration: "nvarchar" });
-    expect(mssqlColumnTypes({ id: { type: { declaration: "bigint" } }, name: { type: factory }, x: {} })).toEqual({
-      columnTypes: { id: "bigint", name: "nvarchar" },
-    });
-    expect(mssqlColumnTypes(undefined)).toEqual({});
   });
 });

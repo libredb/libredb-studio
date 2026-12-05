@@ -343,7 +343,7 @@ describe("step 8 after the catalog's install", () => {
         method: "tools/call",
         params: { name: "run_read_query", arguments: { connection_id: "seed:shop", sql: "SELECT 1", max_rows: 999 } },
       });
-    await withCatalog(craftedCatalog({ mssql: { exposable: false } }), async () => {
+    await withCatalog(craftedCatalog({ mysql: { exposable: false } }), async () => {
       const installed = mcpStatementSurface().inputSchemas.run_read_query;
       expect(installed).not.toBe(bundled);
       const readInstalled = spyOn(installed["~standard"], "validate");

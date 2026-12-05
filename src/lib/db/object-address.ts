@@ -7,8 +7,8 @@
  * them, while every other spelling a consumer meets is written by something that qualifies
  * LESS, and each of them qualifies less by a different amount:
  *
- *  - the flat schema reading drops the DEFAULT container and keeps the rest, so `mssql.ts`
- *    strips `dbo.`, `duckdb/introspect.ts` strips `main.`, Couchbase's package `src/keyspace.ts` strips
+ *  - the flat schema reading drops the DEFAULT container and keeps the rest, so SQL Server's
+ *    `packages/provider-mssql/src/session.ts` strips `dbo.`, `duckdb/introspect.ts` strips `main.`, Couchbase's package `src/keyspace.ts` strips
  *    `_default.` and `postgres.ts` strips `public.`;
  *  - `trino/introspect.ts` spells every flat name `schema.table` against a
  *    `[catalog, schema, table]` path, with no default case at all;

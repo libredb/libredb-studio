@@ -838,10 +838,10 @@ describe("Completion addresses outside the default container (#1397)", () => {
   });
 
   test("a qualifier matches the trailing segments of a deeper container", () => {
-    expect(complete("SELECT * FROM app.", "mssql").map((item) => item.label)).toEqual(["Customers"]);
-    expect(complete("SELECT * FROM libredb_objects.app.", "mssql").map((item) => item.label)).toEqual(["Customers"]);
+    expect(complete("SELECT * FROM app.", "postgres").map((item) => item.label)).toEqual(["Customers"]);
+    expect(complete("SELECT * FROM libredb_objects.app.", "postgres").map((item) => item.label)).toEqual(["Customers"]);
     // Longer than any container: nothing to offer, and no table of a shorter one.
-    expect(complete("SELECT * FROM x.libredb_objects.app.", "mssql")).toEqual([]);
+    expect(complete("SELECT * FROM x.libredb_objects.app.", "postgres")).toEqual([]);
   });
 
   test("other dialects quote each segment through the connection's own quoting", () => {

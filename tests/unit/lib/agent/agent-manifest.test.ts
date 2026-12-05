@@ -382,7 +382,7 @@ describe("workflowAvailability", () => {
     }
   });
 
-  test.each(["postgres", "mssql", "duckdb"] as const)("%s opens every workflow in both modes", (type) => {
+  test.each(["postgres", "duckdb"] as const)("%s opens every workflow in both modes", (type) => {
     for (const workflow of [...statementWorkflows, "operations"] as const) {
       expect(workflowAvailability("agent", workflow, legacyAgentEngine(type)).open).toBe(true);
       expect(workflowAvailability("planning", workflow, legacyAgentEngine(type)).open).toBe(true);

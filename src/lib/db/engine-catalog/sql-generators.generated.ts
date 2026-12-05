@@ -19,13 +19,6 @@ export const BUNDLED_SQL_GENERATORS: Readonly<Record<BundledEngineId, SqlGenerat
   elasticsearch: null,
   libredb: null,
   mongodb: null,
-  mssql: Object.freeze({
-    quote: "generatorQuote",
-    table: null,
-    select: null,
-    selectList: "generatorSelectList",
-    countExpression: "COUNT_BIG(*)",
-  }),
   mysql: Object.freeze({
     quote: "generatorQuote",
     table: null,

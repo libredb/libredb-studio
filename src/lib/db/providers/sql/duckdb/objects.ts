@@ -30,7 +30,7 @@
  * - **There is no identifier interpolation anywhere in this file.** Every `duckdb_*` table
  *   function publishes its container as a COLUMN, so a catalog and a schema are bound
  *   STRINGS rather than parts of a three-part name. That removes the whole class of
- *   quoting defect SQL Server needs `escapeIdentifier` for here.
+ *   quoting defect SQL Server's session needs `escapeIdentifier` for.
  * - **A DuckDB foreign key never crosses a schema**: `Binder Error: Creating foreign keys
  *   across different schemas or catalogs is not supported`, measured. So a referenced
  *   table is always in the reading object's own schema.
@@ -719,7 +719,7 @@ export interface IndexRow {
  * a hardcoded `container.length !== 1` refuses every valid schema path, `path[1]` is the
  * SCHEMA and not the object name, and `path[0]` is the CATALOG and not the schema.
  *
- * The shape is SQL Server's (`src/lib/db/providers/sql/mssql.ts`), which is where the
+ * The shape is SQL Server's (`packages/provider-mssql/src/session.ts`), which is where the
  * ruling settled it.
  */
 function declaredLevels(capabilities: ProviderCapabilities): readonly ContainerLevelSpec[] {

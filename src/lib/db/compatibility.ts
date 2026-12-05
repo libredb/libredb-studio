@@ -127,8 +127,7 @@ export const CONNECTION_FORM_URI_MODE: Readonly<Record<BundledEngineId, boolean>
 
 /**
  * The types whose provider reads `connectionString` (Spec A section 7):
- * getCapabilities().supportsConnectionString, except mssql (declares true for the form's paste, builds from the fields
- * only). Static because the seed schema
+ * getCapabilities().supportsConnectionString. Static because the seed schema
  * decides at load, before any provider exists, and refuses a
  * `connectionString` where this answers false, naming the connection and the type, because a provider that
  * ignores the string would list a connection that opens somewhere else than the file says.
@@ -136,8 +135,7 @@ export const CONNECTION_FORM_URI_MODE: Readonly<Record<BundledEngineId, boolean>
  * Each row is the engine's `connection.connectionString.accepted`, authored in its declaration and projected into
  * `./engine-catalog/connection-flags.generated.ts` (docs/providers/CONTRACT.md, clause M-71): an exhaustive frozen
  * Record over the bundled ids, held equal to every other shipped provider's declaration by the census in
- * `tests/unit/db/connection-string-records.test.ts`, and pinned for the exception by a behavioural test: mssql builds a
- * string-only config against localhost (docs/providers/mssql.md), pinned in the census file.
+ * `tests/unit/db/connection-string-records.test.ts`.
  */
 export const CONNECTION_STRING_ACCEPTED: Readonly<Record<BundledEngineId, boolean>> =
   BUNDLED_CONNECTION_STRING_ACCEPTED;

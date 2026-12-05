@@ -532,3 +532,25 @@ test("kubernetes lives in the package layout with its language as data", () => {
   expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "agent", "languages", "kubectl"))).toBe(false);
   expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "languages", "kubectl"))).toBe(false);
 });
+
+test("mssql lives in the package layout with its overlay in the package", () => {
+  const manifest = JSON.parse(
+    readFileSync(path.join(REPOSITORY_ROOT, "packages", "provider-mssql", "libredb-provider.json"), "utf8"),
+  ) as {
+    readonly engines: readonly {
+      readonly id: string;
+      readonly agent: { readonly statementLanguage: string | null };
+      readonly statementLanguageData?: { name: string } | null;
+    }[];
+  };
+
+  expect(
+    manifest.engines.map((engine) => [engine.id, engine.agent.statementLanguage, engine.statementLanguageData ?? null]),
+  ).toEqual([["mssql", "sql", null]]);
+  expect(SHIPPED_DATABASE_TYPES).not.toContain("mssql");
+  expect(providerTriadViolations(REPOSITORY_ROOT, ["mssql"])).toEqual([]);
+  expect(providerTriad(REPOSITORY_ROOT, "mssql")).toMatchObject({ type: "mssql", layout: "package", agent: null });
+  expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "agent", "languages", "sql", "engines", "mssql.ts"))).toBe(
+    false,
+  );
+});

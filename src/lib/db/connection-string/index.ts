@@ -5,7 +5,6 @@ import { boundFunction, type FunctionTable, heldRowFunction } from "@/lib/db/fun
 import { MONGODB_PASTE_READER } from "@/lib/db/providers/document/mongodb/connection-string";
 import { DATABEND_PASTE_READER } from "@/lib/db/providers/sql/databend/connection-string";
 import { DB2_PASTE_READER, DB2_URL_TLS } from "@/lib/db/providers/sql/db2/connection-string";
-import { MSSQL_PASTE_READER, MSSQL_URL_TLS } from "@/lib/db/providers/sql/mssql-connection-string";
 import { MYSQL_PASTE_READER, MYSQL_URL_TLS } from "@/lib/db/providers/sql/mysql-connection-string";
 import { ORACLE_PASTE_READER } from "@/lib/db/providers/sql/oracle-connection-string";
 import { POSTGRES_PASTE_READER, POSTGRES_URL_TLS } from "@/lib/db/providers/sql/postgres-connection-string";
@@ -51,7 +50,6 @@ export interface ConnectionStringFunctions {
 export const CONNECTION_STRING_FUNCTIONS: ConnectionStringFunctions = Object.freeze({
   urlTlsReaders: Object.freeze({
     db2: Object.freeze({ urlTls: DB2_URL_TLS }),
-    mssql: Object.freeze({ urlTls: MSSQL_URL_TLS }),
     mysql: Object.freeze({ urlTls: MYSQL_URL_TLS }),
     postgres: Object.freeze({ urlTls: POSTGRES_URL_TLS }),
   }),
@@ -59,7 +57,6 @@ export const CONNECTION_STRING_FUNCTIONS: ConnectionStringFunctions = Object.fre
     databend: Object.freeze({ pasteReader: DATABEND_PASTE_READER }),
     db2: Object.freeze({ pasteReader: DB2_PASTE_READER }),
     mongodb: Object.freeze({ pasteReader: MONGODB_PASTE_READER }),
-    mssql: Object.freeze({ pasteReader: MSSQL_PASTE_READER }),
     mysql: Object.freeze({ pasteReader: MYSQL_PASTE_READER }),
     oracle: Object.freeze({ pasteReader: ORACLE_PASTE_READER }),
     postgres: Object.freeze({ pasteReader: POSTGRES_PASTE_READER }),
@@ -154,8 +151,8 @@ export const CONNECTION_STRING: Readonly<Record<BundledEngineId, ConnectionStrin
  * The bundled engines whose row reads a pasted connection string, in the order the parser offers a paste to them: the
  * first row that claims the text parses it. This is the one place that order is kept, and it matters in one case only:
  * a bare Snowflake host claims any text with no space, `/`, `:`, `?`, `#` or `@` before its suffix, so Databend's
- * `BENDSQL_DSN=` shell line comes before it and SQL Server's `Server=` keyword form after it, as each always has. Each
- * such pair is declared in `CONNECTION_STRING_PASTE_OVERLAPS` below; every other text is claimed by one row alone, which
+ * `BENDSQL_DSN=` shell line comes before it, as it always has. Each such pair is declared in
+ * `CONNECTION_STRING_PASTE_OVERLAPS` below; every other text is claimed by one row alone, which
  * `tests/unit/db/connection-string/paste.test.ts` holds for every text the parser tests paste. A served catalog's walk
  * (`servedPasteRows`) keeps this order for the bundled rows and places a declared URL form after every bundled row that
  * is no catch-all, and a catch-all form after every other row.
@@ -168,7 +165,6 @@ export const CONNECTION_STRING_PASTE_ORDER: readonly BundledEngineId[] = Object.
   "postgres",
   "mysql",
   "oracle",
-  "mssql",
   "db2",
 ]);
 
@@ -185,7 +181,6 @@ export interface PasteOverlap {
  */
 export const CONNECTION_STRING_PASTE_OVERLAPS: readonly PasteOverlap[] = Object.freeze([
   { first: "databend", second: "snowflake", text: "BENDSQL_DSN=x.snowflakecomputing.com" },
-  { first: "snowflake", second: "mssql", text: "Server=x.snowflakecomputing.com" },
 ]);
 
 /** One engine's paste reader, with the type it belongs to. */

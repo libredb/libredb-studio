@@ -110,7 +110,6 @@ describe("db-ui-config", () => {
       expect(getDBConfig("postgres").label).toBe("PostgreSQL");
       expect(getDBConfig("postgres").defaultPort).toBe("5432");
       expect(getDBConfig("mysql").defaultPort).toBe("3306");
-      expect(getDBConfig("mssql").label).toBe("SQL Server");
     });
 
     test("exposes the connection string toggle exactly where the engine's census states it", () => {
@@ -336,7 +335,6 @@ describe("db-ui-config", () => {
       expect(isFileBased(getDBConfig("mysql"))).toBe(false);
       expect(isFileBased(getDBConfig("mongodb"))).toBe(false);
       expect(isFileBased(getDBConfig("oracle"))).toBe(false);
-      expect(isFileBased(getDBConfig("mssql"))).toBe(false);
       expect(isFileBased(getDBConfig("druid"))).toBe(false);
       expect(isFileBased(getDBConfig("databend"))).toBe(false);
     });

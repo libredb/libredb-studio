@@ -3,7 +3,7 @@ import { CONNECTION_FORM_URI_MODE, CONNECTION_STRING_ACCEPTED, SHIPPED_DATABASE_
 import { createDatabaseProvider } from "@/lib/db/factory";
 import { DB_UI_CONFIG } from "@/lib/db-ui-config";
 import type { DatabaseType } from "@/lib/types";
-import { CENSUS_CONNECTION, censusConnection } from "../../helpers/census-connection";
+import { CENSUS_CONNECTION } from "../../helpers/census-connection";
 import { censusOf } from "../../helpers/engine-census";
 import { legacyEngineIds, shippedEngines } from "../../helpers/shipped-engines";
 
@@ -50,7 +50,8 @@ describe("CONNECTION_FORM_URI_MODE against the connection form (Spec A section 7
  * The declared exceptions of Spec A section 7, where the record follows what the provider does with
  * `connectionString` instead of its `supportsConnectionString` flag: the legacy engines whose census states
  * `connectionStringFlagDisagrees`, each with the behaviour the record follows in its module's comment. The census holds
- * every other type to its flag; each type here is pinned by a behavioural test instead.
+ * every other type to its flag; each type here is pinned by a behavioural test instead. None is left since SQL Server,
+ * the last, moved into its provider package, so the list is read rather than bounded below.
  */
 const CENSUS_EXCEPTIONS: readonly DatabaseType[] = legacyEngineIds().filter(
   (id) => censusOf(id).connectionStringFlagDisagrees,
@@ -82,36 +83,7 @@ describe("CONNECTION_STRING_ACCEPTED against each provider's own declaration (Sp
       (type, index) =>
         CONNECTION_STRING_ACCEPTED[type] !== (providers[index].getCapabilities().supportsConnectionString === true),
     );
-    expect(CENSUS_EXCEPTIONS.length).toBeGreaterThan(0);
     expect<readonly string[]>([...disagreeing].sort()).toEqual([...CENSUS_EXCEPTIONS].sort());
-  });
-
-  test("mssql: the record refuses the string although the provider's flag says true", async () => {
-    // The flag is true for the form's paste, which splits the URI into fields (docs/providers/mssql.md 4.4). If the
-    // provider starts reading the string, drop mssql from CENSUS_EXCEPTIONS and set the record to true.
-    const provider = await createDatabaseProvider(censusConnection("mssql"));
-    expect(provider.getCapabilities().supportsConnectionString).toBe(true);
-    expect(CONNECTION_STRING_ACCEPTED.mssql).toBe(false);
-  });
-
-  test("mssql: a config with only a connection string is refused by name, the string never reaching the provider", async () => {
-    // SQL Server builds from its host and database fields only (mssql.ts validate), so a record that names only a
-    // connection string is refused by name rather than built against a default server.
-    await expect(
-      createDatabaseProvider({
-        id: "connection-string-mssql",
-        name: "Connection string mssql",
-        type: "mssql",
-        connectionString: "mssql://db.example:1433/app",
-        createdAt: new Date(0),
-      }),
-    ).rejects.toThrow("Host is required for SQL Server");
-    // With its fields set, the provider is built from them, and the string is not among the fields it receives.
-    const provider = await createDatabaseProvider({
-      ...censusConnection("mssql"),
-      connectionString: "mssql://db.example/app",
-    });
-    expect(Object.hasOwn(provider.config, "connectionString")).toBe(false);
   });
 
   test.each([...SHIPPED_DATABASE_TYPES])("%s declares supportsConnectionString as a boolean", async (type) => {

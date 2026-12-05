@@ -673,26 +673,6 @@ describe("mapDatabaseError", () => {
     expect(result).toBeInstanceOf(DatabaseConfigError);
   });
 
-  test('MSSQL "login failed" maps to AuthenticationError', () => {
-    const err = new Error('Login failed for user "sa"');
-    const result = mapDatabaseError(err, "mssql");
-    expect(result).toBeInstanceOf(AuthenticationError);
-  });
-
-  test('MSSQL "cannot open database" maps to ConnectionError', () => {
-    const err = new Error('Cannot open database "testdb" requested by the login');
-    const result = mapDatabaseError(err, "mssql");
-    expect(result).toBeInstanceOf(ConnectionError);
-  });
-
-  // The server's real 4060 sentence ENDS in "The login failed.", so it satisfies the
-  // "login failed" substring too - the more specific branch has to be read first (#1451).
-  test('the full 4060 sentence maps to ConnectionError, not the "login failed" it ends with', () => {
-    const err = new Error('Cannot open database "nope_db" requested by the login. The login failed.');
-    const result = mapDatabaseError(err, "mssql");
-    expect(result).toBeInstanceOf(ConnectionError);
-  });
-
   test('"syntax error" maps to QueryError', () => {
     const err = new Error('syntax error at or near "FORM"');
     const result = mapDatabaseError(err, "postgres", "SELECT * FORM users");
@@ -735,31 +715,12 @@ describe("mapDatabaseError", () => {
 });
 
 /**
- * `mssql` and `tedious` end a cancelled request with `RequestError('Canceled.', 'ECANCEL')`, a sentence that holds
- * none of the cancellation words, so the cancel is read from the driver's code. No other installed driver raises the
- * code `ECANCEL`; the POSIX `ECANCELED` is a different string and is not read as one.
+ * A cancel read from the driver: the cancellation words each installed driver's message carries, and a statement
+ * timeout's own code. SQL Server's cancel, read from its driver's `ECANCEL` code, left with its rules into its provider
+ * package, whose classification test holds it.
  */
 describe("mapDatabaseError: a cancel read from the driver's code", () => {
   const shaped = (message: string, fields: Record<string, unknown>) => Object.assign(new Error(message), fields);
-
-  test("an ECANCEL error shaped like the mssql RequestError maps to QueryCancelledError", () => {
-    const error = Object.assign(shaped("Canceled.", { code: "ECANCEL" }), { name: "RequestError" });
-    const result = mapDatabaseError(error, "mssql", "WAITFOR DELAY '00:00:30'");
-    expect(result).toBeInstanceOf(QueryCancelledError);
-    expect(result.message).toBe("Query was cancelled");
-    expect(result.query).toBe("WAITFOR DELAY '00:00:30'");
-  });
-
-  test("the bare word Canceled. without the code stays a generic DatabaseError", () => {
-    const result = mapDatabaseError(new Error("Canceled."), "mssql");
-    expect(result).not.toBeInstanceOf(QueryCancelledError);
-    expect(result).toBeInstanceOf(DatabaseError);
-  });
-
-  test("the POSIX ECANCELED system code is not read as a query cancel", () => {
-    const result = mapDatabaseError(shaped("operation canceled", { code: "ECANCELED" }), "mssql");
-    expect(result).not.toBeInstanceOf(QueryCancelledError);
-  });
 
   test.each([
     ["canceling statement due to user request", "postgres"],
@@ -774,13 +735,13 @@ describe("mapDatabaseError: a cancel read from the driver's code", () => {
     expect(mapDatabaseError(error, "postgres")).toBeInstanceOf(TimeoutError);
   });
 
-  test("the SQL Server deadline's own budget QueryError passes through unchanged", () => {
+  test("a read-only deadline's own budget QueryError passes through unchanged", () => {
     const budget = new QueryError(
       "Read-only execution exceeded its time budget: the statement was cancelled after 500 ms",
-      "mssql",
+      "postgres",
       "SELECT 1",
     );
-    expect(mapDatabaseError(budget, "mssql")).toBe(budget);
+    expect(mapDatabaseError(budget, "postgres")).toBe(budget);
   });
 });
 
@@ -820,14 +781,6 @@ describe("mapDatabaseError: a statement's own fault, by driver code (#1427)", ()
     [
       "Db2 syntax error (SQLSTATE 42601)",
       shaped('An unexpected token "SELEC" was found. SQLSTATE=42601', { sqlstate: "42601", sqlcode: -104 }),
-    ],
-    [
-      "SQL Server unknown procedure (2812)",
-      shaped("Could not find stored procedure 'SELEC'.", { code: "EREQUEST", number: 2812, class: 16 }),
-    ],
-    [
-      "SQL Server unique key (2627)",
-      shaped("Violation of PRIMARY KEY constraint 'PK_t'.", { code: "EREQUEST", number: 2627, class: 14 }),
     ],
     ["Oracle invalid SQL statement (ORA-00900)", shaped("ORA-00900: invalid SQL statement", { errorNum: 900 })],
     ["Oracle unique constraint (ORA-00001)", shaped("ORA-00001: unique constraint violated", { errorNum: 1 })],
@@ -871,11 +824,6 @@ describe("mapDatabaseError: a statement's own fault, by driver code (#1427)", ()
       DatabaseError,
     ],
     [
-      "SQL Server deadlock victim (1205)",
-      shaped("Transaction was deadlocked", { number: 1205, class: 13 }),
-      DatabaseError,
-    ],
-    [
       "Oracle user cancel (ORA-01013)",
       shaped("ORA-01013: user requested cancel of current operation", { errorNum: 1013 }),
       DatabaseError,
@@ -913,17 +861,16 @@ describe("mapDatabaseError: a statement's own fault, by driver code (#1427)", ()
  * one. Answering a missing grant as an authentication failure sent a user whose password is right to re-enter it:
  * PostgreSQL's 42501 came back as HTTP 401 "Authentication failed: permission denied for table orders". Each shape is
  * the one the installed driver raises: `pg` puts the SQLSTATE in `code`, `mysql2` the error number in `errno` beside
- * `sqlState`, `mssql` the server's number in `number`, `oracledb` in `errorNum`, `db2-node` the SQLSTATE and SQLCODE
+ * `sqlState`, `oracledb` in `errorNum`, `db2-node` the SQLSTATE and SQLCODE
  * in `sqlstate` and `sqlcode`, and the MongoDB driver its code and name in `code` and `codeName`. The codes and
- * texts are each engine's reference: PostgreSQL's Appendix A, the MySQL 8.4 and MariaDB error references, SQL
- * Server's Database Engine errors, Oracle's error help, Db2's SQLSTATE and SQLCODE messages and MongoDB's error codes.
+ * texts are each engine's reference: PostgreSQL's Appendix A, the MySQL 8.4 and MariaDB error references, Oracle's
+ * error help, Db2's SQLSTATE and SQLCODE messages and MongoDB's error codes. SQL Server's left with its rules into its
+ * provider package, whose classification test holds them.
  */
 describe("mapDatabaseError: a refused privilege is not a refused credential", () => {
   const shaped = (message: string, fields: Record<string, unknown>) => Object.assign(new Error(message), fields);
   const mysql = (message: string, errno: number, code: string, sqlState: string) =>
     shaped(message, { code, errno, sqlState, sqlMessage: message });
-  const mssql = (message: string, number: number, severity: number) =>
-    shaped(message, { code: "EREQUEST", number, class: severity });
   const oracle = (message: string, errorNum: number) =>
     shaped(message, { errorNum, code: `ORA-${String(errorNum).padStart(5, "0")}` });
 
@@ -977,32 +924,6 @@ describe("mapDatabaseError: a refused privilege is not a refused credential", ()
         1370,
         "ER_PROCACCESS_DENIED_ERROR",
         "42000",
-      ),
-    ],
-    [
-      "SQL Server object permission (229)",
-      mssql("The INSERT permission was denied on the object 'orders', database 'shop', schema 'dbo'.", 229, 14),
-    ],
-    [
-      "SQL Server column permission (230)",
-      mssql(
-        "The SELECT permission was denied on the column 'secret' of the object 'orders', database 'shop', schema 'dbo'.",
-        230,
-        14,
-      ),
-    ],
-    ["SQL Server database permission (262)", mssql("CREATE TABLE permission denied in database 'shop'.", 262, 16)],
-    ["SQL Server action permission (297)", mssql("The user does not have permission to perform this action.", 297, 16)],
-    [
-      "SQL Server server permission (300)",
-      mssql("VIEW SERVER PERFORMANCE STATE permission was denied on object 'server', database 'master'.", 300, 14),
-    ],
-    [
-      "SQL Server database access (916)",
-      mssql(
-        'The server principal "reader" is not able to access the database "hr" under the current security context.',
-        916,
-        14,
       ),
     ],
     ["Oracle insufficient privileges (ORA-01031)", oracle("ORA-01031: insufficient privileges", 1031)],
@@ -1096,8 +1017,6 @@ describe("mapDatabaseError: a refused privilege is not a refused credential", ()
         "HY000",
       ),
     ],
-    // tedious raises a refused login as ELOGIN without the server's error number (18456), so its words decide.
-    ["SQL Server refused login (ELOGIN)", shaped("Login failed for user 'app'.", { code: "ELOGIN" })],
     [
       "Oracle invalid credential (ORA-01017)",
       oracle("ORA-01017: invalid credential or not authorized; logon denied", 1017),
@@ -1144,7 +1063,6 @@ describe("mapDatabaseError: a refused privilege is not a refused credential", ()
       mysql("Unknown column 'password' in 'field list'", 1054, "ER_BAD_FIELD_ERROR", "42S22"),
       QueryError,
     ],
-    ["SQL Server unknown column (207)", mssql("Invalid column name 'password'.", 207, 16), QueryError],
     ["Oracle invalid identifier (ORA-00904)", oracle('ORA-00904: "PASSWORD": invalid identifier', 904), QueryError],
     [
       "a MongoDB server error whose code is neither (2, BadValue)",

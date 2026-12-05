@@ -109,12 +109,6 @@ export const READ_QUERY_FORMS: Readonly<Record<BundledEngineId, ReadQueryForms |
     pagesWithOffset: true,
     rowLimit: { own: "FETCH FIRST, OFFSET ... FETCH or LIMIT", add: "FETCH FIRST n ROWS ONLY" },
   },
-  // No bare VALUES, no TABLE statement and no EXPLAIN.
-  mssql: {
-    statements: "a SELECT (a WITH is fine)",
-    paging: "ORDER BY ... OFFSET m ROWS FETCH NEXT n ROWS ONLY",
-    pagesWithOffset: true,
-  },
   druid: null,
   trino: null,
   // CQL: no WITH, VALUES, TABLE or EXPLAIN, and no OFFSET (each a syntax error), so the next page is asked for by token

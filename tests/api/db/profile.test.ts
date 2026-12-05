@@ -795,19 +795,19 @@ describe("POST /api/db/profile", () => {
   /**
    * The defect Task 35 closed, at the one seam that could still only see a label (#789).
    *
-   * The fixture is the collision itself: the live SQL Server holds `libredb_objects.app.customers`
-   * and `shop.dbo.customers`. The request below asks for the SECOND, and the assertion is that
+   * The fixture is the collision itself, as a live SQL Server held it: `libredb_objects.app.customers`
+   * and `shop.dbo.customers`, read here on PostgreSQL's record, since the route's addressing is Studio's own. The request below asks for the SECOND, and the assertion is that
    * the statement the engine is sent addresses THAT one - a route that keeps the object's own
    * segment, or that qualifies it from the wrong container, profiles the other table and answers
    * 200 with somebody else's statistics.
    */
   test("profiles the object at the ADDRESS it was given, not the label's first match", async () => {
-    const mssqlProvider = createMockProvider({ type: "mssql", capabilities: { queryLanguage: "sql" } });
-    mockGetOrCreateProvider.mockResolvedValueOnce(mssqlProvider);
+    const provider = createMockProvider({ type: "postgres", capabilities: { queryLanguage: "sql" } });
+    mockGetOrCreateProvider.mockResolvedValueOnce(provider);
     const req = createMockRequest("/api/db/profile", {
       method: "POST",
       body: {
-        connection: { ...validConnection, type: "mssql", port: 1433 },
+        connection: { ...validConnection, type: "postgres", port: 5432 },
         tablePath: ["shop", "dbo", "customers"],
         columns: ["id"],
       },
@@ -815,7 +815,7 @@ describe("POST /api/db/profile", () => {
 
     await POST(req as never);
 
-    const emitted = (mssqlProvider.query as ReturnType<typeof mock>).mock.calls.map((call) => String(call[0]));
+    const emitted = (provider.query as ReturnType<typeof mock>).mock.calls.map((call) => String(call[0]));
     expect(emitted.length).toBeGreaterThan(0);
     for (const sql of emitted) {
       expect(sql).toContain("FROM shop.dbo.customers");

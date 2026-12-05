@@ -432,7 +432,8 @@
         "identifierQuoting": "backtick-always",
         "terminator": "semicolon",
         "previewTimeWindow": null,
-        "writtenIn": null
+        "writtenIn": null,
+        "selectRowBound": "limit"
       },
       "policy": {
         "writeReach": "open",

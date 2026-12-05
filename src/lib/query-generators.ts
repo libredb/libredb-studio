@@ -537,6 +537,8 @@ function projectedPreview(
  * written into the editor and run only if the user presses Run, at which point it is a
  * statement they chose to execute and its bound is theirs: a hard bound, honoured, and not
  * paged past. Removing it would instead hand them an unbounded scan they never asked for.
+ * An engine whose SQL statement facts state a row bound of `top` (`ProviderCapabilities.selectRowBound`) is bounded
+ * at the head instead, as `SELECT TOP 100`, with no `LIMIT`.
  *
  * A dialect's or a language's row writes its own text and decides its own bound, for the same
  * reasons and in the same row as its tree click; `scope` is handed to the dialect rows only.
@@ -579,6 +581,10 @@ export function generateSelectQuery(
   if (row?.selectList !== undefined) return row.selectList(table, cols, sqlFormContext(forms, capabilities));
   // A grammar with no constant predicate (CQL, #1410) gets no WHERE clause rather than one it refuses.
   const where = capabilities.supportsConstantPredicate === false ? "" : "\nWHERE 1=1";
+  // A grammar with no LIMIT clause bounds the rows at the head, as its SQL statement facts state.
+  if (capabilities.selectRowBound === "top") {
+    return `SELECT TOP 100\n${cols}\nFROM ${table}${where}${terminator(capabilities)}`;
+  }
   return `SELECT\n${cols}\nFROM ${table}${where}\nLIMIT 100${terminator(capabilities)}`;
 }
 

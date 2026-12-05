@@ -14,7 +14,6 @@ import { BUNDLED_SQL_GENERATORS } from "@/lib/db/engine-catalog/sql-generators.g
 import { slotFunctionTable } from "@/lib/db/function-table";
 import type { SqlGeneratorsEntry } from "@/lib/db/engine-catalog/projection";
 import { DRUID_GENERATOR_QUOTE } from "@/lib/db/providers/sql/druid/generators";
-import { MSSQL_GENERATOR_QUOTE, MSSQL_GENERATOR_SELECT_LIST } from "@/lib/db/providers/sql/mssql-generators";
 import { MYSQL_GENERATOR_QUOTE } from "@/lib/db/providers/sql/mysql-generators";
 import { ORACLE_GENERATOR_QUOTE, ORACLE_GENERATOR_SELECT_LIST } from "@/lib/db/providers/sql/oracle-generators";
 import {
@@ -68,17 +67,12 @@ const ROW_FUNCTIONS: Readonly<Record<keyof SqlGeneratorFunctions, (id: DatabaseT
 describe("Studio's SQL engine generator forms, composed from the declarations", () => {
   test("each SQL engine's generator row is its declaration's forms composed with Studio's SQL generator function table", () => {
     expect(IDS.filter((id) => rowOf(id) !== undefined)).toEqual(STATED);
-    expect(STATED).toEqual(["druid", "mssql", "mysql", "oracle"]);
+    expect(STATED).toEqual(["druid", "mysql", "oracle"]);
     for (const id of STATED) {
       const row = rowOf(id);
       expect({ id, row }).toEqual({ id, row: composeSqlEngineGenerators(id, stated(id), SQL_GENERATOR_FUNCTIONS) });
       expect(rowOf(id)).toBe(row as SqlEngineGenerators);
     }
-    expect(rowOf("mssql")).toEqual({
-      quote: MSSQL_GENERATOR_QUOTE,
-      selectList: MSSQL_GENERATOR_SELECT_LIST,
-      countExpression: "COUNT_BIG(*)",
-    });
   });
 
   test("an engine whose declaration states no generator forms has no row", () => {
@@ -142,11 +136,11 @@ describe("Studio's SQL engine generator forms, composed from the declarations", 
   test("a function name Studio holds none for is refused by name at its slot, a name it holds only at another slot included", () => {
     expect(() =>
       composeSqlEngineGenerators(
-        "mssql",
-        { ...stated("mssql"), selectList: "generatorQuote" },
+        "oracle",
+        { ...stated("oracle"), selectList: "generatorQuote" },
         SQL_GENERATOR_FUNCTIONS,
       ),
-    ).toThrow('mssql names the function "generatorQuote", which Studio holds no function for.');
+    ).toThrow('oracle names the function "generatorQuote", which Studio holds no function for.');
     expect(() =>
       composeSqlEngineGenerators("mysql", { ...stated("mysql"), table: "generatorTable" }, SQL_GENERATOR_FUNCTIONS),
     ).toThrow('mysql names the function "generatorTable", which Studio holds no function for.');
@@ -184,9 +178,9 @@ describe("Studio's SQL engine generator forms, composed from the declarations", 
         });
       }
     }
-    // 6 bindings, every one an engine's own function.
+    // 4 bindings, every one an engine's own function.
     const bindings = Object.values(SQL_GENERATOR_FUNCTIONS).flatMap((table) => Object.keys(table));
-    expect(bindings.length).toBe(6);
+    expect(bindings.length).toBe(4);
     expect(SQL_GENERATOR_FUNCTIONS.quotes.druid?.generatorQuote).toBe(DRUID_GENERATOR_QUOTE);
     expect(SQL_GENERATOR_FUNCTIONS.quotes.mysql?.generatorQuote).toBe(MYSQL_GENERATOR_QUOTE);
     expect(SQL_GENERATOR_FUNCTIONS.quotes.oracle?.generatorQuote).toBe(ORACLE_GENERATOR_QUOTE);

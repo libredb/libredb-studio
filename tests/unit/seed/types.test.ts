@@ -260,18 +260,7 @@ describe("SeedConnectionSchema", () => {
   });
 
   it("accepts every valid database type", () => {
-    const allTypes = [
-      "postgres",
-      "mysql",
-      "mongodb",
-      "oracle",
-      "db2",
-      "mssql",
-      "libredb",
-      "druid",
-      "trino",
-      "cassandra",
-    ];
+    const allTypes = ["postgres", "mysql", "mongodb", "oracle", "db2", "libredb", "druid", "trino", "cassandra"];
     for (const type of allTypes) {
       const result = SeedConnectionSchema.safeParse({ ...validConn, type });
       expect(result.success).toBe(true);
@@ -1431,18 +1420,17 @@ describe("SeedConnectionSchema: a connectionString the provider does not read (S
   const accepting = SHIPPED_DATABASE_TYPES.filter((type) => CONNECTION_STRING_ACCEPTED[type]);
   const refusing = SHIPPED_DATABASE_TYPES.filter((type) => !CONNECTION_STRING_ACCEPTED[type]);
   /**
-   * The refusing type the cases below read: the first one other than mssql whose seed without a connection string
+   * The refusing type the cases below read: the first one whose seed without a connection string
    * loads, picked inside each case that reads it and throwing there when none is left, so a regression that refuses
    * such a seed fails those cases by name rather than this file's collection.
    */
   const ignoring = (): string => {
     const picked = refusing.find((type) => {
-      if (type === "mssql") return false;
       const withoutString: Record<string, unknown> = seed(type);
       delete withoutString.connectionString;
       return SeedConnectionSchema.safeParse(withoutString).success;
     });
-    if (picked === undefined) throw new Error("no type but mssql refuses a connectionString and loads without one");
+    if (picked === undefined) throw new Error("no type refuses a connectionString and loads without one");
     return picked;
   };
 
@@ -1450,7 +1438,6 @@ describe("SeedConnectionSchema: a connectionString the provider does not read (S
     expect(accepting).toContain("postgres");
     expect(accepting).toContain("mongodb");
     expect(refusing.length).toBeGreaterThan(0);
-    expect(refusing).toContain("mssql");
     expect(accepting.length + refusing.length).toBe(SHIPPED_DATABASE_TYPES.length);
   });
 
@@ -1464,25 +1451,6 @@ describe("SeedConnectionSchema: a connectionString the provider does not read (S
     const result = SeedConnectionSchema.safeParse(seed(type));
     expect(result.error?.issues.map((issue) => [issue.path.join("."), issue.message])).toEqual([
       ["connectionString", refusal(type)],
-    ]);
-  });
-
-  // design 3.9: mssql's flag says true, but its provider builds from the fields only, so before this refusal a
-  // seed like this one loaded, passed validate(), and opened localhost instead of db.example.
-  it("refuses an mssql seed whose connectionString the provider would ignore, naming the connection, mssql and the fix", () => {
-    const result = SeedConnectionSchema.safeParse({
-      id: "orders-mssql",
-      name: "Orders",
-      type: "mssql",
-      connectionString: "mssql://sa:pw@db.example:1433/app",
-      roles: ["admin"],
-    });
-    expect(result.success).toBe(false);
-    expect(result.error?.issues.map((issue) => [issue.path.join("."), issue.message])).toEqual([
-      [
-        "connectionString",
-        'Seed connection "orders-mssql" sets connectionString, which the mssql provider does not read: move the value into host, port, user, password and database',
-      ],
     ]);
   });
 

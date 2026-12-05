@@ -119,7 +119,6 @@ export default defineConfig({
     "mysql2",
     "better-sqlite3",
     "oracledb",
-    "mssql",
     // The DuckDB driver ends in a native `require('.../duckdb.node')`; both the
     // API package and its binding loader stay external so nothing resolves an
     // addon into the published ESM/CJS bundles.

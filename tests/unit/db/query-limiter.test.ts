@@ -165,7 +165,7 @@ describe("analyzeQuery", () => {
         10,
       ],
     ])("detects %s across dialects (#1930)", (_label, sql, expectedLimit, expectedOffset) => {
-      for (const dialect of [undefined, "postgres", "duckdb", "oracle", "db2", "mssql"] as const) {
+      for (const dialect of [undefined, "postgres", "duckdb", "oracle", "db2"] as const) {
         const info = analyzeQuery(sql, dialect);
         expect(info.hasLimit).toBe(true);
         expect(info.existingLimit).toBe(expectedLimit);
@@ -208,7 +208,7 @@ describe("analyzeQuery", () => {
         "SELECT * FROM users /* OFFSET 10 ROWS FETCH NEXT 20 ROWS ONLY */",
       ],
     ])("does not count %s as the outer statement's bound (#1930)", (_label, sql) => {
-      for (const dialect of [undefined, "postgres", "duckdb", "oracle", "db2", "mssql"] as const) {
+      for (const dialect of [undefined, "postgres", "duckdb", "oracle", "db2"] as const) {
         const info = analyzeQuery(sql, dialect);
         expect(info.hasLimit).toBe(false);
         expect(info.existingLimit).toBeUndefined();
@@ -1336,11 +1336,11 @@ describe("applyQueryLimit: the bracket grammar", () => {
     expect(applyQueryLimit(sql, 500).sql).not.toBe(expected);
   });
 
-  test.each<[string, string, "mssql", string]>([
-    ["an apostrophe inside the name", "SELECT [it's] FROM t", "mssql", "SELECT [it's] FROM t LIMIT 500"],
-    ["a doubled close bracket", "SELECT [a]]b] FROM t", "mssql", "SELECT [a]]b] FROM t LIMIT 500"],
-    ["a comment marker inside the name", "SELECT [a--b] FROM t", "mssql", "SELECT [a--b] FROM t LIMIT 500"],
-    ["a name carrying a semicolon", "SELECT [a;b] FROM t -- daily", "mssql", "SELECT [a;b] FROM t LIMIT 500 -- daily"],
+  test.each<[string, string, "db2", string]>([
+    ["an apostrophe inside the name", "SELECT [it's] FROM t", "db2", "SELECT [it's] FROM t LIMIT 500"],
+    ["a doubled close bracket", "SELECT [a]]b] FROM t", "db2", "SELECT [a]]b] FROM t LIMIT 500"],
+    ["a comment marker inside the name", "SELECT [a--b] FROM t", "db2", "SELECT [a--b] FROM t LIMIT 500"],
+    ["a name carrying a semicolon", "SELECT [a;b] FROM t -- daily", "db2", "SELECT [a;b] FROM t LIMIT 500 -- daily"],
   ])("a bracket-quoted name with %s stays one name under the name grammar", (_label, sql, type, expected) => {
     const result = applyQueryLimit(sql, 500, 0, {}, type);
 
@@ -1412,8 +1412,8 @@ describe("a named dialect changes the reading; naming none does not", () => {
 
   // The other side: under a code grammar the run is part of the statement, so the
   // cut is no longer refused and an ordinary temp-table read is bounded.
-  test.each<[string, string, "mssql" | "oracle" | "postgres", string]>([
-    ["a T-SQL temp table", "SELECT * FROM #tmp", "mssql", "SELECT * FROM #tmp LIMIT 500"],
+  test.each<[string, string, "db2" | "oracle" | "postgres", string]>([
+    ["a table name opening with a hash", "SELECT * FROM #tmp", "db2", "SELECT * FROM #tmp LIMIT 500"],
     [
       "an Oracle identifier carrying a hash",
       "SELECT * FROM EMP WHERE ID# = 1",
@@ -1433,12 +1433,12 @@ describe("a named dialect changes the reading; naming none does not", () => {
   // unit - a hash INSIDE a quoted name, and a dollar-quoted body carrying both a
   // hash and a close paren. The emitted text is asserted whole, because "a bound
   // was added" would pass while the bound sat inside the name.
-  test.each<[string, string, "mysql" | "postgres" | "mssql", string]>([
+  test.each<[string, string, "mysql" | "postgres" | "db2", string]>([
     ["a backtick name carrying a hash", "SELECT `a#b` FROM t", "mysql", "SELECT `a#b` FROM t LIMIT 500"],
     [
       "a bracket name carrying a hash, from a temp table",
       "SELECT [a#b] FROM #tmp",
-      "mssql",
+      "db2",
       "SELECT [a#b] FROM #tmp LIMIT 500",
     ],
     [

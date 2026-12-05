@@ -401,30 +401,6 @@ describe("parseConnectionString", () => {
     });
   });
 
-  // ── MSSQL / SQL Server ──────────────────────────────────────────────────
-
-  describe("mssql:// and sqlserver:// URLs", () => {
-    test("parses mssql URL", () => {
-      const result = parseConnectionString("mssql://sa:pass@sqlserver:1433/master");
-      expect(result).not.toBeNull();
-      expect(result!.type).toBe("mssql");
-      expect(result!.host).toBe("sqlserver");
-      expect(result!.port).toBe("1433");
-      expect(result!.database).toBe("master");
-    });
-
-    test("parses sqlserver:// URL", () => {
-      const result = parseConnectionString("sqlserver://sa:pass@host:1434/testdb");
-      expect(result!.type).toBe("mssql");
-      expect(result!.port).toBe("1434");
-    });
-
-    test("uses default port 1433 when omitted", () => {
-      const result = parseConnectionString("mssql://sa:pass@host/db");
-      expect(result!.port).toBe("1433");
-    });
-  });
-
   // ── Apache Druid: deliberately no scheme (issue #265) ───────────────────
 
   describe("Druid has no connection-string form", () => {
@@ -475,78 +451,6 @@ describe("parseConnectionString", () => {
 
     test("cassandra is absent from the published scheme map", () => {
       expect(ENGINE_URI_SCHEMES.cassandra).toBeUndefined();
-    });
-  });
-
-  // ── ADO.NET format ──────────────────────────────────────────────────────
-
-  describe("ADO.NET format", () => {
-    test("parses full ADO.NET connection string", () => {
-      const result = parseConnectionString("Server=myserver,1434;Database=mydb;User Id=sa;Password=secret;");
-      expect(result).not.toBeNull();
-      expect(result!.type).toBe("mssql");
-      expect(result!.host).toBe("myserver");
-      expect(result!.port).toBe("1434");
-      expect(result!.database).toBe("mydb");
-      expect(result!.user).toBe("sa");
-      expect(result!.password).toBe("secret");
-    });
-
-    test("uses default port when not specified in Server", () => {
-      const result = parseConnectionString("Server=myserver;Database=mydb;");
-      expect(result!.port).toBe("1433");
-      expect(result!.host).toBe("myserver");
-    });
-
-    test("handles Initial Catalog and UID/PWD aliases", () => {
-      const result = parseConnectionString("Server=host;Initial Catalog=testdb;UID=admin;PWD=pass123;");
-      expect(result!.database).toBe("testdb");
-      expect(result!.user).toBe("admin");
-      expect(result!.password).toBe("pass123");
-    });
-
-    test("strips the tcp: protocol prefix the Azure portal writes in Server", () => {
-      const result = parseConnectionString(
-        "Server=tcp:myserver.database.windows.net,1433;Initial Catalog=mydb;Persist Security Info=False;User ID=myuser;Password=secret;MultipleActiveResultSets=False;Encrypt=True;TrustServerCertificate=False;Connection Timeout=30;",
-      );
-      expect(result!.host).toBe("myserver.database.windows.net");
-      expect(result!.port).toBe("1433");
-      expect(result!.database).toBe("mydb");
-      expect(result!.user).toBe("myuser");
-      expect(result!.sslMode).toBe("verify-full");
-    });
-
-    test("strips the tcp: prefix case-insensitively and without a port", () => {
-      const result = parseConnectionString("Server=TCP:myserver;Database=mydb;");
-      expect(result!.host).toBe("myserver");
-      expect(result!.port).toBe("1433");
-    });
-
-    test("keeps a host that only starts with the letters tcp", () => {
-      expect(parseConnectionString("Server=tcp-gateway,1433;")!.host).toBe("tcp-gateway");
-    });
-
-    test("reports a named-pipes server instead of writing it into host", () => {
-      const result = parseConnectionString("Server=np:myserver;Database=mydb;User Id=sa;");
-      expect(result!.host).toBeUndefined();
-      expect(result!.port).toBeUndefined();
-      expect(result!.unsupportedServerProtocol).toBe("np");
-      expect(result!.database).toBe("mydb");
-      expect(result!.user).toBe("sa");
-    });
-
-    test("reports a shared-memory server, keeping the prefix as it was pasted", () => {
-      const result = parseConnectionString("Server=LPC:myserver;");
-      expect(result!.host).toBeUndefined();
-      expect(result!.unsupportedServerProtocol).toBe("LPC");
-    });
-
-    test("handles Data Source alias", () => {
-      const result = parseConnectionString("Data Source=db-host,1450;Database=app;");
-      // "Data Source=..." starts with "Data", not "Server", so it won't match /^Server\s*=/i
-      // Let's check — the regex is /^Server\s*=/i — Data Source won't match.
-      // So this should return null.
-      expect(result).toBeNull();
     });
   });
 
@@ -613,18 +517,6 @@ describe("detectConnectionStringType", () => {
     expect(detectConnectionStringType("oracle://host")).toBe("oracle");
   });
 
-  test("detects mssql://", () => {
-    expect(detectConnectionStringType("mssql://host")).toBe("mssql");
-  });
-
-  test("detects sqlserver://", () => {
-    expect(detectConnectionStringType("sqlserver://host")).toBe("mssql");
-  });
-
-  test("detects ADO.NET Server= format", () => {
-    expect(detectConnectionStringType("Server=host;Database=db;")).toBe("mssql");
-  });
-
   test("returns null for unknown protocol", () => {
     expect(detectConnectionStringType("ftp://host")).toBeNull();
   });
@@ -636,7 +528,6 @@ describe("detectConnectionStringType", () => {
   test("is case insensitive", () => {
     expect(detectConnectionStringType("POSTGRES://host")).toBe("postgres");
     expect(detectConnectionStringType("MySQL://host")).toBe("mysql");
-    expect(detectConnectionStringType("SERVER=host;")).toBe("mssql");
   });
 
   test("trims whitespace before detecting", () => {
@@ -696,51 +587,9 @@ describe("parseConnectionString: generic URL edge cases", () => {
     const result = parseConnectionString("postgres://:::invalid");
     expect(result).toBeNull();
   });
-
-  test("malformed MSSQL URL triggers catch block and returns null", () => {
-    const result = parseConnectionString("mssql://:::bad");
-    expect(result).toBeNull();
-  });
 });
 
-// ─── Additional ADO.NET edge cases ──────────────────────────────────────────
-
-describe("parseConnectionString: ADO.NET edge cases", () => {
-  test("ADO.NET with trailing semicolons and empty parts", () => {
-    const result = parseConnectionString("Server=host;Database=db;;;");
-    expect(result).not.toBeNull();
-    expect(result!.host).toBe("host");
-    expect(result!.database).toBe("db");
-  });
-
-  test("ADO.NET with no user/password", () => {
-    const result = parseConnectionString("Server=myhost;Database=testdb;");
-    expect(result).not.toBeNull();
-    expect(result!.user).toBeUndefined();
-    expect(result!.password).toBeUndefined();
-    expect(result!.database).toBe("testdb");
-  });
-
-  test("returns null when ADO.NET parsing throws (defensive catch)", () => {
-    // The ADO.NET parser only performs string operations, so its defensive
-    // catch is unreachable with plain strings. Force the internal `split(";")`
-    // to throw for the duration of this synchronous call to exercise it.
-    const originalSplit = String.prototype.split;
-    // eslint-disable-next-line no-extend-native
-    String.prototype.split = function (this: string, separator: unknown, limit?: number) {
-      if (separator === ";") throw new Error("simulated split failure");
-      return originalSplit.call(this, separator as never, limit);
-    } as typeof String.prototype.split;
-    try {
-      expect(parseConnectionString("Server=host;Database=db;")).toBeNull();
-    } finally {
-      // eslint-disable-next-line no-extend-native
-      String.prototype.split = originalSplit;
-    }
-  });
-});
-
-// ─── TLS carried in the query string / ADO.NET keywords ─────────────────────
+// ─── TLS carried in the query string ────────────────────────────────────────
 
 // Measured 2026-08-25 against the live engines, and the two measurements are why the
 // opportunistic values below are refused rather than mapped:
@@ -915,61 +764,6 @@ describe("parseConnectionString: TLS parameters", () => {
       const result = parseConnectionString('mysql://u:p@host/db?ssl={"rejectUnauthorized":true}');
       expect(result!.sslMode).toBeUndefined();
       expect(result!.unmappedTLSParam).toBe('ssl={"rejectUnauthorized":true}');
-    });
-  });
-
-  describe("SQL Server Encrypt / TrustServerCertificate", () => {
-    test("Encrypt=True with TrustServerCertificate=True is require", () => {
-      const result = parseConnectionString("Server=sql,1433;Database=db;Encrypt=True;TrustServerCertificate=True;");
-      expect(result!.type).toBe("mssql");
-      expect(result!.sslMode).toBe("require");
-    });
-
-    test("Encrypt=True without TrustServerCertificate validates the chain and the name", () => {
-      const result = parseConnectionString("Server=sql;Database=db;Encrypt=True;");
-      expect(result!.sslMode).toBe("verify-full");
-    });
-
-    test("Encrypt=yes with TrustServerCertificate=false is verify-full", () => {
-      const result = parseConnectionString("Server=sql;Encrypt=yes;TrustServerCertificate=no;");
-      expect(result!.sslMode).toBe("verify-full");
-    });
-
-    test("Encrypt=Strict is verify-full", () => {
-      expect(parseConnectionString("Server=sql;Encrypt=Strict;")!.sslMode).toBe("verify-full");
-    });
-
-    test("Encrypt=False is disable", () => {
-      expect(parseConnectionString("Server=sql;Encrypt=False;")!.sslMode).toBe("disable");
-      expect(parseConnectionString("Server=sql;Encrypt=no;")!.sslMode).toBe("disable");
-    });
-
-    test("an absent Encrypt says nothing: the two .NET drivers default it differently", () => {
-      const result = parseConnectionString("Server=sql;Database=db;User Id=sa;Password=pw;");
-      expect(result!.sslMode).toBeUndefined();
-      expect(result!.unmappedTLSParam).toBeUndefined();
-    });
-
-    test("an unrecognised Encrypt does not become disable", () => {
-      const result = parseConnectionString("Server=sql;Encrypt=Maybe;");
-      expect(result!.sslMode).toBeUndefined();
-      expect(result!.unmappedTLSParam).toBe("Encrypt=Maybe");
-    });
-
-    test("an unrecognised TrustServerCertificate is reported rather than guessed", () => {
-      const result = parseConnectionString("Server=sql;Encrypt=True;TrustServerCertificate=Sometimes;");
-      expect(result!.sslMode).toBeUndefined();
-      expect(result!.unmappedTLSParam).toBe("TrustServerCertificate=Sometimes");
-    });
-
-    test("the mssql:// URL form carries the same keywords", () => {
-      const result = parseConnectionString("mssql://sa:pw@host:1433/db?encrypt=true&trustServerCertificate=true");
-      expect(result!.sslMode).toBe("require");
-      expect(result!.database).toBe("db");
-    });
-
-    test("sqlserver:// with encrypt=false is disable", () => {
-      expect(parseConnectionString("sqlserver://sa:pw@host/db?encrypt=false")!.sslMode).toBe("disable");
     });
   });
 
@@ -1696,8 +1490,6 @@ describe("parseConnectionString: case-insensitive schemes (#1916)", () => {
     ["POSTGRESQL", "postgres", "5432"],
     ["MYSQL", "mysql", "3306"],
     ["ORACLE", "oracle", "1521"],
-    ["MSSQL", "mssql", "1433"],
-    ["SQLSERVER", "mssql", "1433"],
     ["DB2", "db2", "50000"],
   ] as const)("parses %s:// URLs without regard to scheme case", (scheme, type, port) => {
     const uri = `${scheme}://User:PaSS@Host/MyDB`;
@@ -1830,30 +1622,6 @@ describe("parseConnectionString: case-insensitive schemes (#1916)", () => {
       });
     },
   );
-
-  test("leaves an ADO.NET paste with no :// unchanged before parsing", () => {
-    expect(parseConnectionString("sErVeR=MiXeDHost;Database=MyDB;User Id=User;Password=PaSS;")).toEqual({
-      type: "mssql",
-      host: "MiXeDHost",
-      port: "1433",
-      user: "User",
-      password: "PaSS",
-      database: "MyDB",
-    });
-  });
-
-  test("does not normalize an ADO.NET prefix before a :// inside a password", () => {
-    expect(
-      parseConnectionString("Server=MiXeDHost;Database=MyDB;User Id=User;Password=KeepHTTPS://MiXeD/Case;"),
-    ).toEqual({
-      type: "mssql",
-      host: "MiXeDHost",
-      port: "1433",
-      user: "User",
-      password: "KeepHTTPS://MiXeD/Case",
-      database: "MyDB",
-    });
-  });
 
   test.each(['export BENDSQL_DSN="DATABEND://User:PaSS@Host/MyDB"', "BENDSQL_DSN=DATABEND://User:PaSS@Host/MyDB"])(
     "keeps the shell-export refusal for %s",

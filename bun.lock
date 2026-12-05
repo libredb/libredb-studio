@@ -63,7 +63,6 @@
         "lucide-react": "^1.41.0",
         "monaco-editor": "^0.57.0",
         "mongodb": "^7.6.0",
-        "mssql": "^12.7.0",
         "mysql2": "^3.24.3",
         "next": "^16.3.6",
         "next-themes": "^0.4.6",
@@ -244,6 +243,17 @@
       "version": "0.1.0",
       "dependencies": {
         "mqtt-packet": "9.0.2",
+      },
+      "devDependencies": {
+        "esbuild": "0.28.2",
+        "typescript": "^6.0.3",
+      },
+    },
+    "packages/provider-mssql": {
+      "name": "@libredb/provider-mssql",
+      "version": "0.1.0",
+      "dependencies": {
+        "mssql": "12.7.14",
       },
       "devDependencies": {
         "esbuild": "0.28.2",
@@ -799,6 +809,8 @@
     "@libredb/provider-modbus": ["@libredb/provider-modbus@workspace:packages/provider-modbus"],
 
     "@libredb/provider-mqtt": ["@libredb/provider-mqtt@workspace:packages/provider-mqtt"],
+
+    "@libredb/provider-mssql": ["@libredb/provider-mssql@workspace:packages/provider-mssql"],
 
     "@libredb/provider-mtconnect": ["@libredb/provider-mtconnect@workspace:packages/provider-mtconnect"],
 

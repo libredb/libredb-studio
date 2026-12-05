@@ -3648,12 +3648,12 @@ describe("useQueryExecution", () => {
     const fetchMock = mockGlobalFetch({
       "/api/db/query": { ok: true, json: mockQueryResult },
     });
-    const mssqlConnection = { ...mockConnection, type: "mssql" as const };
-    const mssqlMetadata: ProviderMetadata = {
+    const oracleConnection = { ...mockConnection, type: "oracle" as const };
+    const oracleMetadata: ProviderMetadata = {
       ...mockMetadata,
       capabilities: { ...mockMetadata.capabilities, explainFormat: undefined },
     };
-    const params = createDefaultParams({ activeConnection: mssqlConnection, metadata: mssqlMetadata });
+    const params = createDefaultParams({ activeConnection: oracleConnection, metadata: oracleMetadata });
 
     const { result } = renderHook(() => useQueryExecution(params));
 

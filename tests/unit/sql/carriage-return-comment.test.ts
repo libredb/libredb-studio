@@ -2,7 +2,6 @@ import { describe, test, expect } from "bun:test";
 import { isDangerousQuery } from "../../helpers/browser-gate-by-type";
 import { inspectAgentStatement } from "@/lib/db/operations/statement-guard";
 import { Db2Provider } from "@/lib/db/providers/sql/db2";
-import { MSSQLProvider } from "@/lib/db/providers/sql/mssql";
 import { applyQueryLimit } from "@/lib/db/utils/query-limiter";
 import { checkReadOnlyStatement } from "@/lib/mcp/guards/execution-fence";
 import { resolveSqlGrammar } from "@/lib/sql/grammar";
@@ -18,15 +17,7 @@ import type { DatabaseConnection, DatabaseType } from "@/lib/types";
  * unbounded. Each case below runs under every type here, Spark's row (which ends the comment at the carriage return)
  * and the dialect-less reading among them.
  */
-const TYPES: readonly (DatabaseType | undefined)[] = [
-  undefined,
-  "postgres",
-  "mssql",
-  "mysql",
-  "duckdb",
-  "cassandra",
-  "spark",
-];
+const TYPES: readonly (DatabaseType | undefined)[] = [undefined, "postgres", "mysql", "duckdb", "cassandra", "spark"];
 
 // Code after the carriage return that a reading which ends the comment there runs, while a reading that keeps the
 // comment to the line feed sees none of it.
@@ -137,8 +128,8 @@ describe("the row limiter leaves such a text unbounded rather than place a bound
   const connection = (type: DatabaseType) =>
     ({ id: "c", name: "c", type, host: "h", port: 1, user: "u", password: "p", database: "d" }) as DatabaseConnection;
 
-  test("SQL Server and Db2 reach the same decision in their own clause builders", () => {
-    const providers = [new MSSQLProvider(connection("mssql")), new Db2Provider(connection("db2"))];
+  test("Db2 reaches the same decision in its own clause builder", () => {
+    const providers = [new Db2Provider(connection("db2"))];
     for (const provider of providers) {
       for (const sql of READS) {
         for (const offset of [0, 100]) {

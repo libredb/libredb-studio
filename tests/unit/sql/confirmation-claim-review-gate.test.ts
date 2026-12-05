@@ -39,7 +39,7 @@ const realRegister = { ...(await import("@libredb/grant-register")) };
 mock.module("@libredb/grant-register", () => ({
   ...realRegister,
   readGrantRegister: plantedRegisterReader(realRegister, {
-    mssql: { grammarSha256: null },
+    oracle: { grammarSha256: null },
     databend: { confirmExemptForms: [["DELETE", "FROM"]] },
   }),
 }));
@@ -103,12 +103,12 @@ afterEach(() => {
 
 describe("a grammar its register row did not review", () => {
   test("a grammar Studio did not review asks about every statement", () => {
-    expect(legacyEngineGrants("mssql").reviewedGrammar).toBe(false);
-    expect(isDangerousQuery("SELECT 1", "mssql")).toBe(true);
-    expect(isDangerousQuery("", "mssql")).toBe(true);
+    expect(legacyEngineGrants("oracle").reviewedGrammar).toBe(false);
+    expect(isDangerousQuery("SELECT 1", "oracle")).toBe(true);
+    expect(isDangerousQuery("", "oracle")).toBe(true);
     // Nothing of the text is read, so no run is reported unreadable.
-    expect(hasUnreadableRun("SELECT 'x", "mssql")).toBe(false);
-    expect(confirmationVerdict("SELECT 1", readingOfType("mssql"), "census")).toEqual({
+    expect(hasUnreadableRun("SELECT 'x", "oracle")).toBe(false);
+    expect(confirmationVerdict("SELECT 1", readingOfType("oracle"), "census")).toEqual({
       decision: "confirm",
       unreadable: false,
       typedConfirmation: null,

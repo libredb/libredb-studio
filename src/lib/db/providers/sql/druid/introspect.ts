@@ -521,7 +521,7 @@ export async function getOverview(runner: DruidQueryRunner): Promise<DatabaseOve
     // Zero means "no limit published", which is the truth: Druid has no connection
     // pool, and its task-slot capacity (`druid.worker.capacity`) is an Overlord API
     // reading rather than anything in the `sys` schema, so this provider cannot see
-    // it. `mssql.ts` uses the same encoding and comments it the same way. The
+    // it. SQL Server's `packages/provider-mssql/src/session.ts` uses the same encoding and comments it the same way. The
     // Connections card treats a zero limit as "no limit published" rather than
     // dividing by it - it used to render the literal "NaN% used" - so no invented
     // ceiling is needed to keep the panel sane. There are likewise no index objects.

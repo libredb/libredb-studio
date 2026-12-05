@@ -167,16 +167,6 @@ describe("SQLBaseProvider", () => {
       expect(p.callEscapeIdentifier("users")).toBe('"users"');
     });
 
-    test("mssql wraps in square brackets", () => {
-      const p = new TestSQLProvider(makeConfig("mssql"));
-      expect(p.callEscapeIdentifier("users")).toBe("[users]");
-    });
-
-    test("mssql escapes ] in identifier", () => {
-      const p = new TestSQLProvider(makeConfig("mssql"));
-      expect(p.callEscapeIdentifier("my]table")).toBe("[my]]table]");
-    });
-
     test("postgres escapes embedded double quotes", () => {
       const p = new TestSQLProvider(makeConfig("postgres"));
       expect(p.callEscapeIdentifier('my"table')).toBe('"my""table"');
@@ -299,11 +289,6 @@ describe("SQLBaseProvider", () => {
     test("oracle returns uppercased user", () => {
       const p = new TestSQLProvider(makeConfig("oracle", { user: "scott" }));
       expect(p.callGetDefaultSchema()).toBe("SCOTT");
-    });
-
-    test("mssql returns dbo", () => {
-      const p = new TestSQLProvider(makeConfig("mssql"));
-      expect(p.callGetDefaultSchema()).toBe("dbo");
     });
 
     test("an engine with no default schema returns an empty string", () => {

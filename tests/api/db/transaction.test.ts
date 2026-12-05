@@ -4,6 +4,8 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { createMockRequest, parseResponseJSON } from "../../helpers/mock-next";
 import { createMockProvider } from "../../helpers/mock-provider";
+import { craftedCatalog, withCatalog } from "../../helpers/package-catalog";
+import { batchScriptGrammar } from "../../helpers/planted-sql-grammar";
 import { editorEntryOf } from "../../helpers/editor-session-entry";
 import { admittedConnection, grantedSnapshot } from "../../helpers/governance/granted-snapshot";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
@@ -485,12 +487,16 @@ describe("POST /api/db/transaction", () => {
     });
     const req = createMockRequest("/api/db/transaction", {
       method: "POST",
-      // A T-SQL batch is one request, so the two sets come back from one call. Under a dialect
-      // that runs one statement per call the route sends them one by one instead (#1390).
-      body: { connection: { ...validConnection, type: "mssql" }, action: "query", sql: "SELECT 1 AS a; SELECT 2 AS b" },
+      // A batch is one request, so the two sets come back from one call. Under a dialect that runs one statement per
+      // call the route sends them one by one instead (#1390). No engine Studio bundles states a batch script since SQL
+      // Server moved into its provider package, so MySQL's record is read with its statement grammar planted to run
+      // in batches.
+      body: { connection: { ...validConnection, type: "mysql" }, action: "query", sql: "SELECT 1 AS a; SELECT 2 AS b" },
     });
 
-    const data = await parseResponseJSON<Record<string, unknown>>(await POST(req as never));
+    const data = await withCatalog(craftedCatalog({}, { mysql: batchScriptGrammar() }), async () =>
+      parseResponseJSON<Record<string, unknown>>(await POST(req as never)),
+    );
     expect(mockTxProvider.queryInTransaction).toHaveBeenCalledTimes(1);
 
     expect(data.rows).toEqual([{ a: 1 }]);
@@ -1287,7 +1293,7 @@ describe("POST /api/db/transaction", () => {
     asSession("alice");
     await call("d72-abandoned", { action: "begin" });
 
-    // MSSQLProvider and OracleProvider have no TX_TIMEOUT_MS of their own, so the transaction
+    // OracleProvider has no TX_TIMEOUT_MS of its own, so the transaction
     // stays open forever. Without the lease the refusal above would never lift for anyone else.
     const realNow = Date.now;
     Date.now = () => realNow() + 6 * 60 * 1000;
@@ -3181,7 +3187,7 @@ describe("POST /api/db/transaction under governance", () => {
       const run = send({ action: "query", sql: "SELECT * FROM big" });
       await statement.reached;
       // The provider's own timer ends the transaction while the statement runs, and clears its state at once, as
-      // MSSQLProvider and OracleProvider do.
+      // OracleProvider does.
       await provider.rollbackTransaction();
       // The watch's look: a call is in flight, so it records nothing and looks again.
       jest.advanceTimersByTime(2000);

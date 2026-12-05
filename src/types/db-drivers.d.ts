@@ -1,17 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
-
-declare module "mssql" {
-  const mssql: any;
-  namespace mssql {
-    type ConnectionPool = any;
-    type Transaction = any;
-    type Request = any;
-    type config = any;
-    type IResult = any;
-  }
-  export = mssql;
-}
-
 /**
  * `oracledb` ships NO type declarations of its own, and there is no `@types/oracledb`
  * in this project's dependency tree. Verified against the installed 26.0.0 (2026-11-23):

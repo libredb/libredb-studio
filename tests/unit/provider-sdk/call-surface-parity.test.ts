@@ -116,7 +116,6 @@ import type {
 } from "@libredb/provider-sdk/manifest";
 import type { MonitoringPanel } from "@/lib/db/engine-facets/types";
 import type { ProviderConnection } from "@/lib/db/provider-connection";
-import type { MSSQLProvider } from "@/lib/db/providers/sql/mssql";
 import type { OracleProvider } from "@/lib/db/providers/sql/oracle";
 import type { PostgresProvider } from "@/lib/db/providers/sql/postgres";
 import type { QueryCancelProvider } from "@/lib/db/query-cancel";
@@ -1536,9 +1535,8 @@ describe("the call surface census", () => {
         Awaited<ReturnType<MonitoringProvider["getHealth"]>>["activeConnections"]
       >,
       Mutual<SdkPoolStats, ReturnType<PostgresProvider["getPoolStats"]>>,
-      Mutual<SdkPoolStats, ReturnType<MSSQLProvider["getPoolStats"]>>,
       Mutual<SdkPoolStats, ReturnType<OracleProvider["getPoolStats"]>>,
-    ] = [true, true, true, true, true, true, true, true, true, true, true];
+    ] = [true, true, true, true, true, true, true, true, true, true];
     const requests: [
       Mutual<
         Extract<MonitoringPanelRequest, { readonly panel: "slowQueries" }>["limit"],
@@ -1663,7 +1661,7 @@ describe("the call surface census", () => {
 
     expect(parity).toEqual([true, true, true, true, true, true, true, true, true, true, true, true, true, true, true]);
     expect(keys).toEqual([true, true, true, true, true, true, true, true, true, true]);
-    expect(answers).toEqual([true, true, true, true, true, true, true, true, true, true, true]);
+    expect(answers).toEqual([true, true, true, true, true, true, true, true, true, true]);
     expect(requests).toEqual([true, true, true, true]);
     expect(back).toEqual([overview, performance, slowQueries, activeSessions, tables, indexes, storage, health, pool]);
     expect(back[0].startTime).toBe(overview.startTime);

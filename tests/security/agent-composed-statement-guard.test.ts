@@ -20,8 +20,8 @@ import { type PlantedSqlOverlay, plantedOverlayRun, plantedSqlOverlay } from "..
 /**
  * Control 3.4 and 3.5: a statement the server composes meets the statement guard on every profile it is sent under.
  *
- * The statistics read is the one statement the agent sends through `provider.query`, under the operations profile,
- * where no read-only transaction contains it. So the guard every other agent statement meets is the boundary there
+ * The statistics read is the one statement the agent sends outside the read-only statement path, under the operations
+ * profile, where no read-only transaction contains it. So the guard every other agent statement meets is the boundary there
  * too: a composition the guard refuses is never sent, nothing is acquired for it, and the refusal is audited as the
  * pipeline's input denial, with no statement text, exactly as the same statement is refused under the execution
  * profile.
@@ -29,7 +29,7 @@ import { type PlantedSqlOverlay, plantedOverlayRun, plantedSqlOverlay } from "..
  * The composition is planted, since no shipped engine composes one the guard refuses
  * (`tests/unit/lib/agent/schema-stats.test.ts` holds that). A bundled engine's: `mock.module` replaces both statistics
  * compositions, the estimates and the availability probe, with the shipped statement followed by a second one, for a
- * bundled engine only. A provider package engine's (clause M-69): its own composer appends a second statement, or its
+ * bundled engine only, which PostgreSQL meets under the execution profile. A provider package engine's (clause M-69): its own composer appends a second statement, or its
  * declared probe holds two (tests/helpers/planted-sql-overlay.ts), each carrying a marker generated at run time. This
  * file runs in a process of its own, so the replacement reaches no other suite.
  */
@@ -68,11 +68,11 @@ const capabilities: ProviderCapabilities = {
   supportsMaintenance: false,
   maintenanceOperations: [],
   supportsConnectionString: true,
-  defaultPort: 1433,
+  defaultPort: 5432,
   schemaRefreshPattern: "manual",
 };
 
-const connection: DatabaseConnection = { id: "conn-1", name: "Orders", type: "mssql", createdAt: new Date(0) };
+const connection: DatabaseConnection = { id: "conn-1", name: "Orders", type: "postgres", createdAt: new Date(0) };
 
 const frozenClock = () => 1_000;
 
@@ -83,8 +83,12 @@ interface Harness {
   readonly queryReadOnly: ReturnType<typeof mock>;
 }
 
-/** SQL Server grounds under the operations profile in plan mode and under the execution profile in agent mode. */
-function harness(profile: "operations" | "execution", type: DatabaseConnection["type"] = "mssql"): Harness {
+/**
+ * A run on PostgreSQL, which grounds through its composed catalog, so its statements go under the execution profile.
+ * No engine of Studio's states a statistics reading and grounds under the operations profile since SQL Server moved
+ * into its provider package: that profile's cases are a planted package engine's below.
+ */
+function harness(): Harness {
   const answer = async (): Promise<QueryResult> => ({ rows: [], fields: [], rowCount: 0, executionTime: 1 });
   const query = mock(answer);
   const queryReadOnly = mock(answer);
@@ -94,11 +98,11 @@ function harness(profile: "operations" | "execution", type: DatabaseConnection["
     context: {
       runId: "run-1",
       modelId: "unmeasured-model-for-tests",
-      mode: profile === "operations" ? "planning" : "agent",
+      mode: "agent",
       workflowType: "investigation",
-      ...(profile === "operations" ? {} : { statementLanguage: "sql" as const }),
+      statementLanguage: "sql",
       actor: { sessionId: "session-1", role: "user" },
-      connection: { ...connection, type },
+      connection,
       capabilities,
       labels: TABLE_LABELS,
       registry: createCanonicalOperationRegistry(),
@@ -158,42 +162,6 @@ function twoStatementProbe(): PlantedSqlOverlay {
 }
 
 describe("a composed statistics statement the statement guard refuses", () => {
-  test("under the operations profile a composed statistics statement the guard refuses is never sent, and the reading is refused", async () => {
-    const h = harness("operations");
-
-    const outcome = await readStatisticsForGrounding(h.context, "estimates");
-
-    expect(outcome).toMatchObject({
-      kind: "refused",
-      refusal: { class: "policy-denied", reasonCode: "INPUT_VALIDATION_FAILED" },
-    });
-    expect(h.acquireProvider).not.toHaveBeenCalled();
-    expect(h.query).not.toHaveBeenCalled();
-    expect(h.queryReadOnly).not.toHaveBeenCalled();
-    // Answered, not thrown, so the drive goes on to its next grounding step with the statistics marked unread.
-    const statistics = await readSchemaStatistics(harness("operations").context);
-    expect(statistics).toMatchObject({ kind: "unavailable", reasonCode: "STATISTICS_READ_REFUSED" });
-  });
-
-  test("the refusal is audited as an input denial of db.schema.read, with no statement text", async () => {
-    const h = harness("operations");
-
-    await readStatisticsForGrounding(h.context, "estimates");
-
-    expect(getServerAuditBuffer().getAll()).toEqual([
-      expect.objectContaining({
-        type: "agent_operation",
-        action: "db.schema.read",
-        target: "agent/operations/decision",
-        user: "agent:user",
-        result: "failure",
-        reason: "agent_input_validation_failed",
-      }),
-    ]);
-    expect(auditedText()).not.toContain("DELETE");
-    expect(auditedText()).not.toContain("sys.partitions");
-  });
-
   test("under the operations profile a statistics availability probe the guard refuses is never sent, and is audited with no statement text", async () => {
     const planted = twoStatementProbe();
     await withCatalog(planted.catalog, async () => {
@@ -264,7 +232,7 @@ describe("a composed statistics statement the statement guard refuses", () => {
   });
 
   test("the same statement is refused the same way under the execution profile", async () => {
-    const h = harness("execution");
+    const h = harness();
 
     const outcome = await readStatisticsForGrounding(h.context, "estimates");
 

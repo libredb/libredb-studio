@@ -511,6 +511,7 @@ const NOT_THE_OBJECT_MODEL: Readonly<
     "the object model's foreign key claim, which the projection leaves to the provider (LEFT_UNPROJECTED)",
   previewProjection: "an editor gate, read by the browser",
   previewTimeWindow: "an editor gate, read by the browser",
+  selectRowBound: "an editor gate, read by the browser",
   schemaRefreshPattern: "an editor gate, read by the browser",
   queryLanguage: "the declaration's editor member",
   queryDialect: "the declaration's editor member",

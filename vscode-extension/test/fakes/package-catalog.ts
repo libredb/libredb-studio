@@ -18,6 +18,7 @@ import {
 import type { ServerCatalog } from "@/lib/db/server-catalog";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { hostManifestValidator } from "@/lib/provider-host/admission";
+import { manifestGrantRows } from "@/lib/provider-host/manifest-grants";
 
 const REPOSITORY_ROOT = join(__dirname, "..", "..", "..");
 const SCHEMA_FILE = join(REPOSITORY_ROOT, "packages/provider-sdk/src/manifest/manifest.schema.json");
@@ -257,4 +258,48 @@ export function opensFile(engine: Editable): void {
   engine.connection.dialog.labels = [];
   engine.connection.dialog.hints = [];
   engine.connection.dialog.placeholders = [];
+}
+
+/**
+ * The served catalog of the legacy records and one of the repository's provider packages, `packages/<directory>`, as the
+ * backend serves a bundled package: its manifest read by path and admitted by the host's validator, Studio's register
+ * gaining the grant rows its manifest states, as boot adds them. No package code is imported: its function table is an
+ * empty record per engine, so a case reads the engine's served record and form, never a function the package binds.
+ *
+ * @throws {Error} Naming the first refusal, for a manifest the validator refuses.
+ */
+export function repositoryPackageCatalog(directory: string): ServerCatalog {
+  const base = join(REPOSITORY_ROOT, "packages", directory);
+  const { name, version } = JSON.parse(readFileSync(join(base, "package.json"), "utf8")) as {
+    name: string;
+    version: string;
+  };
+  const verdict = hostManifestValidator(readFileSync(SCHEMA_FILE)).validate(
+    JSON.parse(readFileSync(join(base, "libredb-provider.json"), "utf8")),
+  );
+  if (!verdict.admitted) {
+    throw new Error(`${directory}'s manifest is refused: ${JSON.stringify(verdict.refusals.slice(0, 3))}`);
+  }
+  const manifest = deepFrozen(verdict.manifest);
+  const key = { name, version, digest: `sha256:${createHash("sha256").update(randomUUID()).digest("hex")}` };
+  return composeServerCatalog(
+    [
+      {
+        ...key,
+        directory: base,
+        bundled: true,
+        manifest,
+        record: {
+          contract: "0.1",
+          manifest,
+          impl: {} as ProviderImpl<unknown>,
+          functions: Object.freeze(
+            Object.fromEntries(manifest.engines.map((declared) => [declared.id, Object.freeze(Object.create(null))])),
+          ),
+        },
+      },
+    ],
+    [],
+    STUDIO_GRANT_REGISTER.withPackageRows(manifestGrantRows(key, manifest)),
+  );
 }

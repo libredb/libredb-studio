@@ -1320,16 +1320,17 @@ describe("DataImportModal target addressing", () => {
     cleanup();
   });
 
-  // The live SQL Server on 1433 holds both of these. Keyed on the label, the two options
+  // A live SQL Server held both of these, read here on PostgreSQL's record, since the option's address is Studio's
+  // own. Keyed on the label, the two options
   // carried one React key and one value, and the INSERT named a bare `customers` that the
   // session default container answers.
   const namesakes: DetailedObject[] = [
     { name: "customers", kind: "table", path: ["libredb_objects", "app", "customers"], columns: [], indexes: [] },
     { name: "customers", kind: "table", path: ["shop", "dbo", "customers"], columns: [], indexes: [] },
   ];
-  const mssqlCapabilities = {
+  const namesakeCapabilities = {
     queryLanguage: "sql",
-    defaultPort: 1433,
+    defaultPort: 5432,
     objectKinds: [{ id: "table", role: "relation", label: "Table", labelPlural: "Tables", acceptsRowWrites: true }],
   } as unknown as ProviderCapabilities;
 
@@ -1341,8 +1342,8 @@ describe("DataImportModal target addressing", () => {
         onClose={noop}
         onImport={onImport}
         tables={namesakes}
-        databaseType="mssql"
-        capabilities={mssqlCapabilities}
+        databaseType="postgres"
+        capabilities={namesakeCapabilities}
       />,
     );
     act(() => simulateFileUpload(baseElement, "id,email\n1,a@example.com", "data.csv"));
@@ -1360,7 +1361,7 @@ describe("DataImportModal target addressing", () => {
       errors.push(args.map(String).join(" "));
     };
     const { baseElement } = render(
-      <DataImportModal isOpen onClose={noop} onImport={noop} tables={namesakes} capabilities={mssqlCapabilities} />,
+      <DataImportModal isOpen onClose={noop} onImport={noop} tables={namesakes} capabilities={namesakeCapabilities} />,
     );
     act(() => simulateFileUpload(baseElement, "id,email\n1,a@example.com", "data.csv"));
     act(() => fireEvent.click(within(baseElement).getByText("Configure Import")));
@@ -1395,8 +1396,8 @@ describe("DataImportModal target addressing", () => {
         onClose={noop}
         onImport={noop}
         tables={namesakes}
-        databaseType="mssql"
-        capabilities={mssqlCapabilities}
+        databaseType="postgres"
+        capabilities={namesakeCapabilities}
       />,
     );
     act(() => simulateFileUpload(baseElement, "id,email\n1,a@example.com", "data.csv"));

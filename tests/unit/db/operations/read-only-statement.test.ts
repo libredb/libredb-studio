@@ -119,8 +119,8 @@ describe("a statement read through runReadOnlyReading", () => {
     const served = answer(rows);
     const { provider } = providerAnswering(async () => served);
     const result = await readStatement(provider, {
-      type: "mssql",
-      scrub: noForms("mssql"),
+      type: "postgres",
+      scrub: noForms("postgres"),
       statement: "SELECT TOP 10 * FROM v",
       budget: { ...budget, maxResultRows: 2 },
       maxRows: null,
@@ -129,8 +129,8 @@ describe("a statement read through runReadOnlyReading", () => {
     const first = measureRowBytes(rows[0]);
     const error = await settled(
       readStatement(provider, {
-        type: "mssql",
-        scrub: noForms("mssql"),
+        type: "postgres",
+        scrub: noForms("postgres"),
         statement: "SELECT TOP 10 * FROM v",
         budget: { ...budget, maxResultRows: 2, maxResultBytes: first },
         maxRows: null,
@@ -143,8 +143,8 @@ describe("a statement read through runReadOnlyReading", () => {
     const { provider } = providerAnswering(async () => answer([{ id: 1 }, { id: 2 }, { id: 3 }]));
     const error = await settled(
       readStatement(provider, {
-        type: "mssql",
-        scrub: noForms("mssql"),
+        type: "postgres",
+        scrub: noForms("postgres"),
         statement: "SELECT id FROM t",
         budget: { ...budget, maxResultRows: 2 },
       }),

@@ -69,6 +69,7 @@ import { resolveSqlGrammar } from "@/lib/sql/grammar";
 import { type ExecutionUnit, splitExecutionUnits } from "@/lib/sql/statement-splitter";
 import type { DatabaseType, QueryResult } from "@/lib/types";
 import { createMockProvider } from "../../../helpers/mock-provider";
+import { batchScriptGrammar } from "../../../helpers/planted-sql-grammar";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
 
@@ -1821,6 +1822,14 @@ function unitsOf(sql: string, type: DatabaseType): ExecutionUnit[] {
   return splitExecutionUnits(sql, resolveSqlGrammar(type));
 }
 
+/**
+ * `sql` split into the units of a planted grammar whose script runs in batches: no engine Studio bundles states one
+ * since SQL Server moved into its provider package.
+ */
+function batchUnitsOf(sql: string): ExecutionUnit[] {
+  return splitExecutionUnits(sql, batchScriptGrammar());
+}
+
 /** A request for a script's unit: its text, every row unless `over` names a page, and `over`'s members. */
 function unitRequest(statement: string, over: Partial<ExecuteRequest> = {}): ExecuteRequest {
   return freezeData({ statement, page: { unlimited: true }, ...over });
@@ -1849,8 +1858,8 @@ describe("bridgedScriptUnit", () => {
 
   test("the script's last unit has its last read statement bounded by the provider's prepare and spliced back, never probed, and a write or a module body is sent as written", async () => {
     const options: QueryPrepareOptions = { limit: 50 };
-    const sent = async (sql: string, type: DatabaseType) => {
-      const [unit] = unitsOf(sql, type);
+    const sent = async (sql: string, type: DatabaseType, split: typeof unitsOf = unitsOf) => {
+      const [unit] = split(sql, type);
       const provider = fake(resultOf([]), { type });
       await bridgedScriptUnit(provider, { unit, tailBound: { dialect: type, options } }).session.execute(
         unitRequest(unit.sql, { page: { limit: 50, offset: 0 } }),
@@ -1864,11 +1873,11 @@ describe("bridgedScriptUnit", () => {
     expect(read.prepared).toEqual([["SELECT * FROM t", { limit: 50 }]]);
     expect(read.prepared[0]?.[1]).not.toBe(options);
 
-    const batch = await sent("INSERT INTO t VALUES (1); SELECT * FROM t", "mssql");
+    const batch = await sent("INSERT INTO t VALUES (1); SELECT * FROM t", "postgres", batchUnitsOf);
     expect(batch.query).toBe("INSERT INTO t VALUES (1); SELECT * FROM t LIMIT 50 OFFSET 0");
     expect(batch.prepared).toEqual([["SELECT * FROM t", { limit: 50 }]]);
 
-    const moduleBody = await sent("CREATE PROCEDURE p AS SELECT 1; SELECT * FROM t", "mssql");
+    const moduleBody = await sent("CREATE PROCEDURE p AS SELECT 1; SELECT * FROM t", "postgres", batchUnitsOf);
     expect(moduleBody.query).toBe("CREATE PROCEDURE p AS SELECT 1; SELECT * FROM t");
     expect(moduleBody.prepared).toEqual([]);
 
@@ -2041,8 +2050,8 @@ describe("bridgedTransactionScriptUnit", () => {
     expect(callsOf(single.provider.queryInTransaction)).toEqual([["SELECT * FROM t LIMIT 50 OFFSET 0"]]);
     expect(readAnswer.pageApplied).toBe(true);
 
-    const batch = transactionalFake(undefined, { type: "mssql" });
-    const [both] = unitsOf("INSERT INTO t VALUES (1); SELECT * FROM t", "mssql");
+    const batch = transactionalFake(undefined, { type: "postgres" });
+    const [both] = batchUnitsOf("INSERT INTO t VALUES (1); SELECT * FROM t");
     expect(both.statements).toHaveLength(2);
 
     const batchAnswer = await bridgedTransactionScriptUnit(batch.provider, {

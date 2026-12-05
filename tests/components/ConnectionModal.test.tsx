@@ -2216,23 +2216,23 @@ describe("ConnectionModal", () => {
       },
     );
 
-    test.each([
-      ["oracle", "serviceName", "Service Name", "ORCL or XEPDB1"],
-      ["mssql", "instanceName", "Instance Name", "SQLEXPRESS"],
-    ] as const)("%s's Advanced field draws its declared label and hint", (type, field, ownWord, placeholder) => {
-      mockFormOverrides = { type, showAdvanced: true };
-      mockDeclaredCopy = EVERY_FIELD_COPY;
-      const { container, queryByText, getByTestId } = render(
-        React.createElement(ConnectionModal, createDefaultProps()),
-      );
+    test.each([["oracle", "serviceName", "Service Name", "ORCL or XEPDB1"]] as const)(
+      "%s's Advanced field draws its declared label and hint",
+      (type, field, ownWord, placeholder) => {
+        mockFormOverrides = { type, showAdvanced: true };
+        mockDeclaredCopy = EVERY_FIELD_COPY;
+        const { container, queryByText, getByTestId } = render(
+          React.createElement(ConnectionModal, createDefaultProps()),
+        );
 
-      expect(queryByText(declaredLabel(field))).not.toBeNull();
-      expect(queryByText(ownWord)).toBeNull();
-      expect(getByTestId(`${field}-hint`).textContent).toBe(declaredHint(field));
-      expect(container.querySelector(`input[placeholder="${placeholder}"]`)?.getAttribute("aria-describedby")).toBe(
-        `${field}-hint`,
-      );
-    });
+        expect(queryByText(declaredLabel(field))).not.toBeNull();
+        expect(queryByText(ownWord)).toBeNull();
+        expect(getByTestId(`${field}-hint`).textContent).toBe(declaredHint(field));
+        expect(container.querySelector(`input[placeholder="${placeholder}"]`)?.getAttribute("aria-describedby")).toBe(
+          `${field}-hint`,
+        );
+      },
+    );
 
     test("the control: with nothing declared, an Advanced field keeps its own word and points at no hint", () => {
       mockFormOverrides = { type: "oracle", showAdvanced: true };

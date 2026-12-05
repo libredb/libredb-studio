@@ -1335,7 +1335,9 @@ describe("planted violations yield exactly their findings", () => {
     expect(boundaryFindings(prepend(posture, "function duckDbPlan() {}"))).toEqual([
       `${posture}#duckDbPlan: R8c duckDbPlan`,
     ]);
-    expect(boundaryFindings(prepend(posture, "const MsSqlCap = 2;"))).toEqual([`${posture}#MsSqlCap: R8c MsSqlCap`]);
+    expect(boundaryFindings(prepend(posture, "const OpenSearchCap = 2;"))).toEqual([
+      `${posture}#OpenSearchCap: R8c OpenSearchCap`,
+    ]);
   });
 
   test("a plan format id, an engine-prefixed literal or an engine alias fails R8d", () => {
@@ -1348,8 +1350,8 @@ describe("planted violations yield exactly their findings", () => {
       `${posture}#F: R8d "druid-native"`,
       `${posture}#F: R8d "mysql-json"`,
     ]);
-    expect(boundaryFindings(prepend(posture, 'const mode = "mssql-showplan";'))).toEqual([
-      `${posture}#mode: R8d "mssql-showplan"`,
+    expect(boundaryFindings(prepend(posture, 'const mode = "oracle-showplan";'))).toEqual([
+      `${posture}#mode: R8d "oracle-showplan"`,
     ]);
     expect(boundaryFindings(prepend(posture, "const PG_SCAN_NODE = 1;"))).toEqual([
       `${posture}#PG_SCAN_NODE: R8d PG_SCAN_NODE`,
@@ -1611,16 +1613,16 @@ describe("planted violations yield exactly their findings", () => {
   }, 60_000);
 
   test("the statistics reader imported at run time by an engine overlay closes a cycle", () => {
-    const mssql = `${LANGUAGES}/sql/engines/mssql.ts`;
+    const postgres = `${LANGUAGES}/sql/engines/postgres.ts`;
     const server = `${LANGUAGES}/engines/server.ts`;
     const generated = `${LANGUAGES}/engines/legacy-server-overlays.generated.ts`;
     const stats = `${AGENT}/schema-stats.ts`;
-    expect(layeringFindings(prepend(mssql, 'import "../../../schema-stats";'))).toEqual([
-      `R3 cycle: ${generated} -> ${mssql} -> ${stats} -> ${server} -> ${generated}`,
+    expect(layeringFindings(prepend(postgres, 'import "../../../schema-stats";'))).toEqual([
+      `R3 cycle: ${generated} -> ${postgres} -> ${stats} -> ${server} -> ${generated}`,
     ]);
     // The overlays read the reader's types through a type-only import, which loads nothing.
-    expect(read(mssql)).toContain(
-      'import type { AgentStatisticsReading, AgentTableEstimate } from "../../../schema-stats";',
+    expect(read(postgres)).toContain(
+      'import type { AgentColumnEstimate, AgentStatisticsReading, AgentTableEstimate } from "../../../schema-stats";',
     );
   }, 60_000);
 

@@ -10,7 +10,7 @@ import type { QueryResult } from "@/lib/types";
  * the two search engines). The four node drivers do not: `pg` reports a `pg_type` OID,
  * `mysql2` a protocol type code plus flags, and only `oracledb` (`dbTypeName`) and
  * `mssql` (`type.declaration`) hand over a name - so those two need no table here and
- * read their metadata directly in their own providers.
+ * read their metadata directly in their own providers (SQL Server's in its provider package).
  *
  * Why this matters, and why nothing here looks at a VALUE: a value-shaped guess can
  * only ever recover integer, boolean and text, because `pg` returns `numeric` as a
@@ -33,8 +33,9 @@ import type { QueryResult } from "@/lib/types";
 
 /**
  * The collector of one result's declared types is the SDK's (`@libredb/provider-sdk/sql`), shared with the provider
- * packages; SQLite and Db2 call it directly, and the Postgres, MySQL, SQL Server and Oracle results spread it through
- * their wrappers below. Each wrapper and its table move into its engine's package with that engine.
+ * packages; SQLite and Db2 call it directly, the Postgres, MySQL and Oracle results spread it through their wrappers
+ * below, and SQL Server's package through its own. Each wrapper and its table move into its engine's package with that
+ * engine.
  */
 export { declaredColumnTypes };
 
@@ -441,36 +442,5 @@ export function oracleColumnTypes(
       column.name,
       typeof column.dbTypeName === "string" ? column.dbTypeName : undefined,
     ]),
-  );
-}
-
-/**
- * `mssql`'s `recordset.columns`, which also needs no table: each entry's `type` is the
- * driver's type object, whose `declaration` is T-SQL's own lowercase spelling.
- * Measured on SQL Server 2022 CU26 over `types`: `bigint`, `decimal`, `float`, `bit`,
- * `nvarchar`, `varchar`, `datetime2`, `date`, `uniqueidentifier`, `varbinary` - the
- * same words as `INFORMATION_SCHEMA.COLUMNS.DATA_TYPE` for those columns.
- *
- * `type` is a factory FUNCTION for some types and an object for others, and both carry
- * `declaration`, so this reads the property off either without caring which.
- *
- * `scale` is the fraction digit count the value's text carries. It is on `time`,
- * `datetime2` and `datetimeoffset` and absent for `date`, `datetime` and `smalldatetime`,
- * and the zoneless conversion in `mssql.ts` (#1132) formats the fraction by it - or, for
- * the last two, by the digits their type fixes (#1452).
- */
-export interface MssqlColumnMetadata {
-  type?: { declaration?: unknown } | (() => unknown);
-  scale?: number;
-}
-
-export function mssqlColumnTypes(
-  columns: Record<string, MssqlColumnMetadata> | undefined,
-): Pick<QueryResult, "columnTypes"> {
-  return declaredColumnTypes(
-    Object.entries(columns ?? {}).map(([name, column]) => {
-      const declaration = (column.type as { declaration?: unknown } | undefined)?.declaration;
-      return [name, typeof declaration === "string" ? declaration : undefined];
-    }),
   );
 }

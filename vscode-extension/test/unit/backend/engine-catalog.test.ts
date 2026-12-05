@@ -32,9 +32,12 @@ import {
   PACKAGE_ENGINE,
   PACKAGE_FORM,
   plantedPackageCatalog,
+  repositoryPackageCatalog,
 } from "../../fakes/package-catalog";
 
 const V0: readonly DatabaseType[] = ["postgres", "mssql", "mysql", "mongodb"];
+/** The legacy records and SQL Server, one of the four v0 engines, served from its provider package as boot serves it. */
+const SERVED = repositoryPackageCatalog("provider-mssql").engines;
 const plain = (name: string) => ({
   name,
   label: null,
@@ -311,7 +314,7 @@ describe("engines/list's projection", () => {
 
   it("offers the four v0 engines in the picker's order when the channel enables them (criterion 2)", () => {
     assert.deepEqual(
-      engineCatalog(LEGACY_ENGINES, V0).engines.map((e) => [e.type, e.label]),
+      engineCatalog(SERVED, V0).engines.map((e) => [e.type, e.label]),
       [
         ["mongodb", "MongoDB"],
         ["mysql", "MySQL"],
@@ -339,7 +342,7 @@ describe("engines/list's projection", () => {
       ["mongodb", "postgres"],
     );
     assert.deepEqual(
-      engineCatalog(LEGACY_ENGINES, ["mssql", "mysql"]).engines.map((e) => e.type),
+      engineCatalog(SERVED, ["mssql", "mysql"]).engines.map((e) => e.type),
       ["mysql", "mssql"],
     );
   });
@@ -369,7 +372,9 @@ describe("engines/list's projection", () => {
   });
 
   it("projects SQL Server with its instance name behind More Options and its hint", () => {
-    assert.deepEqual(engineForm(legacy("mssql")), {
+    const record = SERVED.get("mssql");
+    assert.ok(record !== undefined, "the served catalog holds no mssql");
+    assert.deepEqual(engineForm(record), {
       type: "mssql",
       label: "SQL Server",
       defaultHost: null,

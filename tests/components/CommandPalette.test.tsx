@@ -75,7 +75,6 @@ import { getDBConfig } from "@/lib/db-ui-config";
 import {
   mockPostgresConnection,
   mockMySQLConnection,
-  mockMSSQLConnection,
   mockMongoDBConnection,
   mockOracleConnection,
 } from "../fixtures/connections";
@@ -580,13 +579,7 @@ describe("CommandPalette", () => {
 
   test("DB icon is rendered for each connection", () => {
     const props = createDefaultProps({
-      connections: [
-        mockPostgresConnection,
-        mockMySQLConnection,
-        mockMSSQLConnection,
-        mockMongoDBConnection,
-        mockOracleConnection,
-      ],
+      connections: [mockPostgresConnection, mockMySQLConnection, mockMongoDBConnection, mockOracleConnection],
     });
     const { getByTestId } = render(<CommandPalette {...props} />);
 
@@ -595,7 +588,7 @@ describe("CommandPalette", () => {
 
     // Each connection draws its engine's own icon, read from the real presentation rows.
     const items = getByTestId("command-group-Connections").querySelectorAll('[role="option"]');
-    expect(items.length).toBe(5);
+    expect(items.length).toBe(4);
     props.connections.forEach((connection, index) => {
       expect(items[index].querySelector("svg")?.outerHTML).toBe(
         renderToStaticMarkup(React.createElement(getDBConfig(connection.type).icon, { className: "w-3.5 h-3.5" })),

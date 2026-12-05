@@ -8,7 +8,6 @@ import { DUCKDB_SERVER_OVERLAY } from "@/lib/agent/languages/sql/engines/duckdb"
 import { ELASTICSEARCH_SERVER_OVERLAY } from "@/lib/agent/languages/sql/engines/elasticsearch";
 import { LIBREDB_SERVER_OVERLAY } from "@/lib/agent/languages/libredbkv/engines/libredb";
 import { MONGODB_SERVER_OVERLAY } from "@/lib/agent/languages/mongo/engines/mongodb";
-import { MSSQL_SERVER_OVERLAY } from "@/lib/agent/languages/sql/engines/mssql";
 import { MYSQL_SERVER_OVERLAY } from "@/lib/agent/languages/sql/engines/mysql";
 import { OPENSEARCH_SERVER_OVERLAY } from "@/lib/agent/languages/sql/engines/opensearch";
 import { ORACLE_SERVER_OVERLAY } from "@/lib/agent/languages/sql/engines/oracle";
@@ -24,7 +23,6 @@ export const LEGACY_SERVER_OVERLAYS = Object.freeze({
   elasticsearch: Object.freeze({ ...ELASTICSEARCH_SERVER_OVERLAY }),
   libredb: Object.freeze({ ...LIBREDB_SERVER_OVERLAY }),
   mongodb: Object.freeze({ ...MONGODB_SERVER_OVERLAY }),
-  mssql: Object.freeze({ ...MSSQL_SERVER_OVERLAY }),
   mysql: Object.freeze({ ...MYSQL_SERVER_OVERLAY }),
   opensearch: Object.freeze({ ...OPENSEARCH_SERVER_OVERLAY }),
   oracle: Object.freeze({ ...ORACLE_SERVER_OVERLAY }),

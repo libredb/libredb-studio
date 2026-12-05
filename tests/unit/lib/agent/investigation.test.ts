@@ -25,7 +25,6 @@ import { ExecutionBudgetTracker } from "@/lib/db/operations/budgets";
 import { createCanonicalOperationRegistry } from "@/lib/db/operations/descriptors";
 import { createTargetScope } from "@/lib/db/operations/policy";
 import { MongoDBProvider } from "@/lib/db/providers/document/mongodb";
-import { MSSQLProvider } from "@/lib/db/providers/sql/mssql";
 import { MySQLProvider } from "@/lib/db/providers/sql/mysql";
 import { ElasticsearchProvider, OpenSearchProvider } from "@/lib/db/providers/sql/search";
 import type { DatabaseProvider, ProviderCapabilities, ProviderLabels } from "@/lib/db/types";
@@ -618,62 +617,30 @@ describe("the database tool dispatch", () => {
 });
 
 describe("a plan run's statistics follow the profile it grounds under", () => {
-  test("SQL Server: the statistics are read under the operations profile, and the read-only profile is never asked for", async () => {
+  test("a second plan run grounded on the held inventory reuses it and never asks for the read-only profile", async () => {
+    // No engine Studio bundles reads its statistics under the operations profile since SQL Server moved into its
+    // provider package, so the run is MySQL's, whose inventory comes from its provider and which holds no statistics.
     const connection: DatabaseConnection = {
-      id: "conn_mssql",
-      name: "SQL Server",
-      type: "mssql",
+      id: "conn_mysql_reused",
+      name: "MySQL",
+      type: "mysql",
       host: "127.0.0.1",
-      port: 1433,
+      port: 3306,
       database: "app",
       createdAt: new Date(0),
     };
-    const engine = new MSSQLProvider(connection);
-
-    const drive = await planDriveRefusingReadOnly(
-      connection,
-      { capabilities: engine.getCapabilities(), labels: engine.getLabels() },
-      [{ table_schema: "dbo", table_name: "orders", estimated_rows: 1234 }],
-    );
-
-    expect(drive.status).toBe("succeeded");
-    expect(drive.requested).not.toContain("agent-read-only");
-    expect(drive.events.some((event) => event.kind === "context-captured")).toBe(true);
-    expect(drive.events.some((event) => event.kind === "context-unavailable")).toBe(false);
-    // One statement, the composed statistics read, sent through the operations profile's provider.
-    expect(drive.statements).toHaveLength(1);
-    expect(drive.statements[0]).toContain("SUM(p.rows)");
-    expect(drive.opening).toContain("Estimated table statistics follow");
-    expect(drive.opening).not.toContain("No estimated table statistics are available");
-  });
-
-  test("SQL Server: a second plan run grounded on the held inventory reads its statistics the same way", async () => {
-    const connection: DatabaseConnection = {
-      id: "conn_mssql_reused",
-      name: "SQL Server",
-      type: "mssql",
-      host: "127.0.0.1",
-      port: 1433,
-      database: "app",
-      createdAt: new Date(0),
-    };
-    const engine = new MSSQLProvider(connection);
+    const engine = new MySQLProvider(connection);
     const declared = { capabilities: engine.getCapabilities(), labels: engine.getLabels() };
-    const statistics = [{ table_schema: "dbo", table_name: "orders", estimated_rows: 1234 }];
 
-    const fresh = await planDriveRefusingReadOnly(connection, declared, statistics);
-    const reused = await planDriveRefusingReadOnly(connection, declared, statistics, { reuseHeld: true });
+    const fresh = await planDriveRefusingReadOnly(connection, declared, []);
+    const reused = await planDriveRefusingReadOnly(connection, declared, [], { reuseHeld: true });
 
     expect(fresh.events.some((event) => event.kind === "context-captured")).toBe(true);
     expect(reused.events.some((event) => event.kind === "context-reused")).toBe(true);
     expect(reused.events.some((event) => event.kind === "context-captured")).toBe(false);
     expect(reused.status).toBe("succeeded");
     expect(reused.requested).not.toContain("agent-read-only");
-    // No inventory walk this time: the one statement is the statistics read, under the operations profile.
-    expect(reused.requested).toEqual(["agent-operations"]);
-    expect(reused.statements).toHaveLength(1);
-    expect(reused.statements[0]).toContain("SUM(p.rows)");
-    expect(reused.opening).toContain("Estimated table statistics follow");
+    expect(reused.statements).toHaveLength(0);
   });
 
   test("an engine whose inventory comes from its provider and that holds no statistics is grounded the same way", async () => {

@@ -28,7 +28,6 @@ import { createMockRequest, parseResponseJSON } from "../../helpers/mock-next";
 import { AGENT_ENABLED_ENV } from "@/lib/agent/config";
 import { AGENT_HANDOVER_BUDGET, AGENT_HANDOVER_READ_ALLOWANCE } from "@/lib/agent/execution-policy";
 import { byteBudgetSentence, rowBudgetSentence, TIME_BUDGET_PREFIX } from "@/lib/db/read-only-budget";
-import { MSSQL_CUT_VALUE_PREFIX, MSSQL_SERIALISED_PREFIX } from "@/lib/sql/mssql-read-only-refusals";
 import { RunReadAllowance } from "@/lib/db/read-allowance";
 import {
   AuthenticationError,
@@ -677,14 +676,14 @@ describe("a provider's own budget refusal", () => {
     [
       "cut value refusal",
       "cut-value-refusal",
-      (s: string) => new CutValueRefusal(s, "mssql", ANSWER_SQL),
-      `${MSSQL_CUT_VALUE_PREFIX}: column 1`,
+      (s: string) => new CutValueRefusal(s, "postgres", ANSWER_SQL),
+      "Read-only execution could not hold a cut value: column 1",
     ],
     [
       "serialised result refusal",
       "serialised-result-refusal",
-      (s: string) => new SerialisedResultRefusal(s, "mssql", ANSWER_SQL),
-      `${MSSQL_SERIALISED_PREFIX}: FOR JSON`,
+      (s: string) => new SerialisedResultRefusal(s, "postgres", ANSWER_SQL),
+      "Read-only execution could not hold a serialised result: FOR JSON",
     ],
   ] as const;
 

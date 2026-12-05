@@ -106,8 +106,8 @@ export const NO_DECLARED_FIELDS: readonly string[] = Object.freeze([]);
  *   framed, by `tunnelRoute` above. Live under the day-one editable set: any of the three engines
  *   can carry one. The provider side frames the same route from `TUNNEL_ROUTE`, which `providerConnection`
  *   (`src/lib/db/provider-connection.ts`) sets from the record's tunnel and hands the provider in place of `sshTunnel`.
- * - `instanceName` is a MSSQL NAMED INSTANCE, set by `MSSQLProvider.buildConfig()` in
- *   `src/lib/db/providers/sql/mssql.ts` and resolved by the SQL Server Browser to a different
+ * - `instanceName` is a MSSQL NAMED INSTANCE, read by `readEndpoint` in SQL Server's provider package
+ *   (`packages/provider-mssql/src/connection.ts`) and resolved by the SQL Server Browser to a different
  *   server process, typically on a port that is not the one in the record.
  *
  * WHICH `host` AND `port`, AND WHY IT IS THE FAR END (X23). That same rewrite made the tunnelled

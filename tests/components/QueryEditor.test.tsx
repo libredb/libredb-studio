@@ -273,6 +273,7 @@ import { formatConsole } from "@/lib/db/console/format";
 import { consoleDataOf, GET_POST_STAND_IN, GET_POST_STAND_IN_ROUTES } from "../helpers/console-stand-ins";
 import { CONSOLE_ROUTE_DATA } from "../helpers/console-route-engine";
 import { plantedSqlEngine } from "../helpers/planted-sql-engine";
+import { withBatchScript } from "../helpers/planted-sql-grammar";
 import { servedEngine } from "@/lib/catalog/client-catalog";
 import { FORMATTER_LANGUAGES, sqlTextOf } from "@/lib/db/sql-grammar";
 import type { SchemaCompletionCache } from "@/lib/editor/sql-completions";
@@ -2535,6 +2536,13 @@ describe("QueryEditor", () => {
     window.removeEventListener("execute-query", handler);
   });
 
+  /**
+   * A planted package SQL engine whose declared grammar runs a script in batches: no engine Studio bundles states one
+   * since SQL Server moved into its provider package.
+   */
+  const batchScriptEngine = () =>
+    plantedSqlEngine({ edit: (engine) => withBatchScript(engine.sqlText.grammar as Record<string, unknown>) });
+
   test.each([
     // A batch that is a run of statements: the caret's own statement, never the DELETE after it.
     ["SELECT 1 AS a; DELETE FROM t\nGO\nSELECT 2", 3, "SELECT 1 AS a"],
@@ -2544,7 +2552,7 @@ describe("QueryEditor", () => {
       50,
       "CREATE PROCEDURE p AS BEGIN SET NOCOUNT ON; SELECT 1; END",
     ],
-  ])("getEffectiveQuery on SQL Server: %j at %d runs %j (#1312)", (value, offset, expected) => {
+  ])("getEffectiveQuery under a batch script grammar: %j at %d runs %j (#1312)", (value, offset, expected) => {
     mockUseMonacoReturn = {
       Range: class {
         constructor(
@@ -2563,7 +2571,10 @@ describe("QueryEditor", () => {
     }) as EventListener;
     window.addEventListener("execute-query", handler);
 
-    render(React.createElement(QueryEditor, createDefaultProps({ value, databaseType: "mssql" as const })));
+    const { engine, catalog } = batchScriptEngine();
+    render(React.createElement(QueryEditor, createDefaultProps({ value, databaseType: engine.id as DatabaseType })), {
+      catalog,
+    });
     act(() => {
       capturedCommands[0].handler();
     });
@@ -2572,7 +2583,7 @@ describe("QueryEditor", () => {
     window.removeEventListener("execute-query", handler);
   });
 
-  test("getEffectiveQuery: on SQL Server a caret runs its own statement, not the DECLARE before it (#1312)", () => {
+  test("getEffectiveQuery: under a batch script grammar a caret runs its own statement, not the DECLARE before it (#1312)", () => {
     mockUseMonacoReturn = {
       Range: class {
         constructor(
@@ -2591,11 +2602,16 @@ describe("QueryEditor", () => {
     }) as EventListener;
     window.addEventListener("execute-query", handler);
 
+    const { engine, catalog } = batchScriptEngine();
     render(
       React.createElement(
         QueryEditor,
-        createDefaultProps({ value: "DECLARE @x INT = 5; SELECT @x\nGO\nSELECT 2", databaseType: "mssql" as const }),
+        createDefaultProps({
+          value: "DECLARE @x INT = 5; SELECT @x\nGO\nSELECT 2",
+          databaseType: engine.id as DatabaseType,
+        }),
       ),
+      { catalog },
     );
     act(() => {
       capturedCommands[0].handler();
@@ -3132,7 +3148,7 @@ describe("QueryEditor", () => {
 });
 
 describe("QueryEditor completion dialect", () => {
-  test.each(["mysql", "duckdb", "mssql", "oracle"] as const)(
+  test.each(["mysql", "duckdb", "oracle"] as const)(
     "disposes and replaces completions when switching PostgreSQL to %s and back",
     (dialect) => {
       mockUseMonacoReturn = { Range: class {} };

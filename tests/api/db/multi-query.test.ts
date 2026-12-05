@@ -4,6 +4,8 @@ import { installStandInRecord } from "../../helpers/stand-in-record";
 import { STAND_IN_TYPE } from "../../helpers/stand-in-vocabulary";
 import { createMockRequest, parseResponseJSON } from "../../helpers/mock-next";
 import { createMockProvider } from "../../helpers/mock-provider";
+import { craftedCatalog } from "../../helpers/package-catalog";
+import { batchScriptGrammar } from "../../helpers/planted-sql-grammar";
 import { editorEntryOf } from "../../helpers/editor-session-entry";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
 import {
@@ -22,7 +24,7 @@ import {
   isAuthenticationError,
 } from "@/lib/db/errors";
 import { mapDatabaseError } from "@/lib/db/map-database-error";
-import { servedEngineRecord } from "@/lib/db/server-catalog";
+import { forgetServerCatalog, installServerCatalog, servedEngineRecord } from "@/lib/db/server-catalog";
 import { PROVIDER_TEXT_WITHHELD, withheldErrorMessage } from "@/lib/db/operations/provider-text";
 import type { QueryEventRow } from "@/lib/query-events/types";
 import type { QueryEventBatchWrite, QueryEventWriteFailure } from "@/lib/query-events/postgres-sink";
@@ -790,11 +792,17 @@ describe("POST /api/db/multi-query", () => {
   describe("execution units", () => {
     const executed = () => (mockProvider.query as ReturnType<typeof mock>).mock.calls.map((call) => call[0]);
 
-    test("a T-SQL batch is ONE provider call, sent whole and unbounded", async () => {
+    // No engine Studio bundles states a batch script since SQL Server moved into its provider package, so the batch
+    // cases read MySQL's record with its statement grammar planted to run in batches between GO lines.
+    beforeAll(() => installServerCatalog(craftedCatalog({}, { mysql: batchScriptGrammar() })));
+    afterAll(forgetServerCatalog);
+    const batches = { ...validConnection, type: "mysql", port: 3306 };
+
+    test("a batch is ONE provider call, sent whole and unbounded", async () => {
       const sql = "DECLARE @x INT = 5; SELECT @x * 2 AS doubled;\nGO\nSELECT 3 AS c";
       const req = createMockRequest("/api/db/multi-query", {
         method: "POST",
-        body: { connection: { ...validConnection, type: "mssql", port: 1433 }, sql },
+        body: { connection: batches, sql },
       });
 
       const res = await POST(req as never);
@@ -809,12 +817,10 @@ describe("POST /api/db/multi-query", () => {
       ]);
     });
 
-    const mssql = { ...validConnection, type: "mssql", port: 1433 };
-
     test("the last batch's last read is bounded in place, the statements before it as written", async () => {
       const req = createMockRequest("/api/db/multi-query", {
         method: "POST",
-        body: { connection: mssql, sql: "SELECT 1; SELECT * FROM big;" },
+        body: { connection: batches, sql: "SELECT 1; SELECT * FROM big;" },
       });
 
       await POST(req as never);
@@ -827,7 +833,7 @@ describe("POST /api/db/multi-query", () => {
       "CREATE OR ALTER VIEW v AS SELECT 1 AS a; SELECT * FROM big",
       "ALTER FUNCTION f() RETURNS TABLE AS RETURN SELECT 1 AS a; SELECT * FROM big",
     ])("a batch that is a module body is never bounded, its tail being the stored body: %s", async (sql) => {
-      const req = createMockRequest("/api/db/multi-query", { method: "POST", body: { connection: mssql, sql } });
+      const req = createMockRequest("/api/db/multi-query", { method: "POST", body: { connection: batches, sql } });
 
       await POST(req as never);
 
@@ -837,7 +843,7 @@ describe("POST /api/db/multi-query", () => {
     test("a last batch that ends with a write is sent as written", async () => {
       const req = createMockRequest("/api/db/multi-query", {
         method: "POST",
-        body: { connection: mssql, sql: "SELECT 1; DELETE FROM t" },
+        body: { connection: batches, sql: "SELECT 1; DELETE FROM t" },
       });
 
       await POST(req as never);
@@ -862,7 +868,7 @@ describe("POST /api/db/multi-query", () => {
       }));
       const req = createMockRequest("/api/db/multi-query", {
         method: "POST",
-        body: { connection: mssql, sql: "SELECT 1 AS a; SELECT b FROM t; SELECT c FROM empty" },
+        body: { connection: batches, sql: "SELECT 1 AS a; SELECT b FROM t; SELECT c FROM empty" },
       });
 
       const data = await parseResponseJSON<{
@@ -893,7 +899,7 @@ describe("POST /api/db/multi-query", () => {
       }));
       const req = createMockRequest("/api/db/multi-query", {
         method: "POST",
-        body: { connection: mssql, sql: "SELECT 1 AS a; SELECT c FROM empty; DELETE FROM t" },
+        body: { connection: batches, sql: "SELECT 1 AS a; SELECT c FROM empty; DELETE FROM t" },
       });
 
       const data = await parseResponseJSON<{ rows: unknown[]; fields: string[]; rowCount: number }>(
@@ -916,7 +922,7 @@ describe("POST /api/db/multi-query", () => {
       ["UPDATE t SET a = 1; UPDATE u SET b = 2", { rows: [], fields: [], rowCount: 7 }, 7],
     ])("a batch's count is its shown rows when it has a result set: %s", async (sql, answer, rowCount) => {
       (mockProvider.query as ReturnType<typeof mock>).mockImplementation(async () => ({ executionTime: 1, ...answer }));
-      const req = createMockRequest("/api/db/multi-query", { method: "POST", body: { connection: mssql, sql } });
+      const req = createMockRequest("/api/db/multi-query", { method: "POST", body: { connection: batches, sql } });
 
       const data = await parseResponseJSON<{ statements: { rowCount: number }[] }>(await POST(req as never));
 
@@ -936,7 +942,7 @@ describe("POST /api/db/multi-query", () => {
       }));
       const req = createMockRequest("/api/db/multi-query", {
         method: "POST",
-        body: { connection: mssql, sql: "EXEC sp_help\nGO" },
+        body: { connection: batches, sql: "EXEC sp_help\nGO" },
       });
 
       const data = await parseResponseJSON<{ rows: unknown[] }>(await POST(req as never));

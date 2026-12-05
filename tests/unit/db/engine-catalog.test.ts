@@ -718,9 +718,9 @@ describe("the engine catalog, projected from the admitted declarations", () => {
   });
 
   test("the connection strings hold one entry per declaration, keyed in ascending id order whatever order they come in", () => {
-    const strings = projectConnectionStrings([admitted("snowflake"), admitted("mssql"), admitted("druid")]);
+    const strings = projectConnectionStrings([admitted("snowflake"), admitted("mysql"), admitted("druid")]);
 
-    expect(Object.keys(strings)).toEqual(["druid", "mssql", "snowflake"]);
+    expect(Object.keys(strings)).toEqual(["druid", "mysql", "snowflake"]);
     // Each entry holds the four connection string members a declaration authors, in one order, as it states them.
     const entryOf = ({ connection: { connectionString } }: BundledDeclaration): ConnectionStringEntry => ({
       scheme: connectionString.scheme,
@@ -734,13 +734,13 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     }
     expect(strings.druid).toEqual({ scheme: null, urlTls: null, paste: null, seedCheck: null });
     // Functions stay names, and a paste keeps its reader's name, its catch-all flag and its formats in order.
-    expect(strings.mssql).toEqual({
-      scheme: "mssql",
+    expect(strings.mysql).toEqual({
+      scheme: "mysql",
       urlTls: "urlTls",
-      paste: { reader: "pasteReader", catchAll: false, formats: ["mssql://", "Server=\u2026 (ADO.NET)"] },
+      paste: { reader: "pasteReader", catchAll: false, formats: ["mysql://"] },
       seedCheck: null,
     });
-    expect(Object.keys(strings.mssql?.paste ?? {})).toEqual(["reader", "catchAll", "formats"]);
+    expect(Object.keys(strings.mysql?.paste ?? {})).toEqual(["reader", "catchAll", "formats"]);
     expect(strings.snowflake?.seedCheck).toBe("seedCheck");
     // An id sorts after the id it begins with, given in either order.
     expect(Object.keys(projectConnectionStrings(prefixPair()))).toEqual([SORT_PREFIX, `${SORT_PREFIX}3`]);
@@ -749,8 +749,8 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     const frozen = (value: unknown): boolean =>
       typeof value !== "object" || value === null || (Object.isFrozen(value) && Object.values(value).every(frozen));
     expect(frozen(strings)).toBe(true);
-    expect(strings.mssql?.paste).not.toBe(admitted("mssql").connection.connectionString.paste);
-    expect(strings.mssql?.paste?.formats).not.toBe(admitted("mssql").connection.connectionString.paste?.formats);
+    expect(strings.mysql?.paste).not.toBe(admitted("mysql").connection.connectionString.paste);
+    expect(strings.mysql?.paste?.formats).not.toBe(admitted("mysql").connection.connectionString.paste?.formats);
   });
 
   test("the connection strings read only the members a declaration authors", () => {
@@ -1227,10 +1227,10 @@ describe("the engine catalog, projected from the admitted declarations", () => {
   });
 
   test("projectMigrationDdl answers each declaration's migration DDL, frozen, in ascending id order", () => {
-    const set = [admitted("postgres"), plantedRefusedDdl(), admitted("mssql"), admitted("cassandra")];
+    const set = [admitted("postgres"), plantedRefusedDdl(), admitted("mysql"), admitted("cassandra")];
     const ddls = projectMigrationDdl(set);
 
-    expect(Object.keys(ddls)).toEqual(["acmeddl", "cassandra", "mssql", "postgres"]);
+    expect(Object.keys(ddls)).toEqual(["acmeddl", "cassandra", "mysql", "postgres"]);
     for (const declaration of set) {
       expect(ddls[declaration.id]).toEqual(declaration.migrationDdl);
       // Each member in the declaration's order, at every level.
@@ -1238,8 +1238,8 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     }
     // A refused form as its line and reasons, a written one with its wrapper and each function as its name.
     expect(ddls.acmeddl?.tableDdl).toBe("refused");
-    expect(ddls.mssql?.tableDdl === "written" && ddls.mssql.transactionWrapper).toEqual({
-      begin: "BEGIN TRANSACTION;",
+    expect(ddls.mysql?.tableDdl === "written" && ddls.mysql.transactionWrapper).toEqual({
+      begin: "BEGIN;",
       commit: "COMMIT;",
     });
     expect(ddls.postgres?.tableDdl === "written" && ddls.postgres.dropIndex).toBe("dropIndexStandard");
@@ -1279,10 +1279,10 @@ describe("the engine catalog, projected from the admitted declarations", () => {
   });
 
   test("projectSqlGenerators answers each declaration's SQL generator forms, null where it states none, frozen, in ascending id order", () => {
-    const set = ["postgres", "mssql", "druid", "mysql"].map(admitted);
+    const set = ["postgres", "oracle", "druid", "mysql"].map(admitted);
     const forms = projectSqlGenerators(set);
 
-    expect(Object.keys(forms)).toEqual(["druid", "mssql", "mysql", "postgres"]);
+    expect(Object.keys(forms)).toEqual(["druid", "mysql", "oracle", "postgres"]);
     for (const declaration of set) {
       expect(forms[declaration.id]).toEqual(declaration.sqlGenerators);
       // Each member in the declaration's order.
@@ -1291,12 +1291,12 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     // null kept as the entry of an engine that writes the shared forms, and each form as its name or null.
     expect(Object.hasOwn(forms, "postgres")).toBe(true);
     expect(forms.postgres).toBeNull();
-    expect(forms.mssql).toEqual({
+    expect(forms.oracle).toEqual({
       quote: "generatorQuote",
       table: null,
       select: null,
       selectList: "generatorSelectList",
-      countExpression: "COUNT_BIG(*)",
+      countExpression: "COUNT(*)",
     });
     // The same answer for the set reversed, and for every committed declaration in any order.
     expect(JSON.stringify(projectSqlGenerators([...set].reverse()))).toBe(JSON.stringify(forms));
@@ -1307,17 +1307,17 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     const frozen = (value: unknown): boolean =>
       typeof value !== "object" || value === null || (Object.isFrozen(value) && Object.values(value).every(frozen));
     expect(frozen(forms)).toBe(true);
-    const mssql = structuredClone(admitted("mssql"));
-    const copied = projectSqlGenerators([mssql]);
-    (mssql.sqlGenerators as { countExpression: string }).countExpression = "COUNT(*)";
-    expect(copied.mssql?.countExpression).toBe("COUNT_BIG(*)");
+    const oracle = structuredClone(admitted("oracle"));
+    const copied = projectSqlGenerators([oracle]);
+    (oracle.sqlGenerators as { countExpression: string }).countExpression = "COUNT_BIG(*)";
+    expect(copied.oracle?.countExpression).toBe("COUNT(*)");
   });
 
   test("the SQL generator forms read only the members a declaration authors", () => {
-    // Every member but the authored SQL generator forms replaced with mssql's: the forms the generator writes first,
+    // Every member but the authored SQL generator forms replaced with oracle's: the forms the generator writes first,
     // before the declaration generator rewrites those members, are therefore already the final ones.
-    const mssql = admitted("mssql");
-    const replaced = ADMITTED.map((d): BundledDeclaration => ({ ...mssql, id: d.id, sqlGenerators: d.sqlGenerators }));
+    const oracle = admitted("oracle");
+    const replaced = ADMITTED.map((d): BundledDeclaration => ({ ...oracle, id: d.id, sqlGenerators: d.sqlGenerators }));
 
     expect(projectSqlGenerators(replaced)).toEqual(projectSqlGenerators(ADMITTED));
     // Vacuity: the replacement changed members the SQL generator forms would read if they read them.
@@ -1899,9 +1899,7 @@ describe("the engine catalog, projected from the admitted declarations", () => {
       "BUNDLED_MIGRATION_DDL",
     ]);
     // A wrapper as its two statements, a refusal line as its text, and each function as its name.
-    expect(committed).toContain(
-      'transactionWrapper: Object.freeze({ begin: "BEGIN TRANSACTION;", commit: "COMMIT;" }),',
-    );
+    expect(committed).toContain('transactionWrapper: Object.freeze({ begin: "BEGIN;", commit: "COMMIT;" }),');
     expect(renderMigrationDdl(projectMigrationDdl([plantedRefusedDdl()]))).toContain(
       JSON.stringify(PLANTED_DDL_REFUSAL),
     );
@@ -1929,7 +1927,7 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     ]);
     // An engine that writes the shared forms as null, and each form as its name.
     expect(committed).toContain("  postgres: null,");
-    expect(committed).toContain('countExpression: "COUNT_BIG(*)"');
+    expect(committed).toContain('countExpression: "COUNT(*)"');
     expect(committed).toContain('quote: "generatorQuote"');
     // Type imports only, so a reader of the module loads no other module through it.
     const imports = [...committed.matchAll(/^import .*$/gm)].map((match) => match[0]);
@@ -2526,15 +2524,11 @@ describe("the engine catalog, projected from the admitted declarations", () => {
       expect(readFileSync(migrationDdl, "utf8")).toBe(migrationDdlText);
       expect(run("--check", "--out", dir).exitCode).toBe(0);
 
-      // SQL Server's count expression edited by hand in the generated SQL generator module is named, and only that
-      // module.
+      // Oracle's select list edited by hand in the generated SQL generator module is named, and only that module.
       const sqlGenerators = path.join(dir, "sql-generators.generated.ts");
       const sqlGeneratorsText = readFileSync(sqlGenerators, "utf8");
-      expect(sqlGeneratorsText).toContain('countExpression: "COUNT_BIG(*)"');
-      writeFileSync(
-        sqlGenerators,
-        sqlGeneratorsText.replace('countExpression: "COUNT_BIG(*)"', 'countExpression: "COUNT(*)"'),
-      );
+      expect(sqlGeneratorsText).toContain('selectList: "generatorSelectList"');
+      writeFileSync(sqlGenerators, sqlGeneratorsText.replace('selectList: "generatorSelectList"', "selectList: null"));
       const staleSqlGenerators = run("--check", "--out", dir);
       expect(staleSqlGenerators.exitCode).toBe(1);
       expect(staleSqlGenerators.stderr.toString()).toBe(
@@ -2820,11 +2814,11 @@ describe("the engine catalog, projected from the admitted declarations", () => {
         sentence: "Edited in the declaration: a read past its timeout is killed.",
       };
       // The commit keyword of the first admitted engine other than the two edited below, set to a generated keyword.
-      const keyed = ADMITTED.find((d) => !["postgres", "mssql"].includes(d.id))?.id;
-      if (keyed === undefined) throw new Error("no admitted engine other than postgres and mssql");
+      const keyed = ADMITTED.find((d) => !["postgres", "oracle"].includes(d.id))?.id;
+      if (keyed === undefined) throw new Error("no admitted engine other than postgres and oracle");
       const commitKeyword = keywordMarker();
       edit(keyed, (editor) => ({ ...editor, commitKeyword }));
-      edit("mssql", (editor) => ({ ...editor, consentDeadline }));
+      edit("oracle", (editor) => ({ ...editor, consentDeadline }));
       edit("postgres", (editor) => ({ ...editor, fenceAliases: [...editor.fenceAliases, "pgsql2"] }));
 
       const run = copy.generate();
@@ -2834,7 +2828,7 @@ describe("the engine catalog, projected from the admitted declarations", () => {
       const regenerated = admittedDeclarations(directory);
       const of = (id: string) => regenerated.find((d) => d.id === id);
       expect(of(keyed)?.editor.commitKeyword).toBe(commitKeyword);
-      expect(of("mssql")?.editor.consentDeadline).toEqual(consentDeadline);
+      expect(of("oracle")?.editor.consentDeadline).toEqual(consentDeadline);
       expect(of("postgres")?.editor.fenceAliases).toEqual([...admitted("postgres").editor.fenceAliases, "pgsql2"]);
       const editorModule = readFileSync(path.join(copy.root, ENGINE_EDITOR_MODULE), "utf8");
       expect(editorModule).toBe(renderEditorFacts(projectEditorFacts(regenerated)));
@@ -2853,7 +2847,7 @@ describe("the engine catalog, projected from the admitted declarations", () => {
         );
       }
       // Every other declaration is the committed one, byte for byte.
-      for (const declaration of ADMITTED.filter((d) => ![keyed, "postgres", "mssql"].includes(d.id))) {
+      for (const declaration of ADMITTED.filter((d) => ![keyed, "postgres", "oracle"].includes(d.id))) {
         const name = `${declaration.id}.json`;
         expect(readFileSync(path.join(directory, name), "utf8")).toBe(readFileSync(path.join(DIRECTORY, name), "utf8"));
       }
@@ -3163,14 +3157,14 @@ describe("the engine catalog, projected from the admitted declarations", () => {
         },
       };
       writeFileSync(file, `${JSON.stringify(mysql, null, 2)}\n`);
-      const mssqlFile = path.join(directory, "mssql.json");
-      const mssqlCommitted = JSON.parse(readFileSync(mssqlFile, "utf8")) as BundledDeclaration;
-      if (mssqlCommitted.sqlGenerators === null) throw new Error("mssql states no SQL generator forms");
-      const mssql = {
-        ...mssqlCommitted,
-        sqlGenerators: { ...mssqlCommitted.sqlGenerators, countExpression: "COUNT(*)" },
+      const oracleFile = path.join(directory, "oracle.json");
+      const oracleCommitted = JSON.parse(readFileSync(oracleFile, "utf8")) as BundledDeclaration;
+      if (oracleCommitted.sqlGenerators === null) throw new Error("oracle states no SQL generator forms");
+      const oracle = {
+        ...oracleCommitted,
+        sqlGenerators: { ...oracleCommitted.sqlGenerators, countExpression: "COUNT_BIG(*)" },
       };
-      writeFileSync(mssqlFile, `${JSON.stringify(mssql, null, 2)}\n`);
+      writeFileSync(oracleFile, `${JSON.stringify(oracle, null, 2)}\n`);
 
       const run = copy.generate();
       expect(run.stderr).not.toContain("refused");
@@ -3179,10 +3173,10 @@ describe("the engine catalog, projected from the admitted declarations", () => {
       const regenerated = admittedDeclarations(directory);
       // The declaration generator writes the authored members back unchanged.
       expect(regenerated.find((d) => d.id === "mysql")).toEqual(mysql);
-      expect(regenerated.find((d) => d.id === "mssql")).toEqual(mssql);
+      expect(regenerated.find((d) => d.id === "oracle")).toEqual(oracle);
       const sqlGeneratorsModule = readFileSync(path.join(copy.root, ENGINE_SQL_GENERATORS_MODULE), "utf8");
       expect(sqlGeneratorsModule).toBe(renderSqlGenerators(projectSqlGenerators(regenerated)));
-      expect(projectSqlGenerators(regenerated).mssql?.countExpression).toBe("COUNT(*)");
+      expect(projectSqlGenerators(regenerated).oracle?.countExpression).toBe("COUNT_BIG(*)");
       const migrationDdlModule = readFileSync(path.join(copy.root, ENGINE_MIGRATION_DDL_MODULE), "utf8");
       expect(migrationDdlModule).toBe(renderMigrationDdl(projectMigrationDdl(regenerated)));
       const ddl = projectMigrationDdl(regenerated).mysql;
@@ -3205,7 +3199,7 @@ describe("the engine catalog, projected from the admitted declarations", () => {
         );
       }
       // Every other declaration is the committed one, byte for byte.
-      for (const declaration of ADMITTED.filter((d) => !["mysql", "mssql"].includes(d.id))) {
+      for (const declaration of ADMITTED.filter((d) => !["mysql", "oracle"].includes(d.id))) {
         const name = `${declaration.id}.json`;
         expect(readFileSync(path.join(directory, name), "utf8")).toBe(readFileSync(path.join(DIRECTORY, name), "utf8"));
       }

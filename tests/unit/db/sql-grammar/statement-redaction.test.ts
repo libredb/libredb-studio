@@ -83,9 +83,9 @@ describe("the statement redaction composed from the engine record's grant", () =
         if (granted.kind === "sql") nameQuotes.add(granted.nameQuote);
       }
     }
-    // Vacuity: every kind and four name quotes occur among the legacy engines.
+    // Vacuity: every kind and three name quotes occur among the legacy engines.
     expect([...kinds].sort()).toEqual(["command", "none", "sql"]);
-    expect(nameQuotes).toEqual(new Set(['"', "`", "[", null]));
+    expect(nameQuotes).toEqual(new Set(['"', "`", null]));
     expect(composeStatementRedaction(servedEngineRecord("mongodb"))).toEqual({
       kind: "command",
       read: MONGODB_REDACTION_READER,

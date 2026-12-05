@@ -30,8 +30,6 @@ describe("connection/parse", () => {
   const cases: [string, string, string][] = [
     [`postgresql://app:${TEST_PASSWORD}@db.example:6543/shop?sslmode=require`, "postgres", "PostgreSQL"],
     [`mysql://app:${TEST_PASSWORD}@db.example:3306/shop`, "mysql", "MySQL"],
-    [`mssql://app:${TEST_PASSWORD}@db.example:1433/shop`, "mssql", "SQL Server"],
-    [`Server=db.example,1433;Database=shop;User Id=app;Password=${TEST_PASSWORD};Encrypt=true`, "mssql", "SQL Server"],
     [`mongodb+srv://app:${TEST_PASSWORD}@cluster0.example.net/orders`, "mongodb", "MongoDB"],
     // Ambiguous: the parser marks it credentialsAmbiguous.
     ["mongodb://app:p@ss@db.example/orders", "mongodb", "MongoDB"],

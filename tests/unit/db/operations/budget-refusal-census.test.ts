@@ -2,15 +2,13 @@ import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import ts from "typescript";
-import * as mssqlReadOnlyRefusals from "@/lib/sql/mssql-read-only-refusals";
 import * as readOnlyBudget from "@/lib/db/read-only-budget";
 
 /**
  * A provider's own budget refusal is constructed as the class of its budget, held by the syntax tree.
  *
  * A provider refuses a read whose answer or wait passed the row, byte or time field of the `ReadOnlyStatementBudget`
- * it was handed in one of the sentences src/lib/db/read-only-budget.ts and
- * src/lib/sql/mssql-read-only-refusals.ts build, and raises it as the class of that budget
+ * it was handed in one of the sentences src/lib/db/read-only-budget.ts builds, and raises it as the class of that budget
  * (`RowBudgetRefusal`, `ByteBudgetRefusal`, `TimeBudgetRefusal`, `CutValueRefusal`, `SerialisedResultRefusal` in
  * src/lib/db/errors.ts), so its error record answers a kind of its own. A refusal it raises before anything was sent
  * stays a `RefusedBeforeSendError`, and one it raises as a timeout a `TimeoutError`: the same refusal, which every
@@ -29,12 +27,12 @@ import * as readOnlyBudget from "@/lib/db/read-only-budget";
  * What escapes it: a sentence that reaches a construction through a function's return value, a parameter of a
  * same-file wrapper (`fail(sentence)`), a `let`, another file's table or a computed property
  * (`FAILURES[error.category]`), and a budget refusal worded without these identifiers
- * (MySQL's and MongoDB's "exceeded the statement deadline", SQL Server's "could not hold this query plan"). The tests
+ * (MySQL's and MongoDB's "exceeded the statement deadline"). The tests
  * that provoke each such refusal in its provider's own test file assert its kind, and hold those.
  *
  * Every reader decides a budget refusal by its class, never by its words, so this census is what turns a provider's
  * budget sentence into its answer: a budget sentence raised as a plain `QueryError` would be answered as the engine's
- * error. It is complete over the sentences: every export of those two modules whose name ends in `_PREFIX` or
+ * error. It is complete over the sentences: every export of that module whose name ends in `_PREFIX` or
  * `BudgetSentence` is one of `BUDGET_IDENTIFIERS`, or is named in `NON_BUDGET_EXPORTS` with the reason it is none.
  *
  * A finding names its file and innermost declaration, never a line.
@@ -65,13 +63,10 @@ const BUDGET_IDENTIFIERS: Readonly<Record<string, { readonly kind: BudgetKind }>
   byteBudgetSentence: { kind: "bytes" },
   BYTE_BUDGET_PREFIX: { kind: "bytes" },
   TIME_BUDGET_PREFIX: { kind: "time" },
-  MSSQL_TIME_BUDGET_PREFIX: { kind: "time" },
-  MSSQL_CUT_VALUE_PREFIX: { kind: "cut-value" },
-  MSSQL_SERIALISED_PREFIX: { kind: "serialised" },
 };
 
 /**
- * The exports of the two sentence modules whose name reads as a budget sentence's and which build none, each with the
+ * The exports of the sentence module whose name reads as a budget sentence's and which build none, each with the
  * reason. None today.
  */
 const NON_BUDGET_EXPORTS: Readonly<Record<string, string>> = {};
@@ -360,10 +355,10 @@ describe("a provider's budget refusal is constructed as its budget's class", () 
     expect(unlistedBudgetExports([{ ...readOnlyBudget, NEW_BUDGET_PREFIX: "Read-only execution exceeded" }])).toEqual([
       "NEW_BUDGET_PREFIX",
     ]);
-    expect(unlistedBudgetExports([{ ...mssqlReadOnlyRefusals, otherBudgetSentence: () => "" }])).toEqual([
+    expect(unlistedBudgetExports([{ ...readOnlyBudget, otherBudgetSentence: () => "" }])).toEqual([
       "otherBudgetSentence",
     ]);
-    expect(unlistedBudgetExports([readOnlyBudget, mssqlReadOnlyRefusals])).toEqual([]);
+    expect(unlistedBudgetExports([readOnlyBudget])).toEqual([]);
   });
 
   test("every budget construction in provider code names one budget and constructs its class, a refusal before send or a timeout", () => {

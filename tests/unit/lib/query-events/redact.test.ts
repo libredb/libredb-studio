@@ -28,6 +28,7 @@ import {
 } from "../../../helpers/package-catalog";
 import { commandRedactionRecord, echoing, type PlantedRedactionRow } from "../../../helpers/planted-redaction-readers";
 import { counting } from "../../../helpers/planted-request-readers";
+import { withBatchScript } from "../../../helpers/planted-sql-grammar";
 
 /**
  * What a query event keeps of a statement (docs/GOVERNANCE.md#query-events): `redacted` capture stores
@@ -68,7 +69,31 @@ const LITERAL_FORMS = [
   "block-comment",
   "hash-comment",
 ];
-const SQL_ENGINES: readonly DatabaseType[] = ["postgres", "mysql", "mssql", "oracle"];
+const SQL_ENGINES: readonly DatabaseType[] = ["postgres", "mysql", "oracle"];
+
+/**
+ * The record of a planted SQL package engine whose grammar runs a script in batches and quotes a name in brackets, and
+ * whose register row grants the SQL redaction that keeps a bracketed name: the grammar and redaction SQL Server's
+ * package states, which no engine Studio bundles states since it moved into its provider package.
+ */
+function bracketBatchRecord(): EngineRecord {
+  const id = plantedEngineId();
+  const redaction: RegisterGrants["redaction"] = { kind: "sql", nameQuote: "[" };
+  const manifest = admittedManifest(id, (engine) => {
+    withBatchScript(engine.sqlText.grammar as Record<string, unknown>);
+    (engine.sqlText as Record<string, unknown>).redaction = redaction;
+  });
+  const pkg = admittedFor(`acme-sql-${randomUUID()}`, manifest, {
+    version: `1.0.0-m${randomUUID().replaceAll("-", "")}`,
+    digest: generatedDigest(),
+  });
+  const sqlText = manifest.engines[0]?.sqlText;
+  if (sqlText === null || sqlText === undefined) throw new Error("the planted engine states no SQL text");
+  const row = packageRow(pkg, id, { grammarSha256: grammarSha256(sqlText.grammar), redaction });
+  const record = composeServerCatalog([pkg], [], parseGrantRegister([row], LEGACY_ENGINE_IDS)).engines.get(id);
+  if (record === undefined) throw new Error(`the planted catalog serves no ${id}`);
+  return record;
+}
 
 /**
  * The record of a planted SQL package engine whose grammar reads `//` as a line comment, as the server composes it: its
@@ -121,7 +146,29 @@ describe("redactStatement", () => {
     }
   });
 
-  test("the vectors hold every literal form for postgres, mysql, mssql and oracle, and MongoDB commands", () => {
+  test.each([
+    [
+      "SELECT * FROM [dbo].[Users] WHERE [Name] = 'Ann' AND \"Status\" = 'active'",
+      "SELECT * FROM [dbo].[Users] WHERE [Name] = ? AND ? = ?",
+    ],
+    ["/* outer /* inner */ still comment */ SELECT 1", "? SELECT ?"],
+    [
+      "SELECT * INTO #recent FROM Orders; DROP TABLE ##shared",
+      "SELECT * INTO #recent FROM Orders; DROP TABLE ##shared",
+    ],
+    [
+      "CREATE LOGIN ann WITH PASSWORD = N'S3cret!' MUST_CHANGE, CHECK_POLICY = ON; DECLARE @n INT = 10",
+      "CREATE LOGIN ann WITH PASSWORD = ? MUST_CHANGE, CHECK_POLICY = ON; DECLARE @n INT = ?",
+    ],
+  ])(
+    "a bracket-quoting batch grammar keeps a bracketed name and a # name, and nested comments are one run: %s",
+    (input, statement) => {
+      // SQL Server's vectors, which left the fixture with its move into its provider package.
+      expect(redactRecordStatement(input, bracketBatchRecord()).statement).toBe(statement);
+    },
+  );
+
+  test("the vectors hold every literal form for postgres, mysql and oracle, and MongoDB commands", () => {
     for (const engine of SQL_ENGINES) {
       const forms = new Set(VECTORS.filter((vector) => vector.engine === engine).map((vector) => vector.form));
       expect(LITERAL_FORMS.filter((form) => !forms.has(form))).toEqual([]);
@@ -213,7 +260,7 @@ describe("redactStatement", () => {
       [`SELECT ${"[".repeat(100_000)}`, "postgres"],
       [`SELECT ${"/*".repeat(50_000)}`, "postgres"],
       [`SELECT ${"'".repeat(100_001)}`, "mysql"],
-      [`SELECT ${"[a".repeat(50_000)}`, "mssql"],
+      [`SELECT ${"[a".repeat(50_000)}`, "db2"],
       [`SELECT ${"q'[".repeat(30_000)}`, "oracle"],
       [`SET ${"PASSWORD FOR ".repeat(8_000)}`, "mysql"],
       [`ALTER USER x ${"IDENTIFIED WITH p BY ".repeat(5_000)}`, "mysql"],
@@ -303,22 +350,6 @@ describe("maskCredentials", () => {
       "SELECT [REDACTED]",
     ],
     [
-      "mssql",
-      "ALTER LOGIN ann WITH PASSWORD = N'new' OLD_PASSWORD = 'old'",
-      "ALTER LOGIN ann WITH PASSWORD = [REDACTED] OLD_PASSWORD = [REDACTED]",
-    ],
-    ["mssql", "CREATE LOGIN a WITH PASSWORD = 0x0200AB HASHED", "CREATE LOGIN a WITH PASSWORD = [REDACTED] HASHED"],
-    [
-      "mssql",
-      "CREATE MASTER KEY ENCRYPTION BY PASSWORD = 'p@ss'",
-      "CREATE MASTER KEY ENCRYPTION BY PASSWORD = [REDACTED]",
-    ],
-    [
-      "mssql",
-      "SELECT * INTO #recent FROM Orders; ALTER LOGIN sa WITH PASSWORD = 'x'",
-      "SELECT * INTO #recent FROM Orders; ALTER LOGIN sa WITH PASSWORD = [REDACTED]",
-    ],
-    [
       "oracle",
       'CREATE USER app IDENTIFIED BY "p@ss word" DEFAULT TABLESPACE users',
       "CREATE USER app IDENTIFIED BY [REDACTED] DEFAULT TABLESPACE users",
@@ -337,6 +368,21 @@ describe("maskCredentials", () => {
     ],
   ])("%s: %s keeps no secret", (engine, statement, masked) => {
     expect(maskCredentials(statement, engine)).toBe(masked);
+  });
+
+  test.each<[string, string]>([
+    [
+      "ALTER LOGIN ann WITH PASSWORD = N'new' OLD_PASSWORD = 'old'",
+      "ALTER LOGIN ann WITH PASSWORD = [REDACTED] OLD_PASSWORD = [REDACTED]",
+    ],
+    ["CREATE LOGIN a WITH PASSWORD = 0x0200AB HASHED", "CREATE LOGIN a WITH PASSWORD = [REDACTED] HASHED"],
+    ["CREATE MASTER KEY ENCRYPTION BY PASSWORD = 'p@ss'", "CREATE MASTER KEY ENCRYPTION BY PASSWORD = [REDACTED]"],
+    [
+      "SELECT * INTO #recent FROM Orders; ALTER LOGIN sa WITH PASSWORD = 'x'",
+      "SELECT * INTO #recent FROM Orders; ALTER LOGIN sa WITH PASSWORD = [REDACTED]",
+    ],
+  ])("under a bracket-quoting batch grammar: %s keeps no secret", (statement, masked) => {
+    expect(maskRecordCredentials(statement, bracketBatchRecord())).toBe(masked);
   });
 
   test.each<[DatabaseType, string]>([

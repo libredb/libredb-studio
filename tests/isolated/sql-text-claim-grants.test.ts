@@ -30,7 +30,7 @@ const planted = (id: string, edit: Partial<EngineGrants>): EngineGrants =>
 const PLANTED: Readonly<Record<string, EngineGrants>> = Object.freeze({
   snowflake: planted("snowflake", { confirmExemptForms: Object.freeze([]) }),
   mongodb: planted("mongodb", { readsSqlText: true }),
-  mssql: planted("mssql", { reviewedGrammar: false }),
+  oracle: planted("oracle", { reviewedGrammar: false }),
   postgres: planted("postgres", { redaction: Object.freeze({ kind: "none" }) }),
 });
 mock.module("@/lib/db/claim-grants", () => ({
@@ -49,7 +49,7 @@ describe("the SQL text gates", () => {
     expect(rowOf("snowflake")?.grants.confirmExemptForms.length).toBe(2);
     expect(BUNDLED_SQL_TEXT.mongodb.readsSqlText).toBe(false);
     expect(rowOf("mongodb")?.grants.readsSqlText).toBe(false);
-    expect(rowOf("mssql")?.grants.grammarSha256).not.toBeNull();
+    expect(rowOf("oracle")?.grants.grammarSha256).not.toBeNull();
     expect(rowOf("postgres")?.grants.redaction).toEqual({ kind: "sql", nameQuote: '"' });
 
     // A snowflake session form asks where its exempt forms are granted none.
@@ -59,9 +59,9 @@ describe("the SQL text gates", () => {
     expect(isDangerousQuery('{"a": "\\', "mongodb")).toBe(true);
     // The control that read the same text on another legacy engine granted text-not-SQL is gone: Firestore's move took
     // the last such row the planted grants left alone (backlog PP380 plants one).
-    // An mssql statement asks when its row is granted as reviewing no grammar; mysql's row reviewed its grammar, so
+    // An Oracle statement asks when its row is granted as reviewing no grammar; mysql's row reviewed its grammar, so
     // the same statement does not ask there.
-    expect(isDangerousQuery("SELECT 1", "mssql")).toBe(true);
+    expect(isDangerousQuery("SELECT 1", "oracle")).toBe(true);
     expect(isDangerousQuery("SELECT 1", "mysql")).toBe(false);
     // The query event log keeps nothing of a postgres statement granted none; mysql's grant is its row's.
     expect(redactStatement("SELECT 'x' FROM t", "postgres").statement).toBe("?");

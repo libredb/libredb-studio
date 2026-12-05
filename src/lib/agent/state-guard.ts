@@ -51,7 +51,7 @@
  * An array is walked exactly like any other container — its own non-index
  * properties are subject to every rule. That is not a hypothetical: this
  * repository's own SQL Server provider reads `recordset.columns` off the array
- * the driver returned (`MSSQLProvider.query` in `src/lib/db/providers/sql/mssql.ts`), so a walk that
+ * the driver returned (`MssqlSession.query` in `packages/provider-mssql/src/session.ts`), so a walk that
  * stopped at "the elements are clean" would miss what a driver hangs beside
  * them.
  *

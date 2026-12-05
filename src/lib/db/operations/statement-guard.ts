@@ -176,7 +176,7 @@ const SIDE_EFFECT_WORDS: ReadonlySet<string> = new Set([
   // artifact is real, the correlation id resolves - while the number in it is not a fact
   // about the committed database, and re-running the read gives a different one with
   // neither looking wrong. It is the same class as the `FOR JSON` refusal in
-  // `providers/sql/mssql.ts`: a wrong answer nothing downstream can tell from a right
+  // `packages/provider-mssql/src/session.ts`: a wrong answer nothing downstream can tell from a right
   // one, arriving by another door.
   //
   // Measured on SQL Server 2022 CU26 as the least-privilege agent principal, against a

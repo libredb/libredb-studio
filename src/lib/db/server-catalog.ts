@@ -51,8 +51,8 @@
  * - `schemaRefreshPattern`: the source of the pattern its declaration's `editor.schemaRefresh` states, after which a
  *   statement re-reads the engine's object tree, null where it states none and for every legacy engine, whose
  *   provider answers its own;
- * - `sqlStatements`: the SQL statement facts its declaration states, its generator quoting, terminator, preview window
- *   and written-in words, by reference, null where it states none and for every legacy engine, whose provider answers
+ * - `sqlStatements`: the SQL statement facts its declaration states, its generator quoting, terminator, preview window,
+ *   written-in words and row bound, by reference, null where it states none and for every legacy engine, whose provider answers
  *   its own capabilities and labels;
  * - `sqlWriting`: the engine's SQL writing row, a legacy engine's row of Studio's SQL writing (`sqlWritingFor` in
  *   ./sql-writing) by reference and a package engine's composed once from the shared SQL writing functions its
@@ -529,11 +529,12 @@ export interface EngineRecord {
    */
   readonly schemaRefreshPattern: string | null;
   /**
-   * The SQL statement facts the engine's declaration states (its `sqlStatements`): the quoting, terminator and preview
-   * window of the statements Studio writes for it and the words its statements are written in, the admitted
-   * declaration's frozen object by reference, and null where it states none and for every legacy record, whose provider
-   * answers its own capabilities and labels. `recordCapabilities` (./client-capabilities) answers the first three as
-   * `identifierQuoting`, `statementTerminator` and `previewTimeWindow`, and `agentEngineDeclarations`
+   * The SQL statement facts the engine's declaration states (its `sqlStatements`): the quoting, terminator, preview
+   * window and Generate Query row bound of the statements Studio writes for it and the words its statements are written
+   * in, the admitted declaration's frozen object by reference, and null where it states none and for every legacy
+   * record, whose provider answers its own capabilities and labels. `recordCapabilities` (./client-capabilities) answers
+   * the quoting, terminator, window and row bound as `identifierQuoting`, `statementTerminator`, `previewTimeWindow` and
+   * `selectRowBound`, and `agentEngineDeclarations`
    * (src/lib/agent/engine-view.ts) the words as the `statementLanguage` label, only under its grant of the engine's
    * statement language.
    */

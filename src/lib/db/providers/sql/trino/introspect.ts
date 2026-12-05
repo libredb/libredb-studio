@@ -509,7 +509,7 @@ export async function getOverview(runner: TrinoQueryRunner, catalog: string): Pr
     // there is no session object anywhere - and a statement in flight is the only
     // occupied thing the cluster has.
     activeConnections: nonNegative(readNumber(active?.activeQueries)),
-    // Zero means "no limit published", the encoding `mssql.ts` and `druid` already
+    // Zero means "no limit published", the encoding SQL Server's session and `druid` already
     // use: `query.max-concurrent-queries` is a coordinator config property and is not
     // published to any catalog, so this provider genuinely cannot see a ceiling.
     maxConnections: 0,

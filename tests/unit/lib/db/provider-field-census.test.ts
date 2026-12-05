@@ -550,7 +550,7 @@ describe("a provider module reads only the connection fields its engine declares
   );
 
   test(
-    "the detector reads real code: MSSQL's own modules read no connection string and read host",
+    "the detector reads real code: Trino's own modules read no connection string and read host",
     () => {
       const { closures, scans, servedBy } = theCensus();
       // The reads of the modules that serve this type-id alone: base-provider.ts and the shared helpers are held to the
@@ -561,8 +561,8 @@ describe("a provider module reads only the connection fields its engine declares
             .filter((modulePath) => servedBy.get(modulePath)?.length === 1)
             .flatMap((modulePath) => (scans.get(modulePath)?.reads ?? []).map((read) => read.what)),
         );
-      expect(ownReads("mssql").has("connectionString")).toBe(false);
-      expect(ownReads("mssql").has("host")).toBe(true);
+      expect(ownReads("trino").has("connectionString")).toBe(false);
+      expect(ownReads("trino").has("host")).toBe(true);
     },
     PROGRAM_TIMEOUT_MS,
   );

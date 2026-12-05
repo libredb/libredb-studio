@@ -172,7 +172,6 @@ describe("Studio's migration DDL, composed from the declarations", () => {
       "dropTable",
       "reasons",
     ]);
-    expect(MIGRATION_DDL.mssql.transactionWrapper).toEqual({ begin: "BEGIN TRANSACTION;", commit: "COMMIT;" });
     expect(MIGRATION_DDL.mysql.transactionWrapper).toEqual({ begin: "BEGIN;", commit: "COMMIT;" });
     expect(MIGRATION_DDL.oracle.transactionWrapper).toBeNull();
   });
@@ -227,8 +226,8 @@ describe("Studio's migration DDL, composed from the declarations", () => {
       expect({ id, frozen: frozenThrough(MIGRATION_DDL[id]) }).toEqual({ id, frozen: true });
     }
     // A composition answers a copy: the reasons and the wrapper are its own, not the entry's.
-    const entry = writtenEntry("mssql");
-    const composed = composeMigrationDdl("mssql", entry, MIGRATION_DDL_FUNCTIONS);
+    const entry = writtenEntry("mysql");
+    const composed = composeMigrationDdl("mysql", entry, MIGRATION_DDL_FUNCTIONS);
     expect(composed.reasons).not.toBe(entry.reasons);
     expect(composed.tableDdl === "written" && composed.transactionWrapper).not.toBe(entry.transactionWrapper);
     expect(frozenThrough(composed)).toBe(true);

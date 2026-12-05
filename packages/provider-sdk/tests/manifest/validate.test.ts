@@ -2308,6 +2308,7 @@ describe("schema refusals", () => {
         examples: ["SELECT {column} FROM {table}", "Narrow the window to read less."],
       },
       writtenIn: "Acme SQL, never its native requests",
+      selectRowBound: "top",
     });
     /** Every fact at its none value, which the member left out reads as. */
     const none = (): Json => ({
@@ -2315,6 +2316,7 @@ describe("schema refusals", () => {
       terminator: "semicolon",
       previewTimeWindow: null,
       writtenIn: null,
+      selectRowBound: "limit",
     });
     const stating = (facts: unknown, change: (draft: Json) => void = () => {}) =>
       manifest((m) => {
@@ -2339,6 +2341,18 @@ describe("schema refusals", () => {
       expect(refusalsFor(stating({ ...none(), previewTimeWindow: longest }))).toEqual([]);
       const eight = Array.from({ length: 8 }, () => "e".repeat(512));
       expect(refusalsFor(stating({ ...none(), previewTimeWindow: { ...longest, examples: eight } }))).toEqual([]);
+    });
+
+    test("sqlStatements states its select row bound", () => {
+      // A bound at the head is a fact stated alone; a bound after the WHERE is the none value.
+      expect(refusalsFor(stating({ ...none(), selectRowBound: "top" }))).toEqual([]);
+      expect(refusalsFor(stating({ ...every(), selectRowBound: "limit" }))).toEqual([]);
+      expect(refusalsFor(stating({ ...every(), selectRowBound: "fetch-first" }))).toEqual([
+        refusal("value-not-allowed", `${STATEMENTS}/selectRowBound`),
+      ]);
+      const unstated = every();
+      delete unstated.selectRowBound;
+      expect(refusalsFor(stating(unstated))).toEqual([refusal("missing-key", STATEMENTS, "selectRowBound")]);
     });
 
     test("an engine's SQL statement facts outside their forms are refused by the schema's rules, at their pointer", () => {
@@ -2367,7 +2381,7 @@ describe("schema refusals", () => {
       for (const [facts, expected] of cases) {
         expect([facts, refusalsFor(stating(facts))]).toEqual([facts, [expected]]);
       }
-      for (const member of ["identifierQuoting", "terminator", "previewTimeWindow", "writtenIn"]) {
+      for (const member of ["identifierQuoting", "terminator", "previewTimeWindow", "writtenIn", "selectRowBound"]) {
         const facts = every();
         delete facts[member];
         expect(refusalsFor(stating(facts))).toEqual([refusal("missing-key", STATEMENTS, member)]);

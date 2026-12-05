@@ -60,14 +60,14 @@ describe("resolveUpdateTarget", () => {
       expect(table(`SELECT * FROM "Orders"`)).toBe(`"Orders"`);
       expect(table(`SELECT * FROM "public"."Orders" WHERE id = 1`)).toBe(`"public"."Orders"`);
       expect(table("SELECT * FROM `orders` LIMIT 50", "mysql")).toBe("`orders`");
-      expect(table("SELECT TOP 50 * FROM [dbo].[users]", "mssql")).toBe("[dbo].[users]");
+      expect(table("SELECT TOP 50 * FROM [dbo].[users]", "db2")).toBe("[dbo].[users]");
       expect(table(`SELECT * FROM public."Orders"`)).toBe(`public."Orders"`);
     });
 
     test("reads the shapes the app's own table-click generates", () => {
       expect(table("SELECT * FROM users LIMIT 50;")).toBe("users");
       expect(table("SELECT * FROM users FETCH FIRST 50 ROWS ONLY", "oracle")).toBe("users");
-      expect(table("SELECT TOP 50 * FROM users;", "mssql")).toBe("users");
+      expect(table("SELECT TOP 50 * FROM users;", "db2")).toBe("users");
     });
 
     test("is not fooled by a table named after a clause keyword", () => {
@@ -225,10 +225,10 @@ describe("resolveUpdateTarget", () => {
       // reference early - and the grid showed a column from each. Neither the comma scan
       // nor the JOIN scan could see it, and an edit to the second table's cell was written
       // into the first. Oracle has the same clause.
-      expect(refused("SELECT * FROM products limit CROSS APPLY orders o", "mssql")).toBe(true);
-      expect(refused("SELECT * FROM products p CROSS APPLY dbo.tvf(p.id) f", "mssql")).toBe(true);
-      expect(refused("SELECT * FROM products p OUTER APPLY (SELECT TOP 1 note FROM orders) o", "mssql")).toBe(true);
-      expect(refused("SELECT * FROM tprod FOR SYSTEM_TIME AS OF '2099-01-01' CROSS APPLY (SELECT 1) o", "mssql")).toBe(
+      expect(refused("SELECT * FROM products limit CROSS APPLY orders o", "oracle")).toBe(true);
+      expect(refused("SELECT * FROM products p CROSS APPLY dbo.tvf(p.id) f", "oracle")).toBe(true);
+      expect(refused("SELECT * FROM products p OUTER APPLY (SELECT TOP 1 note FROM orders) o", "oracle")).toBe(true);
+      expect(refused("SELECT * FROM tprod FOR SYSTEM_TIME AS OF '2099-01-01' CROSS APPLY (SELECT 1) o", "oracle")).toBe(
         true,
       );
     });
@@ -551,7 +551,7 @@ describe("resolveUpdateTarget", () => {
       // SQL Server. Neither is one this editor will write unquoted, which is a fact about
       // the editor - saying the query names no table would be a claim about the query.
       expect(reason("SELECT * FROM 9lives", "mysql")).toContain("not a name this editor can write");
-      expect(reason("SELECT * FROM #tmp", "mssql")).toContain("not a name this editor can write");
+      expect(reason("SELECT * FROM #tmp", "db2")).toContain("not a name this editor can write");
     });
 
     test("does not tell an empty tab it is not a SELECT", () => {
