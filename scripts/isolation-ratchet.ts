@@ -25,8 +25,9 @@
  * `--parity` prints the parity ledger's open gaps for the lead: `parity open gaps <n>`, then for each closing item, in
  * text order, `closing <item>: <count>` followed by its open rows in id order, `  <id> <kind>, opened by <pr>`; a
  * ledger with a refused row prints the refusals to the error stream instead and exits 1.
- * A baseline that does not parse is refused by `--write` too, so a change that adds or removes a counter deletes the
- * file and regenerates it, which review sees as a whole-file rewrite.
+ * A baseline that does not parse is refused by `--write` too, so a change that adds or removes a counter, or changes
+ * what one counts, deletes the file and regenerates it, which review sees as a whole-file rewrite; its commit body
+ * shows that only the counters and lists it names moved.
  *
  * The measurement is a pure function over a file list and a reader. It reads files and starts nothing.
  *
@@ -102,19 +103,31 @@
  *   `[]` for an array's items and `{}` for a map's values, so `calls.console.execute.sessions`; a field name member is
  *   `engines[].connection.fields=<name>`, and a branch form member `<path>|<discriminator>`. The members are each name
  *   of every string enum the walk reaches at `engines[].connection.fields[]`, its consumers the engines whose
- *   `connection.fields` hold it; each optional member (a property some node leaves out of its `required`) and each
- *   nullable member (a `oneOf` or `anyOf` of exactly one form and `{ "type": "null" }`, counted once with the optional
- *   member of its path), its consumers the engines stating it for a member under `engines[].`, the packages stating it
- *   for any other; and each branch form, every other branch but a null one of a `oneOf` or `anyOf` the walk reaches
- *   outside `engines[].connection.fields[]`, its consumers the engines or packages, by the same rule, holding at its
+ *   `connection.fields` hold it; each optional member (a property some node leaves out of its `required`), each
+ *   nullable member (a `oneOf` or `anyOf` of exactly one form and `{ "type": "null" }`, counted once with the member
+ *   of its path) and each required member with a none value (below), its consumers the engines stating it for a
+ *   member under `engines[].`, the packages stating it for any other; and each branch form, every other branch but a
+ *   null one of a `oneOf` or `anyOf` the walk reaches outside `engines[].connection.fields[]`, its consumers the engines or packages, by the same rule, holding at its
  *   path a value the branch accepts. A branch form's discriminator is the `const` of its `properties.kind`, read on the
  *   branch and through its `$ref` chain, else the definition its `$ref` names, else `#<index>`; a node one of whose
  *   branches references `#/$defs/declaredFieldName` only admits an engine's own name beside a core one, so it holds no
  *   branch form and the walk follows its other branches only, at the connection's fields and at each dialog list's
  *   field alike. Whether a branch accepts a value is the validator's answer: the schema compiled with ajv's 2020-12
  *   entry in strict mode, as `compileManifestValidator` compiles it, and each branch as a reference into it by its JSON
- *   Pointer under the schema's `$id`. Stating is holding the member with a value other than null, so `"not-offered"`,
- *   `false` and `[]` state it. The walk refuses by name a recursive definition, a reference not of the form
+ *   Pointer under the schema's `$id`. A member is counted by what its consumers state, not by its spelling (#3247),
+ *   so making a required member optional, its none value refused by its shape and left out where the engine has none,
+ *   never moves the count. Stating is holding the member at least once with a value other than its none value. An
+ *   optional or nullable member's none value is null (its absence, or an explicit null), so `"not-offered"`, `false`
+ *   and `[]` state it; on this reading the tri-state `objects.declaresForeignKeys`, whose `false` is a claim, keeps its
+ *   43 consumers, where a reading of `false` as its none value would leave 8. A required member's none value is read
+ *   among null, `false` and `[]` from what each schema the walk reaches at its path admits, as the validator answers:
+ *   null when every one admits null, whatever else it admits; else the one value every one admits alone. A required
+ *   member with no such value (a string, number, enum or object, one admitting `false` and `[]` but not null, or one
+ *   whose schemas admit different values, as the two branches of the SSH tunnel's `offered` do) is no path member;
+ *   `0`, `""` and `{}` are values, never none. What this shape-based reading cannot see: a member every holder but one
+ *   states at its none value, where the lone engine at the none value is the one with nothing to say and the gate
+ *   counts the others as consumers; a required enum with a word meaning none; and a member stamped `""` or `0`. The
+ *   walk refuses by name a recursive definition, a reference not of the form
  *   `#/$defs/<name>` or naming no member, a node holding an applicator keyword it does not read (`UNREAD_KEYWORDS`),
  *   two branches of one node with one name, two `oneOf` or `anyOf` nodes at one path, a declared name branch beside a
  *   branch that is not a reference alone, a schema it never reaches
@@ -190,7 +203,8 @@
  * - `parity.openGaps`: the parity ledger's gap rows in state `open`.
  * - `coreSource.filesWithEngineInPath`: the core files with an engine in their path, after the path exceptions.
  * - `contract.singleConsumerMembers`: the contract members exactly one shipped engine or package states, less those a
- *   pending second consumer excuses; branch forms and nullable members among them (#2942).
+ *   pending second consumer excuses; branch forms, nullable members (#2942) and required members with a none value
+ *   (#3247) among them.
  * - `legacyForks.offersLegacyProvider`, `.legacyProviderType`, `.legacyConnection`, `.providerForm`: the
  *   legacy-or-package forks of hand-written core source, defined below.
  * The baseline also lists the ids behind three id counters, `coreHandwritten.engineIdsNamed`, `enginesInPackages.ids`
@@ -1283,11 +1297,23 @@ interface BranchNode {
 }
 
 /**
- * The manifest schema's contract members: each optional or nullable member's steps, by name, the connection field
- * names, and each `oneOf` or `anyOf` node holding branch forms, by its path.
+ * A member at a property path: its steps, the JSON Pointer of every property schema the walk reaches at its path (and
+ * of its `oneOf` or `anyOf` node when it is nullable), whether some node leaves it out of its `required`, and whether
+ * it is a nullable member (a node of exactly one form and null).
+ */
+interface PathMember {
+  readonly steps: readonly MemberStep[];
+  readonly pointers: readonly string[];
+  readonly optional: boolean;
+  readonly nullable: boolean;
+}
+
+/**
+ * The manifest schema's contract members: each property and nullable member, by name, the connection field names,
+ * and each `oneOf` or `anyOf` node holding branch forms, by its path.
  */
 interface ContractMembers {
-  readonly pathMembers: ReadonlyMap<string, readonly MemberStep[]>;
+  readonly pathMembers: ReadonlyMap<string, PathMember>;
   readonly fieldNames: readonly string[];
   readonly branchNodes: ReadonlyMap<string, BranchNode>;
 }
@@ -1314,11 +1340,13 @@ function branchDiscriminator(branch: unknown, index: number, definitions: Record
 
 /**
  * The contract members of the manifest schema, walked from the root through `$ref`, `properties`, `items`, `oneOf`,
- * `anyOf` and a schema-valued `additionalProperties`. Every property some node leaves out of its `required` is an
- * optional member, and the string enums the walk reaches at `FIELD_NAME_PATH` hold the field names, every name of each.
+ * `anyOf` and a schema-valued `additionalProperties`. Every property is recorded with the JSON Pointer of each schema
+ * the walk reaches at its path, optional when some node leaves it out of its `required` and required otherwise (its
+ * none value, if any, read by `noneValue`), and the string enums the walk reaches at `FIELD_NAME_PATH` hold the field
+ * names, every name of each.
  * A `oneOf` or `anyOf` node elsewhere holds branch forms: each branch but a null one is a member named
  * `<path>|<discriminator>` (`branchDiscriminator`). A node of exactly one form and null is instead the nullable member
- * at its path, counted once with the optional member of that path, and a node one of whose branches references
+ * at its path, counted once with the property member of that path, and a node one of whose branches references
  * `DECLARED_FIELD_NAME_REFERENCE` only admits an engine's own name beside a core one, so it holds no branch form and
  * the walk follows its other branches only (`declaredNameBranches`), wherever it stands: at `FIELD_NAME_PATH` and at
  * the field of each dialog list alike. The branches at `FIELD_NAME_PATH` are read for field names only, and the names
@@ -1334,7 +1362,22 @@ function branchDiscriminator(branch: unknown, index: number, definitions: Record
  */
 function contractMembers(schema: Record<string, unknown>): ContractMembers {
   const definitions = isObject(schema.$defs) ? schema.$defs : {};
-  const pathMembers = new Map<string, readonly MemberStep[]>();
+  const pathMembers = new Map<string, PathMember>();
+  const addMember = (
+    steps: readonly MemberStep[],
+    pointer: string,
+    reading: { readonly optional: boolean; readonly nullable: boolean },
+  ): void => {
+    const name = memberName(steps);
+    const earlier = pathMembers.get(name);
+    const pointers = earlier?.pointers ?? [];
+    pathMembers.set(name, {
+      steps,
+      pointers: pointers.includes(pointer) ? pointers : [...pointers, pointer],
+      optional: (earlier?.optional ?? false) || reading.optional,
+      nullable: (earlier?.nullable ?? false) || reading.nullable,
+    });
+  };
   const branchNodes = new Map<string, BranchNode>();
   const reached = new Set<string>();
   const fieldNames = new Set<string>();
@@ -1355,7 +1398,7 @@ function contractMembers(schema: Record<string, unknown>): ContractMembers {
     }
     const forms = branches.flatMap((branch, index) => (isNullBranch(branch) ? [] : [{ branch, index }]));
     if (forms.length === 1 && branches.length === 2) {
-      pathMembers.set(name, steps);
+      addMember(steps, pointer, { optional: false, nullable: true });
       branchNodes.set(name, { keyword, pointer, steps, branches: [] });
       return;
     }
@@ -1430,8 +1473,9 @@ function contractMembers(schema: Record<string, unknown>): ContractMembers {
       const required = Array.isArray(node.required) ? node.required : [];
       for (const [property, value] of Object.entries(node.properties)) {
         const member = [...steps, { property }];
-        if (!required.includes(property)) pathMembers.set(memberName(member), member);
-        walk(value, member, `${pointer}/properties/${pointerStep(property)}`, onPath);
+        const at = `${pointer}/properties/${pointerStep(property)}`;
+        addMember(member, at, { optional: !required.includes(property), nullable: false });
+        walk(value, member, at, onPath);
       }
     }
   };
@@ -1450,36 +1494,90 @@ function contractMembers(schema: Record<string, unknown>): ContractMembers {
 }
 
 /**
- * Each branch form's validator: the schema compiled once with ajv's JSON Schema 2020-12 entry in strict mode with every
- * error reported, as the SDK's `compileManifestValidator` compiles it, and each branch compiled as a reference
- * `<$id>#<pointer>` into it, the form that validator compiles its envelope by (the pointer's steps URI-encoded, as
- * ajv's own `escapeFragment` encodes them). Refused by name: a schema with no string `$id` to compile a branch under,
- * and a schema ajv refuses, with ajv's message.
+ * A validator for a JSON Pointer into the schema, given what the walk reached there (named in a refusal).
  */
+type PointerValidator = (pointer: string, reaching: string) => ValidateFunction;
+
+/**
+ * The validators of the schema's JSON Pointers: the schema compiled once, on the first pointer asked for, with ajv's
+ * JSON Schema 2020-12 entry in strict mode with every error reported, as the SDK's `compileManifestValidator` compiles
+ * it, and each pointer compiled once as a reference `<$id>#<pointer>` into it, the form that validator compiles its
+ * envelope by (the pointer's steps URI-encoded, as ajv's own `escapeFragment` encodes them). The walk compiles each
+ * branch form and each schema at a required member this way. Refused by name: a schema with no string `$id` to
+ * compile a pointer under, naming what first needed one, and a schema ajv refuses, with ajv's message.
+ */
+function pointerValidators(schema: Record<string, unknown>): PointerValidator {
+  let ajv: Ajv2020 | undefined;
+  const validators = new Map<string, ValidateFunction>();
+  return (pointer, reaching) => {
+    const known = validators.get(pointer);
+    if (known !== undefined) return known;
+    if (typeof schema.$id !== "string") {
+      refuseWalk(
+        `reaches ${reaching} in a schema with no string $id, under which it compiles each branch form and each required member's schema`,
+      );
+    }
+    if (ajv === undefined) {
+      ajv = new Ajv2020({ strict: true, allErrors: true });
+      try {
+        ajv.compile(schema);
+      } catch (error) {
+        refuseWalk(`cannot compile the schema with ajv: ${(error as Error).message}`);
+      }
+    }
+    const fragment = pointer.split("/").map(encodeURIComponent).join("/");
+    const validate = ajv.compile({ $ref: `${schema.$id}#${fragment}` });
+    validators.set(pointer, validate);
+    return validate;
+  };
+}
+
+/** Each branch form's validator, by its name (`pointerValidators`). */
 function branchValidators(
-  schema: Record<string, unknown>,
+  validator: PointerValidator,
   nodes: readonly BranchNode[],
 ): ReadonlyMap<string, ValidateFunction> {
   const validators = new Map<string, ValidateFunction>();
-  const forms = nodes.flatMap((node) => node.branches);
-  if (forms.length === 0) return validators;
-  if (typeof schema.$id !== "string") {
-    const first = nodes.find((node) => node.branches.length > 0) as BranchNode;
-    refuseWalk(
-      `reaches a oneOf or anyOf branch form at ${memberName(first.steps)} in a schema with no string $id, under which it compiles each branch`,
-    );
-  }
-  const ajv = new Ajv2020({ strict: true, allErrors: true });
-  try {
-    ajv.compile(schema);
-  } catch (error) {
-    refuseWalk(`cannot compile the schema with ajv: ${(error as Error).message}`);
-  }
-  for (const form of forms) {
-    const fragment = form.pointer.split("/").map(encodeURIComponent).join("/");
-    validators.set(form.name, ajv.compile({ $ref: `${schema.$id}#${fragment}` }));
+  for (const node of nodes) {
+    for (const form of node.branches) {
+      validators.set(form.name, validator(form.pointer, `a oneOf or anyOf branch form at ${memberName(node.steps)}`));
+    }
   }
   return validators;
+}
+
+/**
+ * The three values that can say an engine states nothing at a member, by their JSON spelling. `0`, `""` and `{}` are
+ * values, never none.
+ */
+const NONE_VALUES = { null: null, false: false, "[]": [] } as const;
+type NoneValue = keyof typeof NONE_VALUES;
+
+/** Whether `found` is the none value `none`, an empty list compared as an empty array. */
+function isNone(found: unknown, none: NoneValue): boolean {
+  return none === "[]" ? Array.isArray(found) && found.length === 0 : found === NONE_VALUES[none];
+}
+
+/**
+ * The value that says an engine states nothing at a path member, or undefined when the member is no path member. An
+ * optional or nullable member's none value is null (an optional member's none is its absence, and an explicit null
+ * states nothing either). A required member's is read from the values among `NONE_VALUES` each schema at its path
+ * admits, as the validator answers: null when every schema admits null, whatever else they admit; else the one value
+ * every schema admits alone; and no none value when a schema admits two values but null, none at all, or one the
+ * others do not, so a required enum, number or name, and a member whose branches disagree, is no path member.
+ */
+function noneValue(name: string, member: PathMember, validator: PointerValidator): NoneValue | undefined {
+  if (member.optional || member.nullable) return "null";
+  const candidates = Object.keys(NONE_VALUES) as NoneValue[];
+  const admitted = member.pointers.map((pointer) => {
+    const validate = validator(pointer, `the required member ${name}`);
+    return candidates.filter((none) => validate(structuredClone(NONE_VALUES[none])));
+  });
+  if (admitted.every((values) => values.includes("null"))) return "null";
+  const [first] = admitted[0] ?? [];
+  return first !== undefined && admitted.every((values) => values.length === 1 && values[0] === first)
+    ? first
+    : undefined;
 }
 
 /** A file's text read as a JSON object, refused by name when it is not JSON or not an object. */
@@ -1617,9 +1715,9 @@ function valuesAt(value: unknown, steps: readonly MemberStep[]): unknown[] {
   return values;
 }
 
-/** Whether `value` states the member at `steps`: holds it with a value other than null. */
-function states(value: unknown, steps: readonly MemberStep[]): boolean {
-  return valuesAt(value, steps).some((found) => found !== null);
+/** Whether `value` states the member at `steps`: holds it at least once with a value other than its none value. */
+function states(value: unknown, steps: readonly MemberStep[], none: NoneValue): boolean {
+  return valuesAt(value, steps).some((found) => !isNone(found, none));
 }
 
 /** The contract reading: every contract member's consumers, and the stale `SECOND_CONSUMER_PENDING` entries. */
@@ -1693,8 +1791,9 @@ function branchConsumers(
 
 /**
  * Reads the contract members of a tree holding the manifest schema: each connection field name with the engines whose
- * `connection.fields` hold it, each optional or nullable member with the engines stating it (a member under
- * `engines[].`) or the packages stating it (any other), and each branch form with its consumers (`branchConsumers`).
+ * `connection.fields` hold it, each optional or nullable member and each required member with a none value
+ * (`noneValue`) with the engines stating it (a member under `engines[].`) or the packages stating it (any other), and
+ * each branch form with its consumers (`branchConsumers`).
  * A member with one consumer is single, unless a pending entry excuses it.
  */
 function readContract(
@@ -1718,16 +1817,20 @@ function readContract(
       stating.map(({ id }) => id),
     );
   }
-  for (const [name, steps] of members.pathMembers) {
+  const validator = pointerValidators(schema);
+  const nodes = [...members.branchNodes.values()];
+  const forms = branchConsumers(nodes, branchValidators(validator, nodes), engines, packages);
+  for (const [name, member] of members.pathMembers) {
+    const none = noneValue(name, member, validator);
+    if (none === undefined) continue;
+    const { steps } = member;
     consumers.set(
       name,
       engineLevel(steps)
-        ? engines.filter(({ instance }) => states(instance, steps.slice(2))).map(({ id }) => id)
-        : packages.filter(({ manifest }) => states(manifest, steps)).map(({ id }) => id),
+        ? engines.filter(({ instance }) => states(instance, steps.slice(2), none)).map(({ id }) => id)
+        : packages.filter(({ manifest }) => states(manifest, steps, none)).map(({ id }) => id),
     );
   }
-  const nodes = [...members.branchNodes.values()];
-  const forms = branchConsumers(nodes, branchValidators(schema, nodes), engines, packages);
   for (const [name, stating] of forms) consumers.set(name, stating);
 
   const stale: string[] = [];

@@ -212,13 +212,15 @@ function ledgerRefusal(text: string): string {
  * `connection.fields` hold names of the planted `fieldName` enum, whose `objects` and `objects.keyScan` are optional,
  * and whose `grants` is the planted `engineGrant` form with two optional reasons; the root's optional `calls` holds an
  * optional `sessions`. It also holds `$defs.engineDeclaration.properties.statementLanguageData`, which the language
- * machinery report requires of a schema. Its `$id` is what the walk compiles a `oneOf` or `anyOf` branch under.
+ * machinery report requires of a schema. Its `$id` is what the walk compiles a `oneOf` or `anyOf` branch and each
+ * schema at a required member under. Its `engines` refuses an empty list by `minItems: 1`, as the real schema's does,
+ * since a required list admitting an empty one is itself a counted member.
  */
 const CONTRACT_SCHEMA = {
   $id: "urn:test:provider-manifest",
   type: "object",
   properties: {
-    engines: { type: "array", items: { $ref: "#/$defs/engineDeclaration" } },
+    engines: { type: "array", items: { $ref: "#/$defs/engineDeclaration" }, minItems: 1 },
     calls: { type: "object", properties: { sessions: { type: "boolean" } } },
   },
   required: ["engines"],
@@ -1408,7 +1410,7 @@ describe("single-consumer contract members", () => {
     const { $id, ...noId } = SLOT_SCHEMA;
     expect($id).toBe("urn:test:provider-manifest");
     expect(contractRefusal({}, noId)).toBe(
-      `${LANGUAGE_SCHEMA_FILE}: the contract member walk reaches a oneOf or anyOf branch form at engines[].slot in a schema with no string $id, under which it compiles each branch`,
+      `${LANGUAGE_SCHEMA_FILE}: the contract member walk reaches a oneOf or anyOf branch form at engines[].slot in a schema with no string $id, under which it compiles each branch form and each required member's schema`,
     );
     // A schema ajv refuses to compile is refused with ajv's message.
     const unknownKeyword = withEngineMembers({
@@ -1430,6 +1432,104 @@ describe("single-consumer contract members", () => {
     expect(contractRefusal({}, nested)).toBe(
       `${LANGUAGE_SCHEMA_FILE}: the contract member walk reaches two oneOf or anyOf nodes at engines[].slot, /$defs/engineDeclaration/properties/slot and /$defs/inner, so it cannot tell which one a stated value entered`,
     );
+  });
+
+  /** A required boolean and a required nullable record, each stated by alpha alone, beside a list of heads. */
+  const NONE_MEMBERS = { flag: { type: "boolean" }, record: { type: ["object", "null"] } };
+  /** Alpha states heads, flag and record; beta and gamma hold each at its none value, or leave heads out. */
+  const statedByAlpha = (none: Record<string, unknown>): Files => ({
+    ...declaration("alpha", ["host"], { heads: ["top"], flag: true, record: {} }),
+    ...declaration("gamma", ["host"], { ...none, flag: false, record: null }),
+    ...manifest("beta", [packagedEngine("beta", ["host"], { ...none, flag: false, record: null })]),
+  });
+
+  test("a required member with exactly one none value is stated by holding another value, so a required list one engine states non-empty is a single-consumer member", () => {
+    const schema = withEngineMembers({ heads: { type: "array", items: { type: "string" } }, ...NONE_MEMBERS }, [
+      "heads",
+      "flag",
+      "record",
+    ]);
+    const measured = measureSchema(statedByAlpha({ heads: [] }), schema);
+
+    // An empty list, false and null are each member's one none value, so beta and gamma state none of them.
+    expect(measured.singleConsumers).toEqual({
+      "engines[].flag": "alpha",
+      "engines[].heads": "alpha",
+      "engines[].record": "alpha",
+    });
+    expect(measured.baseline.counters[SINGLE]).toBe(3);
+  });
+
+  test("making that member optional, its empty list refused by minItems 1 and left out where the engine has none, leaves the single-consumer count and names unchanged", () => {
+    const required = withEngineMembers({ heads: { type: "array", items: { type: "string" } }, ...NONE_MEMBERS }, [
+      "heads",
+      "flag",
+      "record",
+    ]);
+    const optional = withEngineMembers(
+      { heads: { type: "array", items: { type: "string" }, minItems: 1 }, ...NONE_MEMBERS },
+      ["flag", "record"],
+    );
+    const stamped = measureSchema(statedByAlpha({ heads: [] }), required);
+    const leftOut = measureSchema(statedByAlpha({}), optional);
+
+    expect(leftOut.baseline.counters[SINGLE]).toBe(stamped.baseline.counters[SINGLE] as number);
+    expect(leftOut.baseline.ids[SINGLE_NAMES]).toEqual(stamped.baseline.ids[SINGLE_NAMES] as string[]);
+    expect(leftOut.singleConsumers).toEqual(stamped.singleConsumers);
+  });
+
+  test("a required member whose schemas admit null has null as its none value, and one with two none values and no null, with none, or whose schemas at one path admit different none values is not counted", () => {
+    const schema = withEngineMembers(
+      {
+        // Admits null and an empty list: null is its none value, so an empty list states it.
+        arrayOrNull: { type: ["array", "null"], items: { type: "string" } },
+        // Admits false and an empty list and no null: no single none value.
+        falseOrEmpty: { enum: [false, [], "on"] },
+        // Admits none of null, false and an empty list.
+        mode: { enum: ["fast", "slow"] },
+        // Its offered member is const true in one branch and const false in the other.
+        tunnel: { oneOf: [{ $ref: "#/$defs/on" }, { $ref: "#/$defs/off" }] },
+      },
+      ["arrayOrNull", "falseOrEmpty", "mode", "tunnel"],
+      {
+        on: {
+          type: "object",
+          properties: { offered: { const: true }, port: { type: "integer" } },
+          required: ["offered", "port"],
+          additionalProperties: false,
+        },
+        off: {
+          type: "object",
+          properties: { offered: { const: false } },
+          required: ["offered"],
+          additionalProperties: false,
+        },
+      },
+    );
+    const none = { arrayOrNull: null, falseOrEmpty: false, mode: "slow", tunnel: { offered: false } };
+    const measured = measureSchema(
+      {
+        ...declaration("alpha", ["host"], {
+          arrayOrNull: [],
+          falseOrEmpty: "on",
+          mode: "fast",
+          tunnel: { offered: true, port: 22 },
+        }),
+        ...declaration("gamma", ["host"], none),
+        ...manifest("beta", [packagedEngine("beta", ["host"], { ...none, falseOrEmpty: [] })]),
+      },
+      schema,
+    );
+
+    // The tunnel's branch forms count as before; its offered member, its port, the two enums and falseOrEmpty do not.
+    expect(measured.singleConsumers).toEqual({
+      "engines[].arrayOrNull": "alpha",
+      "engines[].tunnel|on": "alpha",
+    });
+    expect(measured.branchForms).toEqual({
+      "engines[].tunnel|off": ["beta", "gamma"],
+      "engines[].tunnel|on": ["alpha"],
+    });
   });
 });
 
