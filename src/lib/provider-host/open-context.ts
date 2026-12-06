@@ -60,6 +60,9 @@
  *   where it is set and absolute, the variable read at each open, and otherwise `<name>` under Studio's data
  *   directory. A relative value, and a default root that is one of Studio's own storage files or lies in a providers
  *   directory, are refused by name, naming no provider and no path. Core creates nothing there.
+ * - `serverLevel`: exactly where the request states it (`PackageOpenRequest.serverLevel`), the open of a server-level
+ *   connection's server session, and no key on any other open: such a connection names no database, so the package
+ *   is told it opens the server, whose databases it lists, and not a database of it.
  * - `tunnelFarEnd`: exactly where core opened the tunnel, a frozen copy of the address it forwards to, read off the
  *   tunnel and never off the record. `tunnelRoute` is never handed: no package keys anything on the bastion.
  * - `tls`: a copy of the connection's `ssl` when it sets one whose mode the declaration lists (`connection.tls.modes`),
@@ -148,6 +151,12 @@ export interface PackageOpenRequest {
    * and holds at most `max`, shared or owned (clause C-66). Absent, the pool is core's defaults or the owner's share.
    */
   readonly pool?: { readonly min: 0; readonly max: number };
+  /**
+   * Set only on the open of a server-level connection's server session (`PACKAGE_SERVER_PLACE` in
+   * src/lib/db/factory.ts), handed to the package as `OpenContext.serverLevel`: the session lists the server's
+   * databases and serves no other objects call.
+   */
+  readonly serverLevel?: true;
   /**
    * The statement timeout the open's caller runs under, checked by `openEngine` (./open-engine), which requires one on
    * every open of a package: Test Connection's own, the connection's on every other. Absent only on a request built
@@ -485,6 +494,7 @@ export function packageOpenContext(request: PackageOpenRequest): OpenContext & {
     ...(hostPaths !== null && { admittedHostPaths: hostPaths }),
     ...(readRoots !== undefined && { agentReadRoots: readRoots }),
     ...(stateDirectory !== undefined && { stateDirectory }),
+    ...(request.serverLevel === true && { serverLevel: true as const }),
     ...(farEnd !== undefined && { tunnelFarEnd: Object.freeze({ host: farEnd.host, port: farEnd.port }) }),
     ...(tls !== undefined && { tls }),
     egress: decision,

@@ -7,7 +7,7 @@ import type {
   EditRequest,
 } from "@libredb/provider-sdk/calls";
 import { callContext, EXECUTE_SLACK_MS, executeDeadlineFor } from "@/lib/api/editor-query";
-import type { SessionTarget } from "@/lib/api/session-target";
+import { catalogAddress, type SessionTarget, type SourceTarget } from "@/lib/api/session-target";
 import { connectionFingerprint } from "@/lib/db/connection-fingerprint";
 import { errorCode, errorKind } from "@/lib/db/error-record";
 import { waitedSeconds } from "@/lib/db/errors";
@@ -147,33 +147,48 @@ function editLate(route: string, action: EditRequest["action"]): (failure: unkno
  * The object edit of `target`'s session: each call a host core edit call on it under its own deadline, taken from
  * `clock` at its start and the target's timeout, with the target's environment, counted on the target, its failure
  * after the wait ended logged under `route`. The plan and the current read also end at `caller`; the apply does not.
+ * On a server-level connection's target each call runs on the session of the catalog its path names first, with the
+ * path within that catalog (`SourceTarget.catalogs`); a path that names no catalog is refused as
+ * `StudioObjectModelRefusal`, not-sent, before any call.
  */
 export function packageEdit(
-  target: SessionTarget<ObjectsSession>,
+  target: SourceTarget,
   caller: AbortSignal,
   route: string,
   clock: () => number = Date.now,
 ): PackageEdit {
   // A signal no one aborts, for the apply: its wait ends at its deadline alone.
   const applying = new AbortController().signal;
-  const call = async <R extends EditRequest>(request: R, signal: AbortSignal): Promise<EditAnswerOf<R["action"]>> => {
+  // One host core edit call of `request` on `on`'s session, under `signal` and a deadline of its own.
+  const sessionCall = async <R extends EditRequest>(
+    on: SessionTarget<ObjectsSession>,
+    request: R,
+    signal: AbortSignal,
+  ): Promise<EditAnswerOf<R["action"]>> => {
     const noun = ACTION_NOUNS[request.action];
     const view: CallerView = {
       caller: signal,
-      deadlineSentence: `The ${noun} did not answer within the statement timeout of ${waitedSeconds(target.timeout())} and ${waitedSeconds(EXECUTE_SLACK_MS)} more for the engine's own answer, so Studio stopped waiting for it.`,
+      deadlineSentence: `The ${noun} did not answer within the statement timeout of ${waitedSeconds(on.timeout())} and ${waitedSeconds(EXECUTE_SLACK_MS)} more for the engine's own answer, so Studio stopped waiting for it.`,
     };
     const core = hostCore();
-    const ctx = callContext(executeDeadlineFor(target.timeout(), clock()), signal, target.env, target.socketEgress);
-    target.started();
+    const ctx = callContext(executeDeadlineFor(on.timeout(), clock()), signal, on.env, on.socketEgress);
+    on.started();
     let record: EditRecord<EditAnswerOf<R["action"]>> | undefined;
     try {
-      record = await core.editCall(target.session, request, ctx, { late: editLate(route, request.action) });
+      record = await core.editCall(on.session, request, ctx, { late: editLate(route, request.action) });
     } finally {
-      target.ended(record);
+      on.ended(record);
     }
     if (record.kind === "refused") throw refusalError(record, view);
     if (record.kind === "stopped") throw stopError(record.reason, view);
     return record.answer;
+  };
+  const { catalogs } = target;
+  const call = async <R extends EditRequest>(request: R, signal: AbortSignal): Promise<EditAnswerOf<R["action"]>> => {
+    if (catalogs === undefined) return sessionCall(target, request, signal);
+    // A server-level connection's edit runs on the session of the catalog its path names first, the path within it.
+    const { catalog, within } = catalogAddress(request.path);
+    return sessionCall(await catalogs.open(catalog), { ...request, path: [...within] }, signal);
   };
   return {
     plan: (address, text) =>

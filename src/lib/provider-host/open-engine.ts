@@ -53,6 +53,11 @@ export interface EngineOpen {
    * ./open-context): the metadata session's.
    */
   readonly pool?: PackageOpenRequest["pool"];
+  /**
+   * Set only on the open of a server-level connection's server session (`PackageOpenRequest.serverLevel` in
+   * ./open-context), which the package is handed as its open context's `serverLevel`.
+   */
+  readonly serverLevel?: true;
 }
 
 /**
@@ -79,7 +84,7 @@ export interface OpenedPackageSession {
 
 /**
  * Opens a session of `engine`'s package for `connection` through the package's `open`, with the context core builds
- * and the pool core chose for it, if any; see `packageOpenContext`. A stop answers the signal's reason. An open the
+ * the pool core chose for it, if any, and the server level of a server session; see `packageOpenContext`. A stop answers the signal's reason. An open the
  * host refused is a `HostDefectError` carrying the refusals, the class the accessor builds for a refusal no row of it reads (./access.ts): a refinement the open
  * answered is refused by rules whose author is the package, so every route answers it as the package's defect, naming
  * each rule (`packageFailureAnswer` in src/lib/api/package-errors.ts), and a refusal of the call's start, its deadline
@@ -93,6 +98,7 @@ async function openPackageEngine(
   within: { readonly deadline: number; readonly signal: AbortSignal },
   pool: PackageOpenRequest["pool"],
   statementTimeoutMs: number,
+  serverLevel: true | undefined,
 ): Promise<OpenedPackageSession> {
   const served = servedPackage(engine);
   const env = packageEnvironment(served.manifest);
@@ -103,6 +109,7 @@ async function openPackageEngine(
     deadline: within.deadline,
     signal: within.signal,
     ...(pool !== undefined && { pool }),
+    ...(serverLevel === true && { serverLevel }),
     statementTimeoutMs,
   });
   const late = (error: unknown): void => {
@@ -153,5 +160,13 @@ export async function openEngine(engine: EngineRecord, open: EngineOpen): Promis
       "A provider package's engine was opened without a statement timeout: every Studio open of a package states the one its connection runs under, so a caller that states none is a host defect.",
     );
   }
-  return openPackageEngine(engine, open.connection, open.execution, open.within, open.pool, statementTimeoutMs);
+  return openPackageEngine(
+    engine,
+    open.connection,
+    open.execution,
+    open.within,
+    open.pool,
+    statementTimeoutMs,
+    open.serverLevel,
+  );
 }

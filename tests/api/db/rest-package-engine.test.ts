@@ -312,6 +312,16 @@ function hooksFor(
 /** The names of the calls `seen` recorded. */
 const names = (seen: Seen) => seen.calls.map(({ name }) => name);
 
+/** The answer to `catalog` on a connection of `engine` that serves no catalog session: 400, Studio's own, not-sent. */
+const catalogRefused = (engine: string, catalog: string) => ({
+  status: 400,
+  body: expect.objectContaining({
+    error: `This ${engine} connection runs every request in its own database and cannot run one in "${catalog}"`,
+    code: "CONFIG_ERROR",
+    outcome: "not-sent",
+  }),
+});
+
 /** The refusal of an editor statement on an engine whose execute serves only the read-only statement session. */
 const EDITOR_STATEMENT_REFUSAL =
   "This connection's engine runs no editor statement in this LibreDB Studio: its provider package's execute serves only the read-only statement session agent mode and MCP read through, so Studio opened nothing.";
@@ -704,12 +714,11 @@ describe("the transaction route on a provider package's engine", () => {
       body: expect.objectContaining({ error: sentence, code: "FACET_NOT_OFFERED", outcome: "not-sent" }),
     });
 
+    // A catalog on a connection that serves no catalog session: Studio's own refusal, not-sent, before any open.
     for (const action of ["begin", "status", "commit", "rollback", "query"]) {
       expect([action, await post("transaction", { connection, action, sql: "SELECT 1", catalog: "other" })]).toEqual([
         action,
-        notOffered(
-          "This connection's engine offers no catalog session in this LibreDB Studio, so Studio opened nothing.",
-        ),
+        catalogRefused(REST, "other"),
       ]);
     }
     expect(
@@ -918,9 +927,7 @@ describe("the multi-query route on a provider package's engine", () => {
     const noSqlText = notOffered(
       "This connection's engine states no SQL text, so Studio has no script to split into statements and ran nothing.",
     );
-    const noCatalog = notOffered(
-      "This connection's engine offers no catalog session in this LibreDB Studio, so Studio opened nothing.",
-    );
+    const noCatalog = catalogRefused(REST, "other");
 
     // An engine stating no SQL text is refused by that, whether or not its record also states a console text bound.
     expect(await post("multi-query", { connection: connectionOf(NOTEXT), sql: "a; b" })).toEqual(noSqlText);
@@ -934,7 +941,7 @@ describe("the multi-query route on a provider package's engine", () => {
     // An engine stating SQL text and a console text bound is refused a field its record does not offer by name, and
     // answers a script the route's one-statement refusal, the answer a legacy engine with a bound gives.
     expect(await post("multi-query", { connection: connectionOf(BOUNDED_SQL), sql: "a; b", catalog: "other" })).toEqual(
-      noCatalog,
+      catalogRefused(BOUNDED_SQL, "other"),
     );
     expect(await post("multi-query", { connection: connectionOf(BOUNDED_SQL), sql: "a; b" })).toEqual({
       status: 400,

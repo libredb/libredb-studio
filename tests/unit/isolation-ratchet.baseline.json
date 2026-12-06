@@ -18,7 +18,7 @@
     "engineKeyedTypePositions": 5,
     "nonEnginePackages.linesNamingAnEngine": 0,
     "grantRegister.legacyRows": 0,
-    "parity.openGaps": 1,
+    "parity.openGaps": 0,
     "coreSource.filesWithEngineInPath": 25,
     "contract.singleConsumerMembers": 90,
     "legacyForks.offersLegacyProvider": 0,
@@ -101,9 +101,7 @@
       "weaviate"
     ],
     "nonEnginePackages.engineIdsNamed": [],
-    "parity.openGapIds": [
-      "postgres/serverLevelCatalogs"
-    ],
+    "parity.openGapIds": [],
     "parity.closedGapIds": [
       "bigquery/explainPlan",
       "bigquery/serverIdentity",
@@ -192,6 +190,7 @@
       "postgres/explainPlan",
       "postgres/exportTypedLiterals",
       "postgres/pasteReader",
+      "postgres/serverLevelCatalogs",
       "s3/confirmationOnServer",
       "s3/mcpReadPast",
       "snowflake/billedComputeHold",

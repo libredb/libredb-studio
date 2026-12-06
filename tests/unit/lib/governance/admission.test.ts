@@ -35,6 +35,7 @@ import { sealSecret } from "../../../helpers/governance/lsb1-seal";
 import { GOVERNED_ENGINE, governedCatalog } from "../../../helpers/governance/planted-engine";
 import { OUTSIDE_THE_UNION } from "../../../helpers/outside-the-union";
 import { craftedCatalog, type EditableEngine, opensLocalFile, withCatalog } from "../../../helpers/package-catalog";
+import { servingCommittedPackages } from "../../../helpers/committed-package-catalog";
 import { publishedServerCatalog } from "../../../helpers/planted-client-catalog";
 
 const ROOT = path.resolve(import.meta.dir, "../../../..");
@@ -700,6 +701,18 @@ describe("admitConnectionRows", () => {
       expect([change, mcpOf(await governed(() => admit([governedRow]), change))]).toEqual([change, undefined]);
     }
     expect(serverCatalogInstalled()).toBe(false);
+  });
+
+  test("a PostgreSQL row without a database over its package's own record is SERVER_LEVEL_NOT_ALLOWED", async () => {
+    // The record the committed provider-postgres manifest composes, which grants the server level (#3191).
+    const result = await withCatalog(servingCommittedPackages("provider-postgres"), () =>
+      admit([connectionRow({ engine: "postgres", definition: { host: "db.example.internal", port: 5432 } })], {
+        allowedEngines: ["postgres"],
+      }),
+    );
+    expect(result.admitted).toEqual([]);
+    expect(itemsOf(result)).toEqual([skipItem(ID, "SERVER_LEVEL_NOT_ALLOWED", { path: "database" })]);
+    expect(opened).toEqual([]);
   });
 
   test("a row is skipped as its engine record's grants say: a local file, and a server-level definition", async () => {

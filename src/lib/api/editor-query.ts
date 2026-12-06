@@ -688,6 +688,30 @@ export async function cancelEditorRun(
 }
 
 /**
+ * Cancels the run `queryId` names on each of `targets` in turn through `cancelEditorRun`, for a caller that does not
+ * know which of a record's sessions runs it (`editorCancelTargets` in src/lib/api/editor-provider.ts): answered
+ * `offered: false` where no target offers the cancel, else `cancelled: true` where any target answered so. A target's
+ * failure is raised as `cancelEditorRun` raises it, and no later target is sent the cancel.
+ */
+export async function cancelEditorRunOnEach(
+  targets: readonly ConsoleTarget[],
+  queryId: string,
+  caller: AbortSignal,
+  route: string,
+): Promise<EditorCancelAnswer> {
+  let offered = false;
+  let cancelled = false;
+  for (const target of targets) {
+    // oxlint-disable-next-line no-await-in-loop -- each session is sent the cancel after the one before answered.
+    const answer = await cancelEditorRun(target, queryId, caller, route);
+    if (!answer.offered) continue;
+    offered = true;
+    cancelled ||= answer.cancelled;
+  }
+  return offered ? { offered: true, cancelled } : { offered: false };
+}
+
+/**
  * Ends `scope`, which the script facade (`openEditorScript`, src/lib/api/editor-script.ts) minted for a session that
  * offers `console.endScope` and sent with every unit it ran on `target`, through the session's `console.endScope` and the host core's endScope call, on the target's session, under a cleanup
  * context of its own with the target's declared environment that `caller`'s leaving does not end

@@ -14,10 +14,13 @@
  *   by `routineGuard()`, `measuredMaintenance()`, `explainFormat()` and `connectWarnings()`, and the object model the
  *   tree reads is
  *   `POSTGRES_OBJECT_MODEL`.
- * - Its server-level catalog sessions (#1530, `forCatalog`): a connection that names no database opens the maintenance
- *   database (`postgres`, then `template1`) and serves that database's schemas, as one database, and refuses a
- *   statement, a read-only statement, a transaction and a maintenance run there as the legacy provider did
- *   (`NO_DATABASE_CHOSEN`).
+ * - Its server-level catalog sessions (#1530, `forCatalog`), their admission and their bound: Studio's host opens a
+ *   session per database now. A connection that names no database opens the maintenance database (`postgres`, then
+ *   `template1`) and refuses a statement, a read-only statement, a transaction and a maintenance run there as the
+ *   legacy provider did (`NO_DATABASE_CHOSEN`). Opened as the connection's server session (`OpenContext.serverLevel`),
+ *   it lists the databases the role can connect to (`CATALOGS_SQL`) and refuses every other object read and edit in
+ *   the same sentence; opened without it, it serves the maintenance database's schemas, as one database. The host
+ *   sends each database's requests to a session opened with that database named, an ordinary single-database session.
  * - The seal of an edit plan (its plan id, its issue time, its connection fingerprint and its type id): the host seals
  *   the plans a package answers.
  * - Its log lines (the pooled session's error, the cancel failure, the implicit-flush failure, the user-defined type
@@ -3057,10 +3060,25 @@ const NOT_THIS_DATABASE_SQLSTATES = new Set(["3D000", "42501", "28000"]);
  * the maintenance database, `template1` where `postgres` is not the role's, and DDL run in `template1` is copied into
  * every database created after it, so a statement, a read-only statement, a transaction and a maintenance run there
  * are refused until a database is chosen. The tree and the panels read the maintenance database's catalogs, which
- * changes nothing.
+ * changes nothing; on the connection's server session the tree lists the databases instead, and every other object
+ * read and edit is refused in this sentence (`refuseOnServerSession`).
  */
 const NO_DATABASE_CHOSEN =
   "This PostgreSQL connection reaches a whole server and names no database; choose a database to run this in";
+
+/** The databases a role can open: accepting connections, not a template, and granting it CONNECT. */
+const CONNECTABLE_DATABASE = `d.datallowconn AND NOT d.datistemplate AND pg_catalog.has_database_privilege(d.oid, 'CONNECT')`;
+
+/**
+ * The databases a server session lists (the legacy provider's `CATALOGS_SQL`), by name. A template is never listed, so
+ * the host, which opens a session only in a database this listing names, never opens one in `template1`, where DDL is
+ * copied into every database created after it.
+ */
+const CATALOGS_SQL = `SELECT d.datname AS name FROM pg_catalog.pg_database d WHERE ${CONNECTABLE_DATABASE} ORDER BY d.datname`;
+
+/** The refusal of an open that states `serverLevel` on a connection that names a database or a connection string. */
+const SERVER_SESSION_NAMES_DATABASE =
+  "Studio opened a server session on a PostgreSQL connection that names a database or a connection string, and opens one only on a connection that names neither";
 
 // ============================================================================
 // PostgreSQL's object model
@@ -3279,11 +3297,17 @@ export class PostgresSession {
 
   /**
    * A connection on discrete fields that names no database (#1530): its pool opens the maintenance database, and that
-   * database's schemas are what the session serves. A connection string never does.
+   * database's schemas are what the session serves, unless the host opened it as the connection's server session
+   * (`serverSession`). A connection string never does.
    */
   private readonly serverLevel: boolean;
   /** The database a connection that names none opens: `postgres`, or `template1` when that is not the role's. */
   private maintenanceDb = "postgres";
+  /**
+   * Whether the host opened this session as the connection's server session (`OpenContext.serverLevel`): it lists the
+   * server's databases and refuses every other object read and edit (`NO_DATABASE_CHOSEN`).
+   */
+  private readonly serverSession: boolean;
 
   /**
    * User-defined and extension type names (vector, halfvec, sparsevec, enums, composites)
@@ -3303,12 +3327,15 @@ export class PostgresSession {
   /**
    * @param ctx The open's context: the connection's fields, its TLS mode, the tunnel's far end, the pool settings, the
    *   statement timeout, the policy and the egress service every socket dials through.
-   * @throws {DatabaseConfigError} When a connection with no connection string names no host.
+   * @throws {DatabaseConfigError} When a connection with no connection string names no host, or when the open states
+   *   `serverLevel` on a connection that names a database or a connection string, which the host never sends.
    */
   constructor(private readonly ctx: OpenContext) {
     this.readOnlyProfile = ctx.policy.readOnly;
     this.endpoint = readEndpoint(ctx.connection);
     this.serverLevel = opensMaintenanceDatabase(this.endpoint);
+    this.serverSession = ctx.serverLevel === true;
+    if (this.serverSession && !this.serverLevel) throw new DatabaseConfigError(SERVER_SESSION_NAMES_DATABASE);
   }
 
   // ============================================================================
@@ -3470,6 +3497,32 @@ export class PostgresSession {
    */
   private refuseWithoutDatabase(): void {
     if (this.serverLevel) throw new DatabaseConfigError(NO_DATABASE_CHOSEN);
+  }
+
+  /**
+   * Refuses an object read or edit on the connection's server session, which lists the databases only, in the legacy
+   * provider's words (`NO_DATABASE_CHOSEN`): the host sends each one to a session opened in its database.
+   *
+   * @throws {DatabaseConfigError} When the session is the connection's server session.
+   */
+  private refuseOnServerSession(): void {
+    if (this.serverSession) throw new DatabaseConfigError(NO_DATABASE_CHOSEN);
+  }
+
+  /** One read on the session's own pool, inside `BEGIN READ ONLY` under the agent profile: the legacy `serverRead`. */
+  private async serverRead(sql: string): Promise<Record<string, unknown>[]> {
+    const client = await this.pool!.connect();
+    try {
+      if (!this.readOnlyProfile) return (await client.query(sql)).rows;
+      await client.query("BEGIN READ ONLY");
+      try {
+        return (await client.query(sql)).rows;
+      } finally {
+        await client.query("ROLLBACK");
+      }
+    } finally {
+      client.release();
+    }
   }
 
   /** The time `fn` takes, in whole milliseconds, beside its result: the legacy base provider's measure. */
@@ -4115,9 +4168,18 @@ export class PostgresSession {
    * `pg_extension` ownership test and an engine without those catalogs would otherwise
    * lose its whole container list to a clause `withoutExtensionOwnershipTest()` already
    * knows how to drop.
+   *
+   * On the connection's server session the top level is the databases the role can connect
+   * to (`CATALOGS_SQL`), none marked as the session's, and a level below them is refused
+   * (`refuseOnServerSession`): a database's schemas are listed by a session opened in it.
    */
   public async listContainers(parent?: readonly string[]): Promise<Container[]> {
     this.ensureConnected();
+    if (this.serverSession) {
+      if (parent !== undefined && parent.length > 0) this.refuseOnServerSession();
+      const rows = await this.serverRead(CATALOGS_SQL);
+      return rows.map((row) => ({ path: [String(row.name)], name: String(row.name), level: 0 }));
+    }
     if (parent !== undefined && parent.length > 0) return [];
 
     const client = await this.pool!.connect();
@@ -4213,6 +4275,7 @@ export class PostgresSession {
    */
   public async countObjects(container: readonly string[]): Promise<Record<string, KindCount>> {
     this.ensureConnected();
+    this.refuseOnServerSession();
     const schema = containerSchema(this.objectModel(), container);
     const declared = declaredKinds(this.objectModel());
     const counts = seedZeroCounts(declared);
@@ -4313,6 +4376,7 @@ export class PostgresSession {
    */
   public async listObjects(container: readonly string[], kind: string): Promise<DatabaseObject[]> {
     this.ensureConnected();
+    this.refuseOnServerSession();
     const schema = containerSchema(this.objectModel(), container);
     // Two questions, asked in order, and only the DECLARATION answers the first one.
     // Deciding "is this kind declared" from whether a listing statement exists made the two
@@ -4376,6 +4440,7 @@ export class PostgresSession {
    */
   public async describeObject(path: readonly string[], kind: string): Promise<ObjectDetail> {
     this.ensureConnected();
+    this.refuseOnServerSession();
     const spec = findKind(this.objectModel(), kind);
     if (spec === undefined) {
       throw new QueryError(`PostgreSQL declares no object kind "${kind}"`);
@@ -4427,6 +4492,7 @@ export class PostgresSession {
    */
   public async describeObjects(container: readonly string[], kind: string, limit?: number): Promise<ObjectDetailBatch> {
     this.ensureConnected();
+    this.refuseOnServerSession();
     if (findKind(this.objectModel(), kind) === undefined) {
       throw new QueryError(`PostgreSQL declares no object kind "${kind}"`);
     }
@@ -4495,6 +4561,7 @@ export class PostgresSession {
    */
   public async readObjectSource(path: readonly string[], kind: string, limit?: number): Promise<ObjectSourceDocument> {
     this.ensureConnected();
+    this.refuseOnServerSession();
     const capabilities = this.objectModel();
     const spec = requireSourceKind(capabilities, kind, { displayName: "PostgreSQL" });
     assertObjectPathShape(capabilities, spec, kind, path, PATH_SHAPE_ENGINE);
@@ -4666,6 +4733,7 @@ export class PostgresSession {
    */
   public async buildObjectEdit(request: ObjectEditRequest): Promise<ObjectEditBuild> {
     this.ensureConnected();
+    this.refuseOnServerSession();
     const capabilities = this.objectModel();
     const spec = requireEditableKind(capabilities, request.kind, { displayName: "PostgreSQL" });
     assertObjectPathShape(capabilities, spec, request.kind, request.path, PATH_SHAPE_ENGINE);
@@ -5121,6 +5189,7 @@ export class PostgresSession {
    */
   public async readObjectEditCurrent(address: ObjectEditAddress): Promise<EditText> {
     this.ensureConnected();
+    this.refuseOnServerSession();
     const capabilities = this.objectModel();
     const spec = requireEditableKind(capabilities, address.kind, { displayName: "PostgreSQL" });
     assertObjectPathShape(capabilities, spec, address.kind, address.path, PATH_SHAPE_ENGINE);
@@ -5202,6 +5271,7 @@ export class PostgresSession {
    */
   public async applyObjectEdit(plan: ObjectEditApplyPlan): Promise<ObjectEditOutcome> {
     this.ensureConnected();
+    this.refuseOnServerSession();
     if (plan.unit.medium !== "statement") {
       // A command unit is not a shape this provider ever issues. It raises rather than refusing,
       // because a refusal reports an engine fact and this is a plan from somewhere else.

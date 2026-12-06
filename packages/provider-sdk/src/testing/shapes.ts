@@ -1348,6 +1348,7 @@ const openContext = record<ContextData<OpenContext>>({
   connectionId: required(text),
   seedId: optional(text),
   connection: required(record<ContractFieldValues>(CONNECTION, DECLARED_CONNECTION_FIELDS)),
+  serverLevel: optional(exactlyTrue),
   tunnelFarEnd: optional(record<TunnelFarEnd>({ host: required(text), port: required(number) })),
   tunnelRoute: optional(text),
   admittedFile: optional(text),

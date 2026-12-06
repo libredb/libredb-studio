@@ -28,6 +28,7 @@
 
 import { readOnlyMetadataSession, readOnlyStatementSession } from "@/lib/api/editor-provider";
 import type { EngineConnection, EngineRecord } from "@/lib/db/server-catalog";
+import { catalogSessionConnection, runCatalogUnresolvedSentence, servesCatalogSessions } from "@/lib/db/catalog-scope";
 import { type ExecutionArtifact, ExecutionArtifactStore } from "@/lib/db/operations/artifacts";
 import { ExecutionBudgetTracker } from "@/lib/db/operations/budgets";
 import { createCanonicalOperationRegistry } from "@/lib/db/operations/descriptors";
@@ -182,8 +183,9 @@ export async function driveAgentRun(runId: string): Promise<AgentInvestigationRe
  *         recorded: the store refuses the read, which is this function's first step.
  * @throws SeedConnectionError when the run's connection is no longer resolvable —
  *         it was removed, or the actor's role no longer reaches it, or the run reads a
- *         database (`catalog`) and its engine's record now offers no catalog session, a
- *         provider package serving the engine the run was recorded on.
+ *         database (`catalog`) and the connection no longer serves catalog sessions
+ *         (`servesCatalogSessions`): its engine's record no longer grants the server level,
+ *         or the connection now names a database of its own.
  */
 export async function driveAgentRunOutcome(runId: string): Promise<AgentDriveOutcome> {
   const service = await getAgentRunService();
@@ -204,15 +206,15 @@ export async function driveAgentRunOutcome(runId: string): Promise<AgentDriveOut
     // the connection's engine too.
     const resolved = await resolveServedConnection({ connectionId }, { role: actor.role, username: actor.sessionId });
     engine = resolved.engine;
-    // A run recorded with a database (#1530) has no catalog session to read it in, since no provider package's engine
-    // offers one, so its connection no longer resolves, recorded as a removed one is.
-    if (catalog !== undefined) {
-      throw new SeedConnectionError(
-        `This run reads the database "${catalog}" of connection "${connectionId}", and its engine, ${engine.displayName}, offers no catalog session in this LibreDB Studio, so the run's connection no longer resolves.`,
-        409,
-      );
+    // On a server-level connection the run reads the one database it opened on (#1530). A session in that database IS
+    // the connection naming it (`catalogSessionConnection`), so from here on this is a single-database run. A run
+    // recorded with a database on a connection that no longer serves catalog sessions (its record no longer grants the
+    // server level, or the connection now names a database) has no such session, so its connection no longer
+    // resolves, recorded as a removed one is.
+    if (catalog !== undefined && !servesCatalogSessions(engine, resolved.connection)) {
+      throw new SeedConnectionError(runCatalogUnresolvedSentence(catalog, connectionId, engine), 409);
     }
-    connection = resolved.connection;
+    connection = catalog === undefined ? resolved.connection : catalogSessionConnection(resolved.connection, catalog);
   } catch (error) {
     await recordUnlessDrivenElsewhere(service, runId, error);
     throw error;
@@ -289,10 +291,9 @@ export async function driveAgentRunOutcome(runId: string): Promise<AgentDriveOut
         repairs: new AgentRepairLedger(),
         // The package's read-only metadata session under the run's persisted actor, opened under the read-only policy
         // that does not send the model's statements, one entry for its three targets: the grounding walk of a run that
-        // sends no statement, the curated readings and the composed statistics statements open it on a provider
-        // package's engine only, whose run holds no catalog (refused above where it was recorded with one). The
-        // package's read-only statement session under the same actor: the grounding walk of a statement-sending run and
-        // its statements open it on a provider package's engine only.
+        // sends no statement, the curated readings and the composed statistics statements. The package's read-only
+        // statement session under the same actor: the grounding walk of a statement-sending run and its statements.
+        // Each opens for the run's connection, which names the run's database where the run was recorded with one.
         sessions: {
           metadataTree: async () => (await readOnlyMetadataSession({ role: actor.role }, connection, engine)).tree,
           monitoring: async () => (await readOnlyMetadataSession({ role: actor.role }, connection, engine)).monitoring,

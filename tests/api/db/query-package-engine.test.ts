@@ -981,11 +981,16 @@ describe("POST /api/db/query on an engine a provider package serves", () => {
     }
   });
 
-  /** The sentence a request field the record does not offer is refused in, by the name the answer gives it. */
+  /**
+   * The sentence a request field the record does not offer is refused in, by the name the answer gives it: a catalog
+   * on a connection that serves no catalog session in Studio's own sentence (`assertCatalogServed`).
+   */
   const notOfferedSentence = (field: string) =>
     field === "catalog"
-      ? "This connection's engine offers no catalog session in this LibreDB Studio, so Studio opened nothing."
+      ? `This ${MAIN} connection runs every request in its own database and cannot run one in "other"`
       : `This connection's engine does not offer the request field ${field} in this LibreDB Studio, so Studio opened nothing.`;
+  /** The code a request field the record does not offer is refused with: a catalog's is a configuration refusal. */
+  const notOfferedCode = (field: string) => (field === "catalog" ? "CONFIG_ERROR" : "FACET_NOT_OFFERED");
 
   test("explain, database, catalog and unlimited are refused by name before any open", async () => {
     const seen = hooksFor(MAIN);
@@ -999,7 +1004,7 @@ describe("POST /api/db/query on an engine a provider package serves", () => {
       const { status, body } = await post({ connection, sql: "SELECT 1", ...fields });
       expect([status, body.code, body.outcome, body.error]).toEqual([
         400,
-        "FACET_NOT_OFFERED",
+        notOfferedCode(field),
         "not-sent",
         notOfferedSentence(field),
       ]);
@@ -1059,7 +1064,7 @@ describe("POST /api/db/query on an engine a provider package serves", () => {
       expect([field, status, body.code, body.outcome, body.error]).toEqual([
         field,
         400,
-        "FACET_NOT_OFFERED",
+        notOfferedCode(field),
         "not-sent",
         notOfferedSentence(field),
       ]);

@@ -1435,6 +1435,10 @@ describe("a provider package's SQL engine on run_read_query", () => {
   });
 
   test("a database named on a package engine's connection is refused before its session opens", async () => {
+    // The argument's schema text says what MCP does with it: no call is read in another database (#1530).
+    expect((SQL_ARM().inputSchema.shape.database as { description?: string } | undefined)?.description).toBe(
+      "Not taken: MCP reads a connection only in the database it opens, the one it names or, where it names none, the one its engine opens without a name, so a call that names a database is refused.",
+    );
     const seen = sqlTable(5);
     getServerAuditBuffer().clear();
     const refused = await call(
@@ -1448,7 +1452,7 @@ describe("a provider package's SQL engine on run_read_query", () => {
     expect(refused).toEqual({
       isError: true,
       content: [
-        { type: "text", text: "This connection reads only the database it names; call again without database." },
+        { type: "text", text: "MCP reads this connection only in the database it opens; call again without database." },
       ],
     });
     expect(auditEvents().at(-1)).toMatchObject({ reason: "mcp_execution_failed" });

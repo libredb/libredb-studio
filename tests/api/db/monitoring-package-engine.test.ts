@@ -529,7 +529,7 @@ describe("the monitoring routes on a provider package's engine", () => {
   });
 
   test("the monitoring, health and pool statistics routes refuse a package engine by the record's or the session's offer, by name, not-sent, and never answer 501", async () => {
-    // A catalog the record does not offer is refused before any open.
+    // A catalog on a connection that serves no catalog session is refused before any open.
     const connection = connectionOf(MON);
     const seen = hooksFor(MON);
     for (const route of ["monitoring", "health", "pool-stats"]) {
@@ -538,8 +538,8 @@ describe("the monitoring routes on a provider package's engine", () => {
         route,
         400,
         expect.objectContaining({
-          error: "This connection's engine offers no catalog session in this LibreDB Studio, so Studio opened nothing.",
-          code: "FACET_NOT_OFFERED",
+          error: `This ${MON} connection runs every request in its own database and cannot run one in "shop"`,
+          code: "CONFIG_ERROR",
           outcome: "not-sent",
         }),
       ]);
@@ -711,7 +711,7 @@ describe("the maintenance routes and fleet health on a provider package's engine
           outcome: "not-sent",
         }),
       ]);
-      // A catalog the record does not offer: refused by name, not-sent, before any open.
+      // A catalog on a connection that serves no catalog session: refused by name, not-sent, before any open.
       const catalog = await post(route, {
         connection: connectionOf(MAINT),
         type: "analyze",
@@ -722,8 +722,8 @@ describe("the maintenance routes and fleet health on a provider package's engine
         route,
         400,
         expect.objectContaining({
-          error: "This connection's engine offers no catalog session in this LibreDB Studio, so Studio opened nothing.",
-          code: "FACET_NOT_OFFERED",
+          error: `This ${MAINT} connection runs every request in its own database and cannot run one in "shop"`,
+          code: "CONFIG_ERROR",
           outcome: "not-sent",
         }),
       ]);

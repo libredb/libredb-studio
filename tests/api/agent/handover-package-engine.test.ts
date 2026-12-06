@@ -40,11 +40,14 @@ import {
   vectorResultRow,
 } from "../../helpers/package-vector-result";
 import { removeScratch, scratchDirectory } from "../../helpers/provider-artifacts";
+import { SERVER_LEVEL_ROW, serverLevelPackage } from "../../helpers/server-level-package";
 
 /** A package that honours readOnly and takes the seed's agent credential as a pair, its words code-only. */
 const MAIN = "acmehandovermain";
 /** The same package, its register row granting its own words through core's scrub. */
 const WORDS = "acmehandoverwords";
+/** The same package, its engine reaching a whole server when its connection names no database, its row granting it. */
+const SERVER = "acmehandoverserver";
 
 const AGENT_PAIR = plantedAgentCredential("pair");
 /**
@@ -103,8 +106,20 @@ beforeAll(async () => {
     [
       { name: "acme-handover-main", engine: MAIN, honours: ["readOnly"], edit: AGENT_PAIR.edit },
       { name: "acme-handover-words", engine: WORDS, honours: ["readOnly"], edit: AGENT_PAIR.edit },
+      {
+        ...serverLevelPackage("acme-handover-server", SERVER),
+        honours: ["readOnly"],
+        edit: (engine) => {
+          serverLevelPackage("acme-handover-server", SERVER).edit?.(engine);
+          AGENT_PAIR.edit(engine);
+        },
+      },
     ],
-    { [MAIN]: REVIEWED, [WORDS]: { ...REVIEWED, ownWords: "scrubbed" } },
+    {
+      [MAIN]: REVIEWED,
+      [WORDS]: { ...REVIEWED, ownWords: "scrubbed" },
+      [SERVER]: { ...REVIEWED, ...SERVER_LEVEL_ROW },
+    },
   );
 });
 afterAll(async () => {
@@ -364,7 +379,7 @@ describe("the hand-over on a provider package's engine", () => {
     ]);
   });
 
-  test("a run recorded with a database on a package engine that offers no catalog session is refused by name before anything opens", async () => {
+  test("a run recorded with a database on a connection that serves no catalog session is refused by name before anything opens", async () => {
     const seen = hooksFor(MAIN);
     runs = new Map([["arun_1", fakeRun(undefined, { catalog: "sales" })]]);
     const quiet = spyOn(logger, "warn").mockImplementation(() => undefined);
@@ -373,13 +388,25 @@ describe("the hand-over on a provider package's engine", () => {
       const body = await parseResponseJSON<AnswerBody>(res);
       expect(res.status).toBe(409);
       expect(body.error).toBe(
-        `This run reads the database "sales" of connection "seed:acme", and its engine, ${servedEngineRecord(MAIN).displayName}, offers no catalog session in this LibreDB Studio, so the run's connection no longer resolves.`,
+        `This run reads the database "sales" of connection "seed:acme", and that connection of ${servedEngineRecord(MAIN).displayName} no longer reaches every database on its server in this LibreDB Studio, so the run's connection no longer resolves.`,
       );
     } finally {
       quiet.mockRestore();
     }
     expect(seen.calls).toEqual([]);
     expect(factory.getExecutionProfileCacheStats().size).toBe(0);
+  });
+
+  test("a run recorded with a database on a server-level connection replays its answer in that database", async () => {
+    const seen = hooksFor(SERVER);
+    resolvedConnection = connectionOf(SERVER);
+    runs = new Map([["arun_1", fakeRun(undefined, { catalog: "sales" })]]);
+    expect((await POST(request(), params())).status).toBe(200);
+    const [opened] = opens(seen);
+    expect(opens(seen)).toHaveLength(1);
+    expect(opened?.connection.database).toBe("sales");
+    expect(opened?.serverLevel).toBeUndefined();
+    expect(executes(seen)).toHaveLength(1);
   });
 
   test("a package engine's replay runs under the hand-over budget, and its deadline is the budget's own bound", async () => {

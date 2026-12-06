@@ -4,7 +4,13 @@ import { editorSourceTarget, metadataTreeTarget } from "@/lib/api/editor-provide
 import { sourceModel } from "@/lib/api/object-source";
 import { createErrorResponse } from "@/lib/api/errors";
 import { type PackageAnswers, packageAnswers } from "@/lib/api/package-errors";
-import { type ObjectRead, recordingRaised, type SessionTarget, type TreeTarget } from "@/lib/api/session-target";
+import {
+  type ObjectRead,
+  type RaisedBy,
+  recordingRaised,
+  type SourceTarget,
+  type TreeTarget,
+} from "@/lib/api/session-target";
 import { resolveServedConnection } from "@/lib/seed/resolve-connection";
 import { guardRoute } from "@/lib/api/require-session";
 import { FacetNotOfferedError, markNotSent } from "@/lib/db/errors";
@@ -128,11 +134,7 @@ export async function handleObjectRequest(
 export async function handleObjectRequest(
   req: NextRequest,
   route: string,
-  run: (
-    target: SessionTarget<ObjectsSession>,
-    body: Record<string, unknown>,
-    context: TreeRequestContext,
-  ) => Promise<unknown>,
+  run: (target: SourceTarget, body: Record<string, unknown>, context: TreeRequestContext) => Promise<unknown>,
   options: { readonly reads: "source" },
 ): Promise<NextResponse>;
 export async function handleObjectRequest(
@@ -242,11 +244,7 @@ type TreeRun = (tree: TreeTarget, body: Record<string, unknown>, context: TreeRe
  * The source route's `run`, on the session target it reads one object's source document on (./object-source), and the
  * key scan route's `run`, on the session target it walks a provider package's key space on (./key-scan).
  */
-type SourceRun = (
-  target: SessionTarget<ObjectsSession>,
-  body: Record<string, unknown>,
-  context: TreeRequestContext,
-) => Promise<unknown>;
+type SourceRun = (target: SourceTarget, body: Record<string, unknown>, context: TreeRequestContext) => Promise<unknown>;
 
 /**
  * An edit route's `run`, on a provider package's engine: `open` opens the source target of the record's editor
@@ -254,7 +252,7 @@ type SourceRun = (
  * connection before any open; the route makes its edit calls on that target (./object-edit-session).
  */
 export type EditSessionRun = (
-  open: () => Promise<SessionTarget<ObjectsSession>>,
+  open: () => Promise<SourceTarget>,
   body: Record<string, unknown>,
   context: TreeRequestContext,
 ) => Promise<unknown>;
@@ -267,17 +265,17 @@ export type EditSessionRun = (
  */
 type FailingCall =
   | { readonly answers: PackageAnswers; readonly call: "open" }
-  | { readonly answers: PackageAnswers; readonly call: ObjectRead; readonly raised: ReadonlyMap<unknown, ObjectRead> };
+  | { readonly answers: PackageAnswers; readonly call: ObjectRead; readonly raised: ReadonlyMap<unknown, RaisedBy> };
 
 /**
  * The call the record answers `error` as (`packageFailureAnswer`), or undefined where `error` is Studio's own: any
  * failure of the open is the open's; of the run, a value the session's own functions raised is the read of the member
- * that raised it, and a host defect, whose refusals name whose defect it is (`REFUSAL_AUTHOR` in ./package-errors),
+ * that raised it, a catalog session's failed open on a server-level connection is the open's, and a host defect, whose refusals name whose defect it is (`REFUSAL_AUTHOR` in ./package-errors),
  * such as an answer the host core refused, is the arm's read. Any other failure of the run, such as a session Studio's
  * host built stating no object model (`objectTree` in ./object-tree, `sourceModel` in ./object-source) or a read before
  * the host core's install, is Studio's own.
  */
-function raisedCall(failing: FailingCall, error: unknown): "open" | ObjectRead | undefined {
+function raisedCall(failing: FailingCall, error: unknown): RaisedBy | undefined {
   if (failing.call === "open") return "open";
   const raisedBy = failing.raised.get(error);
   if (raisedBy !== undefined) return raisedBy;
@@ -292,7 +290,7 @@ function raisedCall(failing: FailingCall, error: unknown): "open" | ObjectRead |
  * session's own functions raised, each as the read of the member that raised it (`recordingRaised`), and a host defect
  * as `read`.
  */
-async function readRun<Target extends SessionTarget<ObjectsSession>>(
+async function readRun<Target extends SourceTarget>(
   read: ObjectRead,
   open: () => Promise<Target>,
   run: (target: Target, body: Record<string, unknown>, context: TreeRequestContext) => Promise<unknown>,
@@ -309,7 +307,7 @@ async function readRun<Target extends SessionTarget<ObjectsSession>>(
   const { connection, engine, scrub, session, route } = resolved;
   const answers = packageAnswers(engine, scrub, route);
   state.failing = { answers, call: "open" };
-  const raised = new Map<unknown, ObjectRead>();
+  const raised = new Map<unknown, RaisedBy>();
   const target = recordingRaised(await open(), raised);
   state.failing = { answers, call: read, raised };
   const words: ProviderWords = { scrub, ownWords: engine.grants.ownWords, route };
@@ -324,7 +322,7 @@ async function readRun<Target extends SessionTarget<ObjectsSession>>(
  */
 async function editRun(
   read: ObjectRead,
-  open: () => Promise<SessionTarget<ObjectsSession>>,
+  open: () => Promise<SourceTarget>,
   run: EditSessionRun,
   body: Record<string, unknown>,
   resolved: {
@@ -338,9 +336,9 @@ async function editRun(
 ): Promise<NextResponse> {
   const { connection, engine, scrub, session, route } = resolved;
   const answers = packageAnswers(engine, scrub, route);
-  const opening = async (): Promise<SessionTarget<ObjectsSession>> => {
+  const opening = async (): Promise<SourceTarget> => {
     state.failing = { answers, call: "open" };
-    const raised = new Map<unknown, ObjectRead>();
+    const raised = new Map<unknown, RaisedBy>();
     const target = recordingRaised(await open(), raised);
     state.failing = { answers, call: read, raised };
     return target;

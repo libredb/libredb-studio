@@ -30,7 +30,12 @@ import {
   type AgentThreadHeader,
 } from "@/lib/agent/types";
 import { createErrorResponse } from "@/lib/api/errors";
+import { openWithinBudget } from "@/lib/api/editor-query";
+import { editorExecutionContext } from "@/lib/api/execution-context";
+import { catalogSessionConnection, servesCatalogSessions } from "@/lib/db/catalog-scope";
 import { READ_ROOTS_REQUIRED_SENTENCE } from "@/lib/db/compatibility";
+import { admitCatalog } from "@/lib/db/factory";
+import { packageConnectBudget } from "@/lib/provider-host/open-context";
 import { resolveConfig } from "@/lib/llm/utils/config";
 import { guardRoute } from "@/lib/api/require-session";
 import { logger } from "@/lib/logger";
@@ -417,13 +422,33 @@ export async function POST(req: Request) {
     }
 
     /*
-      A RUN READS THE CONNECTION'S OWN DATABASE (#1530): `catalog` names a database only on a
-      connection that reaches a whole server, through a catalog session, and no provider
-      package's engine offers one, so a run that names a database is refused before it exists.
+      ON A SERVER-LEVEL CONNECTION A RUN READS ONE DATABASE (#1530), named in `catalog` and
+      decided here, once: the connection itself names none, and a run that walked every
+      database on the server to ground itself would open a session in each. Required exactly
+      where the connection serves catalog sessions (`servesCatalogSessions`: its record grants
+      the server level, and it names no database and no connection string), and refused on
+      every other connection. The catalog is admitted on the server session's listing
+      (`admitCatalog`) before the run exists, so a database the connection cannot open (one
+      the package's listing leaves out, a template among them) is refused here rather than
+      after the run's first drive. The admission waits within the engine's connect budget and
+      the request's own signal: a client that leaves is answered 499 at once and an open past
+      the budget 504, both not-sent, and no run is opened.
     */
-    if (catalog !== undefined) {
+    const serverLevel = servesCatalogSessions(engine, connection);
+    if (serverLevel && catalog === undefined) {
+      return badRequest(
+        "This connection reaches every database on its server: name the database the run reads in catalog",
+      );
+    }
+    if (!serverLevel && catalog !== undefined) {
       return badRequest(
         "catalog names a database only on a connection that reaches a whole server, and this one names its own",
+      );
+    }
+    if (catalog !== undefined) {
+      const execution = editorExecutionContext(guard.session, connection);
+      await openWithinBudget(req.signal, packageConnectBudget(engine), (wait) =>
+        admitCatalog(connection, engine, execution, catalog, wait),
       );
     }
 
@@ -435,7 +460,10 @@ export async function POST(req: Request) {
       read below for exactly that. The password is excluded by `connectionIdentity`
       itself, which is why this is that function and not a hash of the record.
     */
-    const connectionIdentityOfRun = connectionIdentity(connection, engine.connection.agentIdentityFields);
+    const connectionIdentityOfRun = connectionIdentity(
+      catalog === undefined ? connection : catalogSessionConnection(connection, catalog),
+      engine.connection.agentIdentityFields,
+    );
 
     /*
       Before a run exists, not after one has failed. A model that cannot call tools
@@ -577,6 +605,7 @@ export async function POST(req: Request) {
       // predecessor's instead would keep declining, which is what the rail's copy used
       // to promise and the code never did (#512).
       connectionIdentity: connectionIdentityOfRun,
+      ...(catalog === undefined ? {} : { catalog }),
       objective,
     });
 

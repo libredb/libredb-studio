@@ -60,6 +60,7 @@ const GATED_MODULES: Readonly<Record<string, readonly string[]>> = {
     "withOneShotTunnel",
     "withEngineOneShotTunnel",
     "findCachedEditorEntry",
+    "findCachedCatalogEntries",
     "getOrCreateEditorSession",
     "getOrCreateMetadataSession",
     "getOrCreateReadOnlyStatementSession",
@@ -73,7 +74,7 @@ const GATED_MODULES: Readonly<Record<string, readonly string[]>> = {
     "metadataTreeTarget",
     "metadataMonitoringTarget",
     "editorMonitoringTarget",
-    "editorConsoleTarget",
+    "editorCancelTargets",
     "editorSourceTarget",
     "editorMaintenanceOpening",
     "metadataMaintenanceOpening",
@@ -261,7 +262,7 @@ const REVIEWED_CALLERS: Readonly<Record<string, Readonly<Record<string, string>>
   },
   getOrCreateEditorSession: {
     "src/lib/api/editor-provider.ts":
-      "editorTarget, editorMonitoringTarget, editorConsoleTarget, editorSourceTarget and editorMaintenanceOpening open for the connection their caller hands them, and every caller, POST /api/db/query, POST /api/db/multi-query, POST /api/db/transaction, POST /api/db/profile, handleObjectRequest, a route listed under editorMonitoringTarget or editorConsoleTarget or the maintenance route helper listed under editorMaintenanceOpening here, resolved it through resolveServedConnection first",
+      "editorTarget, editorMonitoringTarget, editorCancelTargets, editorSourceTarget and editorMaintenanceOpening open for the connection their caller hands them, and every caller, POST /api/db/query, POST /api/db/multi-query, POST /api/db/transaction, POST /api/db/profile, handleObjectRequest, a route listed under editorMonitoringTarget or editorCancelTargets or the maintenance route helper listed under editorMaintenanceOpening here, resolved it through resolveServedConnection first",
     "src/lib/provider-host/session-backed-provider.ts": `${LIBRARY_SESSION_BACKED_PROVIDER}; its cached provider acquires the factory's cached session of that connection`,
   },
   openEngineOnce: {
@@ -284,6 +285,10 @@ const REVIEWED_CALLERS: Readonly<Record<string, Readonly<Record<string, string>>
     "src/lib/api/session-run-controls.ts":
       "cachedSessionRunControls' lookup of the editor entry cached for its caller's connection under the caller's own key; it opens nothing and reads only the session's two run controls",
   },
+  findCachedCatalogEntries: {
+    "src/lib/api/editor-provider.ts":
+      "editorCancelTargets' lookup of the catalog sessions cached under the frame of the editor entry it opened for a connection its caller resolved; it opens nothing",
+  },
   editorTarget: {
     "src/app/api/db/multi-query/route.ts": BUILDS_WHAT_THE_SERVED_ROUTE_RESOLVED,
     "src/app/api/db/profile/route.ts": BUILDS_WHAT_THE_SERVED_ROUTE_RESOLVED,
@@ -298,7 +303,7 @@ const REVIEWED_CALLERS: Readonly<Record<string, Readonly<Record<string, string>>
   editorMonitoringTarget: {
     "src/app/api/db/pool-stats/route.ts": BUILDS_WHAT_THE_SERVED_ROUTE_RESOLVED,
   },
-  editorConsoleTarget: {
+  editorCancelTargets: {
     "src/app/api/db/cancel/route.ts": BUILDS_WHAT_THE_SERVED_ROUTE_RESOLVED,
   },
   editorMaintenanceOpening: {

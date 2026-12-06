@@ -62,8 +62,11 @@ import {
 import {
   clearProviderCache,
   enabledProviderTypes,
+  findCachedCatalogEntries,
+  getOrCreateCatalogSession,
   getOrCreateEditorSession,
   getOrCreateMetadataSession,
+  getOrCreateServerSession,
   removeProvider,
 } from "@/lib/db/factory";
 import { testConnection } from "@/lib/api/test-connection";
@@ -198,6 +201,9 @@ function fakeFactory(over: Partial<BackendFactory> = {}) {
   const factory: BackendFactory = {
     getOrCreateEditorSession: async () => opensNoSession("getOrCreateEditorSession"),
     getOrCreateMetadataSession: async () => opensNoSession("getOrCreateMetadataSession"),
+    getOrCreateServerSession: async () => opensNoSession("getOrCreateServerSession"),
+    getOrCreateCatalogSession: async () => opensNoSession("getOrCreateCatalogSession"),
+    findCachedCatalogEntries: () => [],
     removeProvider: async (...args) => {
       calls.push(["removeProvider", ...args]);
     },
@@ -1239,6 +1245,9 @@ describe("a provider package's engine", () => {
         return getOrCreateEditorSession(...args);
       },
       getOrCreateMetadataSession,
+      getOrCreateServerSession,
+      getOrCreateCatalogSession,
+      findCachedCatalogEntries,
       removeProvider,
       clearProviderCache,
       enabledProviderTypes,
@@ -1414,6 +1423,9 @@ describe("a provider package's engine", () => {
     const real: BackendFactory = {
       getOrCreateEditorSession,
       getOrCreateMetadataSession,
+      getOrCreateServerSession,
+      getOrCreateCatalogSession,
+      findCachedCatalogEntries,
       removeProvider,
       clearProviderCache,
       enabledProviderTypes,
@@ -1648,7 +1660,7 @@ describe("a provider package's engine", () => {
     );
   });
 
-  it("query/run refuses a catalog for an engine whose record offers no catalog session, before any open", async () => {
+  it("query/run refuses a catalog on a connection that runs every request in its own database, before any open", async () => {
     const handlers = realHandlers();
     await handlers.openConnection({ connection: plantedWire("p-catalog"), posture: POSTURE });
     const opensBefore = editorOpens.length;
@@ -1658,7 +1670,7 @@ describe("a provider package's engine", () => {
         assert.ok(error instanceof ResponseError, `expected a ResponseError, got ${String(error)}`);
         assert.equal(
           error.message,
-          "This connection's engine offers no catalog session in this LibreDB Studio, so Studio opened nothing.",
+          'This acmehandlersplanted connection runs every request in its own database and cannot run one in "billing"',
         );
         assert.equal((error.data as BackendErrorData).outcome, "not-sent");
         return true;
@@ -2980,8 +2992,14 @@ describe("a provider package's engine", () => {
       });
       assert.deepEqual(cancelRequests(), [{ runId: "q-7" }]);
       // The cancel is sent on the editor's session of the whole connection, opened under the record's posture and a
-      // wait of the cancel's own.
-      const [method, connection, engine, posture, wait] = calls.at(-1) as unknown[];
+      // wait of the cancel's own, and on no catalog session, since the connection serves none.
+      const [method, connection, engine, posture, wait] = calls.findLast(
+        ([name]) => name === "getOrCreateEditorSession",
+      ) as unknown[];
+      assert.deepEqual(
+        calls.filter(([name]) => name === "getOrCreateCatalogSession" || name === "getOrCreateServerSession"),
+        [],
+      );
       assert.deepEqual(
         [method, (connection as { id: string }).id, engine, posture],
         ["getOrCreateEditorSession", "k-stopped", servedEngineRecord(hooked.engine), POSTURE],
@@ -2993,9 +3011,8 @@ describe("a provider package's engine", () => {
       });
     });
 
-    // The legacy case "cancels on the whole connection's provider, never a catalog's" stays deleted: no package record
-    // offers catalog sessions, so a package connection has no catalog's session to send a cancel on; the opener's
-    // arguments it read are asserted in the case above.
+    // A cancel on a server-level connection, which is sent to its catalog sessions too, is a case of "a server-level
+    // connection" below.
 
     it("cancelQuery reaches the package through the host core's cancel call", async () => {
       hooks({
@@ -3710,6 +3727,236 @@ describe("a provider package's engine", () => {
     // The legacy cases "answers a provider's error as toResponseError answers it with the connection's scrub" and "each
     // tree call answers a provider's Studio error and a raw error ..." are the package case "query/run, query/cancel and
     // the tree calls answer a package's failure as the routes do ..." above: a kind raised as data and a plain Error.
+  });
+
+  /*
+    A server-level connection of the hooked engine: its record copy grants the server level at the choice of database
+    and opens no local file, and the connection names no database, so it serves catalog sessions
+    (`servesCatalogSessions` in src/lib/db/catalog-scope.ts). Its open answers the Database level above the declared
+    one, its tree lists the server's databases on a server session and each database's objects on a session opened in
+    that database, and a run naming a database runs there, as the server's routes answer
+    (tests/api/db/objects/server-level-catalogs.test.ts).
+  */
+  describe("a server-level connection", () => {
+    servesRecord(hooked.engine, granting({ serverLevelAtCatalogChoice: true, opensLocalFile: false }));
+    const DATABASES = ["crm", "shop"];
+    const DATABASE_LEVEL = { id: "catalog", label: "Database", labelPlural: "Databases" };
+    const SCHEMA_LEVEL = { id: "schema", label: "Folder", labelPlural: "Folders" };
+
+    /** A hooked handle: the open it answers, the database its connection named and whether it was a server session's. */
+    interface ServerHandle {
+      readonly session: number;
+      readonly database: unknown;
+      readonly serverLevel: boolean;
+    }
+
+    /** Each run id an execute was handed in this case, with the session it ran on. */
+    const runs: [number, string][] = [];
+
+    /**
+     * The hooked package answering as a server-level engine: each open a handle naming its database and whether it was
+     * a server session's, a server session's top-level containers the server's databases, every other tree read as the
+     * unhooked planted entry answers it, each execute one row naming its session's database, and a cancel
+     * `cancelled: true` only for a run id an execute on the same session was handed.
+     */
+    function serverHooks(): void {
+      runs.length = 0;
+      hooks({
+        open: async (ctx: { connection: { database?: unknown }; serverLevel?: true }) => {
+          hookCalls.push(["open", ctx]);
+          hookedOpens += 1;
+          return {
+            handle: { session: hookedOpens, database: ctx.connection.database, serverLevel: ctx.serverLevel === true },
+          };
+        },
+        tree: async (handle: ServerHandle, request: { action: string }) => {
+          hookCalls.push(["tree", handle, request]);
+          if (!handle.serverLevel) return treeAnswer(request);
+          return { containers: DATABASES.map((name) => ({ path: [name], name, level: 0 })) };
+        },
+        execute: async (handle: ServerHandle, ...rest: unknown[]) => {
+          hookCalls.push(["execute", handle, ...rest]);
+          const { runId } = rest[0] as { runId?: string };
+          if (runId !== undefined) runs.push([handle.session, runId]);
+          let done = false;
+          const source = {
+            columns: [{ name: "database" }],
+            next: async () => {
+              const rows = done ? [] : [[String(handle.database)]];
+              done = true;
+              return { rows, done: true };
+            },
+            close: async () => undefined,
+          };
+          return { results: [source], warnings: [], executionTimeMs: 1, pageApplied: false };
+        },
+        cancel: async (handle: ServerHandle, request: { runId: string }) => {
+          hookCalls.push(["cancel", handle, request]);
+          return { cancelled: runs.some(([session, runId]) => session === handle.session && runId === request.runId) };
+        },
+      });
+    }
+
+    /** A connection of the hooked engine of `id` that names no database. */
+    function serverWire(id: string) {
+      const wire: Omit<ReturnType<typeof plantedWire>, "database"> & { database?: string } = plantedWire(
+        id,
+        hooked.engine,
+      );
+      delete wire.database;
+      return wire;
+    }
+
+    /** Each open the hooked package answered in this case: whether it was a server session's, and its database. */
+    const openedAs = () =>
+      hookCalls
+        .filter(([hook]) => hook === "open")
+        .map(([, ctx]) => {
+          const opened = ctx as { connection: { database?: unknown }; serverLevel?: true };
+          return [opened.serverLevel === true, opened.connection.database];
+        });
+
+    it("connection/open of a server-level connection answers the Database level and catalog sessions", async () => {
+      serverHooks();
+      const handlers = realHandlers();
+      const { description } = await handlers.openConnection({ connection: serverWire("sl-open"), posture: POSTURE });
+      assert.equal(description.capabilities.catalogSessions, true);
+      assert.deepEqual(description.capabilities.containerLevels, [DATABASE_LEVEL, SCHEMA_LEVEL]);
+      // A connection of the same engine that names a database answers the declared model and no catalog sessions.
+      const named = await handlers.openConnection({
+        connection: { ...serverWire("sl-named"), database: "crm" },
+        posture: POSTURE,
+      });
+      assert.equal(named.description.capabilities.catalogSessions, undefined);
+      assert.deepEqual(named.description.capabilities.containerLevels, [SCHEMA_LEVEL]);
+    });
+
+    it("the tree calls list the catalogs, then one catalog's schemas on its session", async () => {
+      serverHooks();
+      const handlers = realHandlers();
+      await handlers.openConnection({ connection: serverWire("sl-tree"), posture: POSTURE });
+      hookCalls.length = 0;
+
+      const databases = await handlers.listContainers({ connectionId: "sl-tree" }, idle);
+      assert.deepEqual(
+        databases.map(({ path, level }) => [path, level]),
+        DATABASES.map((name) => [[name], 0]),
+      );
+      const schemas = await handlers.listContainers({ connectionId: "sl-tree", parent: ["shop"] }, idle);
+      assert.deepEqual(
+        schemas.map(({ path, level }) => [path, level]),
+        [[["shop", PLANTED_CONTAINER], 1]],
+      );
+      const objects = await handlers.listObjects(
+        { connectionId: "sl-tree", container: ["shop", PLANTED_CONTAINER], kind: "item" },
+        idle,
+      );
+      assert.deepEqual(
+        objects.map(({ path }) => path),
+        [["shop", PLANTED_CONTAINER, "thing"]],
+      );
+      // The databases were listed on a server session that names none, every other read on a session in "shop", its
+      // address without the database.
+      assert.deepEqual(openedAs(), [
+        [true, undefined],
+        [false, "shop"],
+      ]);
+      const reads = hookCalls
+        .filter(([hook]) => hook === "tree")
+        .map(([, handle, request]) => [(handle as ServerHandle).database, request]);
+      // The second listing on the server session is the admission of "shop" before its session opens.
+      assert.deepEqual(reads, [
+        [undefined, { action: "containers" }],
+        [undefined, { action: "containers" }],
+        ["shop", { action: "containers" }],
+        ["shop", { action: "list", container: [PLANTED_CONTAINER], kind: "item" }],
+      ]);
+      // A database the server does not list is refused before any session opens in it.
+      await assert.rejects(
+        handlers.listContainers({ connectionId: "sl-tree", parent: ["template1"] }, idle),
+        (error) => {
+          assert.ok(error instanceof ResponseError, `expected a ResponseError, got ${String(error)}`);
+          assert.equal(error.message, '"template1" is not a database this connection can open');
+          return true;
+        },
+      );
+      assert.ok(!openedAs().some(([, database]) => database === "template1"));
+    });
+
+    it("query/run with a catalog runs on that catalog's session", async () => {
+      serverHooks();
+      const handlers = realHandlers();
+      await handlers.openConnection({ connection: serverWire("sl-run"), posture: POSTURE });
+      hookCalls.length = 0;
+
+      const page = await handlers.runQuery(
+        { connectionId: "sl-run", queryId: "q-sl", statement: "SELECT 1", catalog: "shop" },
+        idle,
+      );
+      assert.deepEqual(page.rows, [{ database: "shop" }]);
+      const ran = hookCalls
+        .filter(([hook]) => hook === "execute")
+        .map(([, handle]) => (handle as ServerHandle).database);
+      assert.deepEqual(ran, ["shop"]);
+      assert.deepEqual(openedAs(), [
+        [true, undefined],
+        [false, "shop"],
+      ]);
+      // A catalog the server does not list is refused, and nothing runs.
+      await assert.rejects(
+        handlers.runQuery(
+          { connectionId: "sl-run", queryId: "q-sl2", statement: "SELECT 1", catalog: "template1" },
+          idle,
+        ),
+        (error) => {
+          assert.ok(error instanceof ResponseError, `expected a ResponseError, got ${String(error)}`);
+          assert.equal(error.message, '"template1" is not a database this connection can open');
+          assert.equal((error.data as BackendErrorData).outcome, "not-sent");
+          return true;
+        },
+      );
+      assert.equal(executed(), 1);
+    });
+
+    /** The database of the session each cancel was sent to, with its request, in order. */
+    const cancelsSent = () =>
+      hookCalls
+        .filter(([hook]) => hook === "cancel")
+        .map(([, handle, request]) => [(handle as ServerHandle).database, request]);
+
+    it("query/cancel reaches a run in a catalog's session", async () => {
+      serverHooks();
+      const handlers = realHandlers();
+      await handlers.openConnection({ connection: serverWire("sl-cancel"), posture: POSTURE });
+      await handlers.runQuery(
+        { connectionId: "sl-cancel", queryId: "q-sl-cancel", statement: "SELECT 1", catalog: "shop" },
+        idle,
+      );
+      hookCalls.length = 0;
+
+      assert.deepEqual(await handlers.cancelQuery({ connectionId: "sl-cancel", queryId: "q-sl-cancel" }, idle), {
+        cancelled: true,
+      });
+      // The cancel was sent to the connection's own editor session, then to the cached session of shop, and opened none.
+      assert.deepEqual(cancelsSent(), [
+        [undefined, { runId: "q-sl-cancel" }],
+        ["shop", { runId: "q-sl-cancel" }],
+      ]);
+      assert.deepEqual(openedAs(), []);
+    });
+
+    it("query/cancel opens no catalog session", async () => {
+      serverHooks();
+      const handlers = realHandlers();
+      await handlers.openConnection({ connection: serverWire("sl-cancel-none"), posture: POSTURE });
+      hookCalls.length = 0;
+
+      assert.deepEqual(await handlers.cancelQuery({ connectionId: "sl-cancel-none", queryId: "q-none" }, idle), {
+        cancelled: false,
+      });
+      assert.deepEqual(cancelsSent(), [[undefined, { runId: "q-none" }]]);
+      assert.deepEqual(openedAs(), []);
+    });
   });
 
   describe("objects/selectStatement", () => {

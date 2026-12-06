@@ -361,6 +361,7 @@ export async function POST(req: NextRequest) {
     // every legacy record states a grammar and offers every field, so neither refuses a legacy engine.
     const grammar = scriptGrammar(engine);
     assertEditorFieldsOffered(engine, {
+      connection,
       body,
       explain: false,
       database: undefined,
@@ -418,8 +419,8 @@ export async function POST(req: NextRequest) {
     const unitEvents: UnitEvents = { request: events, connection, correlationId: uuidv7() };
 
     // THE OPEN, the query route's: the editor's session of the connection's record in the factory's editor cache
-    // (`editorTarget`), a legacy provider in the request's catalog or a provider package's session, as its console
-    // target. It is waited for within the connect budget the engine's record states (`packageConnectBudget`) and while
+    // (`editorTarget`), a provider package's session, or the session of the request's catalog on a connection that
+    // serves catalog sessions, as its console target. It is waited for within the connect budget the engine's record states (`packageConnectBudget`) and while
     // the request stays (`openWithinBudget`): a request that leaves while its connection opens is answered at once, and
     // an open past its budget answers 504, not-sent. A failure of the open is the package's open's.
     const target = await openWithinBudget(req.signal, packageConnectBudget(engine), (wait) =>

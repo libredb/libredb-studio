@@ -165,9 +165,9 @@ describe("driveAgentRun", () => {
     expect(await (await getAgentRunService()).status("arun_neverwas")).toBeNull();
   });
 
-  // A run on a server-level connection reading the one database it opened on (#1530) is a legacy catalog session, which
-  // no provider package engine's record offers (`EngineOffers.catalog`): it left with LibreDB, the last legacy engine
-  // (#3182), and M18a deletes the legacy catalog session (PP398).
+  // A run on a server-level connection reading the one database it opened on (#1530) is held over a planted provider
+  // package by tests/isolated/agent-package-engine-drive.test.ts ("the run's drive reads a connection naming the
+  // catalog") and tests/api/agent/runs-server-level.test.ts.
 
   test("resolves the connection as the run's persisted actor, not as the caller", async () => {
     await openRun("arun_actor");

@@ -468,6 +468,7 @@ export async function POST(req: NextRequest) {
     // for every action and an unbounded page for a query's statement; neither an explain nor a key-space `database` is
     // a field of it.
     assertEditorFieldsOffered(engine, {
+      connection,
       body,
       explain: false,
       database: undefined,
@@ -539,8 +540,8 @@ export async function POST(req: NextRequest) {
       );
     }
     // THE OPEN, the query route's: the editor's session of the connection's record in the factory's editor cache
-    // (`editorTarget`), a legacy provider in the request's catalog or a provider package's session, as its console
-    // target. It is waited for within the connect budget the engine's record states (`packageConnectBudget`) and while
+    // (`editorTarget`), a provider package's session, or the session of the request's catalog on a connection that
+    // serves catalog sessions, as its console target. It is waited for within the connect budget the engine's record states (`packageConnectBudget`) and while
     // the request stays (`openWithinBudget`): a wait that ends answers 504 or 499, not-sent, and the open goes on for
     // the next request. A failure of the open is the package's open's.
     const target = await openWithinBudget(req.signal, packageConnectBudget(engine), (wait) =>

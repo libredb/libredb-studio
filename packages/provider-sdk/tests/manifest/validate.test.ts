@@ -4454,7 +4454,9 @@ describe("schema refusals", () => {
     const restrictive = kafkaManifest();
     Object.assign(connectionOf(restrictive), {
       opensLocalFile: true,
-      serverLevelWithoutDatabase: true,
+      // Its two gates read the server level at opposite values, and true is admitted only where the server-level rules
+      // hold, which they do not on a local-file engine: false, the restrictive value at the choice of database.
+      serverLevelWithoutDatabase: false,
       sshTunnel: { offered: false, refusal: "Kafka does not run through an SSH tunnel. Turn the tunnel off." },
       seedOnly: {
         fields: ["acmeCertificatePath"],
@@ -10268,6 +10270,110 @@ describe("the object model", () => {
     );
     expect(refusalSentence(refusal("agent-walk-none-unlisted", `${SCOPE}/mode`))).toBe(
       `The agent walk scope at ${SCOPE}/mode is none, and the object model states no kind the object tree lists, so there is no inventory to withhold: state the scope only on a model with a kind whose enumeratedBy is null.`,
+    );
+  });
+});
+
+describe("an engine that reaches the whole server without a database", () => {
+  const SERVER_LEVEL = "/engines/0/connection/serverLevelWithoutDatabase";
+  /** The fixture offering objects.tree, its one engine stating `objectModel()` and the server level, then `change`. */
+  const serverLevel = (change: (m: Json) => void = () => {}) =>
+    modelled((m) => {
+      connectionOf(m).serverLevelWithoutDatabase = true;
+      change(m);
+    });
+
+  test("is admitted with a schema level and the database field", () => {
+    expect(objectsOf(serverLevel()).containerLevels.map(({ id }: Json) => id)).toEqual(["schema"]);
+    expect(connectionOf(serverLevel()).fields).toContain("database");
+    expect(refusalsFor(serverLevel())).toEqual([]);
+    expect(validator.validateEngine(serverLevel().engines[0]).admitted).toBe(true);
+    // A model with no container level is admitted too: the databases are then its one level.
+    expect(refusalsFor(serverLevel((m) => (objectsOf(m).containerLevels = [])))).toEqual([]);
+  });
+
+  test("an engine whose connection takes no database field is refused as server-level-database-field", () => {
+    const withoutDatabase = serverLevel(
+      (m) => (connectionOf(m).fields = connectionOf(m).fields.filter((field: string) => field !== "database")),
+    );
+
+    expect(refusalsFor(withoutDatabase)).toEqual([refusal("server-level-database-field", SERVER_LEVEL)]);
+    expect(validator.validateEngine(withoutDatabase.engines[0])).toEqual({
+      admitted: false,
+      refusals: [refusal("server-level-database-field", "/connection/serverLevelWithoutDatabase")],
+    });
+    expect(refusalSentence(refusal("server-level-database-field", SERVER_LEVEL))).toBe(
+      `The server level at ${SERVER_LEVEL} is stated for an engine whose connection takes no database field, the field that tells a connection reaching one database from one reaching the whole server.`,
+    );
+  });
+
+  test("an engine that states no object model, or whose package does not offer objects.tree, is refused as server-level-model-unstated", () => {
+    const unmodelled = manifest((m) => (connectionOf(m).serverLevelWithoutDatabase = true));
+    const untreed = serverLevel((m) => (m.calls.objects.tree = "not-offered"));
+
+    expect(refusalsFor(unmodelled)).toEqual([refusal("server-level-model-unstated", SERVER_LEVEL)]);
+    expect(refusalsFor(untreed)).toEqual([refusal("server-level-model-unstated", SERVER_LEVEL)]);
+    // The package's offer is the manifest's, so a declaration read alone is held to the rest only.
+    expect(validator.validateEngine(unmodelled.engines[0]).admitted).toBe(true);
+    expect(refusalSentence(refusal("server-level-model-unstated", SERVER_LEVEL))).toBe(
+      `The server level at ${SERVER_LEVEL} is stated for an engine that states no object model, or whose package does not offer objects.tree, the call that lists the server's databases.`,
+    );
+  });
+
+  test("a model that already states a catalog level is refused as server-level-catalog-declared", () => {
+    const LEVELS = "/engines/0/objects/containerLevels";
+    const catalog = { id: "catalog", label: "Database", labelPlural: "Databases" };
+    const schema = { id: "schema", label: "Schema", labelPlural: "Schemas" };
+
+    for (const levels of [[catalog], [catalog, schema]]) {
+      const declared = serverLevel((m) => (objectsOf(m).containerLevels = levels));
+      expect(refusalsFor(declared)).toEqual([refusal("server-level-catalog-declared", LEVELS)]);
+      expect(validator.validateEngine(declared.engines[0])).toEqual({
+        admitted: false,
+        refusals: [refusal("server-level-catalog-declared", "/objects/containerLevels")],
+      });
+    }
+    // The same model without the server level is admitted.
+    expect(refusalsFor(modelled((m) => (objectsOf(m).containerLevels = [catalog, schema])))).toEqual([]);
+    expect(refusalSentence(refusal("server-level-catalog-declared", LEVELS))).toBe(
+      `The container levels at ${LEVELS} already state a catalog level, and Studio puts the server's databases above the levels of an engine that reaches the whole server.`,
+    );
+  });
+
+  test("a model that states a key scan is refused as server-level-key-scan", () => {
+    const SHAPE = "/engines/0/objects/keyScan";
+    const scanned = serverLevel((m) => {
+      m.calls.objects.keyScan = "offered";
+      objectsOf(m).keyScan = {
+        defaultCount: 1_000,
+        maxCount: 10_000,
+        separator: "/",
+        cursor: "decimal",
+        pattern: "prefix",
+        totalScope: "none",
+      };
+    });
+
+    expect(refusalsFor(scanned)).toEqual([refusal("server-level-key-scan", SHAPE)]);
+    expect(validator.validateEngine(scanned.engines[0])).toEqual({
+      admitted: false,
+      refusals: [refusal("server-level-key-scan", "/objects/keyScan")],
+    });
+    expect(refusalSentence(refusal("server-level-key-scan", SHAPE))).toBe(
+      `The key scan at ${SHAPE} is stated for an engine that reaches the whole server, and a key scan is never sent to one database's session.`,
+    );
+  });
+
+  test("an engine that opens a local file is refused as server-level-local-file", () => {
+    const local = serverLevel((m) => (connectionOf(m).opensLocalFile = true));
+
+    expect(refusalsFor(local)).toEqual([refusal("server-level-local-file", SERVER_LEVEL)]);
+    expect(validator.validateEngine(local.engines[0])).toEqual({
+      admitted: false,
+      refusals: [refusal("server-level-local-file", "/connection/serverLevelWithoutDatabase")],
+    });
+    expect(refusalSentence(refusal("server-level-local-file", SERVER_LEVEL))).toBe(
+      `The server level at ${SERVER_LEVEL} is stated for an engine that opens a local file, which has no server to reach.`,
     );
   });
 });

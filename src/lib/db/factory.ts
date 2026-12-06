@@ -9,8 +9,10 @@
  * connected session with its declared environment, the connection, the owner and the frame its key frames, the
  * session's statement timeout, and the idle clock and running count the sweep reads. `getOrCreateEditorSession` is the
  * editor's cached open of any record, through the package's own `open`, keyed by `package\0<package name>\0<frame>`, the
- * frame `frameCacheKey` (./provider-cache-key) answers. Every open runs through its cache's one open table (clause C-44)
- * under the engine's connect budget (clause C-55), and opens a connection's SSH tunnel through the one tunnel pool where
+ * frame `frameCacheKey` (./provider-cache-key) answers. A server-level connection's server session and its catalogs'
+ * sessions are entries of the editor cache too, under keys derived from that key (`admitCatalog`,
+ * `getOrCreateCatalogSession`, and the section on the sessions of a server-level connection). Every open runs through
+ * its cache's one open table (clause C-44) under the engine's connect budget (clause C-55), and opens a connection's SSH tunnel through the one tunnel pool where
  * the record offers one (`openCachedSession`, clause C-109). The sweep, a removal, the close of the caches and
  * `getProviderCacheStats` read every entry alike; an entry is closed under a cleanup context with no rollback step
  * (`teardownContractSession` in @/lib/provider-host/core/contract-session), under the teardown's deadlines (clause
@@ -31,9 +33,14 @@ import {
   DatabaseConfigError,
   type ExecutionProfileDenyCode,
   markNotSent,
+  PoolExhaustedError,
   StudioProfileRefusal,
   StudioTimeoutRefusal,
 } from "./errors";
+import { assertCatalogServed, catalogSessionConnection } from "./catalog-scope";
+import { objectTree } from "@/lib/api/object-tree";
+import { entryTreeTarget } from "@/lib/api/session-target";
+import { holdsTransaction, transactionKey } from "@/lib/api/transaction-records";
 import { openDeadlineSentence } from "./connect-budget";
 import { errorCode, errorKind } from "./error-record";
 import { createSSHTunnel, closeSSHTunnel, releaseUnopenedTunnel, tunnelProviderOpened } from "@/lib/ssh/tunnel";
@@ -348,6 +355,13 @@ export interface CachedSession {
   lastUsed: number;
   /** How many calls run on the entry now; the idle sweep keeps an entry with one running. */
   running: number;
+  /**
+   * Which part of a server-level connection the entry serves, in the editor cache: its server session
+   * (`PACKAGE_SERVER_PLACE`) or the session of one of its catalogs (`getOrCreateCatalogSession`); absent on every other
+   * entry, the connection's own sessions, so `findCachedEditorEntry` reads only those. The server session lists the
+   * server's databases; the session of `catalog` serves every request naming that database.
+   */
+  readonly scope?: { readonly kind: "server" } | { readonly kind: "catalog"; readonly catalog: string };
 }
 
 const providerCache = new Map<string, CachedSession>();
@@ -736,19 +750,46 @@ export async function editorCacheKey(
  *
  * At most one entry matches. A frame frames the connection's type first (`connectionFingerprint` in
  * ./connection-fingerprint), a type names one record, and an editor entry's key is its package's name and its frame,
- * so one connection id and one frame name one key. For `cachedEditorConsoleTarget` in src/lib/api/editor-provider.ts,
- * on which the transaction route rolls
+ * so one connection id and one frame name one key. The server and catalog sessions of a server-level connection share
+ * that frame under keys of their own and state a `scope`, so they are never the entry answered without `catalog`;
+ * with `catalog`, the entry answered is that catalog's session (`getOrCreateCatalogSession`), one per catalog under
+ * the frame. For
+ * `cachedEditorConsoleTarget` in src/lib/api/editor-provider.ts, on which the transaction route rolls
  * back a transaction whose owner's credential changed (docs/GOVERNANCE.md#per-user-providers), and for the published
  * library's cached session-backed provider (`cachedSessionBackedProvider` in
  * src/lib/provider-host/session-backed-provider.ts), which reads whether the entry it acquired is still the cache's
  * before every member, and for `cachedSessionRunControls` in src/lib/api/session-run-controls.ts, on which provider-meta
  * answers an open editor session's run controls; the package does not re-export it.
  */
-export function findCachedEditorEntry(connectionId: string, frame: string): CachedSession | null {
+export function findCachedEditorEntry(connectionId: string, frame: string, catalog?: string): CachedSession | null {
   for (const entry of providerCache.values()) {
-    if (entry.connectionId === connectionId && entry.frame === frame) return entry;
+    if (entry.connectionId !== connectionId || entry.frame !== frame) continue;
+    const { scope } = entry;
+    if (catalog === undefined ? scope === undefined : scope?.kind === "catalog" && scope.catalog === catalog) {
+      return entry;
+    }
   }
   return null;
+}
+
+/**
+ * The editor cache's catalog sessions (`getOrCreateCatalogSession`) whose connection is `connectionId` and whose frame
+ * is `frame`, which {@link editorCacheKey} answers, each with the catalog it serves; none for a connection that serves
+ * no catalog session. The frame frames the owner, so another owner's sessions of the same connection are never
+ * answered. A lookup, as `findCachedEditorEntry` is: it opens nothing and leaves each entry's idle clock alone. For
+ * `editorCancelTargets` in src/lib/api/editor-provider.ts and the extension's `query/cancel`, which send a cancel to
+ * every session the caller's runs of the record may run on; the package does not re-export it.
+ */
+export function findCachedCatalogEntries(
+  connectionId: string,
+  frame: string,
+): { readonly catalog: string; readonly entry: CachedSession }[] {
+  const found: { readonly catalog: string; readonly entry: CachedSession }[] = [];
+  for (const entry of providerCache.values()) {
+    if (entry.connectionId !== connectionId || entry.frame !== frame || entry.scope?.kind !== "catalog") continue;
+    found.push({ catalog: entry.scope.catalog, entry });
+  }
+  return found;
 }
 
 // ============================================================================
@@ -813,6 +854,156 @@ export async function getOrCreateMetadataSession(
   return openPackageEntry(connection, engine, execution, wait, PACKAGE_METADATA_PLACE);
 }
 
+/** The route a late failure of a catalog admission's listing is logged under. */
+const CATALOG_ADMISSION_ROUTE = "catalog admission";
+
+/**
+ * Admits `catalog` on `connection`, a server-level connection of `engine`: refuses a catalog on a connection that
+ * serves no catalog session (`assertCatalogServed` in ./catalog-scope), then lists the server's databases on the
+ * record's server session (`PACKAGE_SERVER_PLACE`, opened once per key with `serverLevel` and a pool of one) through
+ * the object tree's facade (`objectTree` in src/lib/api/object-tree.ts), and refuses a name that listing does not
+ * hold at its top level, before any session opens in it: the package's own listing is what says which databases the
+ * connection may open, so a database it leaves out, such as a template, is never opened. `wait` is the caller's wait
+ * for the open, whose signal the listing's read also stops on; without one, the listing waits for its own deadline.
+ *
+ * @throws {DatabaseConfigError} Not-sent, for a catalog the connection does not serve or the server does not list.
+ * @throws As `getOrCreateEditorSession` throws for the record, and as a tree read throws.
+ */
+export async function admitCatalog(
+  connection: EngineConnection,
+  engine: EngineRecord,
+  execution: EditorExecutionContext,
+  catalog: string,
+  wait?: OpenWait,
+): Promise<void> {
+  assertCatalogServed(engine, connection, catalog);
+  const server = await openPackageEntry(connection, engine, execution, wait, PACKAGE_SERVER_PLACE);
+  const caller = wait?.signal ?? new AbortController().signal;
+  const databases = await objectTree(
+    entryTreeTarget(server, connection),
+    caller,
+    CATALOG_ADMISSION_ROUTE,
+  ).listContainers();
+  if (databases.some(({ path: [name, ...below] }) => name === catalog && below.length === 0)) return;
+  throw refused(`"${catalog}" is not a database this connection can open`);
+}
+
+/**
+ * The server session of `connection`, a server-level connection of `engine`, the editor cache's entry
+ * (`PACKAGE_SERVER_PLACE`, opened once per record key with `serverLevel` and a pool of one), on which its databases are
+ * listed: the root of its object tree and of its source and edit reads (`serverTreeTarget`, `serverSourceTarget` in
+ * src/lib/api/session-target.ts), whose requests below the databases run on the catalogs' sessions. Its callers hand
+ * only a connection that serves catalog sessions (`servesCatalogSessions` in ./catalog-scope); the package refuses a
+ * server session's open whose connection names a database. `wait` is the caller's wait for the open, as
+ * `getOrCreateEditorSession` takes it.
+ *
+ * @throws As `getOrCreateEditorSession` throws for the record.
+ */
+export async function getOrCreateServerSession(
+  connection: EngineConnection,
+  engine: EngineRecord,
+  execution: EditorExecutionContext,
+  wait?: OpenWait,
+): Promise<CachedSession> {
+  return openPackageEntry(connection, engine, execution, wait, PACKAGE_SERVER_PLACE);
+}
+
+/** The keys of catalog sessions admitted under the bound whose opens have not answered yet. */
+const catalogOpensAdmitted = new Set<string>();
+
+/**
+ * The keys of the catalog sessions held under the record key `editorKey`, in the order they were cached: the entries
+ * of the editor cache, the opens in flight and the opens admitted under the bound, each once.
+ */
+function catalogKeysOf(editorKey: string): string[] {
+  const prefix = `${editorKey}${CATALOG_KEY_INFIX}`;
+  const keys = new Set<string>();
+  for (const key of [...providerCache.keys(), ...editorFlights.entries.keys(), ...catalogOpensAdmitted]) {
+    if (key.startsWith(prefix)) keys.add(key);
+  }
+  return [...keys];
+}
+
+/** Whether a catalog session is held under `key`: cached, opening, or admitted to open. */
+function catalogKeyHeld(key: string): boolean {
+  return providerCache.has(key) || editorFlights.entries.has(key) || catalogOpensAdmitted.has(key);
+}
+
+/**
+ * The catalog session of the record key `editorKey` that a further catalog closes, or undefined while fewer than
+ * `CATALOG_SESSIONS_MAX` are held: the one used least recently among the cached ones that run no call, were last
+ * handed out at least `CATALOG_LEASE_GRACE_MS` ago and hold no open transaction on the transaction route's record
+ * (`holdsTransaction` in src/lib/api/transaction-records.ts, keyed by the connection, the catalog and the owner).
+ *
+ * @throws {PoolExhaustedError} Not-sent, naming the held catalogs, when the bound is reached and none may close.
+ */
+function catalogSessionToClose(editorKey: string): [string, CachedSession] | undefined {
+  const held = catalogKeysOf(editorKey);
+  if (held.length < CATALOG_SESSIONS_MAX) return undefined;
+  const now = Date.now();
+  let chosen: [string, CachedSession] | undefined;
+  for (const key of held) {
+    const entry = providerCache.get(key);
+    if (entry?.scope?.kind !== "catalog" || entry.running > 0) continue;
+    if (now - entry.lastUsed < CATALOG_LEASE_GRACE_MS) continue;
+    if (holdsTransaction(transactionKey(entry.connectionId, entry.scope.catalog, entry.owner))) continue;
+    if (chosen === undefined || entry.lastUsed < chosen[1].lastUsed) chosen = [key, entry];
+  }
+  if (chosen !== undefined) return chosen;
+  const names = held.map((key) => key.slice(editorKey.length + CATALOG_KEY_INFIX.length));
+  const error = new PoolExhaustedError(
+    `This connection already has ${CATALOG_SESSIONS_MAX} databases open and every one is in use (${names.join(", ")}); finish or cancel the work in one of them first`,
+    undefined,
+    CATALOG_SESSIONS_MAX,
+  );
+  markNotSent(error);
+  throw error;
+}
+
+/**
+ * The session of `catalog` of `connection`, a server-level connection of `engine`, the editor cache's entry: the one
+ * every request naming that database runs on, opened with the connection naming it (`catalogSessionConnection` in
+ * ./catalog-scope), under a key derived from the record's editor key, with the record's frame and a pool of at most
+ * `CATALOG_SESSION_POOL_MAX` that opens none until a call asks. In order:
+ * 1. a catalog on a connection that serves no catalog session is refused (`assertCatalogServed`), not-sent;
+ * 2. a session held under the catalog's key, cached or opening, is answered through `openPackageEntry`, which runs
+ *    every check of an open and joins the open in flight (clause C-44);
+ * 3. otherwise the catalog is admitted on the server session's listing (`admitCatalog`);
+ * 4. at `CATALOG_SESSIONS_MAX` sessions held under the record key, the idle one used least recently is closed first,
+ *    or the catalog is refused (`catalogSessionToClose`), the count taken and the key admitted with nothing awaited
+ *    between, so two requests for two new catalogs never both pass the bound;
+ * 5. the session is opened (`openPackageEntry`).
+ * A caller that waits with a signal of its own hands it as `wait`, as `getOrCreateEditorSession` takes it.
+ *
+ * @throws {DatabaseConfigError} Not-sent, for a catalog the connection does not serve or the server does not list.
+ * @throws {PoolExhaustedError} Not-sent, when the bound is reached and every catalog session is in use.
+ * @throws As `getOrCreateEditorSession` throws for the record.
+ */
+export async function getOrCreateCatalogSession(
+  connection: EngineConnection,
+  engine: EngineRecord,
+  execution: EditorExecutionContext,
+  catalog: string,
+  wait?: OpenWait,
+): Promise<CachedSession> {
+  assertCatalogServed(engine, connection, catalog);
+  if (!connection.id) throw refused("Connection ID is required");
+  const place = packageCatalogPlace(catalog);
+  const { editorKey } = await packageEditorKey(connection, engine, execution);
+  const key = place.key(editorKey);
+  if (catalogKeyHeld(key)) return openPackageEntry(connection, engine, execution, wait, place);
+  await admitCatalog(connection, engine, execution, catalog, wait);
+  if (catalogKeyHeld(key)) return openPackageEntry(connection, engine, execution, wait, place);
+  const idle = catalogSessionToClose(editorKey);
+  catalogOpensAdmitted.add(key);
+  try {
+    if (idle !== undefined) await teardownEntry(providerCache, idle[0], idle[1]);
+    return await openPackageEntry(connection, engine, execution, wait, place);
+  } finally {
+    catalogOpensAdmitted.delete(key);
+  }
+}
+
 /**
  * The session capacity class of a provider package's connection (`sessionCapacity`), read in the package form: a
  * refusal of the name it reads names no provider, and is marked not-sent, since nothing reached the package.
@@ -842,6 +1033,12 @@ interface PackagePlace {
    * policy (`packageOpenContext`), and nothing otherwise.
    */
   readonly execution: Pick<ProviderExecutionContext, "readOnly" | "sendsStatements">;
+  /**
+   * The part of a server-level connection the place's session serves, recorded on its entry (`CachedSession.scope`):
+   * the server session is opened with `serverLevel`, a catalog's session with the connection naming that catalog
+   * (`catalogSessionConnection`); absent on every other place.
+   */
+  readonly scope?: CachedSession["scope"];
 }
 
 /** The editor's session of a provider package's record. */
@@ -861,6 +1058,59 @@ const PACKAGE_METADATA_PLACE: PackagePlace = {
   pool: { min: 0, max: METADATA_POOL_MAX },
   execution: {},
 };
+
+/*
+ * THE SESSIONS OF A SERVER-LEVEL CONNECTION, host policy whose numbers the one legacy provider that held catalog
+ * sessions kept (`CatalogSessions`, src/lib/db/utils/catalog-sessions.ts at 704cd08d5), named by no engine: a connection that serves catalog sessions
+ * (`servesCatalogSessions` in ./catalog-scope) keeps its own editor and metadata sessions as any connection does, and
+ * gains two kinds of entry in the editor cache, each under a key derived from the record's editor key and with the
+ * record's frame, so every removal that names the record's key, its owner or its connection, the idle sweep and the
+ * close of the caches reach them as they reach the editor's entry:
+ * - the server session (`PACKAGE_SERVER_PLACE`), opened with `serverLevel` and a pool of one, which lists the server's
+ *   databases and admits a catalog (`admitCatalog`);
+ * - a catalog's session (`packageCatalogPlace`), opened with the connection naming that catalog and a pool of at most
+ *   `CATALOG_SESSION_POOL_MAX`, which serves every request naming it. At most `CATALOG_SESSIONS_MAX` are held per
+ *   record key, and a further catalog closes the idle one used least recently whose lease grace ran out
+ *   (`CATALOG_LEASE_GRACE_MS`), or is refused (`getOrCreateCatalogSession`). Each record and owner may so hold
+ *   1 + 5 x 3 database sessions beside its editor's and metadata's pools.
+ */
+
+/** The most catalog sessions a server-level connection holds per record key at once. */
+const CATALOG_SESSIONS_MAX = 5;
+
+/** The most database sessions the pool of one catalog session holds; it opens with none. */
+const CATALOG_SESSION_POOL_MAX = 3;
+
+/** How long after it was last handed out a catalog session is never closed for another, so it can borrow a client. */
+const CATALOG_LEASE_GRACE_MS = 30_000;
+
+/** What a server session's key carries after the record's editor key. */
+const SERVER_KEY_SUFFIX = "\u0000server";
+
+/** What a catalog session's key carries after the record's editor key, before the catalog's name. */
+const CATALOG_KEY_INFIX = "\u0000catalog\u0000";
+
+/** The server session of a server-level connection's record. */
+const PACKAGE_SERVER_PLACE: PackagePlace = {
+  cache: providerCache,
+  flights: editorFlights,
+  key: (editorKey) => `${editorKey}${SERVER_KEY_SUFFIX}`,
+  pool: { min: 0, max: 1 },
+  execution: {},
+  scope: { kind: "server" },
+};
+
+/** The session of `catalog` of a server-level connection's record. */
+function packageCatalogPlace(catalog: string): PackagePlace {
+  return {
+    cache: providerCache,
+    flights: editorFlights,
+    key: (editorKey) => `${editorKey}${CATALOG_KEY_INFIX}${catalog}`,
+    pool: { min: 0, max: CATALOG_SESSION_POOL_MAX },
+    execution: {},
+    scope: { kind: "catalog", catalog },
+  };
+}
 
 /**
  * The frame a provider package's read-only statement session's key carries onto the editor's key (`withProfile`) in the
@@ -1015,9 +1265,10 @@ export async function getOrCreateReadOnlyMetadataSession(
 
 /**
  * The session of a provider package's record that `place` caches, the cache's entry: the cached one, else the open in
- * flight under its key or a new one (`openCachedSession`). A place whose policy is read-only opens as the connection
- * `agentSessionConnection` answers, the seed's agent credential where the connection states one, and every other place
- * as the connection as given. A read-only place then reads the read roots its open would be handed (`handedReadRoots` in
+ * flight under its key or a new one (`openCachedSession`). A catalog's place (`packageCatalogPlace`) opens as the
+ * connection naming its catalog (`catalogSessionConnection`), keyed as the connection as given. A place whose policy is
+ * read-only opens as the connection `agentSessionConnection` answers, the seed's agent credential where the connection
+ * states one, and every other place as the connection as given. A read-only place then reads the read roots its open would be handed (`handedReadRoots` in
  * ./read-roots), the rule `packageOpenContext` runs again at the open, so a connection it refuses reads no cache and
  * dials no tunnel. The connection the package is handed is checked next (`assertOpenableBeforeTunnel` in
  * ./open-check, which takes a tunnel that is on and not yet opened), then the statement timeout the open is handed,
@@ -1036,9 +1287,12 @@ async function openPackageEntry(
   place: PackagePlace,
 ): Promise<CachedSession> {
   if (!connection.id) throw refused("Connection ID is required");
+  // A catalog's session opens in its catalog, keyed as the record it serves.
+  const scope = place.scope;
+  const inPlace = scope?.kind === "catalog" ? catalogSessionConnection(connection, scope.catalog) : connection;
   // Derived from the policy itself, so no place of this cache can state a read-only policy and open as the connection's
   // own login; the library's one-shot open (`openEngineOnce`) is no place and hands the connection as given.
-  const opensAs = place.execution.readOnly === true ? agentSessionConnection(engine, connection) : connection;
+  const opensAs = place.execution.readOnly === true ? agentSessionConnection(engine, inPlace) : inPlace;
   // The rule the open context runs, run here too so a connection it refuses is refused before the cache and the tunnel.
   handedReadRoots(engine, opensAs, place.execution);
   // The file access posture as a definite boolean, absent read as denied: the check, the key and the open all read
@@ -1053,15 +1307,8 @@ async function openPackageEntry(
   const statementTimeoutMs = connectionStatementTimeout(connection);
   // Pure, and already passed by the check above, which refused every tunnel this would refuse.
   const tunnelDecision = decideTunnel(opensAs, engine);
-  const owner = engine.grants.singleWriterFile ? undefined : execution.owner;
-  const frame = await frameCacheKey(connection, {
-    readsPosture: engine.grants.readsFileAccessPosture,
-    declaredKeyFields: engine.connection.cacheKeyFields,
-    fingerprintFields: engine.connection.fingerprintFields,
-    allowExternalFileAccess,
-    owner,
-  });
-  const key = place.key(`package\u0000${servedPackage(engine).name}\u0000${frame}`);
+  const { owner, frame, editorKey } = await packageEditorKey(connection, engine, execution);
+  const key = place.key(editorKey);
   const meta: OpenMeta = {
     connectionId: connection.id,
     owner,
@@ -1091,6 +1338,28 @@ async function openPackageEntry(
   // A caller that joined an open under another statement timeout takes the timeout path once more, after the shared
   // open, and then opens at most once more, so no caller loops.
   return sessionUnder(place.cache, key, statementTimeoutMs, open);
+}
+
+/**
+ * The editor key of `connection`'s record of `engine` for `execution`, from which every place derives its key
+ * (`PackagePlace.key`): its package's name and the frame `frameCacheKey` answers for the connection as given, with the
+ * owner that frame names, none for an engine granted a single-writer file, and the file-access posture as a definite
+ * boolean, absent read as denied.
+ */
+async function packageEditorKey(
+  connection: EngineConnection,
+  engine: EngineRecord,
+  execution: EditorExecutionContext,
+): Promise<{ readonly owner: string | undefined; readonly frame: string; readonly editorKey: string }> {
+  const owner = engine.grants.singleWriterFile ? undefined : execution.owner;
+  const frame = await frameCacheKey(connection, {
+    readsPosture: engine.grants.readsFileAccessPosture,
+    declaredKeyFields: engine.connection.cacheKeyFields,
+    fingerprintFields: engine.connection.fingerprintFields,
+    allowExternalFileAccess: execution.allowExternalFileAccess === true,
+    owner,
+  });
+  return { owner, frame, editorKey: `package\u0000${servedPackage(engine).name}\u0000${frame}` };
 }
 
 /**
@@ -1189,6 +1458,7 @@ async function openCachedSession(
           statementTimeoutMs,
           within: { deadline, signal: flight.signal },
           ...(place.pool !== undefined && { pool: place.pool }),
+          ...(place.scope?.kind === "server" && { serverLevel: true as const }),
         });
       } catch (error) {
         if (flight.signal.aborted && error === flight.signal.reason) throw new ConnectionError(OVERTAKEN_OPEN);
@@ -1212,6 +1482,7 @@ async function openCachedSession(
           frame: flight.meta.frame,
           lastUsed: Date.now(),
           running: 0,
+          ...(place.scope !== undefined && { scope: place.scope }),
         };
         if (tunnel !== null) tunnelProviderOpened(tunnel);
         reported = true;

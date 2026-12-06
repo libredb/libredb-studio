@@ -391,11 +391,12 @@ describe("POST /api/db/profile on an engine a provider package serves", () => {
       columns: COLUMNS,
       catalog: "other",
     });
+    // A catalog on a connection that serves no catalog session, Studio's own refusal.
     expect([catalog.status, catalog.body.code, catalog.body.outcome, catalog.body.error]).toEqual([
       400,
-      "FACET_NOT_OFFERED",
+      "CONFIG_ERROR",
       "not-sent",
-      "This connection's engine offers no catalog session in this LibreDB Studio, so Studio opened nothing.",
+      `This ${SESSION} connection runs every request in its own database and cannot run one in "other"`,
     ]);
     expect([opens, names(minimal.calls), names(offered.calls)]).toEqual([[], [], []]);
   });

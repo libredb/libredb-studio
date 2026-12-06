@@ -105,7 +105,7 @@ const PROVIDER_ROUTES_OUTSIDE_DB: Record<string, string> = {
  */
 const PROVIDER_MODULES_IN_LIB: Record<string, string> = {
   "api/editor-provider.ts":
-    "editorProvider, editorTarget, metadataTreeTarget, metadataMonitoringTarget, editorMonitoringTarget, editorConsoleTarget, editorSourceTarget, editorMaintenanceOpening and metadataMaintenanceOpening build for the connection their caller hands them, and every caller is a route this census reaches or the maintenance route helper, handleMaintenanceRequest, which every maintenance route reaches, each having resolved it through resolveServedConnection first",
+    "editorProvider, editorTarget, metadataTreeTarget, metadataMonitoringTarget, editorMonitoringTarget, editorCancelTargets, editorSourceTarget, editorMaintenanceOpening and metadataMaintenanceOpening build for the connection their caller hands them, and every caller is a route this census reaches or the maintenance route helper, handleMaintenanceRequest, which every maintenance route reaches, each having resolved it through resolveServedConnection first",
   "api/test-connection.ts":
     "testConnection opens the connection its caller hands it, and its one caller in src is POST /api/db/test-connection (pinned by the caller test below), which resolved it through resolveServedConnection first",
   "provider-host/session-backed-provider.ts":
@@ -128,7 +128,7 @@ const PROVIDER_BUILDERS = [
  * which every editor route but the query, multi-query, transaction and profile routes opens its provider through
  * (#1530), `editorTarget`, which the query, multi-query, transaction and profile routes open every engine through,
  * `metadataMonitoringTarget` and `editorMonitoringTarget`, which the monitoring, health and fleet health routes open
- * every engine's metadata session through and the pool statistics route its editor session, `editorConsoleTarget`,
+ * every engine's metadata session through and the pool statistics route its editor session, `editorCancelTargets`,
  * which the cancel route opens every engine's editor session through, `handleMaintenanceRequest`, the shared path the
  * maintenance and preview routes open every engine's editor session through, and a kill its metadata session, by
  * `editorMaintenanceOpening` and `metadataMaintenanceOpening`, and so does `testConnection`, the Test Connection core,
@@ -143,7 +143,7 @@ const ROUTE_BUILDS = new RegExp(
     "editorTarget",
     "metadataMonitoringTarget",
     "editorMonitoringTarget",
-    "editorConsoleTarget",
+    "editorCancelTargets",
     "editorMaintenanceOpening",
     "metadataMaintenanceOpening",
     "testConnection",
