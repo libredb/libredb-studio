@@ -39,6 +39,17 @@ test("engine ids are the declarations and every engine a provider package's mani
   expect(engineIds(root)).toEqual(new Set(["gamma", "alpha", "beta"]));
 });
 
+test("a root with no declaration directory reads its package engines alone", () => {
+  // Git keeps no empty directory, so a checkout holds no src/lib/db/engine-declarations once no engine is declared there.
+  const root = planted({
+    "packages/provider-sdk/package.json": "{}\n",
+    "packages/provider-alpha/package.json": "{}\n",
+    "packages/provider-alpha/libredb-provider.json": `${JSON.stringify({ engines: [{ id: "alpha" }] })}\n`,
+  });
+
+  expect(engineIds(root)).toEqual(new Set(["alpha"]));
+});
+
 test("a provider package with no manifest is refused by name", () => {
   const root = planted({
     "src/lib/db/engine-declarations/gamma.json": "{}\n",

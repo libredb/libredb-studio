@@ -6,7 +6,7 @@
  * not hold and boot would then serve none of its engines. A query dialect is an engine's own name, held by none of them.
  */
 import { describe, expect, test } from "bun:test";
-import { readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import { supportedDialects } from "sql-formatter";
 import { EDITOR_LANGUAGES } from "@/lib/db/editor-language";
@@ -18,7 +18,7 @@ import { STUDIO_HELD_NAMES } from "@/lib/db/studio-held-names";
 import { MONACO_OWN_LANGUAGES } from "@/lib/editor/monaco-languages.generated";
 import { EXPLAIN_FORMATS, getExplainStrategy } from "@/lib/explain";
 import { type NamingEngine, unheldNamePointers } from "@/lib/provider-host/held-names";
-import { legacyEngineIds } from "../../../helpers/shipped-engines";
+import { entriesOf, legacyEngineIds } from "../../../helpers/shipped-engines";
 import { legacyRows } from "../../../helpers/legacy-rows";
 
 const REPOSITORY_ROOT = path.join(import.meta.dir, "../../../..");
@@ -99,7 +99,7 @@ describe("STUDIO_HELD_NAMES", () => {
   });
 
   test("every name a committed declaration states is one Studio holds", () => {
-    const files = readdirSync(DECLARATIONS).filter((file) => file.endsWith(".json"));
+    const files = entriesOf(DECLARATIONS).filter((file) => file.endsWith(".json"));
     const unheld = files.flatMap((file) => {
       const declaration: NamingEngine = JSON.parse(readFileSync(path.join(DECLARATIONS, file), "utf8"));
       return unheldNamePointers(declaration, STUDIO_HELD_NAMES).map((pointer) => `${file}${pointer}`);

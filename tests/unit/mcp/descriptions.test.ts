@@ -5,7 +5,7 @@
  * from the one engine list rather than written out.
  */
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
@@ -29,7 +29,7 @@ import { RUN_READ_QUERY_DESCRIPTION, RUN_READ_QUERY_ENGINES, RUN_READ_QUERY_TYPE
 import { pinMcpTestEnvironment, resetMcpTestState, writeSeedFile } from "../../helpers/mcp-fixtures";
 import { handlerServe, legacyPost, readJsonRpc } from "../../helpers/mcp-harness";
 import { servedEngineSeeds } from "../../helpers/mcp-served-seeds";
-import { shippedEngines } from "../../helpers/shipped-engines";
+import { entriesOf, shippedEngines } from "../../helpers/shipped-engines";
 import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
 import { servingCommittedPackages } from "../../helpers/committed-package-catalog";
 
@@ -125,7 +125,7 @@ describe("the tool descriptions", () => {
     // Every bundled declared language's MCP tool passes the SDK's rule, and its arm serves the one engine stating it.
     const validator = compileManifestValidator(new TextEncoder().encode(MANIFEST_SCHEMA_TEXT));
     const directory = path.join(import.meta.dir, "..", "..", "..", "src", "lib", "db", "engine-declarations");
-    const stating = readdirSync(directory)
+    const stating = entriesOf(directory)
       .filter((file) => file.endsWith(".json"))
       .map((file) => JSON.parse(readFileSync(path.join(directory, file), "utf8")) as EngineDeclaration)
       .filter((engine) => engine.statementLanguageData?.agent?.mcp);

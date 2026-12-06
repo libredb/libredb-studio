@@ -14,7 +14,7 @@
  *   ruled ones, and only a ruled field is ever checked, so the two are compared over the ruled fields.
  */
 import { describe, expect, test } from "bun:test";
-import { readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import type { FieldName } from "@libredb/provider-sdk/manifest";
 import * as grants from "@/lib/db/claim-grants";
@@ -43,7 +43,7 @@ import {
 import { LEGACY_ENGINES, LEGACY_OFFERS } from "@/lib/provider-host/legacy-adapter/records";
 import type { DatabaseType } from "@/lib/types";
 import { legacyAgentCredentialTable, legacyRegisterTable } from "../../../helpers/legacy-register";
-import { legacyEngineIds } from "../../../helpers/shipped-engines";
+import { entriesOf, legacyEngineIds } from "../../../helpers/shipped-engines";
 import { legacyRows, legacyRowsAs } from "../../../helpers/legacy-rows";
 import type { ClaimRequestEntry } from "@/lib/db/engine-catalog/projection";
 
@@ -51,7 +51,7 @@ const ROOT = path.resolve(import.meta.dir, "..", "..", "..", "..");
 const DECLARATIONS = path.join(ROOT, "src/lib/db/engine-declarations");
 
 /** Every committed declaration, read from its file. */
-const declarations: readonly AuthoredDeclaration[] = readdirSync(DECLARATIONS)
+const declarations: readonly AuthoredDeclaration[] = entriesOf(DECLARATIONS)
   .filter((file) => file.endsWith(".json"))
   .sort()
   .map((file) => JSON.parse(readFileSync(path.join(DECLARATIONS, file), "utf8")) as AuthoredDeclaration);

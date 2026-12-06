@@ -6,7 +6,7 @@
  * census reads its counts, lists and pins from the list.
  */
 import { afterAll, describe, expect, test } from "bun:test";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { SHIPPED_DATABASE_TYPES, WIRE_COMPATIBLE_ENGINES } from "@/lib/db/compatibility";
@@ -86,7 +86,10 @@ describe("the list refuses by name", () => {
     const root = mkdtempSync(path.join(tmpdir(), "shipped-engines-"));
     roots.push(root);
     const declarations = path.join("src", "lib", "db", "engine-declarations");
-    cpSync(path.join(ROOT, declarations), path.join(root, declarations), { recursive: true });
+    // Git keeps no empty directory, so a checkout holds no declaration directory once no engine is declared there.
+    if (existsSync(path.join(ROOT, declarations))) {
+      cpSync(path.join(ROOT, declarations), path.join(root, declarations), { recursive: true });
+    }
     const register = path.join(root, "packages", "grant-register");
     mkdirSync(path.join(register, "src"), { recursive: true });
     cpSync(path.join(ROOT, "packages", "grant-register", "package.json"), path.join(register, "package.json"));
@@ -140,6 +143,7 @@ describe("the list refuses by name", () => {
     // A declaration file the generated catalog holds no row for: a stale catalog.
     const extra = plantedRoot([]);
     const declarations = path.join(extra, "src", "lib", "db", "engine-declarations");
+    mkdirSync(declarations, { recursive: true });
     writeFileSync(path.join(declarations, "acmestale.json"), JSON.stringify({ id: "acmestale" }));
     expect(() => shippedEngines(extra)).toThrow("declares acmestale, which the generated engine catalog holds no row");
 

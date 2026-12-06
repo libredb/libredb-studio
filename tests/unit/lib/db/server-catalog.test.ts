@@ -9,7 +9,7 @@
  */
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import { type GrantRegister, parseGrantRegister, type RegisterGrants, type RegisterRow } from "@libredb/grant-register";
 import { MODULE_MCP_TOOLS } from "@/lib/agent/languages/mcp";
@@ -147,7 +147,7 @@ import { clientCatalogOf } from "@/lib/catalog/client-catalog-of";
 import { canonicalJsonText } from "@/lib/db/canonical-json";
 import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 import { BUNDLED_DECLARED_FIELDS } from "@/lib/db/engine-catalog/connection.generated";
-import { legacyEngineIds, shippedEngines } from "../../../helpers/shipped-engines";
+import { entriesOf, legacyEngineIds, shippedEngines } from "../../../helpers/shipped-engines";
 import {
   PLANTED_COMPLETION_MODEL,
   statementCompletion,
@@ -208,7 +208,7 @@ const OFFER_KEYS = [
 
 /** The ids of Studio's committed declarations, read from their files. */
 function declaredIds(): string[] {
-  return readdirSync(path.join(ROOT, "src/lib/db/engine-declarations"))
+  return entriesOf(path.join(ROOT, "src/lib/db/engine-declarations"))
     .filter((file) => file.endsWith(".json"))
     .map((file) => file.slice(0, -".json".length))
     .sort();
