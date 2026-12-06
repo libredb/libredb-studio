@@ -176,7 +176,7 @@ describe("scan", () => {
         `import { QueryError } from "../../errors";`,
         `import pg from "pg";`,
         `import { createHash } from "node:crypto";`,
-        `import { SQLBaseProvider } from "./sql-base";`,
+        `import { SqlBase } from "./sql-base";`,
       ].join("\n"),
       "src/lib/db/providers/sql/sql-base.ts": `import { QueryError } from "@/lib/db/errors";`,
       "src/lib/db/core.ts": `import { QueryError } from "@/lib/db/errors";\nimport "@/lib/logger";`,

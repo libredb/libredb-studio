@@ -270,8 +270,8 @@ const db2Caps = caps({
 
 /**
  * Labels are partial for the same reason capabilities are: TableItem reads four
- * of the fifteen. The two defaults spelled out here are `BaseDatabaseProvider`'s
- * own, so a case that overrides one is visibly overriding it (#427).
+ * of the fifteen. The two defaults spelled out here were the deleted base
+ * provider's own, so a case that overrides one is visibly overriding it (#427).
  */
 type Labels = ProviderMetadata["labels"];
 const labelsFor = (partial: Partial<Labels>): Labels =>

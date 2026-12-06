@@ -180,7 +180,7 @@ describe("agentEngineDeclarations", () => {
     for (const engine of packaged) {
       const claim = servedPackage(engine).manifest.engines.find(({ id }) => id === engine.id)?.objects
         ?.declaresForeignKeys;
-      // A legacy provider always stated a claim (BaseDatabaseProvider's default is true), so a moved engine states one.
+      // A legacy provider always stated a claim (the deleted base provider's default was true), so a moved engine states one.
       expect([engine.id, typeof claim]).toEqual([engine.id, "boolean"]);
       const view = agentEngineDeclarations(engine).capabilities;
       expect([engine.id, view.declaresForeignKeys]).toEqual([engine.id, claim]);
