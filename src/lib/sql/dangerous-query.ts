@@ -575,8 +575,27 @@ function cteBodyOpensWithWrite(text: string, afterAs: number, grammar: SqlGramma
  * the ones the engine's register row grants (`gateGrammar`).
  */
 export function writesUnderGrammar(statement: string, grammar: SqlGrammar): boolean {
+  return writesUnderExplainReading(statement, grammar, "declared");
+}
+
+/**
+ * `writesUnderGrammar` with the grammar's `explainExecutesWithAnalyze` read as `explainReading` says
+ * (`StatementReading`). Only the EXPLAIN chain below reads that value, so a statement whose operative keyword is not
+ * EXPLAIN reads the same under both values: under `"either"` it is read once, as the declared reading reads it, and
+ * only a statement whose operative keyword is EXPLAIN is read under each value, asking where either asks.
+ */
+function writesUnderExplainReading(
+  statement: string,
+  grammar: SqlGrammar,
+  explainReading: StatementReading["explainReading"],
+): boolean {
   let text = statement;
   let reading = readOperativeKeyword(text, grammar);
+  if (explainReading === "either" && reading?.keyword === "EXPLAIN") {
+    return [false, true].some((explainExecutesWithAnalyze) =>
+      writesUnderGrammar(statement, { ...grammar, explainExecutesWithAnalyze }),
+    );
+  }
 
   // PostgreSQL's EXPLAIN executes the explained statement only when ANALYZE is on
   // (`EXPLAIN ANALYZE DELETE`, `EXPLAIN (ANALYZE, BUFFERS) UPDATE`). The operative
@@ -659,10 +678,11 @@ export function writesUnderGrammar(statement: string, grammar: SqlGrammar): bool
  * - `grammar`: the SQL grammar the engine's declaration states, or null where it states no SQL text.
  * - `grants`: the grants of the engine's record the gate reads, `GateGrants`.
  * - `explainReading`: how the grammar's `explainExecutesWithAnalyze` is read. `"declared"` reads the value the grammar
- *   declares, as the gate reads every engine Studio ships. `"either"` reads the statement under both values and asks
- *   where either asks, as it reads an engine a provider package serves (docs/providers/CONTRACT.md, S-8): neither value
- *   is the restrictive one, since each asks about a statement the other runs. True asks about `EXPLAIN ANALYZE DELETE`,
- *   which false reads as a plan, and false asks about `EXPLAIN UPDATE t SET x = 1`, which true reads as a plan.
+ *   declares, as the gate reads every engine Studio ships. `"either"` reads an EXPLAIN under both values and asks
+ *   where either asks, the only statement whose reading the value moves (`writesUnderExplainReading`), as it reads an
+ *   engine a provider package serves (docs/providers/CONTRACT.md, S-8): neither value is the restrictive one,
+ *   since each asks about a statement the other runs. True asks about `EXPLAIN ANALYZE DELETE`, which false reads as a
+ *   plan, and false asks about `EXPLAIN UPDATE t SET x = 1`, which true reads as a plan.
  */
 export interface StatementReading {
   readonly engine: string;
@@ -790,15 +810,6 @@ function gateGrammar(reading: StatementReading): SqlGrammar {
   const granted = reading.grants.confirmExemptForms;
   if (granted.length === declared.length) return grammar;
   return { ...grammar, confirmExemptForms: granted };
-}
-
-/**
- * The grammars a statement is read under for `explainReading`: the gate grammar alone where the declared explain value
- * is read, and the gate grammar under each value where either is.
- */
-function explainGrammars(grammar: SqlGrammar, explainReading: StatementReading["explainReading"]): SqlGrammar[] {
-  if (explainReading === "declared") return [grammar];
-  return [false, true].map((explainExecutesWithAnalyze) => ({ ...grammar, explainExecutesWithAnalyze }));
 }
 
 /**
@@ -942,7 +953,7 @@ export function statementAsks(statement: string, reading: StatementReading): boo
     if (!grants.readsSqlText && rowDecidesAlone(row, grants)) return rowNamesAsked(row, statement);
     return true;
   }
-  const grammars = explainGrammars(gateGrammar(reading), reading.explainReading);
+  const grammar = gateGrammar(reading);
 
   // Asked FIRST because it is the only question here whose answer does not depend
   // on reading the statement: where a run never closes, every keyword test below
@@ -966,7 +977,7 @@ export function statementAsks(statement: string, reading: StatementReading): boo
   // alone only where the engine's register row grants that claim.
   if (rowDecidesAlone(row, grants)) return rowNamesAsked(row, statement);
 
-  if (grammars.some((grammar) => writesUnderGrammar(statement, grammar))) return true;
+  if (writesUnderExplainReading(statement, grammar, reading.explainReading)) return true;
 
   // A row that does not decide alone is read beside the SQL reading: a document or command language's row,
   // and a row whose decides-alone claim the register row does not grant. False for no row, so
@@ -998,14 +1009,19 @@ export function statementAsks(statement: string, reading: StatementReading): boo
   // text-not-SQL claim the register row does not grant is read as SQL, so its
   // statements are split and read below.
   if (!grants.readsSqlText) return false;
-  return grammars.some((grammar) => writesInLaterStatements(statement, grammar));
+  return writesInLaterStatements(statement, grammar, reading.explainReading);
 }
 
 /**
- * Whether a statement of `query` other than the whole text writes under `grammar`, as the splitter the multi-statement
- * route runs reads it: the last step of `statementAsks`.
+ * Whether a statement of `query` other than the whole text writes under `grammar` and `explainReading`, as the
+ * splitter the multi-statement route runs reads it: the last step of `statementAsks`. The text is split once, since
+ * the splitter does not read the explain value.
  */
-function writesInLaterStatements(query: string, grammar: SqlGrammar): boolean {
+function writesInLaterStatements(
+  query: string,
+  grammar: SqlGrammar,
+  explainReading: StatementReading["explainReading"],
+): boolean {
   // One exception to "exactly what the runner will run": a procedural body is ONE
   // statement to the runner (#1312), and its operative keyword is `BEGIN`, `DECLARE` or
   // `CREATE`, none of which asks. The writes inside it are still writes, so the gate keeps
@@ -1014,6 +1030,6 @@ function writesInLaterStatements(query: string, grammar: SqlGrammar): boolean {
   const statementsInsideBodies = { ...grammar, script: { ...grammar.script, blocks: "none" as const } };
   // A statement that is the whole text, as a statement under the caret is, was read above.
   return splitStatements(query, statementsInsideBodies).some(
-    (statement) => statement.sql !== query && writesUnderGrammar(statement.sql, grammar),
+    (statement) => statement.sql !== query && writesUnderExplainReading(statement.sql, grammar, explainReading),
   );
 }

@@ -7,11 +7,13 @@
  * refusal of the service reaches the open as the very object it raised, and an open handed no service dials nothing.
  *
  * A local TCP listener stands in for the server: it counts the sockets it accepts and drops each one, so tedious's
- * connect fails after the dial, which is the part these tests hold. Every host is a reserved example name the recording
+ * connect fails after the dial, which is the part these tests hold. Each test that dials or counts owns its listener,
+ * so a socket another test dialled is never counted: a listener's accept can run after the test that dialled it has
+ * ended, once a later test is already counting. Every host is a reserved example name the recording
  * service answers with the loopback address, so a socket that reached the listener dialled through the service: the
  * resolver answers no such name.
  */
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, expect, test } from "bun:test";
 import { lookup as dnsLookup } from "node:dns";
 import { createServer, type LookupFunction, type Server, type Socket } from "node:net";
 import { egressConnector, egressLookup, MSSQL_NO_EGRESS_SERVICE } from "../../src/connection";
@@ -23,26 +25,27 @@ import { openContext, recordingEgress } from "../helpers/open-context";
 const DB_HOST = "sql.example.test";
 const FAST_POOL = { min: 0, max: 1, idleTimeout: 1_000, acquireTimeout: 5_000 } as const;
 
-let server: Server;
-let port: number;
-let accepted = 0;
+const servers: Server[] = [];
 const open = new Set<Socket>();
 
-beforeAll(async () => {
-  server = createServer((socket) => {
+afterAll(async () => {
+  for (const socket of open) socket.destroy();
+  await Promise.all(servers.map((server) => new Promise<void>((resolve) => server.close(() => resolve()))));
+});
+
+/** A loopback listener of the calling test's own that drops every socket it accepts, counting them. */
+async function listener(): Promise<{ readonly port: number; readonly accepted: () => number }> {
+  let accepted = 0;
+  const server = createServer((socket) => {
     accepted++;
     open.add(socket);
     socket.on("close", () => open.delete(socket));
     socket.destroy();
   });
+  servers.push(server);
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  port = (server.address() as { port: number }).port;
-});
-
-afterAll(async () => {
-  for (const socket of open) socket.destroy();
-  await new Promise<void>((resolve) => server.close(() => resolve()));
-});
+  return { port: (server.address() as { port: number }).port, accepted: () => accepted };
+}
 
 /** The rejection of `promise`, or a failed expectation when it resolves. */
 async function rejection(promise: Promise<unknown>): Promise<unknown> {
@@ -60,7 +63,7 @@ class StandInRefusal extends Error {
 }
 
 test("an open handed no egress service is refused by name before any socket", async () => {
-  accepted = 0;
+  const { port, accepted } = await listener();
   const session = new MssqlSession(
     openContext({ host: "127.0.0.1", port, database: "app" }, { socketEgress: undefined, pool: FAST_POOL }),
     MSSQL_TEST_GRAMMAR,
@@ -70,11 +73,11 @@ test("an open handed no egress service is refused by name before any socket", as
 
   expect(failure).toBeInstanceOf(DatabaseConfigError);
   expect((failure as Error).message).toBe(MSSQL_NO_EGRESS_SERVICE);
-  expect(accepted).toBe(0);
+  expect(accepted()).toBe(0);
 });
 
 test("the pool's first dial goes through the egress lookup of the host the connection names", async () => {
-  accepted = 0;
+  const { port, accepted } = await listener();
   const egress = recordingEgress();
   const session = new MssqlSession(
     openContext({ host: DB_HOST, port, database: "app" }, { socketEgress: egress, pool: FAST_POOL }),
@@ -88,11 +91,11 @@ test("the pool's first dial goes through the egress lookup of the host the conne
   expect((failure as Error).message).toStartWith("Failed to connect to SQL Server: ");
   expect(egress.asked.length).toBeGreaterThan(0);
   expect(new Set(egress.asked)).toEqual(new Set([DB_HOST]));
-  expect(accepted).toBeGreaterThan(0);
+  expect(accepted()).toBeGreaterThan(0);
 });
 
 test("a redirect's host is dialled through the egress lookup, never through the driver's own", async () => {
-  accepted = 0;
+  const { port } = await listener();
   const egress = recordingEgress();
   const connect = egressConnector((host) => egress.lookup(host));
   const driverLookup = () => {
@@ -118,6 +121,7 @@ test("a connector called without the host and port it dials raises rather than d
 });
 
 test("a connector whose signal already aborted asks the service nothing", async () => {
+  const { port } = await listener();
   const egress = recordingEgress();
   const connect = egressConnector((host) => egress.lookup(host));
   const controller = new AbortController();
@@ -130,7 +134,7 @@ test("a connector whose signal already aborted asks the service nothing", async 
 });
 
 test("the service's refusal of the host reaches the open as the very object it raised", async () => {
-  accepted = 0;
+  const { port, accepted } = await listener();
   const refusal = new StandInRefusal(`refused ${DB_HOST}`);
   const egress = {
     lookup(): LookupFunction {
@@ -143,11 +147,11 @@ test("the service's refusal of the host reaches the open as the very object it r
   );
 
   expect(await rejection(session.connect())).toBe(refusal);
-  expect(accepted).toBe(0);
+  expect(accepted()).toBe(0);
 });
 
 test("the refusal the answered lookup hands the socket reaches the open as the very object", async () => {
-  accepted = 0;
+  const { port, accepted } = await listener();
   const refusal = new StandInRefusal("refused the answer");
   const egress = {
     lookup(): LookupFunction {
@@ -161,7 +165,7 @@ test("the refusal the answered lookup hands the socket reaches the open as the v
   );
 
   expect(await rejection(session.connect())).toBe(refusal);
-  expect(accepted).toBe(0);
+  expect(accepted()).toBe(0);
 });
 
 test("the resolver's own failure is not recorded as a refusal of the service", async () => {
