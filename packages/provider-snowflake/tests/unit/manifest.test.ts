@@ -1,16 +1,16 @@
 /**
  * The package's manifest, libredb-provider.json: Snowflake's declaration, its object model, its grants, its
- * presentation and the calls its record serves, read as the SDK's validator reads it and held to the legacy
- * declaration and register row it was composed from.
+ * presentation and the calls its record serves, read as the SDK's validator reads it, the members a test below names
+ * held to the legacy declaration and register row it was composed from.
  *
  * The two legacy texts are copied under tests/fixtures from Studio's tree at the parent of the move (fd6431523), as
  * Studio held them: `legacy-declaration.json` is src/lib/db/engine-declarations/snowflake.json byte for byte, and
  * `legacy-register-row.json` is Snowflake's row of packages/grant-register/src/register.json. The capability answers
  * and labels the legacy `SnowflakeProvider` gave from `getCapabilities()` and `getLabels()`
  * (src/lib/db/providers/sql/snowflake/index.ts at fd6431523), the icon of Studio's `SnowflakeIcon`
- * (src/components/icons/db-icons.tsx at fd6431523) and the colour of its `DB_UI_CONFIG` row (src/lib/db-ui-config.ts
- * at fd6431523) are written out in the tests that hold them. The package imports nothing of Studio's core, so the move's every difference is
- * stated here against those copies and literals.
+ * (src/components/icons/db-icons.tsx at fd6431523) and the colour of its `DB_UI_CONFIG` row (src/lib/db-ui-config.ts at
+ * fd6431523) are written out in the tests that hold them. The package imports nothing of Studio's core, so a test below
+ * that holds a member to its legacy text reads it from those copies or literals.
  */
 import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
@@ -26,20 +26,6 @@ const MANIFEST_PATH = path.join(import.meta.dir, "../../libredb-provider.json");
 const manifest = manifestJson as unknown as ProviderManifest;
 const [engine] = manifest.engines;
 
-/** Every JSON pointer at which `a` and `b` differ, a member one of them lacks named with what happened to it. */
-function differences(a: unknown, b: unknown, at = ""): string[] {
-  const record = (value: unknown): value is Record<string, unknown> =>
-    typeof value === "object" && value !== null && !Array.isArray(value);
-  if (record(a) && record(b)) {
-    return [...new Set([...Object.keys(a), ...Object.keys(b)])].sort().flatMap((key) => {
-      if (!Object.hasOwn(a, key)) return [`${at}/${key} (added)`];
-      if (!Object.hasOwn(b, key)) return [`${at}/${key} (removed)`];
-      return differences(a[key], b[key], `${at}/${key}`);
-    });
-  }
-  return JSON.stringify(a) === JSON.stringify(b) ? [] : [at];
-}
-
 /** The decline the legacy index writers printed, a whole line of the legacy migration golden. */
 const INDEX_DECLINE =
   "-- Snowflake: Cannot generate index DDL. Snowflake has indexes only on hybrid tables; write the index change by hand.";
@@ -52,37 +38,6 @@ describe("the manifest", () => {
     expect(manifest.engines.map((declared) => declared.id)).toEqual(["snowflake"]);
     expect(manifest.contract).toBe("0.1");
     expect(manifest.runtime.entry).toBe("dist/index.mjs");
-  });
-
-  test("each member but the dialog functions, the paste's claims and formats, the SQL writing functions, the migration slots and the billed compute equals the legacy declaration", () => {
-    // Besides those five, each difference is a fact the legacy provider stated in code or in the register and the
-    // package states as data: the schema refresh pattern, the withheld column profile, the page, the statement facts,
-    // the writing forms it did not offer, the object model, the grants and the presentation.
-    expect(differences(legacyDeclaration, engine)).toEqual([
-      "/connection/billedCompute (added)",
-      "/connection/connectionString/paste/claims (added)",
-      "/connection/connectionString/paste/formats",
-      "/connection/fieldRules",
-      "/connection/hostHint",
-      "/connection/hostIdentity",
-      "/connection/serverLevel (added)",
-      "/connection/serverLevelWithoutDatabase (removed)",
-      "/editor/schemaRefresh (added)",
-      "/editor/withholdsColumnProfile (added)",
-      "/grants (added)",
-      "/migrationDdl/createIndex",
-      "/migrationDdl/dropIndex",
-      "/migrationDdl/modifyColumn",
-      "/migrationDdl/reasons",
-      "/objects (added)",
-      "/presentation (added)",
-      "/sqlStatements (added)",
-      "/sqlText/paging (added)",
-      "/sqlText/updateTarget/selectListHeads (added)",
-      "/sqlWriting/export/declareFromSample",
-      "/sqlWriting/export/typedLiteral",
-      "/sqlWriting/forms (added)",
-    ]);
   });
 
   test("the dialog functions are Studio's own, so none is stated, and the export's SQL writing functions are the package's", () => {

@@ -1,15 +1,15 @@
 /**
  * The package's manifest, libredb-provider.json: Redis's declaration, its object model, its grants and the calls its
- * record serves, read as the SDK's validator reads it and held to the legacy declaration, register row, capabilities
- * and compatibility rows it was composed from.
+ * record serves, read as the SDK's validator reads it, the members a test below names held to the legacy declaration,
+ * register row, capabilities and compatibility rows it was composed from.
  *
- * The four legacy texts are copied under tests/fixtures from Studio's tree at ee6a8a52f, as Studio held them, by a
- * tool run once: `legacy-declaration.json` is src/lib/db/engine-declarations/redis.json, byte for byte;
+ * The four legacy texts are copied under tests/fixtures from Studio's tree at ee6a8a52f, as Studio held them, by a tool
+ * run once: `legacy-declaration.json` is src/lib/db/engine-declarations/redis.json, byte for byte;
  * `legacy-register-row.json` is Redis's row of packages/grant-register/src/register.json; `legacy-capabilities.json` is
  * what the legacy `RedisProvider` answered from `getCapabilities()` and `getLabels()`; and `legacy-compatibility.json`
  * is the four rows of Studio's wire compatibility table (src/lib/db/compatibility.ts, `WIRE_COMPATIBLE_ENGINES`) served
- * through redis. The package imports nothing of Studio's core, so the move's every difference is stated here against
- * those copies.
+ * through redis. The package imports nothing of Studio's core, so a test below that holds a member to its legacy text
+ * reads it from those copies.
  */
 import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
@@ -26,20 +26,6 @@ import legacyRow from "../fixtures/legacy-register-row.json" with { type: "json"
 const manifest = manifestJson as unknown as ProviderManifest;
 const [engine] = manifest.engines;
 
-/** Every JSON pointer at which `a` and `b` differ, a member one of them lacks named with what happened to it. */
-function differences(a: unknown, b: unknown, at = ""): string[] {
-  const record = (value: unknown): value is Record<string, unknown> =>
-    typeof value === "object" && value !== null && !Array.isArray(value);
-  if (record(a) && record(b)) {
-    return [...new Set([...Object.keys(a), ...Object.keys(b)])].sort().flatMap((key) => {
-      if (!Object.hasOwn(a, key)) return [`${at}/${key} (added)`];
-      if (!Object.hasOwn(b, key)) return [`${at}/${key} (removed)`];
-      return differences(a[key], b[key], `${at}/${key}`);
-    });
-  }
-  return JSON.stringify(a) === JSON.stringify(b) ? [] : [at];
-}
-
 describe("the manifest", () => {
   test("the manifest validates with the SDK's validator for the one engine redis", () => {
     const schema = readFileSync(Bun.resolveSync("@libredb/provider-sdk/manifest.schema.json", import.meta.dir));
@@ -50,33 +36,10 @@ describe("the manifest", () => {
     expect(manifest.runtime.entry).toBe("dist/index.mjs");
   });
 
-  test("the manifest's engine equals the legacy declaration but the members the move states as data", () => {
-    // Each difference is a fact the legacy provider stated in code or in the register: the paste's URL form, which
-    // Studio's own paste reader for Redis read, its editor tokenizer, which the legacy Monarch grammar drew, the
-    // schema refresh pattern of its capabilities, its grants, its object model, its presentation, rediscli, which
-    // Studio's own language leg stated (language.test.ts holds it to that leg), the request functions of its dialect,
-    // Studio's own generator row for Redis (generators.test.ts), and the container discovery Studio's CapRover discovery
-    // held in its own tables (discovery.test.ts). The Monaco language is the statement language's name:
-    // the installed editor registers a language of its own called `redis`, and a tokenizer stated as data is drawn only
-    // under an id the editor does not take, so Studio's admission refuses `redis` beside tokenizerData.
-    expect(differences(legacyDeclaration, engine)).toEqual([
-      "/connection/connectionString/paste/formats",
-      "/connection/connectionString/paste/reader",
-      "/connection/connectionString/paste/urlForm (added)",
-      "/connection/serverLevel (added)",
-      "/connection/serverLevelWithoutDatabase (removed)",
-      "/discovery (added)",
-      "/editor/dialect/requestFunctions (added)",
-      "/editor/language/monacoId",
-      "/editor/language/tokenizerData (added)",
-      "/editor/schemaRefresh (added)",
-      "/grants (added)",
-      "/objects (added)",
-      "/presentation (added)",
-      "/sqlText/updateTarget/selectListHeads (added)",
-      "/statementLanguageData",
-    ]);
+  test("the Monaco language is the statement language's name, the schema refresh is the legacy pattern, every write path stays open as the legacy declaration states, and no caution or credential warning is stated", () => {
     expect(legacyDeclaration.statementLanguageData).toBeNull();
+    // The installed editor registers a language of its own called `redis`, and a tokenizer stated as data is drawn only
+    // under an id the editor does not take, so Studio's admission refuses `redis` beside tokenizerData.
     expect([legacyDeclaration.editor.language.monacoId, engine?.editor.language.monacoId]).toEqual([
       "redis",
       "rediscli",

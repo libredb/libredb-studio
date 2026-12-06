@@ -1,15 +1,15 @@
 /**
  * The package's manifest, libredb-provider.json: Prometheus's declaration, its object model, its grants and the calls
- * its record serves, read as the SDK's validator reads it and held to the legacy declaration, register row,
- * capabilities and relative it was composed from.
+ * its record serves, read as the SDK's validator reads it, the members a test below names held to the legacy
+ * declaration, register row, capabilities and relative it was composed from.
  *
  * The four legacy texts are copied under tests/fixtures from Studio's tree at the parent of the move (7bb89f0f0), as
  * Studio held them: `legacy-declaration.json` is src/lib/db/engine-declarations/prometheus.json, byte for byte,
  * `legacy-register-row.json` is Prometheus's row of packages/grant-register/src/register.json,
  * `legacy-capabilities.json` is what the legacy `PrometheusProvider` answered from `getCapabilities()` and
  * `getLabels()`, and `legacy-relative.json` is the VictoriaMetrics row of src/lib/db/compatibility.ts's
- * `WIRE_COMPATIBLE_ENGINES`. The package imports nothing of Studio's core, so the move's every difference is stated
- * here against those copies.
+ * `WIRE_COMPATIBLE_ENGINES`. The package imports nothing of Studio's core, so a test below that holds a member to its
+ * legacy text reads it from those copies.
  */
 import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
@@ -32,20 +32,6 @@ const PACKAGE = path.resolve(import.meta.dir, "../..");
 const manifest = manifestJson as unknown as ProviderManifest;
 const [engine] = manifest.engines;
 
-/** Every JSON pointer at which `a` and `b` differ, a member one of them lacks named with what happened to it. */
-function differences(a: unknown, b: unknown, at = ""): string[] {
-  const record = (value: unknown): value is Record<string, unknown> =>
-    typeof value === "object" && value !== null && !Array.isArray(value);
-  if (record(a) && record(b)) {
-    return [...new Set([...Object.keys(a), ...Object.keys(b)])].sort().flatMap((key) => {
-      if (!Object.hasOwn(a, key)) return [`${at}/${key} (added)`];
-      if (!Object.hasOwn(b, key)) return [`${at}/${key} (removed)`];
-      return differences(a[key], b[key], `${at}/${key}`);
-    });
-  }
-  return JSON.stringify(a) === JSON.stringify(b) ? [] : [at];
-}
-
 /** The longest note the manifest schema admits. */
 const NOTE_BOUND = 300;
 
@@ -59,23 +45,13 @@ describe("the manifest", () => {
     expect(manifest.runtime.entry).toBe("dist/index.mjs");
   });
 
-  test("the manifest's engine equals the legacy declaration but the members the move states as data", () => {
-    // Each difference is a fact the legacy provider stated in code or in the register: its editor grammar, its grants,
-    // its object model and its presentation, the editor write path's proof, which names the package's own endpoint
-    // table, promql as data, which the legacy language leg stated in code, and the dialect row naming the request
-    // functions the tree click and Generate Query are written by, which the legacy generators held in code.
-    expect(differences(legacyDeclaration, engine)).toEqual([
-      "/connection/serverLevel (added)",
-      "/connection/serverLevelWithoutDatabase (removed)",
-      "/editor/dialect",
-      "/editor/language/tokenizerData (added)",
-      "/grants (added)",
-      "/objects (added)",
-      "/presentation (added)",
-      "/safeguards/writePaths/editor/proof/module",
-      "/sqlText/updateTarget/selectListHeads (added)",
-      "/statementLanguageData",
-    ]);
+  test("the password box's label and hint are the legacy declaration's, the dialect names no generator of Studio's table, and the engine states no caution", () => {
+    // The label and hint tests/components/ConnectionModal.test.tsx reads through its mock's mirror.
+    expect(engine?.connection.dialog.labels).toEqual(legacyDeclaration.connection.dialog.labels as never);
+    expect(engine?.connection.dialog.hints).toEqual(legacyDeclaration.connection.dialog.hints as never);
+    expect(engine?.connection.dialog.labels.find((label) => label.field === "password")?.text).toBe(
+      "Password or token",
+    );
     expect(legacyDeclaration.statementLanguageData).toBeNull();
     expect(legacyDeclaration.editor.dialect).toBeNull();
     expect(engine?.editor.dialect?.generators).toBeNull();

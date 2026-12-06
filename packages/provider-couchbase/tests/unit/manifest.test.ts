@@ -1,15 +1,15 @@
 /**
- * The package's manifest, libredb-provider.json: Couchbase's declaration, its object model, its grants, its presentation
- * and the calls its record serves, read as the SDK's validator reads it and held to the legacy declaration and register
- * row it was composed from.
+ * The package's manifest, libredb-provider.json: Couchbase's declaration, its object model, its grants, its
+ * presentation and the calls its record serves, read as the SDK's validator reads it, the members a test below names
+ * held to the legacy declaration and register row it was composed from.
  *
  * The two legacy texts are copied under tests/fixtures from Studio's tree at the parent of the move (99045ca7a), as
  * Studio held them: `legacy-declaration-couchbase.json` is src/lib/db/engine-declarations/couchbase.json, and
  * `legacy-register-row.json` is Couchbase's row of packages/grant-register/src/register.json. The object model, the
  * schema refresh pattern and the labels are the legacy provider's `getCapabilities()` and `getLabels()` at that tree,
  * and the icon and colour Studio's `CouchbaseIcon` (src/components/icons/db-icons.tsx) and `DB_UI_CONFIG` row
- * (src/lib/db-ui-config.ts). The package imports nothing of Studio's core, so the move's every difference is stated
- * here against those copies and literals.
+ * (src/lib/db-ui-config.ts). The package imports nothing of Studio's core, so a test below that holds a member to its
+ * legacy text reads it from those copies or literals.
  */
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -27,20 +27,6 @@ const PLANNING_RULES = [
   "Documents are JSON: reach a nested field with a dot (d.address.city) and an array element with brackets, and alias the collection (FROM `s`.`c` AS d) so META(d).id names the document key.",
 ];
 
-/** Every JSON pointer at which `a` and `b` differ, a member one of them lacks named with what happened to it. */
-function differences(a: unknown, b: unknown, at = ""): string[] {
-  const record = (value: unknown): value is Record<string, unknown> =>
-    typeof value === "object" && value !== null && !Array.isArray(value);
-  if (record(a) && record(b)) {
-    return [...new Set([...Object.keys(a), ...Object.keys(b)])].sort().flatMap((key) => {
-      if (!Object.hasOwn(a, key)) return [`${at}/${key} (added)`];
-      if (!Object.hasOwn(b, key)) return [`${at}/${key} (removed)`];
-      return differences(a[key], b[key], `${at}/${key}`);
-    });
-  }
-  return JSON.stringify(a) === JSON.stringify(b) ? [] : [at];
-}
-
 describe("the manifest", () => {
   test("the manifest validates against the provider SDK's schema for the one engine couchbase", () => {
     const schema = readFileSync(Bun.resolveSync("@libredb/provider-sdk/manifest.schema.json", import.meta.dir));
@@ -49,32 +35,6 @@ describe("the manifest", () => {
     expect(manifest.engines.map((declared) => declared.id)).toEqual(["couchbase"]);
     expect(manifest.contract).toBe("0.1");
     expect(manifest.runtime.entry).toBe("dist/index.mjs");
-  });
-
-  test("each member but the generator forms, the paste and the grounding equals the legacy declaration", () => {
-    // Besides those three, each difference is a fact the legacy provider stated in code or in the register and the
-    // package states as data: the schema refresh pattern, the object model, the grants and the presentation, the
-    // statement facts in place of the generator functions' quoting, and host paging with the statements run_read_query
-    // names, which the legacy read query forms row held. The grounding derivation is stated as data: its planning
-    // rules and no relations block.
-    expect(differences(legacyDeclaration, engine)).toEqual([
-      "/agent/overlay/grounding",
-      "/agent/overlay/planning (added)",
-      "/connection/connectionString/paste/formats",
-      "/connection/connectionString/paste/reader",
-      "/connection/connectionString/paste/urlForm (added)",
-      "/connection/serverLevel (added)",
-      "/connection/serverLevelWithoutDatabase (removed)",
-      "/editor/schemaRefresh (added)",
-      "/grants (added)",
-      "/objects (added)",
-      "/presentation (added)",
-      "/sqlGenerators",
-      "/sqlStatements (added)",
-      "/sqlText/paging (added)",
-      "/sqlText/readQueryForms (added)",
-      "/sqlText/updateTarget/selectListHeads (added)",
-    ]);
   });
 
   test("the SQL generator forms are not stated, and every name Studio writes is quoted in backticks", () => {

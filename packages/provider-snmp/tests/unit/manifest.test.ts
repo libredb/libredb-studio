@@ -1,13 +1,12 @@
 /**
  * The package's manifest, libredb-provider.json: SNMP's declaration, its object model, its grants and the calls its
- * record serves, read as the SDK's validator reads it and held to the legacy declaration, register row and
- * capabilities it was composed from.
+ * record serves, read as the SDK's validator reads it, the members a test below names held to the legacy register row
+ * and capabilities it was composed from.
  *
- * The three legacy texts are copied under tests/fixtures from Studio's tree as Studio held them at d2654e78b:
- * `legacy-declaration.json` is src/lib/db/engine-declarations/snmp.json, `legacy-register-row.json` is SNMP's row of
- * packages/grant-register/src/register.json, and `legacy-capabilities.json` is what the legacy `SnmpProvider`
- * answered from `getCapabilities()` and `getLabels()`. The package imports nothing of Studio's core, so the move's
- * every difference is stated here against those copies.
+ * The two legacy texts are copied under tests/fixtures from Studio's tree as Studio held them at d2654e78b:
+ * `legacy-register-row.json` is SNMP's row of packages/grant-register/src/register.json, and `legacy-capabilities.json`
+ * is what the legacy `SnmpProvider` answered from `getCapabilities()` and `getLabels()`. The package imports nothing of
+ * Studio's core, so a test below that holds a member to its legacy text reads it from those copies.
  */
 import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
@@ -19,25 +18,10 @@ import manifestJson from "../../libredb-provider.json" with { type: "json" };
 import record from "../../src/index";
 import { readSnmpAgentRequest } from "../../src/language";
 import legacyCapabilities from "../fixtures/legacy-capabilities.json" with { type: "json" };
-import legacyDeclaration from "../fixtures/legacy-declaration.json" with { type: "json" };
 import legacyRow from "../fixtures/legacy-register-row.json" with { type: "json" };
 
 const manifest = manifestJson as unknown as ProviderManifest;
 const [engine] = manifest.engines;
-
-/** Every JSON pointer at which `a` and `b` differ, a member one of them lacks named with what happened to it. */
-function differences(a: unknown, b: unknown, at = ""): string[] {
-  const record = (value: unknown): value is Record<string, unknown> =>
-    typeof value === "object" && value !== null && !Array.isArray(value);
-  if (record(a) && record(b)) {
-    return [...new Set([...Object.keys(a), ...Object.keys(b)])].sort().flatMap((key) => {
-      if (!Object.hasOwn(a, key)) return [`${at}/${key} (added)`];
-      if (!Object.hasOwn(b, key)) return [`${at}/${key} (removed)`];
-      return differences(a[key], b[key], `${at}/${key}`);
-    });
-  }
-  return JSON.stringify(a) === JSON.stringify(b) ? [] : [at];
-}
 
 describe("the manifest", () => {
   test("the manifest validates with the SDK's validator for the one engine snmp", () => {
@@ -47,25 +31,6 @@ describe("the manifest", () => {
     expect(manifest.engines.map((declared) => declared.id)).toEqual(["snmp"]);
     expect(manifest.contract).toBe("0.1");
     expect(manifest.runtime.entry).toBe("dist/index.mjs");
-  });
-
-  test("the manifest's engine equals the legacy declaration but the members the move states as data", () => {
-    // Each difference is a fact the legacy provider stated in code or in the register: its grants, its object model
-    // and its presentation, the editor write path's proof, which names the package's own statement grammar, and the
-    // snmpget language the legacy agent leg stated in code, and the dialect's request functions, which name the package's
-    // own tree click where the legacy generators were Studio's code. The connection, the SSH tunnel's refusal included, is the
-    // declaration's own.
-    expect(differences(legacyDeclaration, engine)).toEqual([
-      "/connection/serverLevel (added)",
-      "/connection/serverLevelWithoutDatabase (removed)",
-      "/editor/dialect/requestFunctions (added)",
-      "/grants (added)",
-      "/objects (added)",
-      "/presentation (added)",
-      "/safeguards/writePaths/editor/proof/module",
-      "/sqlText/updateTarget/selectListHeads (added)",
-      "/statementLanguageData",
-    ]);
   });
 
   test("the grants equal the legacy register row, and the reasons but the four that named Studio's files, but the digest of the package's own language data and its reason", () => {

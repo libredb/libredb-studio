@@ -866,7 +866,7 @@
       "closedBy": "#3146",
       "heldBy": {
         "file": "packages/provider-mongodb/tests/unit/manifest.test.ts",
-        "test": "the manifest's engine equals the legacy declaration but the members the move states as data"
+        "test": "the engine states MongoDB's dialect, language data and schema refresh as data, keeps the legacy editor language and write paths, and states no insertDocuments writer where the legacy declaration named Studio's"
       }
     },
     {

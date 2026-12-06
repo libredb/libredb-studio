@@ -1601,7 +1601,8 @@ describe("ConnectionModal", () => {
   // Prometheus declares its password label and hint in its provider package's manifest (#1085 3.3) instead
   // of joining the per-type chain libSQL's Auth Token belongs to. The dialog reads them here from the
   // mock's mirror, `MOCK_FIELD_COPY`; the real entry's values are pinned by the package's manifest test
-  // "the manifest's engine equals the legacy declaration but the members the move states as data". Together
+  // "the password box's label and hint are the legacy declaration's, the dialect names no generator of Studio's table,
+  // and the engine states no caution". Together
   // they are the unit half of the registration gate of #1085 section 9, and the browser pass is its other half.
 
   test("Prometheus labels the password field Password or token and says a lone password is sent as a bearer token", () => {

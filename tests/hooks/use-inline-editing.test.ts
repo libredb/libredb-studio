@@ -3044,8 +3044,8 @@ describe("useInlineEditing", () => {
     // 1.5 is exact at both widths, which is the point: what is refused is the WIDTH the
     // decimal will be read back at, and on these dialects nothing in front of us states it.
     // DuckDB's rows left with its move into its provider package: its type words are that package's declared inline
-    // edit facts (its manifest test holds them equal to the legacy declaration), and the rule that reads declared words
-    // is held over a planted package engine above.
+    // edit facts (`sqlWriting.inlineEdit` of its libredb-provider.json), and the rule that reads declared words is held
+    // over a planted package engine above.
     const seen = countAsks();
     await applyKeyedBy(1.5, type, declared);
 

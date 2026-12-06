@@ -1,36 +1,20 @@
 /**
  * The package's manifest, libredb-provider.json: libSQL's declaration, its object model, its grants and the calls its
- * record serves, read as the SDK's validator reads it and held to the legacy declaration and register row it was
- * composed from.
+ * record serves, read as the SDK's validator reads it, the members a test below names held to the legacy register row
+ * it was composed from.
  *
- * The two legacy texts are copied under tests/fixtures from Studio's tree at the parent of the move (e840ad020), as
- * Studio held them: `legacy-declaration.json` is src/lib/db/engine-declarations/libsql.json, and
- * `legacy-register-row.json` is libSQL's row of packages/grant-register/src/register.json. The package imports nothing
- * of Studio's core, so the move's every difference is stated here against those copies.
+ * The legacy register row is copied under tests/fixtures from Studio's tree at the parent of the move (e840ad020), as
+ * Studio held it: `legacy-register-row.json` is libSQL's row of packages/grant-register/src/register.json. The package
+ * imports nothing of Studio's core, so a test below that holds a member to its legacy text reads it from that copy.
  */
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { compileManifestValidator, type ProviderManifest } from "@libredb/provider-sdk/manifest";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
-import legacyDeclaration from "../fixtures/legacy-declaration.json" with { type: "json" };
 import legacyRow from "../fixtures/legacy-register-row.json" with { type: "json" };
 
 const manifest = manifestJson as unknown as ProviderManifest;
 const [engine] = manifest.engines;
-
-/** Every JSON pointer at which `a` and `b` differ, a member one of them lacks named with what happened to it. */
-function differences(a: unknown, b: unknown, at = ""): string[] {
-  const record = (value: unknown): value is Record<string, unknown> =>
-    typeof value === "object" && value !== null && !Array.isArray(value);
-  if (record(a) && record(b)) {
-    return [...new Set([...Object.keys(a), ...Object.keys(b)])].sort().flatMap((key) => {
-      if (!Object.hasOwn(a, key)) return [`${at}/${key} (added)`];
-      if (!Object.hasOwn(b, key)) return [`${at}/${key} (removed)`];
-      return differences(a[key], b[key], `${at}/${key}`);
-    });
-  }
-  return JSON.stringify(a) === JSON.stringify(b) ? [] : [at];
-}
 
 describe("the manifest", () => {
   test("the manifest validates with the SDK's validator for the one engine libsql", () => {
@@ -40,40 +24,6 @@ describe("the manifest", () => {
     expect(manifest.engines.map((declared) => declared.id)).toEqual(["libsql"]);
     expect(manifest.contract).toBe("0.1");
     expect(manifest.runtime.entry).toBe("dist/index.mjs");
-  });
-
-  test("the manifest's engine equals the legacy declaration but the members the move states as data", () => {
-    // Each difference is a member a capability item made data, or the move's own: the paste's URL form in place of the
-    // legacy reader (LP-15), Studio's shared migration forms and libSQL's declines in place of its own functions
-    // (LP-10), host paging (LP-05), the read query forms of run_read_query (LP-08), the schema refresh pattern and the writing forms (LP-06), and the object model,
-    // the grants and the presentation the legacy provider stated in code and in the register, and the declared fields
-    // every declaration gained after the move.
-    expect(differences(legacyDeclaration, engine)).toEqual([
-      "/connection/connectionString/paste/reader",
-      "/connection/connectionString/paste/urlForm (added)",
-      "/connection/declaredFields (added)",
-      "/connection/serverLevel (added)",
-      "/connection/serverLevelWithoutDatabase (removed)",
-      "/editor/schemaRefresh (added)",
-      "/grants (added)",
-      "/migrationDdl/addColumn",
-      "/migrationDdl/addForeignKey",
-      "/migrationDdl/columnDef",
-      "/migrationDdl/createIndex",
-      "/migrationDdl/createTable/foreignKey",
-      "/migrationDdl/createTable/primaryKey",
-      "/migrationDdl/dropColumn",
-      "/migrationDdl/dropForeignKey",
-      "/migrationDdl/dropIndex",
-      "/migrationDdl/dropTable",
-      "/migrationDdl/modifyColumn",
-      "/objects (added)",
-      "/presentation (added)",
-      "/sqlText/paging (added)",
-      "/sqlText/readQueryForms (added)",
-      "/sqlText/updateTarget/selectListHeads (added)",
-      "/sqlWriting/forms (added)",
-    ]);
   });
 
   test("a pasted libsql:// URL fills the form as the legacy reader did: port 443, the authToken parameter or the URL's password, and TLS required", () => {

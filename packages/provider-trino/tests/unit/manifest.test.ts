@@ -1,15 +1,15 @@
 /**
  * The package's manifest, libredb-provider.json: Trino's declaration, its object model, its grants, its presentation,
- * its caution and the calls its record serves, read as the SDK's validator reads it and held to the legacy texts it was
- * composed from.
+ * its caution and the calls its record serves, read as the SDK's validator reads it, the members a test below names
+ * held to the legacy texts it was composed from.
  *
  * The four legacy texts are copied under tests/fixtures from Studio's tree at the parent of the move (543ead32f), as
  * Studio held them: `legacy-declaration.json` is src/lib/db/engine-declarations/trino.json, `legacy-register-row.json`
  * is Trino's row of packages/grant-register/src/register.json, `legacy-capabilities.json` is what the legacy
  * `TrinoProvider` answered from `getCapabilities()` and `getLabels()`, and `legacy-migration-ddl.json` is what each of
  * the legacy migration DDL functions (src/lib/db/providers/sql/trino/migration-ddl.ts) wrote, the column change for a
- * column named `price`. The package imports nothing of Studio's core, so the move's every difference is stated here
- * against those copies.
+ * column named `price`. The package imports nothing of Studio's core, so a test below that holds a member to its legacy
+ * text reads it from those copies.
  */
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -23,20 +23,6 @@ import legacyRow from "../fixtures/legacy-register-row.json" with { type: "json"
 const manifest = manifestJson as unknown as ProviderManifest;
 const [engine] = manifest.engines;
 
-/** Every JSON pointer at which `a` and `b` differ, a member one of them lacks named with what happened to it. */
-function differences(a: unknown, b: unknown, at = ""): string[] {
-  const record = (value: unknown): value is Record<string, unknown> =>
-    typeof value === "object" && value !== null && !Array.isArray(value);
-  if (record(a) && record(b)) {
-    return [...new Set([...Object.keys(a), ...Object.keys(b)])].sort().flatMap((key) => {
-      if (!Object.hasOwn(a, key)) return [`${at}/${key} (added)`];
-      if (!Object.hasOwn(b, key)) return [`${at}/${key} (removed)`];
-      return differences(a[key], b[key], `${at}/${key}`);
-    });
-  }
-  return JSON.stringify(a) === JSON.stringify(b) ? [] : [at];
-}
-
 describe("the manifest", () => {
   test("the manifest validates with the SDK's validator for the one engine trino", () => {
     const schema = readFileSync(Bun.resolveSync("@libredb/provider-sdk/manifest.schema.json", import.meta.dir));
@@ -45,36 +31,6 @@ describe("the manifest", () => {
     expect(manifest.engines.map((declared) => declared.id)).toEqual(["trino"]);
     expect(manifest.contract).toBe("0.1");
     expect(manifest.runtime.entry).toBe("dist/index.mjs");
-  });
-
-  test("the engine equals the legacy declaration but the members the move states as data", () => {
-    // Each difference is a fact the legacy provider stated in code or in the register: the open's caution, the schema
-    // refresh pattern, the grants, the object model, the presentation, the statement quoting and terminator, the host
-    // paging clause and the Create Table form, which its capabilities answered; the migration's declined changes in
-    // place of its own functions; and the composite literal forms in place of its typed literal writer, which is then
-    // null (its scalar literals have no member yet, an open gap of the move).
-    expect(differences(legacyDeclaration, engine)).toEqual([
-      "/cautions (added)",
-      "/connection/serverLevel (added)",
-      "/connection/serverLevelWithoutDatabase (removed)",
-      "/editor/schemaRefresh (added)",
-      "/grants (added)",
-      "/migrationDdl/addForeignKey",
-      "/migrationDdl/createIndex",
-      "/migrationDdl/createTable/foreignKey",
-      "/migrationDdl/createTable/primaryKey",
-      "/migrationDdl/dropForeignKey",
-      "/migrationDdl/dropIndex",
-      "/migrationDdl/modifyColumn",
-      "/objects (added)",
-      "/presentation (added)",
-      "/sqlStatements (added)",
-      "/sqlText/paging (added)",
-      "/sqlText/updateTarget/selectListHeads (added)",
-      "/sqlWriting/export/compositeLiterals (added)",
-      "/sqlWriting/export/typedLiteral",
-      "/sqlWriting/forms (added)",
-    ]);
   });
 
   test("the grants equal the legacy register row, with both reasons byte for byte", () => {

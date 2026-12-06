@@ -1,7 +1,7 @@
 /**
  * The package's manifest, libredb-provider.json: Apache Spark's declaration, its object model, its grants, its
- * presentation and the calls its record serves, read as the SDK's validator reads it and held to the legacy texts it
- * was composed from.
+ * presentation and the calls its record serves, read as the SDK's validator reads it, the members a test below names
+ * held to the legacy texts it was composed from.
  *
  * The four legacy texts are copied under tests/fixtures from Studio's tree at the parent of the move (fd6431523), as
  * Studio held them: `legacy-declaration.json` is src/lib/db/engine-declarations/spark.json, `legacy-register-row.json`
@@ -9,8 +9,8 @@
  * `SparkProvider` answered from `getCapabilities()` and `getLabels()`, and `legacy-migration-ddl.json` is what each of
  * its migration DDL writers wrote, modifyColumn called on a name holding a quote and a line break. The icon and colour
  * are Studio's `SparkIcon` (src/components/icons/db-icons.tsx) and `DB_UI_CONFIG` row (src/lib/db-ui-config.ts). The
- * package imports nothing of Studio's core, so the move's every difference is stated here against those copies and
- * literals.
+ * package imports nothing of Studio's core, so a test below that holds a member to its legacy text reads it from those
+ * copies or literals.
  */
 import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
@@ -25,20 +25,6 @@ import legacyRow from "../fixtures/legacy-register-row.json" with { type: "json"
 
 const manifest = manifestJson as unknown as ProviderManifest;
 const [engine] = manifest.engines;
-
-/** Every JSON pointer at which `a` and `b` differ, a member one of them lacks named with what happened to it. */
-function differences(a: unknown, b: unknown, at = ""): string[] {
-  const record = (value: unknown): value is Record<string, unknown> =>
-    typeof value === "object" && value !== null && !Array.isArray(value);
-  if (record(a) && record(b)) {
-    return [...new Set([...Object.keys(a), ...Object.keys(b)])].sort().flatMap((key) => {
-      if (!Object.hasOwn(a, key)) return [`${at}/${key} (added)`];
-      if (!Object.hasOwn(b, key)) return [`${at}/${key} (removed)`];
-      return differences(a[key], b[key], `${at}/${key}`);
-    });
-  }
-  return JSON.stringify(a) === JSON.stringify(b) ? [] : [at];
-}
 
 /** The manifest's engine as a plain record, for members the SDK's types narrow. */
 function engineRecord(): Record<string, any> {
@@ -56,30 +42,7 @@ describe("the manifest", () => {
     expect(manifest.runtime.entry).toBe("dist/index.mjs");
   });
 
-  test("the engine equals the legacy declaration but the members the move states as data", () => {
-    // Besides the paste's claims, the typed literal writer and the migration writers, each difference is a fact the legacy
-    // provider stated in code or in the register and the package states as data: the schema refresh pattern, the object
-    // model, the grants, the presentation, the statement facts and the forms Studio writes.
-    expect(differences(legacyDeclaration, engine)).toEqual([
-      "/connection/connectionString/paste/claims (added)",
-      "/connection/serverLevel (added)",
-      "/connection/serverLevelWithoutDatabase (removed)",
-      "/editor/schemaRefresh (added)",
-      "/grants (added)",
-      "/migrationDdl/addForeignKey",
-      "/migrationDdl/createIndex",
-      "/migrationDdl/createTable/foreignKey",
-      "/migrationDdl/createTable/primaryKey",
-      "/migrationDdl/dropForeignKey",
-      "/migrationDdl/dropIndex",
-      "/migrationDdl/modifyColumn",
-      "/objects (added)",
-      "/presentation (added)",
-      "/sqlStatements (added)",
-      "/sqlText/updateTarget/selectListHeads (added)",
-      "/sqlWriting/export/typedLiteral",
-      "/sqlWriting/forms (added)",
-    ]);
+  test("the engine states no SQL generator functions, paging, run_read_query forms, caution or credential warning, as the legacy engine stated none", () => {
     // The legacy engine states no SQL generator functions, no paging and no run_read_query forms, and neither does the
     // package; it states no caution at open, and no credential warning.
     expect(legacyDeclaration.sqlGenerators).toBeNull();

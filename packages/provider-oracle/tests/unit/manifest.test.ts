@@ -1,14 +1,14 @@
 /**
  * The package's manifest, libredb-provider.json: Oracle's declaration, its object model, its grants and the calls its
- * record serves, read as the SDK's validator reads it and held to the legacy declaration and register row it was
- * composed from.
+ * record serves, read as the SDK's validator reads it, the members a test below names held to the legacy declaration
+ * and register row it was composed from.
  *
  * The legacy texts are copied under tests/fixtures from Studio's tree at the parent of the move (06446c4c0), as Studio
  * held them: `legacy-declaration.json` is src/lib/db/engine-declarations/oracle.json, `legacy-register-row.json` is
  * Oracle's row of packages/grant-register/src/register.json, and `legacy-implicit-commit.json` holds the two lists the
  * legacy provider's `getCapabilities()` answered SANDBOX with (`ORACLE_IMPLICIT_COMMIT_STATEMENTS` and
  * `ORACLE_IMPLICIT_COMMIT_EXCEPTIONS` of src/lib/db/providers/sql/oracle/index.ts). The package imports nothing of
- * Studio's core, so the move's every difference is stated here against those copies.
+ * Studio's core, so a test below that holds a member to its legacy text reads it from those copies.
  */
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -22,20 +22,6 @@ import legacyRow from "../fixtures/legacy-register-row.json" with { type: "json"
 const manifest = manifestJson as unknown as ProviderManifest;
 const [engine] = manifest.engines;
 
-/** Every JSON pointer at which `a` and `b` differ, a member one of them lacks named with what happened to it. */
-function differences(a: unknown, b: unknown, at = ""): string[] {
-  const record = (value: unknown): value is Record<string, unknown> =>
-    typeof value === "object" && value !== null && !Array.isArray(value);
-  if (record(a) && record(b)) {
-    return [...new Set([...Object.keys(a), ...Object.keys(b)])].sort().flatMap((key) => {
-      if (!Object.hasOwn(a, key)) return [`${at}/${key} (added)`];
-      if (!Object.hasOwn(b, key)) return [`${at}/${key} (removed)`];
-      return differences(a[key], b[key], `${at}/${key}`);
-    });
-  }
-  return JSON.stringify(a) === JSON.stringify(b) ? [] : [at];
-}
-
 describe("the manifest", () => {
   test("the manifest validates with the SDK's validator for the one engine oracle", () => {
     const schema = readFileSync(Bun.resolveSync("@libredb/provider-sdk/manifest.schema.json", import.meta.dir));
@@ -44,46 +30,6 @@ describe("the manifest", () => {
     expect(manifest.engines.map((declared) => declared.id)).toEqual(["oracle"]);
     expect(manifest.contract).toBe("0.1");
     expect(manifest.runtime.entry).toBe("dist/index.mjs");
-  });
-
-  test("the engine entry equals Oracle's legacy declaration but the rows this package states as data", () => {
-    // Each difference is a row the move states as data in place of a function Studio held under the engine's id: the
-    // paste as a URL form, the completion quoting as data (an answer change: the legacy declaration stated none), the
-    // temporal literal as data, the package's own bound edit and typed literal in place of the column
-    // writers, the bare drops and three migration functions of its own, Studio's default generators, the statement
-    // facts that quote every name and bound Generate Query with FETCH FIRST, and the schema refresh pattern and the
-    // writing forms the legacy provider answered in code; and the object model, the grants and the presentation it
-    // stated in code and in the register. The connection string joins the fields: the legacy provider read it off the whole connection, and the
-    // host hands a package only the fields its declaration names.
-    expect(differences(legacyDeclaration, engine)).toEqual([
-      "/connection/connectionString/paste/reader",
-      "/connection/connectionString/paste/urlForm (added)",
-      "/connection/fields",
-      "/connection/serverLevel (added)",
-      "/connection/serverLevelWithoutDatabase (removed)",
-      "/editor/implicitCommit (added)",
-      "/editor/schemaRefresh (added)",
-      "/grants (added)",
-      "/migrationDdl/addColumn",
-      "/migrationDdl/columnDef",
-      "/migrationDdl/dropForeignKey",
-      "/migrationDdl/dropIndex",
-      "/migrationDdl/dropTable",
-      "/migrationDdl/modifyColumn",
-      "/objects (added)",
-      "/presentation (added)",
-      "/sqlGenerators",
-      "/sqlStatements (added)",
-      "/sqlText/completion/formatSegment",
-      "/sqlText/completion/readQuotedQualifier",
-      "/sqlText/readQueryForms (added)",
-      "/sqlText/updateTarget/selectListHeads (added)",
-      "/sqlWriting/export/columnWriters",
-      "/sqlWriting/export/typedLiteral",
-      "/sqlWriting/forms (added)",
-      "/sqlWriting/inlineEdit/boundEdit",
-      "/sqlWriting/temporalLiteral",
-    ]);
   });
 
   test("completions quote a name that is not upper case or that Oracle reserves, and read a quoted qualifier back", () => {

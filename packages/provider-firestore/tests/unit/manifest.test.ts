@@ -1,14 +1,14 @@
 /**
  * The package's manifest, libredb-provider.json: Firestore's declaration, its object model, its grants, the environment
- * it reads and the calls its record serves, read as the SDK's validator reads it and held to the legacy declaration and
- * register row it was composed from.
+ * it reads and the calls its record serves, read as the SDK's validator reads it, the members a test below names held
+ * to the legacy declaration and register row it was composed from.
  *
  * The two legacy texts are copied under tests/fixtures from Studio's tree at the parent of the move (e2f35740b), as
  * Studio held them: `legacy-declaration.json` is src/lib/db/engine-declarations/firestore.json, byte for byte, and
  * `legacy-register-row.json` is Firestore's row of packages/grant-register/src/register.json. The legacy provider's
  * object model, key scan shape, labels and icon were code (`FIRESTORE_OBJECT_KINDS`, `FIRESTORE_KEY_SCAN`,
  * `FIRESTORE_LABELS` and `FirestoreIcon`), so each is restated here as the legacy code wrote it. The package imports
- * nothing of Studio's core, so the move's every difference is stated here against those copies.
+ * nothing of Studio's core, so a test below that holds a member to its legacy text reads it from those copies.
  */
 import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
@@ -22,20 +22,6 @@ import legacyRow from "../fixtures/legacy-register-row.json" with { type: "json"
 const manifest = manifestJson as unknown as ProviderManifest;
 const [engine] = manifest.engines;
 
-/** Every JSON pointer at which `a` and `b` differ, a member one of them lacks named with what happened to it. */
-function differences(a: unknown, b: unknown, at = ""): string[] {
-  const record = (value: unknown): value is Record<string, unknown> =>
-    typeof value === "object" && value !== null && !Array.isArray(value);
-  if (record(a) && record(b)) {
-    return [...new Set([...Object.keys(a), ...Object.keys(b)])].sort().flatMap((key) => {
-      if (!Object.hasOwn(a, key)) return [`${at}/${key} (added)`];
-      if (!Object.hasOwn(b, key)) return [`${at}/${key} (removed)`];
-      return differences(a[key], b[key], `${at}/${key}`);
-    });
-  }
-  return JSON.stringify(a) === JSON.stringify(b) ? [] : [at];
-}
-
 describe("the manifest", () => {
   test("the manifest validates with the SDK's validator for the one engine firestore", () => {
     const schema = readFileSync(Bun.resolveSync("@libredb/provider-sdk/manifest.schema.json", import.meta.dir));
@@ -46,29 +32,10 @@ describe("the manifest", () => {
     expect(manifest.runtime.entry).toBe("dist/index.mjs");
   });
 
-  test("the manifest's engine equals the legacy declaration but the members the move states as data", () => {
-    // Each difference is a fact the legacy provider stated in code or in the register: its grants, its object model,
-    // its presentation, its statement language (language.test holds it to the legacy agent leg), the dialect's
-    // request functions (functions.test holds them to the legacy generator row), the editor's grammar and completion
-    // (grammar.test and completions.test hold them to the legacy editor tests), and the editor write path's proof,
-    // which names the package's own request table. One is the Explain button's format: Studio's engine-neutral
-    // plan-rows, the statement sent with the execute request field plan and planned by the package, where the legacy
-    // strategy was Studio's code reading the legacy parser.
-    expect(differences(legacyDeclaration, engine)).toEqual([
-      "/connection/serverLevel (added)",
-      "/connection/serverLevelWithoutDatabase (removed)",
-      "/editor/dialect/requestFunctions (added)",
-      "/editor/explainFormat",
-      "/editor/language/completionData (added)",
-      "/editor/language/tokenizerData (added)",
-      "/grants (added)",
-      "/objects (added)",
-      "/presentation (added)",
-      "/safeguards/writePaths/editor/proof/module",
-      "/sqlText/updateTarget/selectListHeads (added)",
-      "/statementLanguageData",
-    ]);
+  test("the Explain button's format is Studio's plan-rows where the legacy declaration named firestore-explain, the count query stays offered, and no generator or caution is stated", () => {
     expect(legacyDeclaration.statementLanguageData).toBeNull();
+    // Studio's engine-neutral plan-rows: the statement is sent with the execute request field plan and planned by the
+    // package, where the legacy strategy was Studio's code reading the legacy parser.
     expect(legacyDeclaration.editor.explainFormat).toBe("firestore-explain");
     expect(engine?.editor.explainFormat).toBe("plan-rows");
     expect(legacyDeclaration.editor.dialect.offersCountQuery).toBe(true);

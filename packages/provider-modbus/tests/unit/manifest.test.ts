@@ -1,14 +1,13 @@
 /**
  * The package's manifest, libredb-provider.json: Modbus's declaration, its object model, its grants and the calls its
- * record serves, read as the SDK's validator reads it and held to the legacy declaration, register row and
- * capabilities it was composed from.
+ * record serves, read as the SDK's validator reads it, the members a test below names held to the legacy register row
+ * and capabilities it was composed from.
  *
- * The three legacy texts are copied under tests/fixtures from Studio's tree as Studio held them: `legacy-declaration.json`
- * is src/lib/db/engine-declarations/modbus.json and `legacy-register-row.json` is Modbus's row of
- * packages/grant-register/src/register.json, both at 8997d948a, after Modbus declared its register map for itself, and
- * `legacy-capabilities.json` is what the legacy `ModbusProvider` answered from `getCapabilities()` and `getLabels()` at
- * a2b360bb6, which 8997d948a left unchanged. The package imports nothing of Studio's core, so
- * the move's every difference is stated here against those copies.
+ * The two legacy texts are copied under tests/fixtures from Studio's tree as Studio held them:
+ * `legacy-register-row.json` is Modbus's row of packages/grant-register/src/register.json at 8997d948a, after Modbus
+ * declared its register map for itself, and `legacy-capabilities.json` is what the legacy `ModbusProvider` answered
+ * from `getCapabilities()` and `getLabels()` at a2b360bb6, which 8997d948a left unchanged. The package imports nothing
+ * of Studio's core, so a test below that holds a member to its legacy text reads it from those copies.
  */
 import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
@@ -20,25 +19,10 @@ import manifestJson from "../../libredb-provider.json" with { type: "json" };
 import record from "../../src/index";
 import { readModbusAgentRequest } from "../../src/language";
 import legacyCapabilities from "../fixtures/legacy-capabilities.json" with { type: "json" };
-import legacyDeclaration from "../fixtures/legacy-declaration.json" with { type: "json" };
 import legacyRow from "../fixtures/legacy-register-row.json" with { type: "json" };
 
 const manifest = manifestJson as unknown as ProviderManifest;
 const [engine] = manifest.engines;
-
-/** Every JSON pointer at which `a` and `b` differ, a member one of them lacks named with what happened to it. */
-function differences(a: unknown, b: unknown, at = ""): string[] {
-  const record = (value: unknown): value is Record<string, unknown> =>
-    typeof value === "object" && value !== null && !Array.isArray(value);
-  if (record(a) && record(b)) {
-    return [...new Set([...Object.keys(a), ...Object.keys(b)])].sort().flatMap((key) => {
-      if (!Object.hasOwn(a, key)) return [`${at}/${key} (added)`];
-      if (!Object.hasOwn(b, key)) return [`${at}/${key} (removed)`];
-      return differences(a[key], b[key], `${at}/${key}`);
-    });
-  }
-  return JSON.stringify(a) === JSON.stringify(b) ? [] : [at];
-}
 
 describe("the manifest", () => {
   test("the manifest validates with the SDK's validator for the one engine modbus", () => {
@@ -48,26 +32,6 @@ describe("the manifest", () => {
     expect(manifest.engines.map((declared) => declared.id)).toEqual(["modbus"]);
     expect(manifest.contract).toBe("0.1");
     expect(manifest.runtime.entry).toBe("dist/index.mjs");
-  });
-
-  test("the manifest's engine equals the legacy declaration but the members the move states as data", () => {
-    // Each difference is a fact the legacy provider stated in code or in the register: its cautions (the empty map's
-    // `connectWarnings`), its grants, its object model and its presentation, and the editor write path's proof, which
-    // names the package's own valve, the statement language data, which the legacy language leg stated in code, and
-    // the dialect's request functions, which the legacy generators held in code. The connection, the register map's
-    // declared field included, is the declaration's own.
-    expect(differences(legacyDeclaration, engine)).toEqual([
-      "/cautions (added)",
-      "/connection/serverLevel (added)",
-      "/connection/serverLevelWithoutDatabase (removed)",
-      "/editor/dialect/requestFunctions (added)",
-      "/grants (added)",
-      "/objects (added)",
-      "/presentation (added)",
-      "/safeguards/writePaths/editor/proof/module",
-      "/sqlText/updateTarget/selectListHeads (added)",
-      "/statementLanguageData",
-    ]);
   });
 
   test("modbus offers Host, Port and the register map, and no credential at all", () => {

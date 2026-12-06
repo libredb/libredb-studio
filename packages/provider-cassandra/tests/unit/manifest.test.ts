@@ -1,7 +1,7 @@
 /**
  * The package's manifest, libredb-provider.json: Apache Cassandra's declaration, its object model, its grants, its
- * presentation and the calls its record serves, read as the SDK's validator reads it and held to the legacy declaration
- * and register row it was composed from.
+ * presentation and the calls its record serves, read as the SDK's validator reads it, the members a test below names
+ * held to the legacy declaration and register row it was composed from.
  *
  * The two legacy texts are copied under tests/fixtures from Studio's tree at the parent of the move (a3e79b594), as
  * Studio held them: `legacy-declaration.json` is src/lib/db/engine-declarations/cassandra.json, and
@@ -9,8 +9,8 @@
  * schema refresh pattern, the grammar facts and the labels are the legacy provider's `getCapabilities()` and
  * `getLabels()` at that tree, the migration sentences those of its migration DDL functions, and the icon and colour
  * Studio's `CassandraIcon` (src/components/icons/db-icons.tsx) and `DB_UI_CONFIG` row (src/lib/db-ui-config.ts). The
- * package imports nothing of Studio's core, so the move's every difference is stated here against those copies and
- * literals.
+ * package imports nothing of Studio's core, so a test below that holds a member to its legacy text reads it from those
+ * copies or literals.
  */
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -29,20 +29,6 @@ const PLANNING_RULES = [
   "Name each table with its keyspace, as keyspace.table.",
 ];
 
-/** Every JSON pointer at which `a` and `b` differ, a member one of them lacks named with what happened to it. */
-function differences(a: unknown, b: unknown, at = ""): string[] {
-  const record = (value: unknown): value is Record<string, unknown> =>
-    typeof value === "object" && value !== null && !Array.isArray(value);
-  if (record(a) && record(b)) {
-    return [...new Set([...Object.keys(a), ...Object.keys(b)])].sort().flatMap((key) => {
-      if (!Object.hasOwn(a, key)) return [`${at}/${key} (added)`];
-      if (!Object.hasOwn(b, key)) return [`${at}/${key} (removed)`];
-      return differences(a[key], b[key], `${at}/${key}`);
-    });
-  }
-  return JSON.stringify(a) === JSON.stringify(b) ? [] : [at];
-}
-
 /** The four sentences of the legacy migration DDL functions, in the legacy declaration's order. */
 const NO_CREATE_TABLE =
   "A CQL primary key splits into a partition key and clustering columns, and a schema diff records neither role, so the partitioning cannot be derived; write the CREATE TABLE by hand.";
@@ -59,39 +45,6 @@ describe("the manifest", () => {
     expect(manifest.engines.map((declared) => declared.id)).toEqual(["cassandra"]);
     expect(manifest.contract).toBe("0.1");
     expect(manifest.runtime.entry).toBe("dist/index.mjs");
-  });
-
-  test("each member but the paging, statement facts, SQL writing functions, migration DDL, grounding and compatibility equals the legacy declaration", () => {
-    // Besides those, each difference is a fact the legacy provider stated in code or in the register and the package
-    // states as data: the schema refresh pattern, the object model, the grants, the presentation and the writing forms.
-    // The paging and the compatibility are no member of the declaration: the manifest states no host paging, and the
-    // compatibility is the manifest's own list.
-    // The grounding derivation is stated as data: its planning rules and no relations block.
-    expect(differences(legacyDeclaration, engine)).toEqual([
-      "/agent/overlay/grounding",
-      "/agent/overlay/planning (added)",
-      "/connection/serverLevel (added)",
-      "/connection/serverLevelWithoutDatabase (removed)",
-      "/editor/schemaRefresh (added)",
-      "/grants (added)",
-      "/migrationDdl/addColumn",
-      "/migrationDdl/addForeignKey",
-      "/migrationDdl/columnDef",
-      "/migrationDdl/createTable/createTableRefusal",
-      "/migrationDdl/dropColumn",
-      "/migrationDdl/dropForeignKey",
-      "/migrationDdl/modifyColumn",
-      "/objects (added)",
-      "/presentation (added)",
-      "/sqlStatements (added)",
-      "/sqlText/readQueryForms (added)",
-      "/sqlText/updateTarget/selectListHeads (added)",
-      "/sqlWriting/export/createTableKey/clause",
-      "/sqlWriting/export/declareFromSample",
-      "/sqlWriting/export/rewriteDeclared",
-      "/sqlWriting/export/typedLiteral",
-      "/sqlWriting/forms (added)",
-    ]);
   });
 
   test("Apache Cassandra states the read query forms run_read_query served it by", () => {

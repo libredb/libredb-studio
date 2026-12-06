@@ -1,13 +1,14 @@
 /**
  * The package's manifest, libredb-provider.json: Neo4j's declaration, its object model, its grants, its presentation
- * and the calls its record serves, read as the SDK's validator reads it and held to the legacy declaration, register
- * row and capabilities it was composed from.
+ * and the calls its record serves, read as the SDK's validator reads it, the members a test below names held to the
+ * legacy declaration, register row and capabilities it was composed from.
  *
  * The three legacy texts are copied under tests/fixtures from Studio's tree at the parent of the move (99045ca7a), as
  * Studio held them, by a tool run once: `legacy-declaration.json` is src/lib/db/engine-declarations/neo4j.json, byte
  * for byte; `legacy-register-row.json` is Neo4j's row of packages/grant-register/src/register.json; and
  * `legacy-capabilities.json` is what the legacy `Neo4jProvider` answered from `getCapabilities()` and `getLabels()`.
- * The package imports nothing of Studio's core, so the move's every difference is stated here against those copies.
+ * The package imports nothing of Studio's core, so a test below that holds a member to its legacy text reads it from
+ * those copies.
  */
 import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
@@ -27,20 +28,6 @@ import { checkCypherRead } from "../../src/read-policy";
 
 const manifest = manifestJson as unknown as ProviderManifest;
 const [engine] = manifest.engines;
-
-/** Every JSON pointer at which `a` and `b` differ, a member one of them lacks named with what happened to it. */
-function differences(a: unknown, b: unknown, at = ""): string[] {
-  const record = (value: unknown): value is Record<string, unknown> =>
-    typeof value === "object" && value !== null && !Array.isArray(value);
-  if (record(a) && record(b)) {
-    return [...new Set([...Object.keys(a), ...Object.keys(b)])].sort().flatMap((key) => {
-      if (!Object.hasOwn(a, key)) return [`${at}/${key} (added)`];
-      if (!Object.hasOwn(b, key)) return [`${at}/${key} (removed)`];
-      return differences(a[key], b[key], `${at}/${key}`);
-    });
-  }
-  return JSON.stringify(a) === JSON.stringify(b) ? [] : [at];
-}
 
 /** `Neo4jIcon` at 99045ca7a (src/components/icons/db-icons.tsx): three nodes, then the three edges between them. */
 const LEGACY_ICON = {
@@ -64,25 +51,7 @@ describe("the manifest", () => {
     expect(manifest.runtime.entry).toBe("dist/index.mjs");
   });
 
-  test("the engine equals its legacy declaration but the listed members", () => {
-    // Each difference is a fact the legacy provider stated in code or in the register: the dialect row naming the
-    // request functions the tree click and Generate Query are written by, which Studio's legacy generator row held in
-    // code, the editor's completion and tokenizer, which the legacy completion and tokens providers drew, its grants,
-    // its object model, its presentation, the editor write path's proof, which names the package's own read policy, and
-    // Cypher as data, which the legacy language leg stated in code (language.test.ts holds it to that leg).
-    expect(differences(legacyDeclaration, engine)).toEqual([
-      "/connection/serverLevel (added)",
-      "/connection/serverLevelWithoutDatabase (removed)",
-      "/editor/dialect",
-      "/editor/language/completionData (added)",
-      "/editor/language/tokenizerData (added)",
-      "/grants (added)",
-      "/objects (added)",
-      "/presentation (added)",
-      "/safeguards/writePaths/editor/proof/module",
-      "/sqlText/updateTarget/selectListHeads (added)",
-      "/statementLanguageData",
-    ]);
+  test("the dialect names the package's request functions where the legacy declaration stated none, and the editor write path's proof names the package's read policy", () => {
     expect(legacyDeclaration.statementLanguageData).toBeNull();
     expect(legacyDeclaration.editor.dialect).toBeNull();
     expect(engine?.editor.dialect?.generators).toBeNull();

@@ -11,7 +11,7 @@
  * - the cases that read `getCapabilities()` or `getLabels()` (the capabilities, the key labels, the absent slow query
  *   sentence, the statement language sentence, the three declared kinds, `hasColumns`, the derived grouping refusal's
  *   flag, no maintenance, the panels not offered) are the manifest's now, and tests/unit/manifest.test.ts holds them
- *   against the legacy declaration and capabilities captured at 1689df5c3;
+ *   against the legacy capabilities captured at 1689df5c3;
  * - "getPerformanceMetrics measures nothing" and "getSlowQueries stays empty" are gone with the two methods: the
  *   manifest offers neither panel, so Studio's host never asks (manifest.test "the calls offer ...");
  * - "runMaintenance is unsupported" is gone with the method: the manifest offers no maintenance;
