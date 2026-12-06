@@ -30,6 +30,7 @@ import {
   type TransportFailureKind,
   type TransportFailures,
 } from "@libredb/provider-sdk/net";
+import { REFUSED_LOOPBACK_PORT } from "@libredb/provider-sdk/testing";
 import {
   closeAll,
   httpListener,
@@ -189,9 +190,8 @@ describe("the caller's failure factory", () => {
         tls: { rejectUnauthorized: true, ca: Buffer.from(material.otherCa), identity: NAME_IDENTITY },
       }),
     );
-    const closedPort = await httpListener(jsonAnswer(200, "{}"));
-    await closedPort.close();
-    const refused = createTextTransport(options(originOf(closedPort)));
+    const refusedOrigin = httpOrigin("http", HOST, REFUSED_LOOPBACK_PORT, failures.refusal);
+    const refused = createTextTransport(options(refusedOrigin));
     const unanswered = createTextTransport(
       options(origin, {
         reportsUnreachable: true,
@@ -214,7 +214,7 @@ describe("the caller's failure factory", () => {
       redirect: await rejection(transport.request(get(origin, "/redirect"))),
       encoding: await rejection(transport.request(get(origin, "/gzip"))),
       tls: await rejection(untrusted.request(get(originOf(secure, "https")))),
-      network: await rejection(refused.request(get(originOf(closedPort)))),
+      network: await rejection(refused.request(get(refusedOrigin))),
     };
     for (const t of [transport, held, untrusted, refused, unanswered]) t.close();
 
@@ -648,18 +648,15 @@ describe("the measured rules", () => {
       body: JSON.stringify({ body }),
       ...overrides,
     });
-    const closedPort = await httpListener(jsonAnswer(200, "{}"));
-    await closedPort.close();
-    const refused = createTextTransport(options(originOf(closedPort), { headers: { "x-api-key": header } }));
+    const refusedOrigin = httpOrigin("http", HOST, REFUSED_LOOPBACK_PORT, failures.refusal);
+    const refused = createTextTransport(options(refusedOrigin, { headers: { "x-api-key": header } }));
     const errors = [
       await rejection(transport.request(post("/redirect"))),
       await rejection(transport.request(post("/big", { maxResponseBytes: 8 }))),
       await rejection(transport.request(post("/x", { headers: { "x-other": header } }))),
       await rejection(transport.request(post("/x", { headers: { "x-request": `${header}\n` } }))),
       await rejection(transport.request(post("/x", { form: { body } }))),
-      await rejection(
-        refused.request({ ...post("/x"), url: endpointUrl(originOf(closedPort), "/x", failures.refusal) }),
-      ),
+      await rejection(refused.request({ ...post("/x"), url: endpointUrl(refusedOrigin, "/x", failures.refusal) })),
     ];
     transport.close();
     refused.close();

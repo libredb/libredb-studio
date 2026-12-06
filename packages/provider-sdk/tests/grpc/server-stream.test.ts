@@ -9,11 +9,11 @@
  */
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import net, { type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client, type ClientReadableStream, type ServiceError } from "@grpc/grpc-js";
 import { type GrpcCall, openGrpcChannel } from "@libredb/provider-sdk/grpc";
+import { REFUSED_LOOPBACK_PORT } from "@libredb/provider-sdk/testing";
 import {
   runServerStreamCases,
   STREAM,
@@ -39,14 +39,6 @@ async function failure(call: Promise<unknown>): Promise<unknown> {
 async function eventually(condition: () => boolean): Promise<void> {
   // oxlint-disable-next-line no-await-in-loop -- a poll: each check waits for the one before it.
   for (let waited = 0; waited < 2000 && !condition(); waited += 20) await Bun.sleep(20);
-}
-
-async function closedPort(): Promise<number> {
-  const listener = net.createServer();
-  await new Promise<void>((resolve) => listener.listen(0, "127.0.0.1", resolve));
-  const { port } = listener.address() as AddressInfo;
-  await new Promise<void>((resolve) => listener.close(() => resolve()));
-  return port;
 }
 
 const unsentNever = (): Error => {
@@ -150,7 +142,7 @@ describe("a server stream, under Bun", () => {
     const statuses: Array<{ readonly code: number }> = [];
     const unsent = new Error("never sent");
     const channel = openGrpcChannel({
-      target: `dns:127.0.0.1:${await closedPort()}`,
+      target: `dns:127.0.0.1:${REFUSED_LOOPBACK_PORT}`,
       receiveCapBytes: 1024 * 1024,
       retries: "none",
       unsent: (status: ServiceError) => {

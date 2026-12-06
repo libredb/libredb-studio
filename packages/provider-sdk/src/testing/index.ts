@@ -27,6 +27,9 @@
  * `memoryByteTransport` is a byte transport with no socket, answered by the test: it takes the options of
  * `createByteTransport` and runs that transport's own request and answer rules, so a package's client tests drive its
  * client as it runs over the wire.
+ *
+ * `REFUSED_LOOPBACK_PORT` is a loopback port the operating system refuses a dial to and no bind on port 0 is handed, so
+ * a test that needs a refused connection dials it instead of an ephemeral port read from a listener it then closed.
  */
 export {
   type AgentCardCheckFailure,
@@ -88,6 +91,7 @@ export {
   requestReaderCorpus,
   runRequestReaderCheck,
 } from "./request-reader-check";
+export { REFUSED_LOOPBACK_PORT } from "./refused-port";
 export { type RoundTripAt, roundTripRefusals } from "./round-trip";
 export { type ServedFrame, type ServedHandle, type ServeOptions, serve } from "./serve";
 export {
