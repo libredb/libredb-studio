@@ -6,14 +6,14 @@
  *
  * `checkAgentCard` does what the host does, in its order, and stops where the host would: it holds the module to the
  * contract (`checkProviderModule`, thrown as the loader refuses a module) and reads its manifest with the schema and
- * its rules (`compileManifestValidator` over the SDK's own schema text), answering a manifest the host would refuse
- * with its refusals; it reads the candidate by the card's stated fields (`readAgentCardValues`), answering a candidate
- * the host would refuse with its refusals and never calling the check; it calls the check twice, synchronously, with
- * `this` undefined and what Studio hands it (`agentCardArguments`); and it holds each answer to the slot's form
- * (`checkFunctionAnswer`) and to the card's declared codes and leaf paths (`declaredCardCheck`). A failure the host
- * would log is answered by its kind, nothing the check wrote among it; an answer that differs between the two calls is
- * the kit's own finding, since a check is handed nothing but the card and answers one card one way. Otherwise it
- * answers the check Studio reads, each refusal with its declared sentence.
+ * its rules (`compileManifestValidator` over the SDK's own schema text, compiled once per process on the first check),
+ * answering a manifest the host would refuse with its refusals; it reads the candidate by the card's stated fields
+ * (`readAgentCardValues`), answering a candidate the host would refuse with its refusals and never calling the check;
+ * it calls the check twice, synchronously, with `this` undefined and what Studio hands it (`agentCardArguments`); and
+ * it holds each answer to the slot's form (`checkFunctionAnswer`) and to the card's declared codes and leaf paths
+ * (`declaredCardCheck`). A failure the host would log is answered by its kind, nothing the check wrote among it; an
+ * answer that differs between the two calls is the kit's own finding, since a check is handed nothing but the card and
+ * answers one card one way. Otherwise it answers the check Studio reads, each refusal with its declared sentence.
  *
  * The kit runs no bounded child: a check is handed at most sixteen leaves of at most 1,024 code units.
  */
@@ -27,8 +27,8 @@ import {
 import { checkProviderModule, ProviderDefinitionError } from "../calls/define-provider";
 import { checkFunctionAnswer, type FunctionAnswerRefusal } from "../calls/functions";
 import type { ProviderModule } from "../calls/types";
-import { MANIFEST_SCHEMA_TEXT } from "../manifest/manifest-schema.generated";
-import { compileManifestValidator, type ManifestRefusal } from "../manifest/validate";
+import type { ManifestRefusal } from "../manifest/validate";
+import { kitManifestValidator } from "./manifest-validator";
 
 /** The slot of a card's check in the function table. */
 const CARD_CHECK_SLOT = "/statementLanguageData/agent/card/check";
@@ -73,7 +73,7 @@ export type AgentCardCheckResult =
 export function checkAgentCard(module: ProviderModule, options: AgentCardCheckOptions): AgentCardCheckResult {
   const definition = checkProviderModule(module);
   if (definition.length > 0) throw new ProviderDefinitionError(definition);
-  const verdict = compileManifestValidator(new TextEncoder().encode(MANIFEST_SCHEMA_TEXT)).validate(module.manifest);
+  const verdict = kitManifestValidator().validate(module.manifest);
   if (!verdict.admitted) return { kind: "manifest-refused", refusals: verdict.refusals };
   const engine = verdict.manifest.engines.find(({ id }) => id === options.engine);
   if (engine === undefined) throw new RangeError(`The manifest declares no engine ${JSON.stringify(options.engine)}.`);

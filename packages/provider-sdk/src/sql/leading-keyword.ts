@@ -107,7 +107,7 @@ function isKeywordPart(ch: string): boolean {
  * in `spans.ts`), so `readLeadingKeyword` makes this copy only for a statement whose
  * leading trivia holds a `#` under a grammar that reads `#` as code, once per call,
  * and reads every other span under the caller's grammar; no grammar is remembered
- * between calls, since the SDK keeps no state between calls.
+ * between calls, since the SDK's runtime entries keep no state between calls.
  */
 function leadingTriviaGrammar(grammar: SqlGrammar): SqlGrammar {
   return { ...grammar, hash: "comment" };

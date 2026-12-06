@@ -5,13 +5,13 @@
  *
  * `checkAgentReading` does what the host does, in its order, and stops where the host would: it holds the module to the
  * contract (`checkProviderModule`, thrown as the loader refuses a module) and reads its manifest with the schema and
- * its rules (`compileManifestValidator` over the SDK's own schema text), answering a manifest the host would refuse
- * with its refusals; it builds the request as the host does, the reading's own `rowCeiling` as its `maxRows`, and holds
- * it to the session's calls and to the reading's fields (`checkAgentFacet`, `checkAgentReadingRequest`), answering a
- * request the host would refuse with its refusals and never calling the package; it calls `agent.reading` on the handle
- * and with the context the test passes; and it reads the answer by its closed forms (`checkAgentReadingAnswer`),
- * answering one the host would refuse with its refusals and otherwise the answer Studio reads. A throw of the package's
- * reaches the test as it is.
+ * its rules (`compileManifestValidator` over the SDK's own schema text, compiled once per process on the first check),
+ * answering a manifest the host would refuse with its refusals; it builds the request as the host does, the reading's
+ * own `rowCeiling` as its `maxRows`, and holds it to the session's calls and to the reading's fields
+ * (`checkAgentFacet`, `checkAgentReadingRequest`), answering a request the host would refuse with its refusals and
+ * never calling the package; it calls `agent.reading` on the handle and with the context the test passes; and it reads
+ * the answer by its closed forms (`checkAgentReadingAnswer`), answering one the host would refuse with its refusals and
+ * otherwise the answer Studio reads. A throw of the package's reaches the test as it is.
  *
  * The host makes the call only on the engine's read-only statement session; the handle the test passes is the test's
  * own, so opening it under that policy is the test's part.
@@ -21,8 +21,8 @@ import { checkProviderModule, ProviderDefinitionError } from "../calls/define-pr
 import type { CallRefusal } from "../calls/refusals";
 import { checkAgentFacet, checkAgentReadingRequest } from "../calls/session";
 import type { AgentReadingAnswer, AgentReadingRequest, CallContext, ProviderModule } from "../calls/types";
-import { MANIFEST_SCHEMA_TEXT } from "../manifest/manifest-schema.generated";
-import { compileManifestValidator, type ManifestRefusal } from "../manifest/validate";
+import type { ManifestRefusal } from "../manifest/validate";
+import { kitManifestValidator } from "./manifest-validator";
 
 /** What a test asks `checkAgentReading` to read. */
 export interface AgentReadingCheckOptions {
@@ -64,7 +64,7 @@ export async function checkAgentReading(
 ): Promise<AgentReadingCheck> {
   const definition = checkProviderModule(module);
   if (definition.length > 0) throw new ProviderDefinitionError(definition);
-  const verdict = compileManifestValidator(new TextEncoder().encode(MANIFEST_SCHEMA_TEXT)).validate(module.manifest);
+  const verdict = kitManifestValidator().validate(module.manifest);
   if (!verdict.admitted) return { kind: "manifest-refused", refusals: verdict.refusals };
   const { manifest } = verdict;
   const engine = manifest.engines.find(({ id }) => id === options.engine);
