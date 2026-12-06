@@ -25,7 +25,9 @@
  * in Docker (`docker run --memory 2g` on a loopback port Docker picks, removed at the end; the name's prefix is
  * `LIBREDB_LIVE_PG_CONTAINER_PREFIX` when set), build a governance source in a throwaway database with
  * tests/helpers/governance/fixture-ddl.ts, seal one governed PostgreSQL connection to a key drawn at run time, and
- * sign a session cookie with Studio's own `signJWT`. So they need Docker, and fail by name without it.
+ * sign a session cookie with Studio's own `signJWT`. So they need Docker, and fail by name without it. Their server
+ * serves PostgreSQL from the PostgreSQL provider package in the payload's bundled providers directory (`providers/`
+ * beside server.js, which the CI payload holds and a local `.next/standalone` does not), with `GOVERNANCE_ALLOWED_ENGINES=postgres`.
  *
  * It prints one line per case, `ok   <case>` or `FAIL <case>` with the reason and the server's output, and exits
  * non-zero when any case failed. Output written at exit reaches a pipe on Linux synchronously, which the cases that
@@ -561,6 +563,11 @@ async function startGovernance(): Promise<Governance> {
       GOVERNANCE_SOURCE: "postgres",
       GOVERNANCE_POSTGRES_URL: `postgresql://libredb_studio:${studio}@127.0.0.1:${pgPort}/${database}?sslmode=disable`,
       GOVERNANCE_PRIVATE_KEYS_FILE: keyringFileOf(key),
+      // PostgreSQL is served by its provider package from Studio's bundled providers directory, the payload's providers/
+      // beside server.js, which the Dockerfile runner stage names the same way; a governed row is admitted only for an
+      // engine an admitted package serves and GOVERNANCE_ALLOWED_ENGINES names.
+      LIBREDB_BUNDLED_PROVIDERS_DIR: path.join(STANDALONE_DIR, "providers"),
+      GOVERNANCE_ALLOWED_ENGINES: "postgres",
     },
   };
 }

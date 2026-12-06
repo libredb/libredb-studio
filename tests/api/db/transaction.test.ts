@@ -2496,8 +2496,8 @@ describe("POST /api/db/transaction under governance", () => {
   // asks every copy of the factory to tear down the owner's providers of that connection, and the teardown rolls back
   // the open transaction there (src/lib/governance/snapshot.ts, src/lib/db/owner-removal.ts). The factory's own
   // teardown of an owned provider left tests/isolated/factory.test.ts when PostgreSQL moved into its provider package,
-  // since no legacy engine left keeps a provider per owner (backlogs PP123 and PP398); here the route's factory is the
-  // double above, registered as a copy of the factory registers itself.
+  // since no legacy engine left keeps a provider per owner (backlog PP398); here the route's factory is the double
+  // above, registered as a copy of the factory registers itself.
 
   test("governance: a downgrade from write to read rolls back the open write transaction", async () => {
     const providers = providerPerKey();

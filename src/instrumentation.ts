@@ -10,6 +10,8 @@
  * host core (src/lib/provider-host/instance.ts), so a boot a check refuses
  * installs none, then admit the provider packages of the providers directory
  * and install the server's engine catalog (src/lib/provider-host/boot.ts),
+ * then, under governance, check the environment against the admitted packages
+ * (src/lib/governance/preflight.ts, verifyGovernanceCatalogAtBoot),
  * then run the credential re-seal and check when STORAGE_ENCRYPTION_RESEAL or
  * STORAGE_ENCRYPTION_REQUIRE_V2 asks for them, and
  * start copying the built-in samples (src/lib/seed/samples.ts), the table's
@@ -115,6 +117,14 @@ export async function register(): Promise<void> {
   const { admitProvidersAtBoot } = await import("@/lib/provider-host/boot");
   const { MODULE_MCP_TOOLS } = await import("@/lib/agent/languages/mcp");
   if (!(await admitProvidersAtBoot(MODULE_MCP_TOOLS))) return;
+
+  // Governance catalog check (docs/GOVERNANCE.md#boot-checks): with GOVERNANCE_SOURCE set, refuse an allowed engine the
+  // installed catalog does not know, and a served package's metadata endpoint opt-in set to true, which would hand a
+  // governed row's session the server's own identity. Right after admission, the first point the catalog can be read,
+  // and before the re-seal and governance, so a boot it refuses never touches the store. It checks nothing while
+  // governance is off.
+  const { verifyGovernanceCatalogAtBoot } = await import("@/lib/governance/preflight");
+  if (!verifyGovernanceCatalogAtBoot()) return;
 
   // Credential re-seal (docs/STORAGE.md, "Re-sealing the store"): with
   // STORAGE_ENCRYPTION_REQUIRE_V2 set, check that the store records version 1

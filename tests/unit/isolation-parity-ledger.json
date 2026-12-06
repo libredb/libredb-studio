@@ -2245,15 +2245,6 @@
       "why": "A provider package reads no proxy variable and never uses the runtime's fetch or global agent, as core's Node transport never does: the destination is the connection's host, checked by the egress decision, not a proxy's."
     },
     {
-      "id": "libsql/governance",
-      "engine": "libsql",
-      "surface": "governance",
-      "openedBy": "#2819",
-      "legacy": "The row admission in src/lib/governance/admission.ts@e840ad020 admitted a governed libSQL connection, and GOVERNANCE_ALLOWED_ENGINES could name libsql (src/lib/governance/preflight.ts@e840ad020).",
-      "now": "Governance mode admits no provider package engine: a governed libSQL row is skipped as PROVIDER_UNKNOWN, and a deployment whose GOVERNANCE_ALLOWED_ENGINES names libsql does not start, refused in the sentence No provider for the connection type \"libsql\" is installed in this LibreDB Studio.",
-      "why": "The owner's exclusion of 2026-11-30: governance opens to every engine after the provider plugin separation, so until then libSQL leaves governance mode, as Kafka, MQTT and Sparkplug B did; no item of this milestone closes it, so it is recorded here and opens no gap."
-    },
-    {
       "id": "libsql/editorAnswerBound",
       "engine": "libsql",
       "surface": "editorAnswerBound",
@@ -2578,15 +2569,6 @@
       "why": "The package's open of an in-process session, an in-memory database or a file with the worker off, withdraws console.cancel, since its statements run on the host's thread, and the host answers that session's run controls."
     },
     {
-      "id": "sqlite/governance",
-      "engine": "sqlite",
-      "surface": "governance",
-      "openedBy": "#2856",
-      "legacy": "The row admission in src/lib/governance/admission.ts@5fe58b6e6 skipped a governed SQLite connection as ENGINE_UNSUPPORTED, since its engine record granted opensLocalFile, and GOVERNANCE_ALLOWED_ENGINES could name sqlite (src/lib/governance/preflight.ts@5fe58b6e6).",
-      "now": "Governance mode admits no provider package engine: a governed SQLite row is skipped as PROVIDER_UNKNOWN, and a deployment whose GOVERNANCE_ALLOWED_ENGINES names sqlite does not start, refused in the sentence No provider for the connection type \"sqlite\" is installed in this LibreDB Studio.",
-      "why": "The owner's exclusion of 2026-11-30: governance opens to every engine after the provider plugin separation, so until then SQLite leaves governance mode, as Kafka, MQTT, Sparkplug B and libSQL did; no item of this milestone closes it, so it is recorded here and opens no gap."
-    },
-    {
       "id": "sqlite/sampleAssetDirectory",
       "engine": "sqlite",
       "surface": "sampleAssetDirectory",
@@ -2729,15 +2711,6 @@
       "legacy": "The CSV export over ClickHouse's bundled entry (src/lib/db/engine-declarations/clickhouse.json@a2b360bb6) formula-guarded a BFloat16 or Nullable(BFloat16) column's -Infinity as '-Infinity, since its declared float type did not name BFloat16.",
       "now": "It is written plain, -Infinity, as a Float64 column's already was.",
       "why": "The package's vocabulary states BFloat16 as a float type, which the SQL INSERT writer needs to write its non-finite words bare; the CSV writer reads the same vocabulary."
-    },
-    {
-      "id": "clickhouse/governance",
-      "engine": "clickhouse",
-      "surface": "governance",
-      "openedBy": "#2880",
-      "legacy": "The row admission in src/lib/governance/admission.ts@a2b360bb6 admitted a governed ClickHouse connection, and GOVERNANCE_ALLOWED_ENGINES could name clickhouse (src/lib/governance/preflight.ts@a2b360bb6).",
-      "now": "Governance mode admits no provider package engine: a governed ClickHouse row is skipped as PROVIDER_UNKNOWN, and a deployment whose GOVERNANCE_ALLOWED_ENGINES names clickhouse does not start, refused in the sentence No provider for the connection type \"clickhouse\" is installed in this LibreDB Studio.",
-      "why": "The owner's exclusion of 2026-11-30: governance opens to every engine after the provider plugin separation, so until then ClickHouse leaves governance mode, as Kafka, MQTT, Sparkplug B, libSQL and SQLite did; no item of this milestone closes it, so it is recorded here and opens no gap."
     },
     {
       "id": "clickhouse/cancelLog",
@@ -3964,15 +3937,6 @@
       "why": "The per-engine doc moved into the package with the engine."
     },
     {
-      "id": "rabbitmq/governance",
-      "engine": "rabbitmq",
-      "surface": "governance",
-      "openedBy": "#2912",
-      "legacy": "The row admission in src/lib/governance/admission.ts@242a431e9 admitted a governed RabbitMQ connection, and GOVERNANCE_ALLOWED_ENGINES could name rabbitmq (src/lib/governance/preflight.ts@242a431e9).",
-      "now": "Governance mode admits no provider package engine: a governed RabbitMQ row is skipped as PROVIDER_UNKNOWN, and a deployment whose GOVERNANCE_ALLOWED_ENGINES names rabbitmq does not start, refused in the sentence No provider for the connection type \"rabbitmq\" is installed in this LibreDB Studio.",
-      "why": "The owner's exclusion of 2026-11-30: governance opens to every engine after the provider plugin separation, so until then RabbitMQ leaves governance mode, as every engine served from its package did; no item of this milestone closes it, so it is recorded here and opens no gap."
-    },
-    {
       "id": "rabbitmq/requiredCredentialsDialog",
       "engine": "rabbitmq",
       "surface": "requiredCredentialsDialog",
@@ -5184,8 +5148,8 @@
       "surface": "governance",
       "openedBy": "#2938",
       "legacy": "Governance mode admitted a Redis connection row: redis was one of the six engines of ALLOWED_ENGINES_DEFAULT (src/lib/governance/config.ts@7bb89f0f0), and a governed Redis row opened the legacy provider.",
-      "now": "Governance mode admits no provider package engine: a governed Redis row is skipped as PROVIDER_UNKNOWN, ALLOWED_ENGINES_DEFAULT names five engines, and a deployment whose GOVERNANCE_ALLOWED_ENGINES names redis does not start: governance installs.",
-      "why": "Governance admits only bundled engines until it opens to package engines (PP123), the rule libSQL's, SQLite's, ClickHouse's and RabbitMQ's governance rows state; the owner chose the shorter default list (OQ-2)."
+      "now": "A governed Redis row is admitted only when GOVERNANCE_ALLOWED_ENGINES names redis: ALLOWED_ENGINES_DEFAULT is empty, so a governance install admits no engine it does not name, and a row it does not name is skipped as ENGINE_NOT_ALLOWED.",
+      "why": "No engine id is named in core: GOVERNANCE_ALLOWED_ENGINES denies by default, and an install names each engine it governs, as every engine an admitted provider package serves is admitted by its record's grants alone (lead decision D1 of #3200)."
     },
     {
       "id": "redis/consolePreSendRefusal",
@@ -5638,15 +5602,6 @@
       "why": "A language only package engines speak has no row of Studio's; its text comes from the engine's own dialect row."
     },
     {
-      "id": "prometheus/governance",
-      "engine": "prometheus",
-      "surface": "governance",
-      "openedBy": "#3077",
-      "legacy": "Prometheus was a legacy engine that governance mode could admit when GOVERNANCE_ALLOWED_ENGINES named it (src/lib/governance/config.ts@329d18b58).",
-      "now": "Governance mode admits no provider package engine: a governed prometheus row is skipped as PROVIDER_UNKNOWN, and governance's preflight names a GOVERNANCE_ALLOWED_ENGINES listing prometheus as a problem, No provider for the connection type \"prometheus\" is installed in this LibreDB Studio. (measured): governance installs.",
-      "why": "Governance admits only bundled engines until it opens to package engines (PP123)."
-    },
-    {
       "id": "prometheus/enginesCatalog",
       "engine": "prometheus",
       "surface": "enginesCatalog",
@@ -5944,15 +5899,6 @@
       "why": "The package now holds the claims those reasons state."
     },
     {
-      "id": "etcd/governance",
-      "engine": "etcd",
-      "surface": "governance",
-      "openedBy": "#2937",
-      "legacy": "Governance mode admitted no etcd row: etcd was not among the engines of ALLOWED_ENGINES_DEFAULT (src/lib/governance/config.ts@19b49e9c9), and an install naming it opened the legacy provider.",
-      "now": "Governance mode admits no provider package engine, so an install naming etcd in GOVERNANCE_ALLOWED_ENGINES skips a governed etcd row as PROVIDER_UNKNOWN: governance installs.",
-      "why": "Governance admits only bundled engines until it opens to package engines (PP123), the rule the earlier package engines' governance rows state."
-    },
-    {
       "id": "etcd/enginesCatalog",
       "engine": "etcd",
       "surface": "enginesCatalog",
@@ -6140,33 +6086,6 @@
       "legacy": "A tree click or Generate Query on a name the quoter could not write threw the quoter's own error (src/lib/db/providers/timeseries/influxdb/influxql-generators.ts@0e59cecd0).",
       "now": "The package's request function answers no request and Studio says it writes no request for this object, with no defect logged; a path of the wrong length is still a defect: the editor.",
       "why": "A name the server holds is the user's data, not a package defect, so the request function declines it."
-    },
-    {
-      "id": "influxdb/governance",
-      "engine": "influxdb",
-      "surface": "governance",
-      "openedBy": "#3078",
-      "legacy": "Governance mode admitted no InfluxDB row by default: influxdb was not among the engines of ALLOWED_ENGINES_DEFAULT (src/lib/governance/config.ts@0e59cecd0), and an install naming it in GOVERNANCE_ALLOWED_ENGINES opened the legacy provider.",
-      "now": "Governance mode admits no provider package engine, so an install naming influxdb in GOVERNANCE_ALLOWED_ENGINES skips a governed InfluxDB row as PROVIDER_UNKNOWN: governance installs.",
-      "why": "Governance admits only bundled engines until it opens to package engines (PP123), the owner's exception of 2026-11-30 that the earlier package engines' governance rows state, so InfluxDB leaves governance mode as every engine served from its package did; no item of this milestone closes it, so it is recorded here and opens no gap."
-    },
-    {
-      "id": "influxdb3/governance",
-      "engine": "influxdb3",
-      "surface": "governance",
-      "openedBy": "#3078",
-      "legacy": "Governance mode admitted no InfluxDB 3 row by default: influxdb3 was not among the engines of ALLOWED_ENGINES_DEFAULT (src/lib/governance/config.ts@0e59cecd0), and an install naming it in GOVERNANCE_ALLOWED_ENGINES opened the legacy provider.",
-      "now": "Governance mode admits no provider package engine, so an install naming influxdb3 in GOVERNANCE_ALLOWED_ENGINES skips a governed InfluxDB 3 row as PROVIDER_UNKNOWN: governance installs.",
-      "why": "Governance admits only bundled engines until it opens to package engines (PP123), the owner's exception of 2026-11-30 that the earlier package engines' governance rows state, so InfluxDB 3 leaves governance mode as every engine served from its package did; no item of this milestone closes it, so it is recorded here and opens no gap."
-    },
-    {
-      "id": "druid/governance",
-      "engine": "druid",
-      "surface": "governance",
-      "openedBy": "#3152",
-      "legacy": "Governance mode admitted no Druid row by default: druid was not among the engines of ALLOWED_ENGINES_DEFAULT (src/lib/governance/config.ts@0ebdf19d0), and an install naming it in GOVERNANCE_ALLOWED_ENGINES opened the legacy provider.",
-      "now": "Governance mode admits no provider package engine: a governed Druid row is skipped as PROVIDER_UNKNOWN (admitRow in src/lib/governance/admission.ts, since isDatabaseType no longer holds druid, measured), and a deployment whose GOVERNANCE_ALLOWED_ENGINES names druid does not start, refused in the sentence No provider for the connection type \"druid\" is installed in this LibreDB Studio. (typeIdRefusal, measured): governance installs.",
-      "why": "Governance admits only bundled engines until it opens to package engines (PP123), the owner's exception of 2026-11-30 that the earlier package engines' governance rows state, so Druid leaves governance mode as every engine served from its package did; no item of this milestone closes it, so it is recorded here and opens no gap."
     },
     {
       "id": "druid/proxyEnvironment",
@@ -6363,8 +6282,8 @@
       "surface": "governance",
       "openedBy": "#3142",
       "legacy": "Governance mode admitted MongoDB rows by default: mongodb was among the engines of ALLOWED_ENGINES_DEFAULT (src/lib/governance/config.ts@99045ca7a).",
-      "now": "ALLOWED_ENGINES_DEFAULT is postgres, mysql, mssql and oracle, and governance mode admits no provider package engine, so a governed MongoDB row is skipped as PROVIDER_UNKNOWN, by default and when an install names mongodb in GOVERNANCE_ALLOWED_ENGINES: governance installs.",
-      "why": "Governance admits only bundled engines until it opens to package engines (PP123), the owner's exception of 2026-11-30 that the earlier package engines' governance rows state, so MongoDB leaves governance mode as every engine served from its package did; no item of this milestone closes it, so it is recorded here and opens no gap."
+      "now": "A governed MongoDB row is admitted only when GOVERNANCE_ALLOWED_ENGINES names mongodb: ALLOWED_ENGINES_DEFAULT is empty, so a governance install admits no engine it does not name, and a row it does not name is skipped as ENGINE_NOT_ALLOWED.",
+      "why": "No engine id is named in core: GOVERNANCE_ALLOWED_ENGINES denies by default, and an install names each engine it governs, as every engine an admitted provider package serves is admitted by its record's grants alone (lead decision D1 of #3200)."
     },
     {
       "id": "mongodb/providerMetaCapabilities",
@@ -6399,8 +6318,8 @@
       "surface": "governance",
       "openedBy": "#3145",
       "legacy": "Governance mode admitted a SQL Server connection row: mssql was one of the five engines of ALLOWED_ENGINES_DEFAULT (src/lib/governance/config.ts@99045ca7a), and a governed SQL Server row opened the legacy provider.",
-      "now": "Governance mode admits no provider package engine: a governed SQL Server row is skipped as PROVIDER_UNKNOWN, ALLOWED_ENGINES_DEFAULT names four engines, and a deployment whose GOVERNANCE_ALLOWED_ENGINES names mssql does not start: governance installs.",
-      "why": "Governance admits only bundled engines until it opens to package engines (PP123), the rule Redis's and the earlier package engines' governance rows state."
+      "now": "A governed SQL Server row is admitted only when GOVERNANCE_ALLOWED_ENGINES names mssql: ALLOWED_ENGINES_DEFAULT is empty, so a governance install admits no engine it does not name, and a row it does not name is skipped as ENGINE_NOT_ALLOWED.",
+      "why": "No engine id is named in core: GOVERNANCE_ALLOWED_ENGINES denies by default, and an install names each engine it governs, as every engine an admitted provider package serves is admitted by its record's grants alone (lead decision D1 of #3200)."
     },
     {
       "id": "mssql/generatorQuoting",
@@ -6619,15 +6538,6 @@
       "why": "No implementer or reader is left in Studio; a curated reading is declared by a package (owner decision F allows the one release to drop published members)."
     },
     {
-      "id": "kubernetes/governance",
-      "engine": "kubernetes",
-      "surface": "governance",
-      "openedBy": "#3080",
-      "legacy": "Governance mode admitted no Kubernetes row by default: kubernetes was not among the engines of ALLOWED_ENGINES_DEFAULT (src/lib/governance/config.ts@0ebdf19d0), and an install naming it in GOVERNANCE_ALLOWED_ENGINES opened the legacy provider.",
-      "now": "Governance mode admits no provider package engine, so an install naming kubernetes in GOVERNANCE_ALLOWED_ENGINES skips a governed Kubernetes row as PROVIDER_UNKNOWN: governance installs.",
-      "why": "Governance admits only bundled engines until it opens to package engines (PP123), the owner's exception of 2026-11-30 that the earlier package engines' governance rows state, so Kubernetes leaves governance mode as every engine served from its package did; no item of this milestone closes it, so it is recorded here and opens no gap."
-    },
-    {
       "id": "firestore/transportSentences",
       "engine": "firestore",
       "surface": "transportSentences",
@@ -6727,15 +6637,6 @@
       "why": "A package reports its failure to the host, which logs it."
     },
     {
-      "id": "firestore/governance",
-      "engine": "firestore",
-      "surface": "governance",
-      "openedBy": "#3149",
-      "legacy": "Firestore was a legacy engine governance mode could admit when GOVERNANCE_ALLOWED_ENGINES named it (src/lib/governance/config.ts@e2f35740b).",
-      "now": "Governance mode admits no provider package engine, so an install naming firestore in GOVERNANCE_ALLOWED_ENGINES skips a governed Firestore row as PROVIDER_UNKNOWN: governance installs.",
-      "why": "Governance admits only bundled engines until it opens to package engines (PP123)."
-    },
-    {
       "id": "firestore/enginesCatalog",
       "engine": "firestore",
       "surface": "enginesCatalog",
@@ -6761,15 +6662,6 @@
       "legacy": "FirestoreProvider.getCapabilities and getLabels in src/lib/db/providers/document/firestore/index.ts@e2f35740b, answered by POST /api/db/provider-meta as its capabilities and labels alone.",
       "now": "From recordCapabilities in src/lib/db/client-capabilities.ts: the members a record leaves out are left out, and POST /api/db/provider-meta also answers engine (id and displayName), the declared objectModel and runControls.",
       "why": "The capabilities a package engine answers are its record's; the browser reads the object model and the labels from GET /api/engines."
-    },
-    {
-      "id": "bigquery/governance",
-      "engine": "bigquery",
-      "surface": "governance",
-      "openedBy": "#3144",
-      "legacy": "Governance mode admitted no BigQuery row by default: bigquery was not among the engines of ALLOWED_ENGINES_DEFAULT (src/lib/governance/config.ts@99045ca7a), and an install naming it in GOVERNANCE_ALLOWED_ENGINES opened the legacy provider.",
-      "now": "Governance mode admits no provider package engine, so an install naming bigquery in GOVERNANCE_ALLOWED_ENGINES skips a governed BigQuery row as PROVIDER_UNKNOWN (admitRow in src/lib/governance/admission.ts, since isDatabaseType no longer holds bigquery): governance installs. Governance preflight's check of BIGQUERY_SERVER_CREDENTIALS stays as it was.",
-      "why": "Governance admits only bundled engines until it opens to package engines (PP123), the owner's exception of 2026-11-30 that the earlier package engines' governance rows state, so BigQuery leaves governance mode as every engine served from its package did; no item of this milestone closes it, so it is recorded here and opens no gap."
     },
     {
       "id": "bigquery/hostTypedOptions",
@@ -6860,15 +6752,6 @@
       "legacy": "COUCHBASE_PASTE_READER in src/lib/db/providers/document/couchbase/connection-string.ts@99045ca7a read a comma-separated host list, couchbase://node1.example.test,node2.example.test/travel, as the first node, host node1.example.test.",
       "now": "The URL form fills the whole authority as the host, node1.example.test,node2.example.test, which core's open check refuses before any request: Invalid host: expected a hostname, an IPv4 address or an IPv6 address (measured on validateHost): the connection dialog, then the open.",
       "why": "Core's URL form reader takes the authority as one host for every package engine; the first node of a list was the legacy reader's own rule, and the package reaches the other nodes through the cluster's own discovery."
-    },
-    {
-      "id": "couchbase/governance",
-      "engine": "couchbase",
-      "surface": "governance",
-      "openedBy": "#3143",
-      "legacy": "Governance mode admitted no Couchbase row by default: couchbase was not among the engines of ALLOWED_ENGINES_DEFAULT (src/lib/governance/config.ts@99045ca7a), and an install naming it in GOVERNANCE_ALLOWED_ENGINES opened the legacy provider.",
-      "now": "Governance mode admits no provider package engine, so an install naming couchbase in GOVERNANCE_ALLOWED_ENGINES skips a governed Couchbase row as PROVIDER_UNKNOWN: governance installs.",
-      "why": "Governance admits only bundled engines until it opens to package engines (PP123), the owner's exception of 2026-11-30 that the earlier package engines' governance rows state, so Couchbase leaves governance mode as every engine served from its package did; no item of this milestone closes it, so it is recorded here and opens no gap."
     },
     {
       "id": "couchbase/enginesCatalog",
@@ -7114,15 +6997,6 @@
       "why": "Studio's request check refuses a request text holding such a character; only the two reachable callers can observe it, measured by reading every caller of the request functions."
     },
     {
-      "id": "s3/governance",
-      "engine": "s3",
-      "surface": "governance",
-      "openedBy": "#3079",
-      "legacy": "Governance mode admitted no S3 row by default: s3 was not among the engines of ALLOWED_ENGINES_DEFAULT (src/lib/governance/config.ts@99045ca7a), and an install naming it in GOVERNANCE_ALLOWED_ENGINES opened the legacy provider.",
-      "now": "Governance mode admits no provider package engine, so an install naming s3 in GOVERNANCE_ALLOWED_ENGINES skips a governed S3 row as PROVIDER_UNKNOWN: governance installs.",
-      "why": "Governance admits only bundled engines until it opens to package engines (PP123), the owner's exception of 2026-11-30 that the earlier package engines' governance rows state, so S3 leaves governance mode as every engine served from its package did; no item of this milestone closes it, so it is recorded here and opens no gap."
-    },
-    {
       "id": "snowflake/migrationModifyColumn",
       "engine": "snowflake",
       "surface": "migrationModifyColumn",
@@ -7166,15 +7040,6 @@
       "legacy": "SnowflakeProvider.query in src/lib/db/providers/sql/snowflake/index.ts@fd6431523 refused bound parameters in its own sentence, Snowflake's SQL API takes no bound parameters from Studio; write the value in the statement., as a QueryError.",
       "now": "The manifest's console execute honours no optional field, so the provider host refuses bound parameters in its call refusal sentence before the package is called, nothing sent (measured by the package's title the served record refuses bound parameters before the package is called, since it honours none); a tree request naming a kind or a container path the object model does not state is the host's refusal too (measured by a container of the wrong shape and an unknown kind are refused by the host before the package is called): the console, the tree and API callers.",
       "why": "The host checks each call against what the manifest states before the package is called."
-    },
-    {
-      "id": "snowflake/governance",
-      "engine": "snowflake",
-      "surface": "governance",
-      "openedBy": "#3158",
-      "legacy": "Governance mode admitted no Snowflake row by default: snowflake was not among the engines of ALLOWED_ENGINES_DEFAULT (src/lib/governance/config.ts@fd6431523), and an install naming it in GOVERNANCE_ALLOWED_ENGINES opened the legacy provider.",
-      "now": "Governance mode admits no provider package engine: isDatabaseType no longer holds snowflake, so a governed Snowflake row is skipped as PROVIDER_UNKNOWN (admitRow in src/lib/governance/admission.ts), and an install naming snowflake in GOVERNANCE_ALLOWED_ENGINES is refused by governance preflight in the sentence No provider for the connection type \"snowflake\" is installed in this LibreDB Studio. (measured on typeIdRefusal): governance installs.",
-      "why": "Governance admits only bundled engines until it opens to package engines (PP123), the owner's exception of 2026-11-30 that the earlier package engines' governance rows state; no item of this milestone closes it, so it is recorded here and opens no gap."
     },
     {
       "id": "snowflake/enginesCatalog",
@@ -7238,15 +7103,6 @@
       "legacy": "Every paste Databend's reader answered carried allowInsecureAuth false (parseDatabendPaste in src/lib/db/providers/sql/databend/paste.ts@fd6431523), which the connection form applied (src/hooks/use-connection-form.ts@fd6431523), so a paste cleared the box that consents to sending the password in cleartext.",
       "now": "A paste leaves the consent box as it was, since a paste reading fills no consent field: the connection dialog.",
       "why": "A provider package's paste reading fills the engine's connection fields but the consent to a cleartext password, which only the person gives (readPackagePaste in src/lib/provider-host/package-functions.ts); no other reader answered the member, so it left ParsedConnection with Databend's legacy reader."
-    },
-    {
-      "id": "databend/governance",
-      "engine": "databend",
-      "surface": "governance",
-      "openedBy": "#3156",
-      "legacy": "Governance mode admitted no Databend row by default: databend was not among the engines of ALLOWED_ENGINES_DEFAULT (src/lib/governance/config.ts@fd6431523), and an install naming it in GOVERNANCE_ALLOWED_ENGINES opened the legacy provider.",
-      "now": "Governance mode admits no provider package engine, so an install naming databend in GOVERNANCE_ALLOWED_ENGINES skips a governed Databend row as PROVIDER_UNKNOWN: governance installs.",
-      "why": "Governance admits only bundled engines until it opens to package engines (PP123), the owner's exception of 2026-11-30 that the earlier package engines' governance rows state, so Databend leaves governance mode as every engine served from its package did; no item of this milestone closes it, so it is recorded here and opens no gap."
     },
     {
       "id": "databend/enginesCatalog",
@@ -7382,15 +7238,6 @@
       "legacy": "DatabendProvider in src/lib/db/providers/sql/databend/index.ts@fd6431523 answered no engineUser, so a maintenance audit row for a Databend kill carried no engine_user.",
       "now": "The package's open answers the connection's user as engineUser, so the audit row names it as engine_user: the audit log.",
       "why": "The host core records the engine user an open answers (src/lib/api/session-target.ts) and the maintenance route writes it on the audit row."
-    },
-    {
-      "id": "elasticsearch/governance",
-      "engine": "elasticsearch",
-      "surface": "governance",
-      "openedBy": "#3159",
-      "legacy": "Governance mode admitted no Elasticsearch row by default: elasticsearch was not among the engines of ALLOWED_ENGINES_DEFAULT (src/lib/governance/config.ts@fd6431523), and an install naming it in GOVERNANCE_ALLOWED_ENGINES opened the legacy provider.",
-      "now": "Governance mode admits no provider package engine, so an install naming elasticsearch in GOVERNANCE_ALLOWED_ENGINES skips a governed Elasticsearch row as PROVIDER_UNKNOWN: governance installs.",
-      "why": "Governance admits only bundled engines until it opens to package engines (PP123), the owner's exception of 2026-11-30 that the earlier package engines' governance rows state, so Elasticsearch leaves governance mode as every engine served from its package did; no item of this milestone closes it, so it is recorded here and opens no gap."
     },
     {
       "id": "elasticsearch/enginesCatalog",
@@ -7573,15 +7420,6 @@
       "why": "The manifest states the paging clause limit, and unwrittenOffsetRefusal in src/lib/db/host-paging.ts refuses an offset a package engine's statement would not honour."
     },
     {
-      "id": "opensearch/governance",
-      "engine": "opensearch",
-      "surface": "governance",
-      "openedBy": "#3159",
-      "legacy": "Governance mode admitted no OpenSearch row by default: opensearch was not among the engines of ALLOWED_ENGINES_DEFAULT (src/lib/governance/config.ts@fd6431523), and an install naming it in GOVERNANCE_ALLOWED_ENGINES opened the legacy provider.",
-      "now": "Governance mode admits no provider package engine, so an install naming opensearch in GOVERNANCE_ALLOWED_ENGINES skips a governed OpenSearch row as PROVIDER_UNKNOWN: governance installs.",
-      "why": "Governance admits only bundled engines until it opens to package engines (PP123), the owner's exception of 2026-11-30 that the earlier package engines' governance rows state, so OpenSearch leaves governance mode as every engine served from its package did; no item of this milestone closes it, so it is recorded here and opens no gap."
-    },
-    {
       "id": "opensearch/enginesCatalog",
       "engine": "opensearch",
       "surface": "enginesCatalog",
@@ -7753,15 +7591,6 @@
       "why": "The session-backed provider refuses an operation the engine's record does not list, as POST /api/db/maintenance does (assertMaintenanceOffered in src/lib/db/engine-facets/maintenance.ts)."
     },
     {
-      "id": "spark/governance",
-      "engine": "spark",
-      "surface": "governance",
-      "openedBy": "#3157",
-      "legacy": "Governance mode admitted no Apache Spark row by default: spark was not among the engines of ALLOWED_ENGINES_DEFAULT (src/lib/governance/config.ts@fd6431523), and an install naming it in GOVERNANCE_ALLOWED_ENGINES opened the legacy provider.",
-      "now": "Governance mode admits no provider package engine, so an install naming spark in GOVERNANCE_ALLOWED_ENGINES skips a governed Spark row as PROVIDER_UNKNOWN: governance installs.",
-      "why": "Governance admits only bundled engines until it opens to package engines (PP123), the rule the earlier package engines' governance rows state; no item of this milestone closes it, so it is recorded here and opens no gap."
-    },
-    {
       "id": "spark/enginesCatalog",
       "engine": "spark",
       "surface": "enginesCatalog",
@@ -7886,15 +7715,6 @@
       "legacy": "The Paste URL box listed sc:// as src/lib/db/engine-declarations/spark.json@fd6431523 declared it, read by SPARK_PASTE_READER (src/lib/db/providers/sql/spark/connection-string.ts@fd6431523) in the bundled paste order.",
       "now": "It lists sc:// unchanged, read by the package's paste reader (pasteReader in packages/provider-spark/src/paste.ts) after every bundled reader rather than in the bundled paste order: the connection dialog.",
       "why": "A provider package's paste reader is walked in the served catalog's order, after Studio's bundled readers, which claim none of Spark's spellings."
-    },
-    {
-      "id": "trino/governance",
-      "engine": "trino",
-      "surface": "governance",
-      "openedBy": "#3154",
-      "legacy": "Governance mode admitted no Trino row by default: trino was not among the engines of ALLOWED_ENGINES_DEFAULT (src/lib/governance/config.ts@543ead32f), and an install naming it in GOVERNANCE_ALLOWED_ENGINES opened the legacy provider.",
-      "now": "Governance mode admits no provider package engine, so an install naming trino in GOVERNANCE_ALLOWED_ENGINES skips a governed Trino row as PROVIDER_UNKNOWN: governance installs.",
-      "why": "Governance admits only bundled engines until it opens to package engines (PP123), the owner's exception of 2026-11-30 that the earlier package engines' governance rows state, so Trino leaves governance mode as every engine served from its package did; no item of this milestone closes it, so it is recorded here and opens no gap."
     },
     {
       "id": "trino/enginesCatalog",
@@ -8149,15 +7969,6 @@
       "why": "Core holds a package engine's calls to its own rules before the package is called."
     },
     {
-      "id": "neo4j/governance",
-      "engine": "neo4j",
-      "surface": "governance",
-      "openedBy": "#3147",
-      "legacy": "Governance mode admitted no Neo4j row by default: neo4j was not among the engines of ALLOWED_ENGINES_DEFAULT (src/lib/governance/config.ts@99045ca7a), and an install naming it in GOVERNANCE_ALLOWED_ENGINES opened the legacy provider.",
-      "now": "Governance mode admits no provider package engine, so an install naming neo4j in GOVERNANCE_ALLOWED_ENGINES skips a governed Neo4j row as PROVIDER_UNKNOWN: governance installs.",
-      "why": "Governance admits only bundled engines until it opens to package engines (PP123), the owner's exception of 2026-11-30 that the earlier package engines' governance rows state, so Neo4j leaves governance mode as every engine served from its package did; no item of this milestone closes it, so it is recorded here and opens no gap."
-    },
-    {
       "id": "oracle/generatorQuoting",
       "engine": "oracle",
       "surface": "generatorQuoting",
@@ -8199,8 +8010,8 @@
       "surface": "governance",
       "openedBy": "#3174",
       "legacy": "Governance mode admitted an Oracle connection row by default: oracle was one of the engines of ALLOWED_ENGINES_DEFAULT (src/lib/governance/config.ts@06446c4c0), and a governed Oracle row opened the legacy provider.",
-      "now": "Governance mode admits no provider package engine: a governed Oracle row is skipped as PROVIDER_UNKNOWN, ALLOWED_ENGINES_DEFAULT names postgres and mysql, and a deployment whose GOVERNANCE_ALLOWED_ENGINES names oracle does not start: governance installs.",
-      "why": "Governance admits only bundled engines until it opens to package engines (PP123), the rule the earlier package engines' governance rows state."
+      "now": "A governed Oracle row is admitted only when GOVERNANCE_ALLOWED_ENGINES names oracle: ALLOWED_ENGINES_DEFAULT is empty, so a governance install admits no engine it does not name, and a row it does not name is skipped as ENGINE_NOT_ALLOWED.",
+      "why": "No engine id is named in core: GOVERNANCE_ALLOWED_ENGINES denies by default, and an install names each engine it governs, as every engine an admitted provider package serves is admitted by its record's grants alone (lead decision D1 of #3200)."
     },
     {
       "id": "oracle/vscodeChannel",
@@ -8280,8 +8091,8 @@
       "surface": "governance",
       "openedBy": "#3168",
       "legacy": "Governance mode admitted a MySQL connection row: mysql was one of the three engines of ALLOWED_ENGINES_DEFAULT (src/lib/governance/config.ts@a3e79b594), and a governed MySQL row opened the legacy provider.",
-      "now": "Governance mode admits no provider package engine: a governed MySQL row is skipped as PROVIDER_UNKNOWN, ALLOWED_ENGINES_DEFAULT names postgres and oracle, and a deployment whose GOVERNANCE_ALLOWED_ENGINES names mysql does not start: governance installs.",
-      "why": "Governance admits only bundled engines until it opens to package engines (PP123), the rule Redis's and the earlier package engines' governance rows state."
+      "now": "A governed MySQL row is admitted only when GOVERNANCE_ALLOWED_ENGINES names mysql: ALLOWED_ENGINES_DEFAULT is empty, so a governance install admits no engine it does not name, and a row it does not name is skipped as ENGINE_NOT_ALLOWED.",
+      "why": "No engine id is named in core: GOVERNANCE_ALLOWED_ENGINES denies by default, and an install names each engine it governs, as every engine an admitted provider package serves is admitted by its record's grants alone (lead decision D1 of #3200)."
     },
     {
       "id": "mysql/compatibilityRelatives",
@@ -8455,15 +8266,6 @@
       "why": "A package's grants and reasons are its manifest's, and name only the package; the Studio document is parked until M18b."
     },
     {
-      "id": "cassandra/governance",
-      "engine": "cassandra",
-      "surface": "governance",
-      "openedBy": "#3167",
-      "legacy": "Governance mode admitted no Apache Cassandra row by default: cassandra was not among the engines of ALLOWED_ENGINES_DEFAULT (src/lib/governance/config.ts@a3e79b594), and an install naming it in GOVERNANCE_ALLOWED_ENGINES opened the legacy provider.",
-      "now": "Governance mode admits no provider package engine, so an install naming cassandra in GOVERNANCE_ALLOWED_ENGINES skips a governed Apache Cassandra row as PROVIDER_UNKNOWN: governance installs.",
-      "why": "Governance admits only bundled engines until it opens to package engines (PP123), the owner's exception of 2026-11-30 that the earlier package engines' governance rows state, so Apache Cassandra leaves governance mode as every engine served from its package did; no item of this milestone closes it, so it is recorded here and opens no gap."
-    },
-    {
       "id": "cassandra/executeParams",
       "engine": "cassandra",
       "surface": "executeParams",
@@ -8543,15 +8345,6 @@
       "legacy": "With SEED_ASSETS_DIR unset or blank, the built-in LibreDB sample was listed unavailable as asset-directory-unset and not copied (the libredb row of SAMPLES in src/lib/seed/samples.ts@1689df5c3).",
       "now": "The sample is copied from the provider package that declares it, whatever SEED_ASSETS_DIR says, and is listed and opened as when the variable is set.",
       "why": "A sample a bundled provider package declares rides inside the package's artifact under its digest, so it needs no assets directory."
-    },
-    {
-      "id": "libredb/governance",
-      "engine": "libredb",
-      "surface": "governance",
-      "openedBy": "#3182",
-      "legacy": "The row admission in src/lib/governance/admission.ts@1689df5c3 skipped a governed LibreDB connection as ENGINE_UNSUPPORTED, since its engine record granted opensLocalFile.",
-      "now": "Governance mode admits no provider package engine: a governed LibreDB row is skipped as PROVIDER_UNKNOWN.",
-      "why": "The type id check runs before the record is read, and governance admits no provider package engine."
     },
     {
       "id": "libredb/agentRefusalSentence",
@@ -8689,15 +8482,6 @@
       "why": "The driver is the package's own bundle, which Next never bundles, so its absence takes the shapes the package's loader gives."
     },
     {
-      "id": "duckdb/governance",
-      "engine": "duckdb",
-      "surface": "governance",
-      "openedBy": "#3181",
-      "legacy": "The row admission in src/lib/governance/admission.ts@1689df5c3 skipped a governed DuckDB connection as ENGINE_UNSUPPORTED, since its engine record granted opensLocalFile, and GOVERNANCE_ALLOWED_ENGINES could name duckdb.",
-      "now": "Governance mode admits no provider package engine: a governed DuckDB row is skipped as PROVIDER_UNKNOWN, and a deployment whose GOVERNANCE_ALLOWED_ENGINES names duckdb does not start: governance installs.",
-      "why": "Governance admits only bundled engines until it opens to package engines (PP123), the rule SQLite's governance row states."
-    },
-    {
       "id": "duckdb/providerMetaCapabilities",
       "engine": "duckdb",
       "surface": "providerMetaCapabilities",
@@ -8766,8 +8550,8 @@
       "surface": "governance",
       "openedBy": "#3177",
       "legacy": "Governance mode admitted a PostgreSQL connection row by default: postgres was the one engine of ALLOWED_ENGINES_DEFAULT (src/lib/governance/config.ts@4e9f405c3), and a governed PostgreSQL row opened the legacy provider.",
-      "now": "Governance mode admits no provider package engine: a governed PostgreSQL row is skipped as PROVIDER_UNKNOWN, ALLOWED_ENGINES_DEFAULT is empty, so a governance install admits no engine until GOVERNANCE_ALLOWED_ENGINES names one, and a deployment whose GOVERNANCE_ALLOWED_ENGINES names postgres does not start: governance installs.",
-      "why": "Governance admits only bundled engines until it opens to package engines (PP123), the rule the earlier package engines' governance rows state."
+      "now": "A governed PostgreSQL row is admitted only when GOVERNANCE_ALLOWED_ENGINES names postgres: ALLOWED_ENGINES_DEFAULT is empty, so a governance install admits no engine it does not name, and a row it does not name is skipped as ENGINE_NOT_ALLOWED. A row without a database is admitted rather than skipped as SERVER_LEVEL_NOT_ALLOWED, and opens the maintenance database only, since the PostgreSQL package's record grants no server level without a database (serverLevelWithoutDatabase false in packages/provider-postgres/libredb-provider.json).",
+      "why": "No engine id is named in core: GOVERNANCE_ALLOWED_ENGINES denies by default, and an install names each engine it governs, as every engine an admitted provider package serves is admitted by its record's grants alone (lead decision D1 of #3200)."
     },
     {
       "id": "postgres/hostTypedOptions",
@@ -9011,15 +8795,6 @@
       "legacy": "Several failed monitoring panels of LibreDB joined into one error that the legacy provider's driver rules mapped to DATABASE_ERROR (readDashboard in src/lib/api/provider-monitoring.ts@c0af8f8d9).",
       "now": "A package's panel failures are each already answered by kind, so the joined one is Studio's INTERNAL_ERROR naming each sentence.",
       "why": "A package engine has no legacy driver rules to map a joined text by."
-    },
-    {
-      "id": "libredb/governanceAllowedEngines",
-      "engine": "libredb",
-      "surface": "governanceAllowedEngines",
-      "openedBy": "#3182",
-      "legacy": "GOVERNANCE_ALLOWED_ENGINES=libredb passed the boot preflight, naming a bundled engine (verifyGovernanceEnvAtBoot in src/lib/governance/preflight.ts@c0af8f8d9).",
-      "now": "The preflight refuses it as a type id that names no provider governance can admit, and the boot stops naming it.",
-      "why": "Governance admits no provider package engine (PP123), and no engine is bundled since LibreDB's move."
     },
     {
       "id": "snowflake/pasteBareHost",

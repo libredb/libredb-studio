@@ -211,7 +211,7 @@ describe("GOVERNANCE_MAX_STALENESS_MS", () => {
 });
 
 describe("GOVERNANCE_ALLOWED_ENGINES", () => {
-  test("defaults to no engine: governance admits no provider package engine, PostgreSQL's included since #3177 (PP123)", () => {
+  test("defaults to no engine: a governance install admits only the engines it names", () => {
     expect(governanceAllowedEngines()).toEqual([]);
     process.env.GOVERNANCE_ALLOWED_ENGINES = "  ";
     expect(governanceAllowedEngines()).toEqual([]);
