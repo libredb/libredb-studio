@@ -1,4 +1,4 @@
-import { isSingleWriterFileOpen, openEngineOnce, withEngineOneShotTunnel } from "@/lib/db/factory";
+import { openEngineOnce, singleWriterFileHolder, withEngineOneShotTunnel } from "@/lib/db/factory";
 import {
   type CheckCaution,
   cautionText,
@@ -244,8 +244,9 @@ function healthFailureSentence(engine: EngineRecord, error: unknown, scrub: Prov
  * src/lib/provider-host/open-context.ts; clause C-56). Every step that differs between engines reads the record:
  * - the SSH tunnel, where the record offers one (`offers.sshTunnel`), a granted package engine's: the test runs inside a one-shot tunnel scope (`withEngineOneShotTunnel` in src/lib/db/factory.ts), else
  *   on the connection itself;
- * - the read-only open beside a provider package's session that already holds the connection's file, where the record
- *   grants a single-writer file (`grants.singleWriterFile`), since a package's session is never lent;
+ * - the open under the file-access posture of the provider package's session that already holds the connection's
+ *   file, where the record grants a single-writer file (`grants.singleWriterFile`), since a package's session is never
+ *   lent and the package serves a second open of the file only under the holder's configuration;
  * - the open, through the factory's one-shot open of any record (`openEngineOnce`), which runs the one ordered open
  *   check before the open, and, where the record offers an SSH tunnel, inside the one-shot tunnel scope after the
  *   tunnel opens: a provider package's connected session, its open handed `TEST_CONNECTION_STATEMENT_TIMEOUT_MS` as
@@ -308,16 +309,17 @@ export async function testConnection(
     // A deadline that passed while the tunnel opened gets nothing opened.
     if (deadline.aborted) throw expired();
     /*
-      The file is already open, on an engine whose record grants a single-writer file (`grants.singleWriterFile`;
+      The file may already be open, on an engine whose record grants a single-writer file (`grants.singleWriterFile`;
       #498): a provider package's editor session holds it, under either posture, since a package's session is never
-      lent. A second read-write handle here would be the one thing this test must not open: DuckDB's package refuses a
-      read-write open under another configuration while a session holds the file. So the test asks for the read-only
-      open, with external access off, which is the agent profile's handle: the read-only policy its open is handed
-      (`packageOpenContext` in src/lib/provider-host/open-context.ts). It reads the file beside the writer and writes
-      nothing when it closes. Windows refused any second handle on a file this process held, so there the test reports
-      that refusal (docs/providers/duckdb.md section 3.8).
+      lent. The test then opens its own session under the posture of the session that holds the file
+      (`singleWriterFileHolder`, the server's record of that session's open), whatever the caller's: the package of a
+      single-writer file serves a second open under the holder's configuration from the holder's database (DuckDB's
+      package through its instance cache), refuses one under another configuration while the file is held, and a
+      read-only open beside the writer is refused on some platforms (Windows, for DuckDB's package). The posture gives
+      the test no reach: Test Connection sends no statement, so only the package's own Test Connection check and its
+      health read run on the session, and the session is closed at once, dropping only its own reference.
     */
-    const besideWriter = engine.grants.singleWriterFile && isSingleWriterFileOpen(effective);
+    const holder = engine.grants.singleWriterFile ? singleWriterFileHolder(effective) : null;
     /**
      * What this test opened and has not closed yet: declared inside the scope so it is always closed before the
      * tunnel it runs over, on the success and the failure path alike.
@@ -329,7 +331,7 @@ export async function testConnection(
         held = await openEngineOnce(
           effective,
           engine,
-          besideWriter ? { readOnly: true } : execution,
+          holder === null ? execution : { ...execution, allowExternalFileAccess: holder.allowExternalFileAccess },
           { deadline: now + budget, signal: deadline },
           TEST_CONNECTION_STATEMENT_TIMEOUT_MS,
         );

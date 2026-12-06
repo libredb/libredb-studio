@@ -1759,13 +1759,13 @@
       "openedBy": "#3181",
       "foundIn": null,
       "legacy": "Studio's factory held one handle per DuckDB file in its process (findOpenSingleWriterProvider and isSingleWriterFileOpen in src/lib/db/factory.ts@1689df5c3): Test Connection beside a writer of the other file-access posture opened its own handle read-only (src/lib/api/test-connection.ts@1689df5c3), and a reopen of a connection under the other posture closed its stale handle before opening.",
-      "now": "The factory's editor cache records the file a DuckDB package session that may write holds, as it recorded the legacy provider's (singleWriterFile on the entry, set in openCachedSession under the grant): Test Connection beside an editor session on the file asks the package for the read-only open, with file access off, which reads the file beside the writer and writes nothing when it closes, and a reopen of a connection under another key, a seed's roles flipped across the admin-only line for one, closes its stale session on the file before opening. A package's session is never lent, so Test Connection beside a writer of either posture opens its own read-only session: Test Connection and the editor on a DuckDB file.",
+      "now": "The factory's editor cache records the file a DuckDB package session that may write holds and the file-access posture it opened under, as it recorded the legacy provider's file (singleWriterFile on the entry, set in openCachedSession under the grant): Test Connection beside an editor session on the file opens its own session under that session's posture (singleWriterFileHolder), which the package's instance cache serves from the editor session's database on every platform, so Windows answers connected, and a reopen of a connection under another key, a seed's roles flipped across the admin-only line for one, closes its stale session on the file before opening. A package's session is never lent: the read-only sessions stay their own read-only handle, which Windows refuses beside the writer in a plain sentence: Test Connection and the editor on a DuckDB file.",
       "closingItem": "m18a-parity-sweep (#3146)",
       "state": "closed",
       "closedBy": "#3146",
       "heldBy": {
         "file": "tests/isolated/factory-single-writer-package.test.ts",
-        "test": "Test Connection beside a package writer of the other posture opens read-only"
+        "test": "Test Connection beside a package writer of the other posture opens under the writer's posture"
       }
     },
     {
@@ -9044,6 +9044,15 @@
       "legacy": "FSQUERY_ADAPTER in src/lib/agent/languages/fsquery/adapter.ts@6e6609655 stated no inventory check, so a count of a root collection the inventory did not list was sent and answered 0.",
       "now": "Firestore's manifest states the inventory check at /statementLanguageData/agent/request/inventoryCheck: a query, vector or aggregate statement over a root collection a complete inventory does not list is refused before anything is sent, in a sentence naming the case variant the inventory holds where there is one; a collection group, a nested collection, a document read and a listing are not judged, and an incomplete inventory refuses nothing: agent mode and statement plans.",
       "why": "Firestore keeps no empty collection, so a count of a collection id that holds no document answers 0 and a query answers no document: a misspelled collection id was a silent zero the run reported as an answer, the same need MongoDB's check meets."
+    },
+    {
+      "id": "duckdb/singleWriterFile",
+      "engine": "duckdb",
+      "surface": "singleWriterFile",
+      "openedBy": "#3202",
+      "legacy": "A read-only handle beside a writer of the same file in Studio's process was refused on Windows with the engine's raw sentence, under Studio's generic open failure (describeOpenFailure in src/lib/db/providers/sql/duckdb/client.ts@1689df5c3).",
+      "now": "The package answers that refusal of its read-only sessions beside this process's writer in a plain sentence naming the editor session that holds the file and what to do, with the engine's message appended (describeOpenFailure in packages/provider-duckdb/src/errors.ts): agent mode and the MCP tools on a DuckDB file an editor session holds, on Windows.",
+      "why": "Owner decision on #3202: the read-only sessions are never lent the writer, so on Windows their refusal reaches the user as a plain sentence."
     }
   ]
 }

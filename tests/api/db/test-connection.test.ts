@@ -55,8 +55,8 @@ const mockOpenDouble = mock(async (connection?: unknown, execution?: unknown, st
   return mockProvider;
 });
 
-/** Whether a handle of ANY file-access posture holds the file (non-admin DuckDB file access). False by default. */
-const mockIsSingleWriterFileOpen = mock((): boolean => false);
+/** The posture of the editor session that holds the file (non-admin DuckDB file access). None by default. */
+const mockSingleWriterFileHolder = mock((): { readonly allowExternalFileAccess: boolean } | null => null);
 
 /** The connect budget the resolved record states while a case sets one, else the record's own. */
 let budgetOverride: number | undefined;
@@ -133,7 +133,7 @@ const mockWithEngineOneShotTunnel = mock(
 // ─── Mock dependencies BEFORE importing route ───────────────────────────────
 const realFactory = { ...(await import("@/lib/db/factory")) };
 mock.module("@/lib/db/factory", () => ({
-  isSingleWriterFileOpen: mockIsSingleWriterFileOpen,
+  singleWriterFileHolder: mockSingleWriterFileHolder,
   withEngineOneShotTunnel: mockWithEngineOneShotTunnel,
   removeProvider: mock(async () => {}),
   clearProviderCache: mock(async () => {}),
@@ -174,8 +174,8 @@ describe("POST /api/db/test-connection", () => {
     (mockProvider.connect as ReturnType<typeof mock>).mockClear();
     (mockProvider.disconnect as ReturnType<typeof mock>).mockClear();
     (mockProvider.getHealth as ReturnType<typeof mock>).mockClear();
-    mockIsSingleWriterFileOpen.mockClear();
-    mockIsSingleWriterFileOpen.mockImplementation(() => false);
+    mockSingleWriterFileHolder.mockClear();
+    mockSingleWriterFileHolder.mockImplementation(() => null);
 
     // Reset implementations to defaults
     mockGetSession.mockClear();
@@ -541,7 +541,7 @@ describe("POST /api/db/test-connection", () => {
   });
 
   // ─── Single-writer files (#498) ───────────────────────────────────────────
-  // The single-writer borrow (#498) was the legacy factory's (`findOpenSingleWriterProvider`, `isSingleWriterFileOpen`):
+  // The single-writer borrow (#498) was the legacy factory's (`findOpenSingleWriterProvider`):
   // a package keeps its own handles per file (LibreDB's package, packages/provider-libredb/src/handles.ts, held by its
   // tests/integration/single-writer.test.ts), and a package session is never lent, so the six borrow cases left with
   // LibreDB's move into its provider package (#3182); the borrow went with the legacy machinery in M18a (#3204).

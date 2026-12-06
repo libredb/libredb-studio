@@ -167,16 +167,32 @@ export function readLockHolderPid(message: string): number | null {
   return match === null ? null : Number(match[1]);
 }
 
+/** DuckDB's class prefix of a failure of the filesystem, which a refused open of a file carries. */
+const IO_ERROR_PREFIX = "IO Error:";
+
 /**
  * The open failure, translated.
  *
- * Two shapes get their own sentence because both are ordinary and neither explains
- * itself: the cross-process lock above, and a read-only open of a file that is not
+ * Three shapes get their own sentence because each is ordinary and none explains
+ * itself: the cross-process lock above, a read-only open of a file that is not
  * there (DuckDB does not create it, by design, which is exactly what makes the
  * read-only handle safe - but "database does not exist" arriving as a raw stack
- * trace tells nobody that).
+ * trace tells nobody that), and a read-only open refused while this process holds
+ * the file read-write (`besideWriter`, which `openDuckDBClient` knows from the
+ * shared writers it holds). Windows refuses that open in its own localized words
+ * (`IO Error: Cannot open file "<path>": The process cannot access the file because
+ * it is being used by another process.`, measured on windows-latest, CI run
+ * 47643337025), while Linux and macOS admit it; so it is read off DuckDB's English
+ * class prefix and the fact that this process holds the file, never off the
+ * operating system's words or the platform. The lock conflict keeps precedence, as
+ * it names the process to ask; the engine's message is always appended.
  */
-export function describeOpenFailure(error: unknown, path: string, readOnly: boolean): ConnectionError {
+export function describeOpenFailure(
+  error: unknown,
+  path: string,
+  readOnly: boolean,
+  besideWriter = false,
+): ConnectionError {
   const message = error instanceof Error ? error.message : String(error);
   const lowered = message.toLowerCase();
 
@@ -185,6 +201,12 @@ export function describeOpenFailure(error: unknown, path: string, readOnly: bool
     const holder = pid === null ? "another process" : `process ${pid}`;
     return new ConnectionError(
       `DuckDB file ${path} is locked by ${holder}. DuckDB admits one operating-system process per database file, in read-only mode too, so the other process has to release it first. Engine message: ${message}`,
+    );
+  }
+
+  if (besideWriter && message.startsWith(IO_ERROR_PREFIX)) {
+    return new ConnectionError(
+      `DuckDB database ${path} is open read-write in this Studio's editor session, and this platform refuses a second, read-only open of a file the Studio process already holds, so the read-only session the agent and MCP tools read through cannot open it. Disconnect this connection in the editor, or wait until Studio closes its idle session, then try again. Engine message: ${message}`,
     );
   }
 
