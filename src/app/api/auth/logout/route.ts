@@ -4,7 +4,7 @@ import { getSession, logout } from "@/lib/auth";
 import { OIDC_LOGOUT_HINT_COOKIE, oidcLogoutHintCookiePath, readOidcLogoutHint } from "@/lib/config/oidc-logout-hint";
 import { cookieDeletion } from "@/lib/auth-cookies";
 import { studioCookie } from "@/lib/studio-cookie";
-import { buildLogoutUrl, getPublicOrigin } from "@/lib/oidc";
+import { buildLogoutUrl, getPublicOrigin, readOidcPublicOrigin } from "@/lib/oidc";
 import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { decodeJwt } from "jose";
@@ -54,6 +54,23 @@ function recordLogout(request: NextRequest, username: string): void {
   }
 }
 
+/**
+ * Where the provider sends the browser after its logout. An invalid OIDC_PUBLIC_URL is handled as buildLogoutUrl handles
+ * any other configuration error: the Studio session has already ended, so the route logs a warning and answers success
+ * without a provider redirect instead of a 500.
+ */
+function logoutReturnTo(request: NextRequest): string | null {
+  try {
+    return `${readOidcPublicOrigin() ?? getPublicOrigin(request)}${withBasePath("/login")}`;
+  } catch (error) {
+    logger.warn("Failed to build OIDC logout URL", {
+      route: ROUTE,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return null;
+  }
+}
+
 export async function POST(request: NextRequest) {
   try {
     // Ordering matters: logout() clears the cookie, so reading the session afterwards would always
@@ -85,9 +102,8 @@ export async function POST(request: NextRequest) {
     // unauthenticated caller flood the audit trail for free.
     if (session) recordLogout(request, session.username);
 
-    if (authProvider() === "oidc") {
-      const origin = getPublicOrigin(request);
-      const returnTo = `${origin}${withBasePath("/login")}`;
+    const returnTo = authProvider() === "oidc" ? logoutReturnTo(request) : null;
+    if (returnTo !== null) {
       const idTokenHint = readOidcLogoutHint() ? hintForSession(hint, session?.idpSubject) : undefined;
       const oidcLogoutUrl = await buildLogoutUrl(returnTo, idTokenHint);
 
