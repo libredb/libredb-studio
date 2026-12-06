@@ -59,7 +59,6 @@ const ctx = (): CallContext => ({
 });
 
 describe("checkAgentReading", () => {
-  // One title per case: each kit check compiles the manifest schema, which takes most of a second under coverage on CI.
   const value = randomUUID();
   const rows: AgentReadingAnswer = { kind: "rows", columns: [{ name: "widget" }], rows: [[value]] };
   const options = (reading: string, input: Record<string, string>) => ({

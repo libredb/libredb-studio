@@ -64,7 +64,6 @@ function candidate(low = "1"): Json {
 }
 
 describe("checkAgentCard", () => {
-  // One title per case: each kit check compiles the manifest schema, which takes most of a second under coverage on CI.
   test("an accepting check is called twice, synchronously, with Studio's frozen copy of the stated fields", () => {
     const accepting = planted((() => ({ accepted: true })) as ProviderFunction);
     expect(checkAgentCard(accepting.module, { engine: "exampledb", candidate: candidate() })).toEqual({
