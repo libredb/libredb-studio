@@ -12,29 +12,11 @@
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { ClientEngine } from "@/lib/catalog/client-catalog";
-import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 import type { MigrationDdlEntry } from "@/lib/db/engine-catalog/projection";
-import { MIGRATION_DDL, migrationDdlOf } from "@/lib/db/migration-ddl";
+import { migrationDdlOf } from "@/lib/db/migration-ddl";
 import { insideCreateTableForeignKey, standardColumnDef } from "@/lib/db/migration-ddl/shared";
-import type { MigrationDdlSpec } from "@/lib/db/migration-ddl/types";
-import { bundledGeneratorCatalog, plantedEngineId } from "../../../helpers/generator-engine";
+import { plantedEngineId } from "../../../helpers/generator-engine";
 import { plantedClientCatalog } from "../../../helpers/planted-client-catalog";
-
-/** Every function `value` holds, with its path, in member order. */
-function functionsOf(value: unknown, at = "row"): [string, unknown][] {
-  if (typeof value === "function") return [[at, value]];
-  if (typeof value !== "object" || value === null) return [];
-  return Object.entries(value).flatMap(([member, inner]) => functionsOf(inner, `${at}.${member}`));
-}
-
-/** `actual` equals `expected`, and each function it holds is the same function at the same path. */
-function expectSameRow(actual: MigrationDdlSpec | null, expected: MigrationDdlSpec, id: string): void {
-  expect([id, actual]).toEqual([id, expected]);
-  const want = functionsOf(expected);
-  const got = functionsOf(actual);
-  expect([id, got.map(([at]) => at)]).toEqual([id, want.map(([at]) => at)]);
-  for (const [index, [at, fn]] of want.entries()) expect([id, at, got[index][1] === fn]).toEqual([id, at, true]);
-}
 
 /** `engine` with its entry's migration DDL replaced by `migrationDdl`, a new entry object as a later catalog serves. */
 function withMigrationDdl(engine: ClientEngine, migrationDdl: MigrationDdlEntry | null): ClientEngine {
@@ -56,9 +38,6 @@ function writtenOf(engine: ClientEngine): Extract<MigrationDdlEntry, { readonly 
 }
 
 describe("an engine's migration DDL from its catalog entry", () => {
-  // Every bundled engine's migration DDL row had LibreDB's as its last subject: no engine is bundled since its move
-  // into its provider package (#3182); the package cases below read a written and a refused row (backlog PP398).
-
   test("a package engine's migration DDL in shared names and declined changes is composed from its entry", () => {
     const id = plantedEngineId();
     const line = `-- Acme: Cannot alter column "{name}". ${randomUUID()}`;

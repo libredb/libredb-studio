@@ -87,7 +87,6 @@ export const GENERATED_TEST_OUTPUTS: readonly GeneratedTestOutput[] = [
   { path: BASELINE_FILE, writer: "bun run isolation:baseline" },
   ...[
     "connection-form/golden.test.tsx",
-    "connection-string/golden.test.ts",
     "execution-ui/golden.test.tsx",
     "migration-ddl/golden.test.ts",
     "sql-grammar/golden.test.ts",

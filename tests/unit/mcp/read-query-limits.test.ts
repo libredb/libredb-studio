@@ -23,7 +23,7 @@ import {
   TimeBudgetRefusal,
   TimeoutError,
 } from "@/lib/db/errors";
-import { READ_QUERY_FORMS, readQueryFormsOf } from "@/lib/sql/read-query-forms";
+import { readQueryFormsOf } from "@/lib/sql/read-query-forms";
 import {
   servedEngineRecord,
   forgetServerCatalog,
@@ -64,7 +64,7 @@ import {
   tooLargeTextsOf,
   treeReadWithinCall,
 } from "@/lib/mcp/tools/read-query-limits";
-import { RUN_READ_QUERY_ENGINES, RUN_READ_QUERY_TYPES } from "../../helpers/run-read-query";
+import { RUN_READ_QUERY_ENGINES } from "../../helpers/run-read-query";
 import { mcpPackageSqlCatalog } from "../../helpers/agent-package-catalog";
 import { plantedEngineId } from "../../helpers/generator-engine";
 import { OUTSIDE_THE_UNION, refusalOf, refusalThrownBy } from "../../helpers/outside-the-union";
@@ -164,15 +164,6 @@ describe("the accepted forms each engine's refusal names", () => {
       );
     },
   );
-
-  test("every engine run_read_query serves has a row", () => {
-    for (const type of RUN_READ_QUERY_TYPES) expect(READ_QUERY_FORMS[type]).not.toBeNull();
-  });
-
-  // Elasticsearch and Apache Cassandra, whose SQL has no OFFSET, moved into their provider packages.
-  test("every engine pages with OFFSET", () => {
-    expect(RUN_READ_QUERY_TYPES.filter((type) => !pagesWithOffset(type))).toEqual([]);
-  });
 
   test("an engine with no row is refused by name, never answered with another engine's forms", () => {
     // A record holding no forms, as a planted one does: no legacy row is null since LibreDB's, the last, moved into

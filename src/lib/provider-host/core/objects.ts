@@ -6,8 +6,8 @@
  * is made: `checkCallStart` refuses a call whose deadline passed or whose signal aborted, then `checkObjectsFacet` a
  * session that does not offer `objects.tree`, then `checkTreeRequest` a request naming a level or a kind the session's
  * object model does not state (clause M-89). Each refusal is answered as a record, `called` false, and the provider is
- * never called. A session that offers the tree states its model, a package session its declaration's and a bridged one
- * its legacy provider's; one that states none is the host's defect, named. Then the context and the request are frozen in place, `freezeContext` and `freezeData`, so the caller
+ * never called. A session that offers the tree states its model, its declaration's; one that states none is the host's
+ * defect, named. Then the context and the request are frozen in place, `freezeContext` and `freezeData`, so the caller
  * builds both fresh for each call.
  *
  * The call is waited for with `awaitWithin` until the context's signal. An answer is read once with `checkTreeAnswer`
@@ -113,8 +113,7 @@ export interface ObjectsSession {
   /**
    * Present, and true, exactly where the session was opened under a read-only policy, offers `objects.tree` and its
    * object model states an agent walk scope of `none` (clause M-94): every answer of its tree lists no container and no
-   * object and counts none, and `treeCall` refuses one that does. A bridged session never states it: Studio's own legacy
-   * providers are reviewed code, and none states an agent walk scope of none.
+   * object and counts none, and `treeCall` refuses one that does.
    */
   readonly withholdsInventory?: true;
   tree?(request: TreeRequest, ctx: CallContext): Promise<TreeAnswer>;

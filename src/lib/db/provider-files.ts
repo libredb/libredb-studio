@@ -4,26 +4,22 @@
  * A provider package runs in Studio's own process (the provider plugins design section 0.1), so which file on Studio's
  * host a connection opens, and which directory an engine keeps its own state in, are core's decisions, not a
  * provider's: a provider that resolved a path against the working directory at connect, or read a setting of
- * Studio's, would answer by whatever the process's working directory and environment were then. The legacy adapter's
- * open (`openLegacyEngine` in src/lib/provider-host/legacy-adapter/open.ts), which the provider factory's
- * `createDatabaseProvider` (`./factory`) opens through, calls the functions here and hands the provider their outcome;
- * a provider package's open context (`packageOpenContext` in src/lib/provider-host/open-context.ts) calls
+ * Studio's, would answer by whatever the process's working directory and environment were then. A provider package's
+ * open context (`packageOpenContext` in src/lib/provider-host/open-context.ts) calls
  * `admittedFile`, `admittedHostPaths` and `packageStateDirectory` and hands the package's `open` their outcome
  * (docs/providers/CONTRACT.md, clause C-109).
  *
  * `admittedFile`: the file a connection names where its engine record grants `opensLocalFile`, read from the record
  * alone, whichever source serves the engine (SQLite, DuckDB and LibreDB today; any package whose grant reads true),
  * resolved against the working directory and refused, by name, when it is one of Studio's own storage files, compared
- * with the storage location this process took (`storageLocation` in `@/lib/data-dir`). `admittedFileConnection` is the
- * legacy adapter's entry: the provider opens the absolute path it is handed under `ADMITTED_FILE` (`@/lib/types`); no
- * legacy provider is left to read it since LibreDB's move into its provider package (#3182). A package's `open` is
+ * with the storage location this process took (`storageLocation` in `@/lib/data-dir`). `admittedFileConnection` marks
+ * the connection with the absolute path under `ADMITTED_FILE` (`@/lib/types`). A package's `open` is
  * handed it as `admittedFile`.
  *
  * `admittedHostPaths`: the files on Studio's host the fields its engine record's `hostPathFields` grant names (fields
  * the engine declares for itself with no dialog, each naming a file on Studio's host the provider reads), admitted
  * the same way, read from the record alone, whichever source serves the
- * engine. `admittedHostPathConnection` is the legacy adapter's entry: the provider is handed them under
- * `ADMITTED_HOST_PATHS`; no legacy provider reads them now, since no legacy engine's grant names a host path field. A
+ * engine. `admittedHostPathConnection` marks the connection with them under `ADMITTED_HOST_PATHS`. A
  * package's `open` is handed them as `admittedHostPaths` where its record offers host files (`EngineOffers.hostFiles`).
  *
  * Both admissions also refuse, by name, a path in the server's providers directory or its bundled providers directory
@@ -33,8 +29,8 @@
  * whatever the file-access posture: a host path field may still name a file there, such as a certificate an operator
  * keeps beside an engine's own identity.
  *
- * `stateDirectoryRoot`: the root of a declared state directory, which the legacy adapter's open hands the engine's
- * build (`LegacyProviderHost` in `./types`). `packageStateDirectory`: the same root for a provider package's engine,
+ * `stateDirectoryRoot`: the root of a declared state directory. `packageStateDirectory`: the same root for a provider
+ * package's engine,
  * whose record declares the directory only where Studio's own distribution ships the package, and whose open context
  * hands it as `stateDirectory`; a default root that is one of Studio's own storage files or lies in a providers
  * directory is refused there by name. This module is the only code under src/ outside the provider modules that
@@ -103,7 +99,7 @@ function withoutAdmittedFile<T extends DatabaseConnection>(connection: T): T {
  * How the refusals of one caller of the file admission read, which the caller states and the record never decides.
  */
 export interface FileRefusalForm {
-  /** The provider each refusal names: the connection's type for a legacy provider, none for a provider package. */
+  /** The provider each refusal names: the connection's type in the connection form, none for a provider package. */
   readonly provider: DatabaseType | undefined;
   /**
    * What follows `PATH_NOT_CHECKED`: the filesystem's message, which quotes the path, with the original error kept as
@@ -113,7 +109,7 @@ export interface FileRefusalForm {
   readonly filesystemDetail: "message" | "code";
 }
 
-/** The form of a legacy provider's refusals: naming the connection's type, with the filesystem's message. */
+/** The connection form of the refusals: naming the connection's type, with the filesystem's message. */
 function legacyForm(connection: DatabaseConnection): FileRefusalForm {
   return { provider: connection.type, filesystemDetail: "message" };
 }
@@ -207,8 +203,8 @@ export function namedFile(
  * exactly `:memory:`, the one name `admittedFileConnection` admits as `:memory:`. Every other spelling is a file, as
  * the admission resolves it. An in-memory database is one database per handle, so the host serves such a connection's
  * tree from the editor's session (`sessionCapacity` in `./session-capacity`, docs/providers/CONTRACT.md, clause C-66).
- * A name the admission refuses is refused here by the same sentence, naming `provider`: the connection's type where a
- * legacy provider's entry point asks and none where a provider package's does, as the admission's two forms name it.
+ * A name the admission refuses is refused here by the same sentence, naming `provider`: the connection's type where
+ * the caller names one and none where a provider package's open asks, as the admission's two forms name it.
  *
  * @throws {UnknownProviderError} When the connection's type is absent, not text, or names no engine the server knows.
  * @throws {ProviderUnavailableError} When every package naming the engine was refused at boot.
@@ -232,7 +228,7 @@ function withoutAdmittedHostPaths<T extends DatabaseConnection>(connection: T): 
  * `ADMITTED_HOST_PATHS`, the files core admitted for the fields its engine record's `hostPathFields` grant names (OPC
  * UA's client certificate and private key), on the footing of `admittedFileConnection`: an engine whose grant names no
  * field comes back without an `ADMITTED_HOST_PATHS` a caller set, and any other is admitted by `admittedHostPaths`,
- * steps 2 to 6, in the legacy form.
+ * steps 2 to 6, in the connection form.
  *
  * The admitted paths are a frozen record on an object spread of the connection, so every other marker survives and the
  * fields stay as the record holds them; the caller's record is never written, and an `ADMITTED_HOST_PATHS` a caller set
@@ -382,8 +378,7 @@ function reservedStateDirectoryCheck(): (candidate: string) => boolean {
  * The root of the state directory `declared` names: the variable it declares, trimmed, when it is set and absolute; its
  * `name` under the data directory of the storage location this process took when the variable is unset, empty or
  * blank; a relative value is refused by name, naming `provider`. It creates and deletes nothing, and reads the variable
- * at each call: the legacy adapter's open calls it once per build, so the root a build is handed survives a later
- * change of the variable.
+ * at each call, so the root a caller was handed survives a later change of the variable.
  *
  * `isAbsolute`, NOT `startsWith("/")`, and the difference is measured: on Windows the cross-platform run refused
  * `C:\Users\RUNNER~1\AppData\Local\Temp\...` as relative. A relative value is refused because it would resolve against
@@ -408,7 +403,7 @@ export function stateDirectoryRoot(declared: StateDirectoryDeclaration, provider
  * The root of the state directory `engine`'s record declares for a provider package's engine, which its open context
  * hands the package (`packageOpenContext` in src/lib/provider-host/open-context.ts); undefined where the record declares
  * none, which the server catalog's composer leaves for every package Studio's own distribution does not ship. The root
- * is resolved as a legacy engine's (`stateDirectoryRoot`), in the package form, naming no provider: the variable's
+ * is resolved by `stateDirectoryRoot`, in the package form, naming no provider: the variable's
  * trimmed value where it is set and absolute, a relative value refused by name, and otherwise the default root, `<name>`
  * under the data directory of the storage location this process took, refused by name where it is one of Studio's own
  * storage files (`reservedStorageCheck` in `@/lib/data-dir`) or lies in a providers directory

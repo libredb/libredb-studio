@@ -13,8 +13,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join, posix } from "node:path";
 import ts from "typescript";
-import { engineModulePath } from "../../../helpers/engine-module-path";
-import { legacyEngineIds, shippedEngineIds } from "../../../helpers/shipped-engines";
+import { shippedEngineIds } from "../../../helpers/shipped-engines";
 import { engineModules, REGISTRY, ROOT } from "./modules";
 
 const CONTRACT = "src/lib/db/migration-ddl";
@@ -121,17 +120,10 @@ function generatorFindings(file: string, text: string): string[] {
 }
 
 describe("migration DDL seam", () => {
-  test("the registry imports the function modules of exactly the engines that hold a migration DDL function of their own", () => {
-    // The modules the tree holds beside each legacy engine's provider, read by the placements the registry uses.
-    const held = legacyEngineIds()
-      .map((id) => engineModulePath(ROOT, id, "migration-ddl"))
-      .filter((file): file is string => file !== null)
-      .sort((a, b) => a.localeCompare(b));
-    // No legacy engine holds a migration DDL function of its own since DuckDB's move into its provider package (backlog
-    // PP398), so the registry imports none.
-    expect(held).toEqual([]);
-    expect(MODULES.map((engine) => engine.path)).toEqual(held);
-    expect(MODULES.every((engine) => TYPE_IDS.has(engine.id))).toBe(true);
+  test("the registry imports no engine's function module", () => {
+    // DuckDB's, the last migration DDL function of an engine's own, left with its move into its provider package
+    // (backlog PP398): an engine's migration DDL functions are its package's.
+    expect(MODULES.map((engine) => engine.path)).toEqual([]);
   });
 
   test("the registry imports each engine module exactly once", () => {

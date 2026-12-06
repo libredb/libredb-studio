@@ -19,7 +19,8 @@ import type { AgentModel } from "@/lib/agent/model-adapter";
 import { AgentManifestError } from "@/lib/agent/agent-manifest";
 import { parseGrantRegister } from "@libredb/grant-register";
 import type { StatementLanguageData } from "@libredb/provider-sdk/manifest";
-import { servedEngineRecord } from "@/lib/db/server-catalog";
+import { type EngineRecord, forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
+import { servedAvailabilityTables } from "@/lib/agent/languages/server";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { acmeanalysisData, acmereadData } from "../helpers/declared-agent-language";
 import {
@@ -31,13 +32,33 @@ import {
   withStatementLanguageData,
 } from "../helpers/package-catalog";
 import { openWorkflows } from "../helpers/bundled-agent-registry";
-import { shippedEngines } from "../helpers/shipped-engines";
-import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
+import { publishedServerCatalog } from "../helpers/planted-client-catalog";
+import { nonEmptySubjects } from "../helpers/served-subjects";
 
-/** The legacy engines whose register row grants agent mode no operational reading, read from the grant register. */
-const WITHOUT_READINGS = shippedEngines()
-  .filter(({ layout, grants }) => layout === "legacy" && grants.agentReadings.length === 0)
-  .map(({ id }) => id as BundledEngineId);
+/**
+ * The published engines whose grant gives agent mode no operational reading, by id. Each states its statement language
+ * as data, whose pack the served catalog composes, so the cases read the workflows over the published catalog installed
+ * (`servedAvailabilityTables`).
+ */
+const PUBLISHED = publishedServerCatalog();
+const WITHOUT_READINGS: ReadonlyMap<string, EngineRecord> = new Map(
+  nonEmptySubjects(
+    "the published engines granted no agent reading",
+    [...PUBLISHED.engines.values()].filter(({ grants }) => grants.agentReadings.length === 0),
+  ).map((engine) => [engine.id, engine]),
+);
+
+/** The workflows a run of `mode` opens on the published engine `type` of {@link WITHOUT_READINGS}, over its catalog. */
+function publishedOpenWorkflows(mode: "agent" | "planning", type: string) {
+  const engine = WITHOUT_READINGS.get(type);
+  if (engine === undefined) throw new Error(`${type} is no published engine granted no agent reading`);
+  installServerCatalog(PUBLISHED);
+  try {
+    return openWorkflows(mode, engine, servedAvailabilityTables());
+  } finally {
+    forgetServerCatalog();
+  }
+}
 
 interface GenerateTextCall {
   readonly model: unknown;
@@ -153,10 +174,6 @@ describe("classifying an objective into a workflow", () => {
     expect(createAgentModel).toHaveBeenCalledWith({ fetch: injected });
   });
 
-  test("some shipped engine's grant states no agent reading, so the cases over the legacy ones read a populated set", () => {
-    expect(shippedEngines().filter(({ grants }) => grants.agentReadings.length === 0).length).toBeGreaterThan(0);
-  });
-
   /**
    * The prompt is this module's only real logic — everything else is a string match —
    * and `generateText` is mocked, so nothing else in this file can tell a prompt that
@@ -242,30 +259,33 @@ describe("classifying an objective into a workflow", () => {
 
   /**
    * F2: the route hands the classifier the workflows a run on the connection opens in its mode, so an objective is
-   * never classified into a workflow Start then refuses. In agent mode the legacy engines whose register row grants no
-   * agent reading offer agent mode no operations reading, so the operations workflow does not open there.
+   * never classified into a workflow Start then refuses. In agent mode the engines whose grant gives no agent reading
+   * offer agent mode no operations reading, so the operations workflow does not open there.
    */
-  test.each([...WITHOUT_READINGS])("an agent-mode objective on %s is never classified as operations", async (type) => {
-    replies("operations");
+  test.each([...WITHOUT_READINGS.keys()])(
+    "an agent-mode objective on %s is never classified as operations",
+    async (type) => {
+      replies("operations");
 
-    const classification = await classifyAgentWorkflow("why is the broker slow right now", {
-      statementLanguage: undefined,
-      workflows: openWorkflows("agent", servedEngineRecord(type)),
-    });
+      const classification = await classifyAgentWorkflow("why is the broker slow right now", {
+        statementLanguage: undefined,
+        workflows: publishedOpenWorkflows("agent", type),
+      });
 
-    expect(classification).toEqual({ workflowType: "investigation", outcome: "unclassified" });
-    expect(lastCall?.system).not.toContain("\noperations:");
-    expect(lastCall?.system).toContain("\ninvestigation:");
-  });
+      expect(classification).toEqual({ workflowType: "investigation", outcome: "unclassified" });
+      expect(lastCall?.system).not.toContain("\noperations:");
+      expect(lastCall?.system).toContain("\ninvestigation:");
+    },
+  );
 
-  test.each([...WITHOUT_READINGS])(
+  test.each([...WITHOUT_READINGS.keys()])(
     "a plan-mode objective on %s may still be classified as operations",
     async (type) => {
       replies("operations");
 
       const classification = await classifyAgentWorkflow("why is the broker slow right now", {
         statementLanguage: undefined,
-        workflows: openWorkflows("planning", servedEngineRecord(type)),
+        workflows: publishedOpenWorkflows("planning", type),
       });
 
       expect(classification).toEqual({ workflowType: "operations", outcome: "classified" });

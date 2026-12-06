@@ -185,8 +185,8 @@ const CREDENTIAL_CHANGED_OUTCOME_UNKNOWN =
  *
  * A session that is no longer cached was closed when it was removed, which ended its transaction, so it holds none, and
  * so does one whose session does not offer `console.transaction` (`transactionOffered`). Otherwise the state is read
- * and the rollback sent through the provider host on its console target (`cachedEditorConsoleTarget`), a legacy
- * provider's bridged session or a provider package's own, within Studio's own allowance,
+ * and the rollback sent through the provider host on its console target (`cachedEditorConsoleTarget`), a provider
+ * package's session, within Studio's own allowance,
  * `CREDENTIAL_CHANGE_ROLLBACK_MS` (`rollBackAfterCredentialChange`): a transaction its session already ended
  * (a server that ends a session ends its transaction too) is not sent a second rollback, which the
  * provider would refuse with "No active transaction". A rollback that fails, or that the host stopped waiting for at
@@ -551,7 +551,7 @@ export async function POST(req: NextRequest) {
     });
 
     // A session that does not offer `console.transaction` is answered the route's one refusal for every engine, before
-    // any call: a legacy provider's bridged session offers it exactly where the provider holds a transaction session.
+    // any call.
     if (!transactionOffered(target)) {
       return NextResponse.json(
         { error: "Transaction control is not supported for this database type" },

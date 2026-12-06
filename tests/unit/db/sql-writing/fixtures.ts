@@ -13,14 +13,13 @@
  * union, the empty string included, is refused by name (FND-1), which the registry
  * census pins.
  */
-import { EXTERNAL_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { quoteIdentifier } from "@/lib/sql/identifier";
 import { positionalPlaceholder, quoteLiteral, temporalLiteral, unquoteLiteral } from "@/lib/sql/values";
 import type { DatabaseType } from "@/lib/types";
 import { renderExportGolden } from "./export-fixtures";
 import { renderInlineEditGolden } from "./inline-edit-fixtures";
 
-export const GOLDEN_KEYS: readonly string[] = Object.freeze([...EXTERNAL_DATABASE_TYPES, "no-connection"]);
+export const GOLDEN_KEYS: readonly string[] = Object.freeze(["no-connection"]);
 
 /** The trailing backslash, the lone quote, NUL, newline and a non-Latin-1 name are the escape edges. */
 export const LITERAL_VALUES = ["", "it's", "a\\b", "a\\", "'", "a\\'b", "Müşteri", "x\u0000y", "line\nbreak"];

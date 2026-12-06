@@ -76,7 +76,6 @@ mock.module("@/components/schema-explorer/ColumnList", () => ({
 // ── Imports after mocks ─────────────────────────────────────────────────────
 
 import { TableItem as RenderedTableItem } from "@/components/schema-explorer/TableItem";
-import { QUERY_DIALECTS } from "@/lib/db/query-dialects";
 import type { DialectOffers } from "@/lib/db/types";
 import { SQL_GENERATORS_REFUSED_SENTENCE } from "@/lib/db/query-generators";
 import type { DetailedObject } from "@/lib/db/detailed-object";
@@ -84,19 +83,13 @@ import type { ProviderMetadata } from "@/hooks/use-provider-metadata";
 import { SYNTHETIC_ENTITY_CAPABILITIES } from "../../fixtures/maintenance-entity-operations";
 
 /**
- * `TableItem` with the dialect row its engine's catalog entry states, unless a case passes one: Studio's bundled row of
- * the dialect the capabilities name, or none. Every fixture here but the planted dialect engine describes a bundled
- * engine, whose entry states exactly that row, so the renders below read as the shell renders them; the planted one's
- * cases hand it its own row.
+ * `TableItem` with the dialect row its engine's catalog entry states, unless a case passes one: none where the case
+ * passes none, since Studio bundles no dialect row; the planted dialect engine's cases hand it its own row.
  */
 function TableItem(
   props: Omit<React.ComponentProps<typeof RenderedTableItem>, "dialect"> & { dialect?: DialectOffers | null },
 ) {
-  const declared = props.capabilities?.queryDialect;
-  // The planted dialect engine names a dialect no bundled row states, so its lookup reads no row.
-  const bundled: Readonly<Record<string, DialectOffers | undefined>> = QUERY_DIALECTS;
-  const fromCapabilities = declared === undefined ? null : (bundled[declared] ?? null);
-  return <RenderedTableItem {...props} dialect={props.dialect === undefined ? fromCapabilities : props.dialect} />;
+  return <RenderedTableItem {...props} dialect={props.dialect ?? null} />;
 }
 
 // Capability fixtures are partial on purpose: TableItem reads a handful of fields, and

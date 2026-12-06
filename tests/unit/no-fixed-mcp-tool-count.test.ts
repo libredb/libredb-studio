@@ -11,13 +11,13 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
-import { getDBConfig } from "@/lib/db-ui-config";
 import { countFindings, inCountScope } from "../helpers/fixed-tool-count";
 import { trackedFiles } from "../helpers/repo-text-scope";
+import { publishedServerCatalog } from "../helpers/planted-client-catalog";
 
 const ROOT = resolve(import.meta.dir, "../..");
-const LABELS = SHIPPED_DATABASE_TYPES.map((type) => getDBConfig(type).label);
+/** The display name of every engine the distribution's packages publish. */
+const LABELS = [...publishedServerCatalog().engines.values()].map(({ displayName }) => displayName);
 /** The matchers' own fixture test plants every form this guard refuses, on purpose. */
 const FIXTURES = "tests/unit/fixed-tool-count-matcher.test.ts";
 

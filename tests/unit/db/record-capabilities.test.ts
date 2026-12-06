@@ -6,10 +6,7 @@
  * session's declared calls and maintenance state them, Format as the SQL text the browser is served decides, the column
  * profile as its record's offer decides, and every other member at the value its absence reads as.
  *
- * The census holds the same function, applied to each legacy record, its provider's declared model and its bridged
- * session's calls and maintenance, to what provider-meta answers that engine today on every member it composes, so the function is
- * engine-neutral and not a second table: each provider is read before it connects (tests/helpers/census-capabilities.ts),
- * the answer provider-meta gives. The classification of every `ProviderCapabilities` member is keyed by member, never by engine.
+ * The classification of every `ProviderCapabilities` member is keyed by member, never by engine.
  * Every planted package engine is built in memory (tests/helpers/package-engine-capabilities.ts), its ids neutral.
  */
 import { describe, expect, test } from "bun:test";
@@ -42,7 +39,6 @@ import type { DeclaredSession } from "@/lib/provider-host/core/contract-session"
 import { shouldRefreshSchema } from "@/lib/query-generators";
 import { sandboxRefusal } from "@/lib/editor/sandbox-refusal";
 import { declaredObjectModel } from "../../helpers/declared-object-model";
-import { readCensusCapabilities } from "../../helpers/census-capabilities";
 import {
   plantedDialect,
   PLANTED_BARE_MODEL,
@@ -73,13 +69,9 @@ import {
 import { plantedSqlEngine } from "../../helpers/planted-sql-engine";
 import { EXPLAIN_FORMATS, getExplainStrategy } from "@/lib/explain";
 
-/** Every shipped engine's capabilities as its provider declares them before it connects. */
-const CENSUS = await readCensusCapabilities();
-
 /**
  * How the composer answers a member: from the record, from the model, from the session's declared calls, from the
- * session's declared maintenance, from a member only a package's declaration states (`declared`, absent on every legacy
- * record, whose declaration states none), the record's declared schema refresh pattern or the one matching nothing
+ * session's declared maintenance, from a member only a package's declaration states (`declared`), the record's declared schema refresh pattern or the one matching nothing
  * (`refresh`), written not offered, left out, true exactly where the record states the paging Studio
  * writes (`paging`) and left out otherwise, false exactly where an SQL record serves no SQL text to the browser and
  * left out otherwise (`format`), or left out exactly where the record offers the column profile and false otherwise
@@ -428,9 +420,7 @@ describe("record capabilities", () => {
   test("a member a provider refines per connection is named, never an engine", () => {
     const engineIds = new Set([...publishedEngineIds(), ...Object.values(PLANTED_CAPABILITY_ENGINES)]);
     const classified = new Set<string>(CLASSIFIED.map(([member]) => member));
-    // Every member any provider answers is classified, and no key is an engine.
-    const answered = new Set(Object.values(CENSUS).flatMap((caps) => Object.keys(caps)));
-    expect([...answered].filter((member) => !classified.has(member))).toEqual([]);
+    // No classified key is an engine.
     expect([...classified].filter((member) => engineIds.has(member))).toEqual([]);
     // No reason names an engine.
     const naming = CLASSIFIED.flatMap(([member, { reason }]) =>
@@ -474,8 +464,6 @@ describe("record capabilities", () => {
           }
         } else if (source === "absent" && Object.hasOwn(answer, member)) {
           misplaced.push(`${id}: ${member}`);
-        } else if (source === "declared") {
-          if (engine.source.package === null && Object.hasOwn(answer, member)) misplaced.push(`${id}: ${member}`);
         } else if (source === "refresh") {
           if (answer[member] !== (engine.schemaRefreshPattern ?? "(?!)")) misplaced.push(`${id}: ${member}`);
         } else if (source === "format") {

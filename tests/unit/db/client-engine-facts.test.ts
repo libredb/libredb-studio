@@ -24,12 +24,10 @@ import {
   QUERY_LANGUAGE_TAB_TYPES,
 } from "@/lib/db/engine-catalog/projection";
 import { HELD_EDITOR_LANGUAGES } from "@/lib/db/held-editor-languages";
-import { BUNDLED_SQL_WRITING } from "@/lib/db/engine-catalog/sql-writing.generated";
-import { BUNDLED_STATEMENT_LANGUAGE_DATA } from "@/lib/db/engine-catalog/statement-language.generated";
 import { type EngineRecord, type ServerCatalog, servedPackage } from "@/lib/db/server-catalog";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { STUDIO_HELD_NAMES } from "@/lib/db/studio-held-names";
-import { committedDeclarations, MARKER, sentencesOf, stringsOf } from "../../helpers/client-facts-census";
+import { MARKER, stringsOf } from "../../helpers/client-facts-census";
 import { acmereadData } from "../../helpers/declared-agent-language";
 import {
   admittedFor,
@@ -39,8 +37,6 @@ import {
   withFieldRules,
   withStatementLanguageData,
 } from "../../helpers/package-catalog";
-import { shippedEngines } from "../../helpers/shipped-engines";
-import { legacyRows } from "../../helpers/legacy-rows";
 
 /** The top-level members of an engine's client facts. */
 const CLIENT_KEYS = [
@@ -340,19 +336,8 @@ describe("client engine facts", () => {
     const forbidden = new Set([...FORBIDDEN_CONTAINER_KEYS, ...grantKeys.filter((key) => key !== "decidesAlone")]);
     // The planted language's every text carries a marker generated at run time, so each is read whatever its length.
     const planted = stringsOf(data.agent).filter((text) => MARKER.test(text));
-    const bundled = Object.values(legacyRows(BUNDLED_STATEMENT_LANGUAGE_DATA)).flatMap((declared) =>
-      declared === null ? [] : sentencesOf(declared.agent),
-    );
-    const sentences = [...planted, ...bundled];
-    // Vacuity: the planted language states agent sentences, and so do the shipped engines' declarations and manifests;
-    // the bundled projection holds exactly the legacy engines' part of them.
-    const shipped = shippedEngines().flatMap(({ layout, declaration }) =>
-      declaration.statementLanguageData === null
-        ? []
-        : sentencesOf(declaration.statementLanguageData.agent).map((sentence) => ({ layout, sentence })),
-    );
-    expect(shipped.length).toBeGreaterThan(0);
-    expect(bundled).toEqual(shipped.filter(({ layout }) => layout === "legacy").map(({ sentence }) => sentence));
+    const sentences = planted;
+    // Vacuity: the planted language states agent sentences.
     expect(planted.length).toBeGreaterThan(0);
     expect(catalog.engines.size).toBe(3);
     for (const [id, { client }] of catalog.engines) {

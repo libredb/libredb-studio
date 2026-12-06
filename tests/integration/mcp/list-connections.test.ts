@@ -10,7 +10,7 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { getServerAuditBuffer } from "@/lib/audit";
-import { getDBConfig, isFileBased } from "@/lib/db-ui-config";
+import { isFileBased } from "@/lib/db-ui-config";
 import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { logger } from "@/lib/logger";

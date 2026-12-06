@@ -322,7 +322,7 @@ export type AgentWorkflowAvailability =
  * The engine availability is decided over: its id, the grants of its engine record availability reads, the statement
  * language granted and requested, agent execution and the curated readings, and whether its record offers a read-only
  * statement session (`readOnlyStatements`), the session agent mode sends statements through. An engine record
- * (`EngineRecord` in `@/lib/db/server-catalog`) is one, a legacy engine's or a provider package's; the browser reads
+ * (`EngineRecord` in `@/lib/db/server-catalog`) is one, a provider package's; the browser reads
  * the grants the posture needs from the engine's entry in its engine catalog instead. The offer is declared here rather
  * than imported, since this module is loaded by the browser and the record's module is the server's.
  */
@@ -452,10 +452,7 @@ function variantIn(
  * path read again at run time), then whether the record offers a read-only statement session, the session a statement
  * is sent through (`readOnlyStatements`; `no-statement-session` where its provider package takes no read-only
  * execute), then whether the language has the workflow, then whether the engine holds what the variant needs. Agent
- * execution is read after the language, so an engine with neither keeps the `no-adapter` answer. Every legacy engine
- * requests a language exactly where its row grants one and is executed exactly there
- * (tests/unit/db/claim-grants.test.ts), so no legacy engine reaches `not-reviewed`, and every legacy record offers a
- * read-only statement session, so none reaches `no-statement-session`.
+ * execution is read after the language, so an engine with neither keeps the `no-adapter` answer.
  *
  * `tables` has no default: the server's routes and the run loop pass `servedAvailabilityTables()`, so an engine granted
  * a language only the installed catalog composes is answered, and no reader decides over a registry it did not name.

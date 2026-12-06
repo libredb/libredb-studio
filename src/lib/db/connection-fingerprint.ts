@@ -1,6 +1,6 @@
-import { TUNNEL_FAR_END, TUNNEL_ROUTE } from "@/lib/types";
+import { TUNNEL_FAR_END } from "@/lib/types";
 import type { EngineConnection } from "@/lib/db/server-catalog";
-import type { SSHTunnelConfig, WithTunnelFarEnd, WithTunnelRoute } from "@/lib/types";
+import type { SSHTunnelConfig, WithTunnelFarEnd } from "@/lib/types";
 
 /**
  * The bastion's ROUTE, length-framed inside its own field so a tunnel's four values cannot slide
@@ -25,10 +25,6 @@ import type { SSHTunnelConfig, WithTunnelFarEnd, WithTunnelRoute } from "@/lib/t
  * takes `connectionIdentity`'s field set: the pool must never hand one record's provider a forward
  * opened for a route this seal calls a different server, and two hand-kept lists of the same four
  * fields drift. Adding a field here narrows the pool key with it, which is the safe direction.
- *
- * AND FOR `providerConnection` (`src/lib/db/provider-connection.ts`), which frames the record's tunnel with it and hands
- * the string to the provider under `TUNNEL_ROUTE` in place of `sshTunnel`, so the provider side of the seal and the
- * pool key on one route.
  */
 export function tunnelRoute(tunnel: SSHTunnelConfig | undefined): string {
   if (tunnel === undefined) return "";
@@ -97,8 +93,7 @@ export function tunnelRoute(tunnel: SSHTunnelConfig | undefined): string {
  *   before the session is opened, so with a tunnel enabled the bastion, and not the record's
  *   own `host`, decides which machine the sealed statement reaches. Only the four route values are
  *   framed, by `tunnelRoute` above. Live under the day-one editable set: any of the three engines
- *   can carry one. The provider side frames the same route from `TUNNEL_ROUTE`, which `providerConnection`
- *   (`src/lib/db/provider-connection.ts`) sets from the record's tunnel and hands the provider in place of `sshTunnel`.
+ *   can carry one.
  * - `instanceName` is a MSSQL NAMED INSTANCE, read by `readEndpoint` in SQL Server's provider package
  *   (`packages/provider-mssql/src/connection.ts`) and resolved by the SQL Server Browser to a different
  *   server process, typically on a port that is not the one in the record.
@@ -148,11 +143,8 @@ export function tunnelRoute(tunnel: SSHTunnelConfig | undefined): string {
  * `region` (S3) is NOT in the frame either: it changes how a request is signed, never which server receives it;
  * `src/lib/db/provider-cache-key.ts` frames it.
  *
- * WHICH SIDE FRAMES WHICH CONNECTION. A provider frames its own config, the copy `providerConnection`
- * (`src/lib/db/provider-connection.ts`) built it from, which holds only the fields its engine declares. The edit-plan
- * and edit-apply routes frame `providerConnection` of the connection their request resolved, so both sides digest the
- * same fields: a field the frame names that the engine does not receive, such as `schema` on PostgreSQL, is absent on
- * both. The provider cache key and the run-confirmation token frame the record itself, on one side only.
+ * WHICH SIDE FRAMES WHICH CONNECTION. The edit-plan and edit-apply routes frame the connection their request resolved,
+ * so both sides digest the same fields. The provider cache key and the run-confirmation token frame the record itself, on one side only.
  *
  * A FIELD THE ENGINE DECLARES FOR ITSELF is framed where its declaration says another value of it reaches another
  * server: `declaredFields` is the engine record's `connection.fingerprintFields` (./server-catalog), which holds no
@@ -160,12 +152,12 @@ export function tunnelRoute(tunnel: SSHTunnelConfig | undefined): string {
  * order, as the tagged part `<name>=<value>`: the form and the place core framed RabbitMQ's AMQP port in, so a
  * connection framed through its engine's declaration keeps the digest it had. The provider cache key frames a declared
  * field as `<name>=<JSON value>` instead (`declaredKeyPart` in ./provider-cache-key), a frame with no earlier bytes to
- * keep. No legacy provider frames its own config now: PostgreSQL's, the last that sealed its own edit plan with an
+ * keep. PostgreSQL's provider, the last that sealed its own edit plan with an
  * empty field list, moved into its provider package, whose plans the edit routes seal with the engine record's
  * fields.
  */
 export async function connectionFingerprint(
-  connection: EngineConnection & WithTunnelFarEnd & WithTunnelRoute,
+  connection: EngineConnection & WithTunnelFarEnd,
   declaredFields: readonly string[],
 ): Promise<string> {
   const record = connection as unknown as Readonly<Record<string, unknown>>;
@@ -182,9 +174,8 @@ export async function connectionFingerprint(
     connection.schema ?? "",
     connection.serviceName ?? "",
     connection.instanceName ?? "",
-    // A provider's config carries the route under core's marker and no `sshTunnel`; a record carries `sshTunnel` and
-    // never a symbol key. See the `sshTunnel` bullet above.
-    connection[TUNNEL_ROUTE] ?? tunnelRoute(connection.sshTunnel),
+    // The record's own tunnel route. See the `sshTunnel` bullet above.
+    tunnelRoute(connection.sshTunnel),
     // Kubernetes: one host and port can serve many clusters (a Rancher proxy by path, an ingress by TLS name), so
     // both pick the server. Framed only when set and tagged, so every other connection's digest is unchanged.
     ...(connection.apiPath ? [`apiPath=${connection.apiPath}`] : []),

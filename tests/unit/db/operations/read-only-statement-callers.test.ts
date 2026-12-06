@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
-import { join, sep } from "node:path";
+import { join } from "node:path";
 import ts from "typescript";
 
 /**
@@ -14,8 +14,8 @@ import ts from "typescript";
  * alias begins. `runReadOnlyStatement`, MCP's own reader until its statements moved onto the host core, is declared by
  * no module.
  *
- * The agent's other budgeted read, the catalog read `readCatalogReadOnly`, is held the same way: it is read once outside
- * provider code, in the one agent function that hands it to `runReadOnlyReading`, so a second caller cannot skip core's
+ * The agent's other budgeted read, the catalog read `readCatalogReadOnly`, is held the same way: it may be read only
+ * in the one agent function that hands it to `runReadOnlyReading`, so a second caller cannot skip core's
  * row, byte and time check either.
  *
  * The same paths never fall back to the writable path: under the agent, hand-over and MCP sources no function calls a
@@ -30,7 +30,6 @@ import ts from "typescript";
 
 const ROOT = join(import.meta.dir, "..", "..", "..", "..");
 const SOURCE_ROOTS = ["src", join("vscode-extension", "src")];
-const PROVIDER_CODE = join("src", "lib", "db", "providers") + sep;
 const CORE_CALLER = join("src", "lib", "db", "operations", "read-only-statement.ts");
 /** The published library's session-backed provider, whose read-only statements run through the same facade. */
 const SESSION_BACKED_PROVIDER = join("src", "lib", "provider-host", "session-backed-provider.ts");
@@ -47,9 +46,9 @@ const AGENT_AND_MCP_SOURCES = [
 const STATISTICS_READ = "readStatisticsForGrounding";
 const CORE_READING = "runReadOnlyReading";
 /**
- * Each budgeted read that is not a statement, and the one function outside provider code that reads it, or none:
+ * Each budgeted read that is not a statement, and the one function that reads it, or none:
  * `readCatalogReadOnly`'s one reader, MongoDB's agent catalog tool, left with MongoDB's move into its provider package,
- * so no module outside provider code reads it.
+ * so no module reads it.
  */
 const BUDGETED_READS = [{ method: "readCatalogReadOnly", file: null, caller: null }] as const;
 
@@ -304,7 +303,7 @@ describe("the protected read path", () => {
 
   test("no module calls queryReadOnly", () => {
     // The scan is not vacuous: the case above plants every form of a read and finds each.
-    const outside = SOURCE_ROOTS.flatMap(sourceFiles).filter((file) => !file.startsWith(PROVIDER_CODE));
+    const outside = SOURCE_ROOTS.flatMap(sourceFiles);
     expect(outside.length).toBeGreaterThan(0);
     const uses = outside.flatMap((file) => queryReadOnlyUses(file, readFileSync(join(ROOT, file), "utf8")));
     expect(uses.map(label)).toEqual([]);
@@ -325,8 +324,8 @@ describe("the protected read path", () => {
     ]);
   });
 
-  test("no module outside the providers reads readCatalogReadOnly except to hand it to runReadOnlyReading", () => {
-    const outside = SOURCE_ROOTS.flatMap(sourceFiles).filter((file) => !file.startsWith(PROVIDER_CODE));
+  test("no module reads readCatalogReadOnly except to hand it to runReadOnlyReading", () => {
+    const outside = SOURCE_ROOTS.flatMap(sourceFiles);
     expect(outside.length).toBeGreaterThan(0);
     for (const { method, file, caller } of BUDGETED_READS) {
       const uses = outside.flatMap((each) => budgetedReadUses(each, readFileSync(join(ROOT, each), "utf8"), method));
@@ -456,11 +455,11 @@ function functionCalls(file: string, text: string, name: string): FunctionCall[]
   return found;
 }
 
-/** Every call of `name` in the tracked sources outside provider code. */
-function callsOutsideProviders(name: string): FunctionCall[] {
-  return SOURCE_ROOTS.flatMap(sourceFiles)
-    .filter((file) => !file.startsWith(PROVIDER_CODE))
-    .flatMap((file) => functionCalls(file, readFileSync(join(ROOT, file), "utf8"), name));
+/** Every call of `name` in the tracked sources. */
+function sourceCalls(name: string): FunctionCall[] {
+  return SOURCE_ROOTS.flatMap(sourceFiles).flatMap((file) =>
+    functionCalls(file, readFileSync(join(ROOT, file), "utf8"), name),
+  );
 }
 
 describe("the agent's statements and the hand-over replay on the host core", () => {
@@ -486,11 +485,11 @@ describe("the agent's statements and the hand-over replay on the host core", () 
     // The paged facade is called by the facade of every row and by MCP's statement helper alone.
     const mcpCaller = `${MCP_STATEMENT} in ${MCP_STATEMENT_HELPER}`;
     expect(
-      callsOutsideProviders(PAGE_FACADE)
+      sourceCalls(PAGE_FACADE)
         .map((call) => `${call.file} in ${call.declaration}`)
         .sort(),
     ).toEqual([`${EXECUTE_FACADE} in runReadOnlyExecute`, mcpCaller].sort());
-    const facade = callsOutsideProviders("runReadOnlyExecute");
+    const facade = sourceCalls("runReadOnlyExecute");
     // Each caller names the one function that hands it its target: the agent's and the hand-over's read the read-only
     // statement session opened below; the library's provider runs one only where it was built as a read-only statement
     // session, which its own flag names, and its embedder hands it the execution context
@@ -506,7 +505,7 @@ describe("the agent's statements and the hand-over replay on the host core", () 
       expect([call.declaration, call.names.has(opener)]).toEqual([call.declaration, true]);
     }
     // MCP's helper is called by the one function that opened its target, MCP's read-only statement session.
-    const helper = callsOutsideProviders(MCP_STATEMENT_HELPER);
+    const helper = sourceCalls(MCP_STATEMENT_HELPER);
     expect(helper.map((call) => `${call.file} in ${call.declaration}`)).toEqual([`${MCP_STATEMENT} in executeOpened`]);
     expect(firstCall(declaredFunction(MCP_STATEMENT, "executeOpened"), "statementTargetWithinCall")).toBeGreaterThan(
       -1,
@@ -515,11 +514,11 @@ describe("the agent's statements and the hand-over replay on the host core", () 
     // through one builder, which agent mode's drive, in the sessions it hands a run, the hand-over route's replay on a
     // package engine and MCP's statement target alone call; that builder and the published library's session-backed
     // provider, over the session it opened under that policy, alone read an entry as a facade target.
-    expect(callsOutsideProviders(PACKAGE_SESSION_OPENER).map((call) => `${call.file} in ${call.declaration}`)).toEqual([
+    expect(sourceCalls(PACKAGE_SESSION_OPENER).map((call) => `${call.file} in ${call.declaration}`)).toEqual([
       `${EDITOR_PROVIDER} in ${PACKAGE_SESSION_BUILDER}`,
     ]);
     expect(
-      callsOutsideProviders(PACKAGE_SESSION_BUILDER)
+      sourceCalls(PACKAGE_SESSION_BUILDER)
         .map((call) => `${call.file} in ${call.declaration}`)
         .sort(),
     ).toEqual(
@@ -530,14 +529,14 @@ describe("the agent's statements and the hand-over replay on the host core", () 
       ].sort(),
     );
     expect(
-      callsOutsideProviders("entryReadOnlyTarget")
+      sourceCalls("entryReadOnlyTarget")
         .map((call) => `${call.file} in ${call.declaration}`)
         .sort(),
     ).toEqual(
       [`${EDITOR_PROVIDER} in ${PACKAGE_SESSION_BUILDER}`, `${SESSION_BACKED_PROVIDER} in queryReadOnly`].sort(),
     );
     // The facade's session arm is reached only from the paged facade, after its gates.
-    expect(callsOutsideProviders(SESSION_ARM).map((call) => `${call.file} in ${call.declaration}`)).toEqual([
+    expect(sourceCalls(SESSION_ARM).map((call) => `${call.file} in ${call.declaration}`)).toEqual([
       `${EXECUTE_FACADE} in ${PAGE_FACADE}`,
     ]);
   }, 60_000);
@@ -561,7 +560,6 @@ describe("the agent's statements and the hand-over replay on the host core", () 
     // A console target's composed read sends its statement unprepared, so its callers are held here: the profile's
     // `composed` read alone, in the reads `openProfileReads` opens.
     const targetReads = SOURCE_ROOTS.flatMap(sourceFiles)
-      .filter((file) => !file.startsWith(PROVIDER_CODE))
       .map((file) => ({ file, text: readFileSync(join(ROOT, file), "utf8") }))
       .filter(({ text }) => text.includes(TARGET_COMPOSED_READ))
       .flatMap(({ file, text }) => memberReads(file, text, TARGET_COMPOSED_READ))
@@ -572,7 +570,7 @@ describe("the agent's statements and the hand-over replay on the host core", () 
     ).toBeGreaterThan(-1);
     // The data profile's reads are opened by the profile route alone, on the console target it opened under the
     // editor posture.
-    const profile = callsOutsideProviders("openProfileReads");
+    const profile = sourceCalls("openProfileReads");
     expect(profile.map((call) => `${call.file} in ${call.declaration}`)).toEqual([`${PROFILE_ROUTE} in POST`]);
   }, 60_000);
 
@@ -580,12 +578,12 @@ describe("the agent's statements and the hand-over replay on the host core", () 
     // The facade sends its statement as a plain execute, so its one caller is the statistics read's package arm, whose
     // statement is composed inside `readStatisticsForGrounding` from the engine's dialect, on the target the drive's
     // `composedStatements` opens; that target is built only over the read-only metadata session's entry.
-    const facade = callsOutsideProviders("runComposedSessionStatement");
+    const facade = sourceCalls("runComposedSessionStatement");
     expect(facade.map((call) => `${call.file} in ${call.declaration}`)).toEqual([
       `${AGENT_TOOLS} in sendPackageStatistics`,
     ]);
     expect(firstCall(declaredFunction(AGENT_TOOLS, STATISTICS_READ), "sendPackageStatistics")).toBeGreaterThan(-1);
-    const targets = callsOutsideProviders("entryComposedStatementsTarget");
+    const targets = sourceCalls("entryComposedStatementsTarget");
     expect(targets.map((call) => `${call.file} in ${call.declaration}`)).toEqual([
       `${EDITOR_PROVIDER} in readOnlyMetadataSession`,
     ]);
@@ -807,8 +805,8 @@ describe("the review record gates the protected read path", () => {
     ]);
   });
 
-  test("no module outside the providers decides from the presence of queryReadOnly", () => {
-    const outside = SOURCE_ROOTS.flatMap(sourceFiles).filter((file) => !file.startsWith(PROVIDER_CODE));
+  test("no module decides from the presence of queryReadOnly", () => {
+    const outside = SOURCE_ROOTS.flatMap(sourceFiles);
     expect(outside.length).toBeGreaterThan(0);
     const found = outside.flatMap((file) => presenceTests(file, readFileSync(join(ROOT, file), "utf8")));
     expect(found.filter((test) => test.refusal === null).map((test) => `${test.file} in ${test.declaration}`)).toEqual(

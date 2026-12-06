@@ -9,11 +9,8 @@
  * record is a frozen spread with one member changed, so the answer can only be the record's. Every fabricated secret is
  * generated at run time.
  */
-import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
-import path from "node:path";
-import ts from "typescript";
 import { forgetEgressDecision } from "@/lib/db/egress-decision";
 import { DatabaseConfigError } from "@/lib/db/errors";
 import { errorOutcome } from "@/lib/db/error-record";
@@ -38,7 +35,6 @@ import {
   UNGRANTED_STATE_DIRECTORY_SENTENCE,
 } from "@/lib/db/claim-grants";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
-import * as typeId from "@/lib/db/type-id";
 import { TUNNEL_FAR_END } from "@/lib/types";
 import { parseGrantRegister } from "@libredb/grant-register";
 import {
@@ -60,8 +56,6 @@ import {
 } from "../../../helpers/planted-declared-fields";
 import { publishedPackagesAdmitted } from "../../../helpers/planted-client-catalog";
 import { committedPackageEngine, servingCommittedPackagesBeside } from "../../../helpers/committed-package-catalog";
-
-const ROOT = path.resolve(import.meta.dir, "..", "..", "..", "..");
 
 /** LibreDB's record, served from its provider package: the shipped engine the cases read as it is. */
 const LIBREDB = committedPackageEngine("provider-libredb", "libredb").record;
@@ -466,46 +460,6 @@ describe("the one ordered open check", () => {
     );
     const shipped = recordOf(true);
     expect(() => assertOpenable(shipped, connectionOf(shipped), {}, "connect")).not.toThrow();
-  });
-
-  test("a check never reads typeIdRow", () => {
-    const spy = spyOn(typeId, "typeIdRow");
-    try {
-      for (const engine of [LIBREDB, LEGACY]) {
-        // Every field the engine's rules declare required holds a value, so the required secret check passes.
-        const required = Object.fromEntries(
-          engine.fieldRules.connectionFields
-            .filter((field) => engine.fieldRules.fieldRules?.[field]?.required !== undefined)
-            .map((field) => [field, randomUUID()]),
-        );
-        expect(() => assertOpenable(engine, connectionOf(engine, required), {}, "connect")).not.toThrow();
-        const tunnelled = connectionOf(engine, {
-          ...required,
-          host: "db.internal",
-          port: 5432,
-          sshTunnel: tunnelOn(),
-          [TUNNEL_FAR_END]: { remoteHost: "db.internal", remotePort: 5432 },
-        });
-        // An engine whose grant refuses a tunnel is refused with the grant's sentence; every other one passes.
-        const grant = engine.grants.sshTunnel;
-        if (grant === null) expect(() => assertOpenable(engine, tunnelled, {}, "connect")).not.toThrow();
-        else expect(() => assertOpenable(engine, tunnelled, {}, "connect")).toThrow(grant);
-      }
-      expect(() => assertOpenable(PACKAGE, connectionOf(PACKAGE), {}, "connect")).not.toThrow();
-      expect(spy).not.toHaveBeenCalled();
-    } finally {
-      spy.mockRestore();
-    }
-
-    // The module imports no type id reader and no legacy adapter module, and reads no record's source.
-    const file = path.join(ROOT, "src/lib/db/open-check.ts");
-    const text = readFileSync(file, "utf8");
-    const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, false, ts.ScriptKind.TS);
-    const specifiers = source.statements
-      .filter(ts.isImportDeclaration)
-      .map((statement) => (statement.moduleSpecifier as ts.StringLiteral).text);
-    expect(specifiers.filter((specifier) => /type-id|legacy-adapter/.test(specifier))).toEqual([]);
-    expect(text).not.toMatch(/\.source\b/);
   });
 
   test("the checks run in one order: a connection two checks refuse answers the earlier one", () => {

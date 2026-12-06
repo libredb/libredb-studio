@@ -1,8 +1,7 @@
 /**
  * The value inputs of a module, read from its text by the TypeScript parser: every name it imports or re-exports, by
  * the specifier it names and the repository module that specifier resolves to. tests/unit/db/claim-grants.test.ts
- * reads the grant reader's inputs with it, and tests/unit/db/no-core-grant-records.test.ts every importer of a listed
- * grant name, so both hold one set of rules for what a module loads.
+ * reads the grant reader's inputs with it.
  */
 import path from "node:path";
 import ts from "typescript";

@@ -54,8 +54,7 @@ function utf8Bytes(text: string, max: number): number {
 /**
  * POST /api/connections/import - reads a text the person pasted into the connection dialog's import, for an engine a
  * provider package serves whose declaration states an import (`connection.import`), with the importer its package
- * exports, and answers the entries it found for the person to fill the form from. A legacy engine's import is read in
- * the browser and never here.
+ * exports, and answers the entries it found for the person to fill the form from.
  *
  * In this order, so each refusal reads no more than it must:
  * 1. `guardRoute`: the session, then the `import` rate limit bucket (src/lib/api/rate-limit.ts);

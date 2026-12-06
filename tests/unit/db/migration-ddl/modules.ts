@@ -1,9 +1,8 @@
 /**
- * The migration DDL function modules the registry imports, read from the import statements of the legacy module index,
- * `src/lib/db/engine-catalog/legacy-migration-ddl.generated.ts`, which `MIGRATION_DDL_FUNCTIONS` reads, as source
- * rather than from a list typed here, so the seam, isolation and written-module tests cover every module the registry
- * reaches and a new one the day it lands. `compose.test.ts` holds each binding to the slot Studio's migration DDL
- * function table binds it at.
+ * The migration DDL function modules the registry imports, read from the import statements of the module that holds
+ * `MIGRATION_DDL_FUNCTIONS`, `src/lib/db/migration-ddl/index.ts`, as source rather than from a list typed here, so the
+ * seam test covers every module the registry reaches and a new one the day it lands. `compose.test.ts` holds each
+ * binding to the slot Studio's migration DDL function table binds it at.
  *
  * Each module's engine is read from its path: the directory of a `migration-ddl.ts`, and the prefix of an
  * `<id>-migration-ddl.ts`.
@@ -13,7 +12,7 @@ import { basename, dirname, join } from "node:path";
 import ts from "typescript";
 
 export const ROOT = join(import.meta.dir, "..", "..", "..", "..");
-export const REGISTRY = "src/lib/db/engine-catalog/legacy-migration-ddl.generated.ts";
+export const REGISTRY = "src/lib/db/migration-ddl/index.ts";
 
 export interface EngineModule {
   /** The type id the module's path names: `src/lib/db/providers/sql/mysql-migration-ddl.ts` is `mysql`. */

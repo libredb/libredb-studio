@@ -41,12 +41,7 @@ import {
 import { acmereadReaderData, acmetextData } from "../../../helpers/declared-agent-language";
 import { admittedFor, admittedManifest, withCatalog } from "../../../helpers/package-catalog";
 import { counting, readAcmeRequest, readAcmeText } from "../../../helpers/planted-request-readers";
-import {
-  censusDisagreements,
-  type ProviderReading,
-  READER_ENROLLMENTS,
-  shippedStatementLanguages,
-} from "../../../helpers/declared-language-census";
+import { censusDisagreements, type ProviderReading } from "../../../helpers/declared-language-census";
 
 /** A refusal whose code opens with `label` and whose sentence is generated, both distinct for each call. */
 function generatedRefusal(label: string): AgentRequestRefusal {
@@ -384,22 +379,8 @@ describe("a data-declared language's admission", () => {
 
 describe("the census of a declared request form", () => {
   test("a declared request form and the provider's reader answer every request of the corpus alike", () => {
-    // The committed declarations' languages are censused here; a provider package censuses its own, against its own
-    // reader, since core imports no package code.
-    const committed = shippedStatementLanguages()
-      .filter(({ source }) => source === "declaration")
-      .map(({ data }) => data);
-    const declaring = committed
-      .filter((data) => data.agent !== null)
-      .map((data) => data.name)
-      .sort();
-    expect([...READER_ENROLLMENTS.keys()].sort()).toEqual(declaring);
-    for (const data of committed) {
-      const enrollment = READER_ENROLLMENTS.get(data.name);
-      if (data.agent === null || enrollment === undefined) continue;
-      expect(censusDisagreements(data.name, data.agent.request, enrollment.reader, enrollment.corpus)).toEqual([]);
-    }
-
+    // A provider package censuses its own language against its own reader, since core imports no package code; this
+    // census reads a planted language's form against its planted reader.
     const corpus = new Set(CASES.map(([text]) => text));
     const reads = [undefined, "topics", "offsets", "records", 1, null];
     const topics = [undefined, "ab", "a", "internal", "inner", "_x", "connect-a", "nin", "A1", 7, "\u{1F600}x", "a.b"];

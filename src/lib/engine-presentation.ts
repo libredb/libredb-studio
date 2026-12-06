@@ -3,14 +3,10 @@
  * type label each decide availability with the catalog's gate (`engineRefusal`, src/lib/catalog/client-catalog.ts),
  * then draw the engine `engineOf` answers through `enginePresentation`.
  *
- * The rule is one plain lookup. The label is always the engine declaration's display name (`client.displayName`),
- * which equals the bundled label of every bundled engine. Studio's bundled engines keep their icon and identity colour
- * in `DB_UI_CONFIG` (src/lib/db-ui-config.ts), each row leaving with its engine; any other served engine, a provider
- * package's, draws the icon and colour its declaration's presentation states (docs/providers/CONTRACT.md, clauses M-92
- * and C-119), each part on its own: the declared shapes drawn by Studio (`declaredIconComponent` in
- * src/components/icons/declared-icon.tsx) and the declared identity colour's class (`IDENTITY_COLOR_CLASSES`), else
- * the one neutral icon and colour below. The only question asked of a bundled engine is whether Studio bundles a
- * presentation row for the id: the catalog carries no source for an engine, and none is needed.
+ * The label is always the engine declaration's display name (`client.displayName`). A served engine draws the icon and
+ * colour its declaration's presentation states (docs/providers/CONTRACT.md, clauses M-92 and C-119), each part on its
+ * own: the declared shapes drawn by Studio (`declaredIconComponent` in src/components/icons/declared-icon.tsx) and the
+ * declared identity colour's class (`IDENTITY_COLOR_CLASSES`), else the one neutral icon and colour below.
  * `presentationOf` holds the rule for a surface that draws an engine from its parts, the login showcase.
  * tests/unit/lib/engine-presentation.test.ts holds the rule.
  */
@@ -18,8 +14,7 @@ import { Database, Unplug } from "lucide-react";
 import type { IdentityColor, Presentation } from "@libredb/provider-sdk/manifest";
 import { declaredIconComponent } from "@/components/icons/declared-icon";
 import type { ClientEngine } from "@/lib/catalog/client-catalog";
-import { DB_UI_CONFIG, type DatabaseUIConfig, type DBIcon } from "@/lib/db-ui-config";
-import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
+import type { DBIcon } from "@/lib/db-ui-config";
 
 /** How a surface draws one served engine: its declared display name, an icon and a colour class. */
 export interface EnginePresentation {
@@ -34,12 +29,12 @@ export interface EnginePresentation {
  */
 export const UNAVAILABLE_CONNECTION_ICON: DBIcon = Unplug;
 
-/** The icon of a served engine Studio bundles no icon for and whose package declares none. */
+/** The icon of a served engine whose package declares none. */
 export const PACKAGE_ENGINE_ICON: DBIcon = Database;
 
 /**
- * The colour of a served engine Studio bundles no colour for and whose package declares none: a foreground token of
- * Studio's theme (src/styles/theme.css), no identity colour.
+ * The colour of a served engine whose package declares none: a foreground token of Studio's theme
+ * (src/styles/theme.css), no identity colour.
  */
 export const PACKAGE_ENGINE_COLOR = "text-fg-secondary";
 
@@ -97,17 +92,10 @@ export const IDENTITY_COLOR_CLASSES: Readonly<Record<IdentityColor, string>> = O
 });
 
 /**
- * The presentation of the engine `id` labelled `label`: the icon and colour of its row of `DB_UI_CONFIG` where Studio
- * bundles one, else the icon and colour `declared` states, each part on its own, else the neutral icon or colour. The
- * row is read only for an own key of the table, so an id such as `"constructor"` is never answered by
- * `Object.prototype`. Pure.
+ * The presentation of an engine labelled `label`: the icon and colour `declared` states, each part on its own, else the
+ * neutral icon or colour. Pure.
  */
-export function presentationOf(id: string, label: string, declared: Presentation | null): EnginePresentation {
-  if (Object.hasOwn(DB_UI_CONFIG, id)) {
-    // An own key of the table is a bundled engine's id: the table is keyed by exactly the bundled ids, `BundledEngineId`.
-    const row: DatabaseUIConfig = DB_UI_CONFIG[id as BundledEngineId];
-    return { label, icon: row.icon, color: row.color };
-  }
+export function presentationOf(label: string, declared: Presentation | null): EnginePresentation {
   return {
     label,
     icon: declared?.icon === undefined ? PACKAGE_ENGINE_ICON : declaredIconComponent(declared.icon),
@@ -117,5 +105,5 @@ export function presentationOf(id: string, label: string, declared: Presentation
 
 /** `engine`'s presentation: its declared display name, and the icon and colour `presentationOf` answers for it. Pure. */
 export function enginePresentation(engine: ClientEngine): EnginePresentation {
-  return presentationOf(engine.id, engine.client.displayName, engine.presentation);
+  return presentationOf(engine.client.displayName, engine.presentation);
 }

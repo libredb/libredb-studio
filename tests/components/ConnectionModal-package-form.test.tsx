@@ -6,7 +6,6 @@ import { MotionGlobalConfig } from "framer-motion";
 
 import { ConnectionModal } from "@/components/ConnectionModal";
 import { CONNECTION_IMPORT_ACTION_ID } from "@/components/ConnectionImportPanel";
-import { expectNoBundledRows } from "../helpers/bundled-rows";
 import { renderWithEngineCatalog as render } from "../helpers/engine-catalog";
 import { withDialogFacts } from "../helpers/package-catalog";
 import { plantedClientCatalog } from "../helpers/planted-client-catalog";
@@ -56,7 +55,6 @@ function drawnBoxes(): string[] {
 describe("ConnectionModal: a provider package's engine", () => {
   test("choosing a package engine draws its form and logs nothing", () => {
     // The engine has no row in any table of bundled rows: the dialog draws it from its catalog entry alone.
-    expectNoBundledRows("acmeform");
     const errors = spyOn(console, "error");
     try {
       chooseAcmeForm();

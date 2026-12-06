@@ -1,6 +1,6 @@
 /**
- * The statement timeout a connection runs under: the one rule that reads a connection's `queryTimeout`, for a legacy
- * engine's editor checks and a provider package's open and calls alike.
+ * The statement timeout a connection runs under: the one rule that reads a connection's `queryTimeout`, for a provider
+ * package's open and calls.
  *
  * A connection states its query timeout in whole milliseconds, or none, and the connection dialog admits nothing else;
  * an inline connection, a seed or storage can still hold any value. `connectionStatementTimeout` answers the value, or

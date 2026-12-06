@@ -19,8 +19,6 @@ import {
 } from "@/lib/agent/languages/mcp";
 import { serverLanguageClientPack } from "@/lib/agent/languages/server";
 import { namedList } from "@/lib/agent/engine-support";
-import { getDBConfig } from "@/lib/db-ui-config";
-import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { UnknownProviderError } from "@/lib/db/errors";
 import { forgetServerCatalog, installServerCatalog, servedEngineRecord } from "@/lib/db/server-catalog";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
@@ -270,13 +268,9 @@ describe("the statement arms", () => {
 });
 
 describe("the statement arms are composed after the MCP modules load", () => {
-  test("each served engine's name in a description is its record's display name, which for every legacy engine is the label the descriptions named before", () => {
-    for (const type of SHIPPED_DATABASE_TYPES) {
-      expect([type, servedEngineRecord(type).displayName]).toEqual([type, getDBConfig(type).label]);
-    }
+  test("each served engine's name in a description is its record's display name", () => {
     for (const arm of ARMS) {
       expect(arm.engines).toBe(namedList(arm.types.map((id) => servedEngineRecord(id).displayName)));
-      expect(arm.engines).toBe(namedList(arm.types.map((id) => getDBConfig(id as string as DatabaseType).label)));
     }
   });
 
@@ -652,14 +646,6 @@ describe("listedStatementArms", () => {
 describe("the arms whose engines hold no table", () => {
   test("SQL does not declare it", () => {
     expect(RUN_READ_QUERY_ARM.holdsNoTables).toBe(false);
-  });
-
-  test("inspect_schema's refusal names a tableless engine by its record's display name, the connection form label it named before", () => {
-    // No floor: Kubernetes' move took the last bundled engine whose MCP read tool held no table; the crafted language below holds the refusal.
-    const tableless = SHIPPED_DATABASE_TYPES.filter((type) => mcpTablelessReadTool(type) !== null);
-    for (const type of tableless) {
-      expect([type, servedEngineRecord(type).displayName]).toEqual([type, getDBConfig(type).label]);
-    }
   });
 });
 

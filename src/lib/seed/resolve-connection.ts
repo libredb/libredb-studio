@@ -181,9 +181,9 @@ function refuseReadRoots(connection: DatabaseConnection): void {
  * (`connection.operatorOnlyFields` of `engine`, the record its type names): a field only the operator's seed file or an
  * embedder's own code sets, such as a host path field. The first such field the connection sets in
  * declaration order is refused by name, `null` and an empty string included, in core's one sentence. A connection of
- * another engine is not refused for the name: no provider of that engine is handed it (`providerFields` in
- * src/lib/db/provider-connection.ts reads the engine's own rows), and no host file is admitted for it, since the
- * admission reads the connection's own engine's grant.
+ * another engine is not refused for the name: no package session of that engine is handed it, since a package's open
+ * context carries only the fields its own engine declares, and no host file is admitted for it, since the admission
+ * reads the connection's own engine's grant.
  *
  * @throws {SeedConnectionError} 400 naming the first field the engine declares with no dialog that the connection sets.
  */
@@ -341,7 +341,7 @@ async function resolveSeedConnection(
  * The connection a request names, resolved under `session`: an inline record of the caller's own, or the operator's
  * `seed:` entry, after the access decision and with its Vault references read, with the server catalog's record of its
  * engine. It is the one resolve of every request that names a connection (docs/providers/CONTRACT.md, clause C-107).
- * What it returns carries the type of an engine the server catalog serves, a legacy engine's or a provider package's,
+ * What it returns carries the type of an engine the server catalog serves,
  * since the inline and the seed resolve both read the type through `servedEngineRecord` (src/lib/db/server-catalog.ts)
  * and refuse every other value (FND-1), so a caller reads what the record offers, never who serves it, without a check
  * of its own.

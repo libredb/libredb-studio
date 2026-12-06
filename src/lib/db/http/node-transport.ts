@@ -40,7 +40,7 @@
  *
  * `nodeTlsMaterial` is the TLS mapping D37 counts, shared here so that a new REST provider takes it instead of
  * writing another copy. It is Studio's and not the SDK's: a provider package states its own verification.
- * `tlsIdentityOf` answers the name a legacy provider checks its server's certificate against, the SSH tunnel's far end
+ * `tlsIdentityOf` answers the name a caller checks its server's certificate against, the SSH tunnel's far end
  * when a tunnel carries the connection, and `nodeTlsIdentityOptions` is the SDK's `tlsIdentityOptions`, the server name
  * and the check for that name, for a driver that keeps its own TLS mapping and needs only the name added.
  *
@@ -222,7 +222,7 @@ export interface TlsIdentity {
 }
 
 /**
- * The name a legacy provider checks its server's certificate against: through an SSH tunnel the tunnel's far end,
+ * The name a caller checks its server's certificate against: through an SSH tunnel the tunnel's far end,
  * which only core sets (`TUNNEL_FAR_END`), since the socket dials the local forward core wrote into `host`; otherwise
  * `dialledHost`, the host the provider itself dials, its own default included, so no engine's default lives here. An
  * IPv6 literal is answered without its brackets. Nothing is defaulted: a far end or a host that names nothing is

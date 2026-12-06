@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { diffSchemas } from "@/lib/schema-diff/diff-engine";
-import { MIGRATION_DDL, MIGRATION_DDL_NOT_STATED_REFUSAL, migrationWrittenOnServer } from "@/lib/db/migration-ddl";
+import { MIGRATION_DDL_NOT_STATED_REFUSAL, migrationWrittenOnServer } from "@/lib/db/migration-ddl";
 import type { EngineRecord } from "@/lib/db/server-catalog";
 import { writeEngineSql } from "@/lib/provider-host/server-sql-writing";
 import {
@@ -17,19 +17,12 @@ import { plantedClientCatalog, publishedClientCatalog } from "../../helpers/plan
 import { FROZEN_NOW, FULL_DIFF } from "../db/migration-ddl/fixtures";
 import type { StoredObject } from "@/lib/db/detailed-object";
 import type { ColumnDiff, SchemaDiff } from "@/lib/schema-diff/types";
-import type { DatabaseType } from "@/lib/types";
-import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
-import { censusOf } from "../../helpers/engine-census";
 import { shippedEngines } from "../../helpers/shipped-engines";
 import { makeAddedTableDiff, makeModifiedTableDiff } from "../../helpers/schema-diff-fixtures";
-import type { EngineDeclaration } from "@libredb/provider-sdk/manifest";
 
 // ============================================================================
 // Helpers
 // ============================================================================
-
-/** The legacy engines with their committed declarations, which the census tables below read beside their modules. */
-const LEGACY = shippedEngines().filter(({ layout }) => layout === "legacy");
 
 /**
  * The published catalog's entry of a shipped package engine, the entry the schema diff panel writes its migration
@@ -68,13 +61,6 @@ const PINNED_PLAIN_TABLE = [
   ',  PRIMARY KEY ("id")',
   ");",
 ].join("\n");
-
-/** Whether a declaration refuses table DDL, which refuses the whole table rather than one statement of it. */
-const refusesTableDdl = (declaration: EngineDeclaration): boolean => declaration.migrationDdl?.tableDdl === "refused";
-
-/** Whether a declaration writes a CREATE TABLE: it writes table DDL, and its CREATE TABLE form is not refused. */
-const writesCreateTable = (declaration: EngineDeclaration): boolean =>
-  declaration.migrationDdl?.tableDdl === "written" && declaration.migrationDdl.createTable.kind === "written";
 
 const noChangesDiff: SchemaDiff = {
   tables: [],
@@ -607,97 +593,12 @@ describe("generateMigrationSQL: SQLite's grammar declares a foreign key only ins
     return diff;
   }
 
-  /**
-   * Each legacy engine's `foreignKeyGrammar` in its census module (tests/helpers/engine-census/), and every legacy
-   * engine has exactly one, so a new engine is classified before it is censused. The implementation's map is a
-   * `Partial<Record<DatabaseType, ...>>`, so an id added there introduces no line of its own, and a per-line coverage
-   * gate structurally cannot see an arm that adds no line; this census is the mechanism that does notice. The two other
-   * states are asserted too, so that moving an EXISTING id into the implementation's map is red as well:
-   * `"key-follows-in-an-alter"` means the key is emitted as a trailing `ADD CONSTRAINT` statement instead, and
-   * `"engine-has-no-foreign-key"` is an engine with no foreign key.
-   *
-   * `distinguishingClause` is the half of each reason that the grammar ids do NOT share: pinning only the
-   * common "recreate the table and copy the rows" tail would stay green if two reasons were
-   * swapped between two ids, which is exactly the confusion the wording exists to prevent. The reason's label is the
-   * engine's declared `displayName`.
-   */
-  const GRAMMAR = LEGACY.map(({ id, declaration }) => ({
-    dialect: id as DatabaseType,
-    label: declaration.displayName,
-    entry: censusOf(id).foreignKeyGrammar,
-  }));
-
   test("DuckDB's package keeps the key inside CREATE TABLE and PostgreSQL's follows it with an ALTER, so both arms are read", () => {
-    // No legacy engine states either arm since DuckDB and PostgreSQL moved into their provider packages (#3177): their
-    // manifests state the forms as data, read here and in "generateMigrationSQL: duckdb"; the census fails once a legacy
-    // engine states one again.
-    expect(GRAMMAR.filter(({ entry }) => typeof entry === "object")).toEqual([]);
-    expect(GRAMMAR.some(({ entry }) => entry === "key-follows-in-an-alter")).toBe(false);
+    // Both packages' manifests state the forms as data, read here and in "generateMigrationSQL: duckdb".
     expect(duckdbMigration(addedTableWithForeignKey())).not.toContain("ADD CONSTRAINT");
     expect(generateMigrationSQL(addedTableWithForeignKey(), "postgres")).toContain("ADD CONSTRAINT");
   });
-
-  for (const { dialect, label, entry } of GRAMMAR) {
-    if (entry === "engine-has-no-foreign-key") continue;
-    if (entry === "key-follows-in-an-alter") {
-      // The counter-arm, and the reason a third id cannot be added to the implementation's map
-      // unnoticed: for every id NOT under the grammar rule the key leaves the CREATE TABLE and
-      // becomes a statement of its own, so classifying an id here and adding it there is a conflict
-      // one of the two tests reports.
-      test(`${dialect}: the key is a trailing ALTER statement, not a CREATE TABLE constraint`, () => {
-        const sql = generateMigrationSQL(addedTableWithForeignKey(), dialect);
-
-        const createEnd = sql.indexOf("\n);") + 3;
-        expect(sql.slice(sql.indexOf("CREATE TABLE"), createEnd)).not.toContain("FOREIGN KEY");
-        expect(sql.slice(createEnd)).toContain("ADD CONSTRAINT");
-        expect(sql.slice(createEnd)).toContain("FOREIGN KEY");
-      });
-      continue;
-    }
-    const { distinguishingClause } = entry;
-    test(`${dialect}: a created table carries the key as a table constraint, not a following ALTER`, () => {
-      const sql = generateMigrationSQL(addedTableWithForeignKey(), dialect);
-
-      const createStatement = sql.slice(sql.indexOf('CREATE TABLE "users" ('), sql.indexOf("\n);") + 3);
-      expect(createStatement).toContain('FOREIGN KEY ("dept_id") REFERENCES "departments"("id")');
-      // The grammar's ordering rule: every table constraint follows every column definition.
-      expect(createStatement.indexOf('"email" varchar(255)')).toBeLessThan(createStatement.indexOf("FOREIGN KEY"));
-      // Not the trailing statement the generic branch emits, in any spelling.
-      expect(sql).not.toContain("ADD CONSTRAINT");
-      expect(sql).not.toContain("ALTER TABLE");
-      // And no synthesized constraint name: `fk_<table>_<column>` is this generator's invention
-      // rather than anything the diff carried, and SQLite never reads a foreign key's name back out
-      // (measured: `PRAGMA foreign_key_list` has no name column), so naming it would be write-only.
-      expect(sql).not.toContain("fk_users_dept_id");
-    });
-
-    test(`${dialect}: an existing table's added key is declined, because no ALTER can carry it`, () => {
-      const sql = generateMigrationSQL(makeModifiedTableDiff(), dialect);
-
-      // The whole line, clause included, so the reason cannot be swapped onto the other id.
-      expect(sql).toContain(
-        `-- ${label}: Cannot add a foreign key on "dept_id". ${distinguishingClause} recreate the table and copy the rows.`,
-      );
-      expect(sql).not.toContain("ADD CONSTRAINT");
-      expect(sql).not.toContain("FOREIGN KEY (");
-      // The refusal is confined to the constraint: both ids accept ADD COLUMN, so the rest of the
-      // migration is still emitted rather than the whole table being declined.
-      expect(sql).toContain('ALTER TABLE "users" ADD COLUMN "phone" varchar(20);');
-    });
-  }
 });
-
-/**
- * Each legacy engine's `modifiedColumn` in its census module (tests/helpers/engine-census/), and every legacy engine
- * has exactly one, so a new engine is classified before it is censused and cannot silently re-inherit the generator's
- * PostgreSQL branch, which is the whole of #269. `"has-own-branch"` means the modified-column chain answers that id in
- * its own dialect.
- */
-const MODIFIED_COLUMN_COVERAGE = LEGACY.map(({ id, declaration }) => ({
-  dialect: id as DatabaseType,
-  declaration,
-  expected: censusOf(id).modifiedColumn,
-}));
 
 /**
  * DuckDB is the one id that reaches the PostgreSQL arm on purpose and is refused on the
@@ -787,92 +688,6 @@ describe("generateMigrationSQL: duckdb", () => {
     expect(sql.split("\n").filter((line) => line === "BEGIN;" || line === "COMMIT;")).toEqual(["BEGIN;", "COMMIT;"]);
     expect(sql.slice(sql.indexOf('CREATE TABLE "users"'), sql.indexOf("\n);") + 3)).toBe(PINNED_PLAIN_TABLE);
   });
-});
-
-describe("generateMigrationSQL: dialects that cannot modify a column", () => {
-  // The legacy engines that cannot modify a column had LibreDB as their last subject: no engine is served by the
-  // legacy path since LibreDB's move into its provider package (#3182), and the legacy rows go with the legacy
-  // machinery (backlog PP398).
-
-  for (const { dialect, declaration, expected } of MODIFIED_COLUMN_COVERAGE) {
-    if (typeof expected === "string") continue;
-    const label = declaration.displayName;
-
-    test(`${dialect}: modified column emits a comment naming the limitation, never PostgreSQL DDL`, () => {
-      const sql = generateMigrationSQL(makeModifiedTableDiff(), dialect);
-      // An engine whose declaration refuses table DDL refuses the whole table; the others refuse the column.
-      if (refusesTableDdl(declaration)) {
-        expect(sql).toContain(`-- ${label}: Cannot generate table DDL.`);
-      } else {
-        expect(sql).toContain(`-- ${label}: Cannot alter column "name".`);
-      }
-      expect(sql).toContain(expected.reason);
-      // Statements only: Db2's reason names its own `ALTER COLUMN … SET DATA TYPE` in the comment,
-      // and what matters is that no STATEMENT carries a modification.
-      const statements = sql
-        .split("\n")
-        .filter((line) => !line.startsWith("--"))
-        .join("\n");
-      expect(statements).not.toContain("ALTER COLUMN");
-      expect(statements).not.toContain("MODIFY COLUMN");
-      expect(statements).not.toContain("MODIFY (");
-    });
-  }
-});
-
-/**
- * Each legacy engine's `transactionWrapper` in its census module (tests/helpers/engine-census/), and every legacy
- * engine has exactly one, so a new engine cannot silently inherit the wrapper meant for PostgreSQL and MySQL (#284).
- *
- * Each wrapped dialect names its exact opening statement; false means no wrapper.
- */
-const TRANSACTION_WRAPPER_COVERAGE = LEGACY.map(({ id, declaration }) => ({
-  dialect: id as DatabaseType,
-  declaration,
-  expected: censusOf(id).transactionWrapper,
-}));
-
-// Both creation and modification paths must use the same wrapper policy.
-const WRAPPER_FIXTURES = [
-  { label: "a modified table", makeDiff: makeModifiedTableDiff, emitsCreateTable: false },
-  { label: "an added table", makeDiff: makeAddedTableDiff, emitsCreateTable: true },
-] as const;
-
-describe("generateMigrationSQL: transaction wrapper by dialect", () => {
-  for (const { dialect, declaration, expected } of TRANSACTION_WRAPPER_COVERAGE) {
-    for (const fixture of WRAPPER_FIXTURES) {
-      test(`${dialect}: ${expected ? `wraps DDL in ${expected}/COMMIT;` : "emits no transaction wrapper"} for ${fixture.label}`, () => {
-        const sql = generateMigrationSQL(fixture.makeDiff(), dialect);
-        // Non-vacuity guard: on the added-table fixture the wrapper assertion below is
-        // about text that brackets a real statement, not an empty run of comments. An engine whose declaration
-        // refuses table DDL, or writes table DDL but refuses CREATE TABLE, writes none.
-        if (fixture.emitsCreateTable && writesCreateTable(declaration)) {
-          expect(sql).toMatch(/^CREATE TABLE /m);
-        }
-        if (expected) {
-          expect(sql).toContain(expected);
-          expect(sql).toContain("COMMIT;");
-        } else {
-          expect(sql).not.toMatch(/^BEGIN(?: TRANSACTION)?;$/m);
-          expect(sql).not.toContain("COMMIT;");
-        }
-      });
-    }
-  }
-});
-
-/*
-  A declined table DDL and an absent transaction wrapper agree, which no output can show: a declined
-  table DDL refuses the whole diff before a wrapper is written, so an id that kept a wrapper would
-  change no text. Measured: dropping either id from the old wrapper set left every test above green.
-  So the agreement is read from the registry rows, the one place it is declared.
-*/
-describe("the engines whose table DDL is declined take no wrapper either", () => {
-  const ids = Object.keys(MIGRATION_DDL) as BundledEngineId[];
-
-  // The legacy ids whose table DDL is refused had LibreDB as their last subject: no engine is served by the legacy
-  // path since LibreDB's move into its provider package (#3182), and the legacy rows go with the legacy machinery
-  // (backlog PP398).
 });
 
 // ============================================================================
@@ -1318,7 +1133,7 @@ describe("generateMigrationSQL: a provider package's engine", () => {
   });
 
   test("every shipped package engine's migration is written from its served entry as its manifest declares it", async () => {
-    const packaged = shippedEngines().filter(({ layout }) => layout === "package");
+    const packaged = shippedEngines();
     // Vacuity: Studio ships package engines, some of them refuse table DDL, and some name migration functions of their
     // own, whose migration Studio's server writes over the package's record with its function table.
     expect(packaged.length).toBeGreaterThan(0);
@@ -1329,7 +1144,7 @@ describe("generateMigrationSQL: a provider package's engine", () => {
       return engine !== undefined && migrationWrittenOnServer(engine);
     });
     expect(onServer.length).toBeGreaterThan(0);
-    const directories = [...new Set(onServer.map(({ packageDirectory }) => path.basename(packageDirectory ?? "")))];
+    const directories = [...new Set(onServer.map(({ packageDirectory }) => path.basename(packageDirectory)))];
     const records = (await servingCommittedPackagesWithFunctions(...directories)).engines;
     for (const { id, declaration } of packaged) {
       const engine = engines.find((candidate) => candidate.id === id);

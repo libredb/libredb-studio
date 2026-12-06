@@ -4,7 +4,6 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFile
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createElement, type SVGAttributes } from "react";
-import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { LOCK_FILE_NAME, serializeProvidersLock } from "@/lib/provider-host/providers-lock-format";
 import { writeEngineIcons, writeShippedEngineIcons } from "../../../scripts/engine-icons";
 import { EngineIcons, readEngineIndex } from "../../../src/host/tree/icons";
@@ -123,10 +122,8 @@ describe("engine-icons", () => {
     assert.ok(!existsSync(dir));
   });
 
-  it("writes every shipped type's logos and labels into media/engines: the bundled LibreDB package's, and no legacy one", () => {
-    // Studio ships no engine of its own since LibreDB, the last legacy engine, moved into its provider package (#3182):
-    // its logo and label are the ones its manifest declares.
-    assert.deepEqual(SHIPPED_DATABASE_TYPES, []);
+  it("writes every shipped type's logos and labels into media/engines: the bundled LibreDB package's", () => {
+    // Its logo and label are the ones its manifest declares.
     const dir = extensionRootWithLibreDB();
     writeShippedEngineIcons(dir);
     const out = join(dir, "media", "engines");

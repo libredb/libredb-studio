@@ -97,7 +97,7 @@ const ONE_KEY: ServerRequestScope = Object.freeze({ namesKey: true });
 /**
  * `scope` with the readable pieces of the schema entry `table` where the tree listed some (`DetailedObject.readRanges`),
  * and with no such member where it listed none or the browser holds no entry for the object, so the package reads
- * every piece as readable then, as a legacy generator does.
+ * every piece as readable then.
  */
 function withReadRanges(scope: ServerRequestScope, table: DetailedObject | undefined): ServerRequestScope {
   return table?.readRanges === undefined ? scope : Object.freeze({ ...scope, readRanges: table.readRanges });

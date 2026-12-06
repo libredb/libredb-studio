@@ -340,8 +340,7 @@ export async function POST(req: Request) {
          `POST /api/agent/classify` and names the workflow in this request, so the
          refusal lands after the classify call and before the open.
        - **The ENGINE'S LANGUAGE**, from Studio's grant in the connection's engine record
-         (`grants.statementLanguage`), whose legacy rows `tests/unit/lib/agent/agent-manifest.test.ts` holds to every
-         provider that has `queryReadOnly`. Read here rather than probed
+         (`grants.statementLanguage`). Read here rather than probed
          off a constructed provider, because a construction is not free on the engines
          this refusal is about: on a single-writer file the second handle throws rather
          than opening (B49), and it is the same grant the rail and the safety strip
@@ -361,9 +360,9 @@ export async function POST(req: Request) {
          either is refused with the manifest's own sentence.
 
       An engine with no language is answered with `noAdapterSentence`, the body of the
-      posture the rail's own amber card shows as its reason on a legacy engine: it names the
+      posture the rail's own amber card shows as its reason: it names the
       engines of the served catalog that DO have such a path, that `operations` runs here
-      where it opens (on every legacy engine with no language it does), and that plan mode
+      where it opens, and that plan mode
       drafts here, so a refused user is told both ways forward rather than a third phrasing
       of the same fact. Every refusal names the engine by its record's display name
       (`startRefusalSentence`). The other three refusals carry the same marker, because they are the same kind

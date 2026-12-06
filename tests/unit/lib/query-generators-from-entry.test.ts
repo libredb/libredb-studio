@@ -14,12 +14,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import ts from "typescript";
 import type { SqlStatements } from "@libredb/provider-sdk/manifest";
-import type { ClientEngine } from "@/lib/catalog/client-catalog";
-import { BUNDLED_SQL_GENERATORS } from "@/lib/db/engine-catalog/sql-generators.generated";
-import { BUNDLED_QUERY_DIALECTS } from "@/lib/db/engine-catalog/query-editor.generated";
-import { typeIdRow } from "@/lib/db/type-id";
 import {
-  composeSqlEngineGenerators,
   DIALECT_GENERATORS_REFUSED_SENTENCE,
   GeneratorRefusedError,
   dialectGeneratorRefusal,
@@ -29,7 +24,6 @@ import {
   languageWriters,
   requestFunctionNamed,
   requestWrittenOnServer,
-  SQL_GENERATOR_FUNCTIONS,
   SQL_GENERATORS_REFUSED_SENTENCE,
   sqlFormsOf,
   sqlGeneratorRefusal,
@@ -47,7 +41,7 @@ import {
   quoteTypedName,
 } from "@/lib/query-generators";
 import type { ColumnSchema } from "@/lib/types";
-import { bundledGeneratorCatalog, composedCapabilities, plantedSqlEngines } from "../../helpers/generator-engine";
+import { composedCapabilities, plantedSqlEngines } from "../../helpers/generator-engine";
 import { withSqlStatements } from "../../helpers/package-catalog";
 import { publishedServerCatalog } from "../../helpers/planted-client-catalog";
 import { plantedSqlEngine } from "../../helpers/planted-sql-engine";
@@ -101,8 +95,8 @@ describe("the generators read the engine's catalog entry", () => {
     const { engine, capabilities } = plantedEditorEngine();
     const row = engine.client.editor.dialect;
     if (row === null || row.generators === null) throw new Error("the planted engine states no request templates");
-    // Capabilities naming a dialect Studio's bundled records hold, read at run time: the entry's own row still writes.
-    const named = { ...capabilities, queryDialect: Object.keys(BUNDLED_QUERY_DIALECTS)[0] as never };
+    // Capabilities naming another dialect: the entry's own row still writes.
+    const named = { ...capabilities, queryDialect: "acmeotherdialect" as never };
     for (const at of PATHS) {
       expect(generateTableQuery(at, engine, named)).toBe(writtenRequest(row.generators.table, at));
       expect(generateSelectQuery(at, [ID], engine, named)).toBe(writtenRequest(row.generators.select, at));
@@ -199,15 +193,6 @@ describe("the generators read the engine's catalog entry", () => {
     expect(Object.keys(plain.client.editor.dialect?.requestFunctions ?? {}).sort()).toEqual(["select", "table"]);
   });
 
-  test("every bundled dialect row states no request functions", () => {
-    for (const [dialect, row] of Object.entries(BUNDLED_QUERY_DIALECTS as Readonly<Record<string, object>>)) {
-      expect({ dialect, states: Object.hasOwn(row, "requestFunctions") }).toEqual({ dialect, states: false });
-    }
-    for (const engine of bundledGeneratorCatalog().engines) {
-      expect({ id: engine.id, server: requestWrittenOnServer(engine) }).toEqual({ id: engine.id, server: false });
-    }
-  });
-
   test("an entry with no generator offers none, by name", () => {
     const { named, shared } = plantedSqlEngines();
     expect(SQL_GENERATORS_REFUSED_SENTENCE).toBe(
@@ -302,48 +287,6 @@ describe("the generators read the engine's catalog entry", () => {
     for (const [name, call] of pairs) {
       expect([name, call(capabilities)]).toEqual([name, call(shared.capabilities)]);
     }
-  });
-
-  test("every bundled engine's SQL forms from its entry are its composed row", () => {
-    const catalog = bundledGeneratorCatalog();
-    expect(catalog.engines.map(({ id }) => id).sort()).toEqual(Object.keys(BUNDLED_SQL_GENERATORS).sort());
-    let stated = 0;
-    for (const engine of catalog.engines) {
-      const declared = typeIdRow(BUNDLED_SQL_GENERATORS, engine.id);
-      expect([engine.id, sqlGeneratorRefusal(engine)]).toEqual([engine.id, null]);
-      expect([engine.id, engine.client.sqlGenerators]).toEqual([engine.id, declared]);
-      const forms = sqlFormsOf(engine);
-      if (declared === null) {
-        expect([engine.id, forms]).toEqual([engine.id, undefined]);
-        continue;
-      }
-      stated++;
-      const row = composeSqlEngineGenerators(engine.id, declared, SQL_GENERATOR_FUNCTIONS);
-      expect([engine.id, Object.keys(forms ?? {})]).toEqual([engine.id, Object.keys(row)]);
-      for (const member of ["quote", "table", "select", "selectList"] as const) {
-        expect([engine.id, member, forms?.[member] === row[member]]).toEqual([engine.id, member, true]);
-      }
-      expect([engine.id, forms?.countExpression]).toEqual([engine.id, row.countExpression]);
-    }
-    // No bundled engine is left since LibreDB, the last, moved into its provider package (#3182), so the floor that some
-    // stated none left with it (backlog PP395, PP398).
-    expect(stated).toBe(0);
-
-    // A crafted copy stating a quoting by a name Studio holds no function for is refused: a planted SQL package
-    // engine's, since no bundled engine speaks SQL after PostgreSQL's and DuckDB's moves (#3177).
-    const source: ClientEngine = plantedSqlEngines().shared.engine;
-    const crafted = structuredClone(source) as { -readonly [K in keyof ClientEngine]: ClientEngine[K] } & {
-      client: { sqlGenerators: unknown };
-    };
-    crafted.client.sqlGenerators = {
-      quote: "generatorQuoteRenamed",
-      table: null,
-      select: null,
-      selectList: null,
-      countExpression: "COUNT(*)",
-    };
-    expect(sqlGeneratorRefusal(crafted)).toBe(SQL_GENERATORS_REFUSED_SENTENCE);
-    expect(raisedBy(() => sqlFormsOf(crafted))).toBeInstanceOf(GeneratorRefusedError);
   });
 });
 

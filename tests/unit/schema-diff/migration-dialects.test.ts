@@ -1,9 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { generateMigrationSQL } from "../../helpers/bundled-migration";
 import type { SchemaDiff, TableDiff } from "@/lib/schema-diff/types";
-import type { DatabaseType } from "@/lib/types";
-import { censusOf } from "../../helpers/engine-census";
-import { legacyEngineIds } from "../../helpers/shipped-engines";
 
 function diff(table: Partial<TableDiff>): SchemaDiff {
   return {
@@ -13,71 +10,9 @@ function diff(table: Partial<TableDiff>): SchemaDiff {
   };
 }
 
-// Every legacy engine declares its ADD/DROP grammar as `migrationColumnGrammar` in its census module
-// (tests/helpers/engine-census/), so a future provider cannot silently inherit PostgreSQL's statements. Null means
-// there is no table DDL.
-const COLUMN_GRAMMAR: readonly (readonly [DatabaseType, readonly [string, string] | null])[] = legacyEngineIds().map(
-  (id) => [id, censusOf(id).migrationColumnGrammar],
-);
-
 describe("migration dialect regressions (#284)", () => {
-  // The legacy engines' column DDL had LibreDB as its last subject: no engine is served by the legacy path since
-  // LibreDB's move into its provider package (#3182), and the legacy rows go with the legacy machinery (backlog
-  // PP398).
-
-  for (const [dialect, grammar] of COLUMN_GRAMMAR) {
-    test(`${dialect}: added and removed columns follow the engine grammar`, () => {
-      const sql = generateMigrationSQL(
-        diff({
-          columns: [
-            { action: "added", columnName: "extra", targetType: "integer", changes: [] },
-            { action: "removed", columnName: "old", changes: [] },
-          ],
-        }),
-        dialect,
-      );
-      if (grammar) {
-        for (const fragment of grammar) expect(sql).toContain(fragment);
-      } else {
-        expect(sql).toContain("Cannot generate table DDL");
-        expect(sql.split("\n").filter((line) => line.trim() && !line.startsWith("--"))).toEqual([]);
-      }
-    });
-    if (grammar) continue;
-    for (const action of ["added", "removed", "modified"] as const) {
-      test(`${dialect}: ${action} tables and their indexes/keys never leak SQL DDL`, () => {
-        const sql = generateMigrationSQL(
-          diff({
-            action,
-            columns: [{ action: "added", columnName: "id", targetType: "integer", targetIsPrimary: true, changes: [] }],
-            indexes: [
-              { action: "added", indexName: "i", targetColumns: ["id"], changes: [] },
-              { action: "removed", indexName: "old_i", changes: [] },
-            ],
-            foreignKeys: [
-              {
-                action: "added",
-                columnName: "id",
-                targetReferencedTable: "parent",
-                targetReferencedColumn: "id",
-                changes: [],
-              },
-              { action: "removed", columnName: "old_id", changes: [] },
-            ],
-          }),
-          dialect,
-        );
-        expect(sql).toContain("Cannot generate table DDL");
-        expect(sql.split("\n").filter((line) => line.trim() && !line.startsWith("--"))).toEqual([]);
-      });
-    }
-  }
-
   // Oracle's DEFAULT before NOT NULL left with Oracle's move into its provider package, whose migration DDL declines the
   // added and modified column forms (the parity ledger's migrationDdl gap).
-
-  for (const dialect of ["postgres"] as const) {
-  }
 
   for (const dialect of ["postgres"] as const) {
     test(`${dialect}: object names cannot escape generated comments with a newline`, () => {

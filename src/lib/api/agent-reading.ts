@@ -24,7 +24,7 @@ import type { QueryResult } from "@/lib/types";
  * input the model wrote. It runs on an agent reading target (`AgentReadingTarget` in ./session-target), the engine's
  * read-only statement session the provider factory opened through its package under the read-only statement policy
  * (`readOnlyStatementSession` in ./editor-provider answers it beside the read-only execute's target of the same entry),
- * since the input reaches the engine. A legacy engine has none. Its caller is the run loop's tool of a declared
+ * since the input reaches the engine. Its caller is the run loop's tool of a declared
  * curated reading (`declaredReadingTool` in src/lib/agent/languages/declared-execution.ts), inside the audited call.
  *
  * In this order: the engine is refused by name when Studio's review record does not list it
@@ -50,7 +50,7 @@ import type { QueryResult } from "@/lib/types";
  * words its record grants (`packageStatementFailure` in ./package-errors), logged once and handed to the caller's
  * `packageAnswered`; Studio's own failures pass as raised.
  *
- * Answered: `rows` becomes a result, the rows as records keyed by their column names, each cell in a legacy provider's
+ * Answered: `rows` becomes a result, the rows as records keyed by their column names, each cell in Studio's
  * row form (`packageRows` in ./package-rows), with the column types and vector shapes the package states
  * (`packageColumnChannels` in ./package-result-columns), the rows answered as its row count and the call's own time as
  * its execution time, held by `holdReadOnlyRows` to the budget's bytes in the caller's own refusal (`refuseBytes`),

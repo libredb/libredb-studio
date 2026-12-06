@@ -1,20 +1,12 @@
 import type { PasteReading } from "@libredb/provider-sdk/calls";
-import { CONNECTION_STRING_PASTES, type ServedPasteRow } from "@/lib/db/connection-string";
+import type { ServedPasteRow } from "@/lib/db/connection-string";
 import type { ParsedConnection } from "@/lib/db/connection-string/types";
-import type { DatabaseType } from "@/lib/types";
 
 /**
  * What a pasted connection string parses to. Declared in the connection string registry's types, beside the rows that
  * produce it, and re-exported here so the form, the extension and the tests keep one import.
  */
 export type { ParsedConnection } from "@/lib/db/connection-string/types";
-
-/**
- * The canonical URI scheme each engine is reachable by, for the engines that HAVE one. Derived inside the connection
- * string registry (src/lib/db/connection-string), where the reasons each gap is deliberate live, and re-exported here
- * so the login signature and the parser tests keep one import.
- */
-export { ENGINE_URI_SCHEMES } from "@/lib/db/connection-string";
 
 /**
  * The text every row's `claims` and `parse` read: the paste trimmed, with its scheme lower-cased.
@@ -152,22 +144,4 @@ export async function readPaste(
 export function firstPasteClaimant(input: string, rows: readonly ServedPasteRow[]): ServedPasteRow | undefined {
   const text = pasteText(input);
   return text ? rows.find(({ paste }) => paste.claims(text)) : undefined;
-}
-
-/**
- * `input` parsed over Studio's bundled rows only (`CONNECTION_STRING_PASTES`, in `CONNECTION_STRING_PASTE_ORDER`), for a
- * bundled provider's own reading of its connection string and for the parser's tests. A surface that reads a person's
- * paste calls `parsePaste` with the rows of the catalog it serves, so a provider package's engine is read there too.
- */
-export function parseConnectionString(input: string): ParsedConnection | null {
-  return parsePaste(input, CONNECTION_STRING_PASTES);
-}
-
-/**
- * Detect the database type from a connection string: the first row, in the same order, that names the text lower-cased
- * whole. A row names only the spellings it connects with, so a text it refuses by name is detected as no type.
- */
-export function detectConnectionStringType(input: string): DatabaseType | null {
-  const text = input.trim().toLowerCase();
-  return CONNECTION_STRING_PASTES.find(({ paste }) => paste.names(text))?.type ?? null;
 }

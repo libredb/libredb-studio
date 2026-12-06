@@ -42,7 +42,7 @@ import {
  * type as written in `engine`, null in `read_tool` and the refusal's sentence in `unavailable`, and no per-engine fact
  * is read for it, so it lists no database. So does a connection of an engine only refused provider packages name, with
  * the server's engine catalog's refusal (`servedEngineRefusal`), which names the refusal codes (C-107). Every other
- * connection is listed from its engine's record, an admitted package's engine's as a legacy engine's: its database is
+ * connection is listed from its engine's record, an admitted package's engine's: its database is
  * cut to a file name where the record grants `opensLocalFile`, since the file admission then reads that setting as a
  * file on Studio's host, and availability answers by the record's grants, so an engine no register row offers to MCP
  * lists `unavailable`.
@@ -115,7 +115,7 @@ function fileName(path: string): string {
 
 /**
  * Whether `engine`'s connections hold a host file path in their database setting: an engine whose record grants
- * `opensLocalFile`, a legacy engine's or an admitted package's, whose database setting the file admission
+ * `opensLocalFile`, an admitted package's, whose database setting the file admission
  * (`admittedFile` in src/lib/db/provider-files.ts) reads as a file on Studio's host whatever other fields it declares.
  */
 function databaseIsHostFile(engine: EngineRecord): boolean {

@@ -58,6 +58,7 @@ import {
   withStateDirectory,
 } from "../../../helpers/package-catalog";
 import { takeReservedScratch } from "../../../helpers/reserved-file-paths";
+import { nonEmptySubjects } from "../../../helpers/served-subjects";
 import { shippedEngines } from "../../../helpers/shipped-engines";
 import { withStudioVersion } from "../../../helpers/studio-version";
 
@@ -1067,13 +1068,15 @@ describe("the connection string a shipped package's open is handed", () => {
     // A package is handed only the fields its declaration names, so a declaration that accepts a connection string and
     // leaves it out of its fields would have its provider dial what the other fields name instead, without a word. An
     // engine that opens a local file reads its string as `admittedFile` (the describe above), not as a field.
-    const accepting = shippedEngines().filter(
-      ({ layout, declaration, grants }) =>
-        layout === "package" && declaration.connection.connectionString.accepted && !grants.opensLocalFile,
+    const accepting = nonEmptySubjects(
+      "the shipped package engines that accept a connection string and open no local file",
+      shippedEngines().filter(
+        ({ declaration, grants }) => declaration.connection.connectionString.accepted && !grants.opensLocalFile,
+      ),
     );
     const unhanded = accepting.flatMap(({ id, packageDirectory }) => {
       const manifest = JSON.parse(
-        readFileSync(path.join(REPOSITORY_ROOT, packageDirectory as string, "libredb-provider.json"), "utf8"),
+        readFileSync(path.join(REPOSITORY_ROOT, packageDirectory, "libredb-provider.json"), "utf8"),
       ) as ProviderManifest;
       const admitted = admittedFor(`acme-shipped-${id}`, manifest);
       const engine = composeServerCatalog([admitted], [], STUDIO_GRANT_REGISTER.withPackageRows([])).engines.get(

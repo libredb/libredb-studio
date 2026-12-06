@@ -65,7 +65,7 @@ import { resolveServedConnection, SeedConnectionError } from "@/lib/seed/resolve
  * and nothing is read. The replay goes through the host core's read-only execute (`runReadOnlyExecute`) on that
  * session, whose open refuses a provider without a read-only statement path, so its rows and bytes are held to the
  * hand-over budget again before the response is written, whatever the provider does, and a row larger than one page of
- * the host's is refused. A package's cells are answered in a legacy provider's row form, its warnings and its failure in
+ * the host's is refused. A package's cells are answered in Studio's row form, its warnings and its failure in
  * the words its record grants. It runs under the request's signal: a client that leaves while the statement runs is
  * answered 499, outcome unknown, the session offers no cancel so the statement runs on, and its later failure is logged
  * by kind and code.

@@ -6,7 +6,6 @@
  */
 import { describe, expect, spyOn, test } from "bun:test";
 import { SOURCE_CHARACTER_LIMIT, sourceBoundTruncationReason } from "@libredb/provider-sdk/calls";
-import { CONNECTION_FORM } from "@/lib/db/connection-form";
 import {
   AuthenticationError,
   ByteBudgetRefusal,
@@ -39,7 +38,6 @@ import {
   isStudioRefusal,
   PROVIDER_TEXT_WITHHELD,
   PACKAGE_SENTENCE_WITHHELD,
-  providerAuthor,
   providerSentence,
   type ProviderWords,
   type ProviderTextScrub,
@@ -68,10 +66,8 @@ import {
 } from "@/lib/db/operations/provider-text";
 import { secretForms } from "@/lib/db/utils/server-text";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
-import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { admittedFor, admittedManifest } from "../../../helpers/package-catalog";
-import { refusalOf, refusalThrownBy } from "../../../helpers/outside-the-union";
 import { CONNECTION_FIELDS, SSH_TUNNEL_FIELDS, SSL_FIELDS, type FieldClass } from "@/lib/storage/secret-fields";
 import type {
   KeyScanPage,
@@ -87,8 +83,7 @@ import type {
   ObjectSourceDocument,
   ObjectSourcePart,
 } from "@/lib/db/types";
-import type { DatabaseConnection, DatabaseType, QueryResult } from "@/lib/types";
-import { legacyRows } from "../../../helpers/legacy-rows";
+import type { DatabaseConnection, QueryResult } from "@/lib/types";
 
 const generated = () => `${crypto.randomUUID()}/${crypto.randomUUID().slice(0, 8)}`;
 
@@ -1356,24 +1351,6 @@ describe("the success sentences of a provider's answers", () => {
     expect(scrubObjectEditPreimage(clean, preimage)).toEqual(preimage);
     for (const outcome of outcomes) expect(scrubObjectEditOutcome(clean, outcome)).toEqual(outcome);
     expect(recordedProviderCode(clean, refusal.code)).toBe(refusal.code);
-  });
-});
-
-describe("providerAuthor", () => {
-  // The LibreDB provider named as bundled with Studio left with its move into its provider package (#3182); a bundled
-  // engine's author goes with the legacy machinery (backlog PP398).
-
-  test("names every engine by its form label", () => {
-    for (const type of SHIPPED_DATABASE_TYPES) {
-      expect(providerAuthor(type)).toBe(`${legacyRows(CONNECTION_FORM)[type].label} provider, bundled with Studio`);
-    }
-  });
-
-  test("refuses by name a type that names no engine this build bundles", () => {
-    // A package engine's id: the type of a connection the legacy factory never builds.
-    const type = "acmeauthor" as DatabaseType;
-
-    expect(refusalThrownBy(() => providerAuthor(type))).toEqual(refusalOf(type));
   });
 });
 

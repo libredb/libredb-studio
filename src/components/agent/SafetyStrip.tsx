@@ -47,7 +47,7 @@ export interface SafetyStripProps {
   readonly mode: AgentRunMode;
   /** The engine the run's connection speaks, or null when none is resolved. */
   readonly engine: DatabaseType | null;
-  /** `getDBConfig(engine).label` — the product's own name for that engine. */
+  /** The engine's declared display name, the product's own name for it. */
   readonly engineLabel: string;
   /** Whether the editor hand-over is consented for the run this strip describes. */
   readonly handover: boolean;

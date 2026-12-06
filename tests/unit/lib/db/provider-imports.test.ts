@@ -1,11 +1,16 @@
 /**
  * No core file gains an import into a provider directory (provider plugins program, FND-8).
  *
+ * The provider directory, `src/lib/db/providers/`, is gone since the legacy providers' deletion in M18a (#3204), and
+ * both allowlists are empty, so this guard holds that it stays so: an import by core of a file that comes back there,
+ * or an import between two of its units, fails here. The isolation ratchet's `legacyProviders.files` counter holds the
+ * directory itself empty.
+ *
  * Core is every source file git lists under `src/`, `bin/`, `scripts/` and `vscode-extension/src/` outside
  * `src/lib/db/providers/`; the scanner is `./provider-imports/scan.ts`, whose docblock says what it reads and why.
- * The imports core holds today are listed by file in `./provider-imports/inward-allowlist.ts`, and compared by
+ * The imports core may hold are listed by file in `./provider-imports/inward-allowlist.ts`, none now, and compared by
  * (file, module) pair: a pair the allowlist does not list fails as new, and a listed pair the source no longer holds
- * fails as stale, so the list only shrinks as each slice of the program removes its rows.
+ * fails as stale, so the list only shrinks.
  *
  * No provider unit imports another unit's module either, but the pairs `./provider-imports/cross-unit-allowlist.ts`
  * names, compared the same way: a unit is one provider's code, as the scanner's docblock defines it, so one engine's

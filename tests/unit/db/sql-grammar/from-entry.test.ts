@@ -1,38 +1,21 @@
 /**
  * The browser reads an engine's SQL text from its catalog entry, never its type: `sqlTextOf` composes the entry's
- * served declared SQL text once per entry under the engine's id with Studio's grammar function table, so a bundled
- * engine's row is its row of Studio's grammar table, and a package engine's row holds the grammar the server composes
- * its record's statement grammar from (docs/providers/CONTRACT.md, clause C-116). No connection reads Studio's
- * no-connection grammar, an entry serving none has none, and a completion reader Studio holds no function for under
- * the engine's id is refused by name.
+ * served declared SQL text once per entry under the engine's id with Studio's grammar function table, so a package
+ * engine's row holds the grammar the server composes its record's statement grammar from (docs/providers/CONTRACT.md,
+ * clause C-116). No connection reads Studio's no-connection grammar, an entry serving none has none, and a completion
+ * reader Studio holds no function for under the engine's id is refused by name.
  *
- * Every engine is read from a browser's copy of a catalog, the canonical text parsed back: the bundled one
+ * Every engine is read from a browser's copy of a catalog, the canonical text parsed back: the published one
  * (tests/helpers/generator-engine.ts) or one serving a planted package engine whose id is generated at run time
  * (tests/helpers/planted-sql-engine.ts).
  */
 import { describe, expect, test } from "bun:test";
 import type { ClientEngine } from "@/lib/catalog/client-catalog";
-import { grammarFromFacts, SQL_GRAMMAR, sqlTextOf } from "@/lib/db/sql-grammar";
+import { grammarFromFacts, sqlTextOf } from "@/lib/db/sql-grammar";
 import { NO_CONNECTION_SQL_GRAMMAR } from "@/lib/db/sql-grammar/no-connection";
 import type { SqlGrammarSpec } from "@/lib/db/sql-grammar/types";
-import { bundledGeneratorCatalog, generatorEngine } from "../../../helpers/generator-engine";
+import { generatorEngine } from "../../../helpers/generator-engine";
 import { plantedSqlEngine } from "../../../helpers/planted-sql-engine";
-
-/** Every function `value` holds, with its path, in member order: a clause, a set and a list of words hold none. */
-function functionsOf(value: unknown, at = "row"): [string, unknown][] {
-  if (typeof value === "function") return [[at, value]];
-  if (typeof value !== "object" || value === null || value instanceof RegExp || value instanceof Set) return [];
-  return Object.entries(value).flatMap(([member, inner]) => functionsOf(inner, `${at}.${member}`));
-}
-
-/** `actual` equals `expected` in content, and each function it holds is the same function at the same path. */
-function expectSameRow(actual: SqlGrammarSpec | null, expected: SqlGrammarSpec, id: string): void {
-  expect([id, actual]).toEqual([id, expected]);
-  const want = functionsOf(expected);
-  const got = functionsOf(actual);
-  expect([id, got.map(([at]) => at)]).toEqual([id, want.map(([at]) => at)]);
-  for (const [index, [at, fn]] of want.entries()) expect([id, at, got[index]?.[1] === fn]).toEqual([id, at, true]);
-}
 
 /** `engine` with its served SQL text's completion readers replaced by `completion`, as a later catalog serves. */
 function withCompletion(
@@ -45,19 +28,6 @@ function withCompletion(
 }
 
 describe("an engine's SQL text from its catalog entry", () => {
-  test("every bundled engine's SQL text from its entry is its row of Studio's grammar table", () => {
-    const engines = bundledGeneratorCatalog().engines;
-    expect(engines.length).toBe(Object.keys(SQL_GRAMMAR).length);
-    for (const engine of engines) {
-      const row = (SQL_GRAMMAR as Readonly<Record<string, SqlGrammarSpec>>)[engine.id];
-      if (row === undefined) throw new Error(`Studio's grammar table holds no ${engine.id}`);
-      expectSameRow(sqlTextOf(engine), row, engine.id);
-    }
-    // No bundled row binds a completion reader since PostgreSQL's completion quoting, the last, left with PostgreSQL
-    // for its provider package (#3177), so the function comparison reads none.
-    expect(engines.some((engine) => functionsOf(sqlTextOf(engine)).length > 0)).toBe(false);
-  });
-
   test("an entry's SQL text is composed once", () => {
     // LibreDB's entry of the published catalog: a bundled entry stood here until it moved into its provider package
     // (#3182).

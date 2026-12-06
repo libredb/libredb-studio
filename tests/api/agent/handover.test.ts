@@ -51,7 +51,6 @@ import { filterByRoles } from "@/lib/seed/connection-filter";
 import { seedRolesOf } from "@/lib/seed/roles";
 import type { SeedConnection } from "@/lib/seed/types";
 import * as realAuth from "@/lib/auth";
-import type { DatabaseType } from "@/lib/types";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
 import { servedResolveOver } from "../../helpers/served-resolve";
@@ -106,16 +105,6 @@ function fakeRun(events: unknown[] = [answerEvent()]) {
 }
 
 let runs: Map<string, ReturnType<typeof fakeRun>>;
-
-/**
- * The real connect budgets, with `connectBudgetFor` answering `budgetOverride` while a case sets one, so the case that
- * needs an open's deadline to pass sets it to a few tens of milliseconds for itself.
- */
-const realConnectBudget = await import("@/lib/db/connect-budget");
-// Taken before the module is replaced, since a replaced module's namespace answers the replacement.
-const realConnectBudgetFor = realConnectBudget.connectBudgetFor;
-const realOpenDeadlineSentence = realConnectBudget.openDeadlineSentence;
-let budgetOverride: number | undefined;
 
 /**
  * The real provider factory, taken before the module is replaced: the acquisition of a legacy engine's provider is
@@ -173,10 +162,6 @@ function installMocks(): void {
     },
   }));
   mock.module("@/lib/db/factory", () => ({ ...realFactory, getOrCreateReadOnlyStatementSession: mockOpenStatements }));
-  mock.module("@/lib/db/connect-budget", () => ({
-    openDeadlineSentence: realOpenDeadlineSentence,
-    connectBudgetFor: (type: DatabaseType) => budgetOverride ?? realConnectBudgetFor(type),
-  }));
 }
 
 installMocks();
@@ -193,7 +178,6 @@ function request(runId = "arun_1", body?: unknown): Request {
 
 beforeEach(() => {
   installMocks();
-  budgetOverride = undefined;
   clearRateLimitState();
   runs = new Map([["arun_1", fakeRun()]]);
   mockGetSession.mockResolvedValue({ role: "user", username: "ada" });

@@ -18,7 +18,6 @@ import type { EngineRecord } from "@/lib/db/server-catalog";
 import { logger } from "@/lib/logger";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
-import type { DatabaseType } from "@/lib/types";
 import { parseResponseJSON } from "../../helpers/mock-next";
 import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
 import { servingCommittedPackagesWithCode } from "../../helpers/committed-package-catalog";
@@ -39,17 +38,11 @@ mock.module("@/lib/auth", () => ({
 }));
 
 /**
- * The real connect budgets, with `connectBudgetFor`, the factory's open deadline, and `packageConnectBudget`, the
- * route's wait for the open, which it reads from the engine's record, each answering `budgetOverride` while a case sets
- * one, so the case that needs an open's deadline to pass sets it to a few tens of milliseconds for itself.
+ * The real `packageConnectBudget`, the route's wait for the open, which it reads from the engine's record, answering
+ * `budgetOverride` while a case sets one, so the case that needs an open's deadline to pass sets it to a few tens of
+ * milliseconds for itself.
  */
-const realConnectBudget = await import("@/lib/db/connect-budget");
-const realConnectBudgetFor = realConnectBudget.connectBudgetFor;
 let budgetOverride: number | undefined;
-mock.module("@/lib/db/connect-budget", () => ({
-  openDeadlineSentence: realConnectBudget.openDeadlineSentence,
-  connectBudgetFor: (type: DatabaseType) => budgetOverride ?? realConnectBudgetFor(type),
-}));
 const realOpenContext = { ...(await import("@/lib/provider-host/open-context")) };
 const realPackageConnectBudget = realOpenContext.packageConnectBudget;
 mock.module("@/lib/provider-host/open-context", () => ({

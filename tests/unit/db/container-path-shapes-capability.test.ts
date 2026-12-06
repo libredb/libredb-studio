@@ -3,27 +3,12 @@ import * as fs from "fs";
 import * as path from "path";
 import ts from "typescript";
 import { platformTimeoutMs } from "../../helpers/platform-timeout";
-import { legacyEngineIds } from "../../helpers/shipped-engines";
 
 /**
- * `containerPathShapes` as every shipped type-id declares it (#1147).
- *
- * The expectation is transcribed from the issue's table and never derived from the build: each legacy engine's
- * `containerPathShapes` in its census module (tests/helpers/engine-census/).
- * The eighteen providers that call `assertContainerPathShape` declare a value explicitly; the
- * providers that call no kernel check and declare no container level leave it absent, as their census modules state,
- * which the kernel reads as `exact`: the same `[]`-only set their own `container.length !== 0` checks accept.
- *
- * It reads the field DIRECTLY on purpose. A census of the declaration must tell absent from
- * `exact`, and `acceptedContainerShapes()` collapses the two, which is its job and not this
- * file's. Every legacy engine has exactly one census module (tests/unit/engine-census-modules.test.ts), so a new
- * bundled engine without one fails by name rather than being an engine this census silently skips.
- *
- * Nothing here connects: `createDatabaseProvider` builds each provider from
- * `CENSUS_CONNECTION`'s unconnected configurations, which is what `POST /api/db/provider-meta`
- * does before it serialises `getCapabilities()`.
+ * `containerPathShapes`, read in one place (#1147). The census of each shipped type-id's declared value against its
+ * provider's calls of `assertContainerPathShape` read the legacy providers and their census modules, which went with
+ * the last legacy engine in M18a (#3204); a package's container path shapes are its object model declaration's.
  */
-const TYPES = [...legacyEngineIds()];
 
 // Anchored to this file rather than to `process.cwd()`, because a runner that launched this
 // file from anywhere but the repository root would otherwise read nothing.
@@ -50,34 +35,6 @@ function sourceFiles(dir: string): string[] {
   }
   return found;
 }
-
-/**
- * The type-id a provider file serves: its basename, or its directory's name when the provider is
- * split across modules (`libredb/objects.ts` is libredb).
- */
-function providerTypeId(file: string): string {
-  const base = path.basename(file, ".ts");
-  return base === "objects" || base === "index" ? path.basename(path.dirname(file)) : base;
-}
-
-/**
- * Each file whose mapped name is no type-id this census knows, paired with that name.
- *
- * A caller in a third layout (`sql/helpers.ts`, `libredb/statements.ts`) maps to a name no engine
- * has, and without this the only failure is a set mismatch that names neither the file nor why.
- */
-function unknownTypeIds(files: readonly string[]): Array<[string, string]> {
-  return files
-    .map((file): [string, string] => [repoRelative(file), providerTypeId(file)])
-    .filter(([, name]) => !(TYPES as readonly string[]).includes(name));
-}
-
-describe("the declaration follows the check (#1147)", () => {
-  // The two cases of the census over the legacy providers' callers of `assertContainerPathShape` left with LibreDB, the
-  // last legacy engine, when it moved into its provider package (#3182): no legacy type-id is left to map a caller to, and
-  // no legacy provider calls the check; a package's container path shapes are its declaration's, held by the object
-  // model declaration tests, and the census goes with the legacy machinery in M18a (backlog PP398).
-});
 
 /**
  * How many times this source READS the field, in any spelling.

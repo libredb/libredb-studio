@@ -1,17 +1,14 @@
 /**
  * The connection dialog's form composed from an engine's entry in the page's engine catalog (`connectionFormOf` in
- * src/lib/db/connection-form.ts): for every bundled engine it is the form Studio composes from the engine's declaration
- * (`CONNECTION_FORM`), each bound function the very same function; and a named function is bound only from the row
- * Studio's form function table holds for the engine at that slot (docs/providers/CONTRACT.md, clause M-32).
+ * src/lib/db/connection-form.ts): a package engine's form is its declared data, and a named function is bound only
+ * from the row Studio's form function table holds for the engine at that slot (docs/providers/CONTRACT.md, clause M-32).
  */
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { ClientEngine } from "@/lib/catalog/client-catalog";
 import {
-  CONNECTION_FORM,
   CONNECTION_FORM_FUNCTIONS,
   type ConnectionFormFunctions,
-  type ConnectionFormSpec,
   composeServedForm,
   connectionFieldLabel,
   connectionFieldStarts,
@@ -20,14 +17,8 @@ import {
   sslPanelOffered,
 } from "@/lib/db/connection-form";
 import { initialFieldValues } from "@/lib/db/connection-fields";
-import { BUNDLED_CONNECTION_FORMS } from "@/lib/db/engine-catalog/connection-form.generated";
-import { typeIdRow } from "@/lib/db/type-id";
-import type { LegacyRowOf } from "../../../helpers/legacy-rows";
 import type { DatabaseType } from "@/lib/types";
-import { bundledClientCatalog } from "../../../helpers/engine-catalog";
-import { censusOf } from "../../../helpers/engine-census";
 import { withDialogFacts } from "../../../helpers/package-catalog";
-import { legacyEngineIds } from "../../../helpers/shipped-engines";
 import { plantedClientCatalog, publishedClientCatalog } from "../../../helpers/planted-client-catalog";
 import {
   DECLARED_FIELD_NAMES,
@@ -35,31 +26,6 @@ import {
   declaredFieldsCatalog,
   PHRASE_REQUIRED,
 } from "../../../helpers/planted-declared-fields";
-
-/**
- * `form` as JSON text: every function member left out (JSON drops a function) and every pattern as its text, for a deep
- * comparison of the data. A rule's check is said to be there or not.
- */
-function dataOf(form: ConnectionFormSpec): unknown {
-  return JSON.parse(
-    JSON.stringify(form, (key, value: unknown) => {
-      if (value instanceof RegExp) return String(value);
-      if (key === "check") return typeof value === "function" ? "bound" : value;
-      return value;
-    }),
-  );
-}
-
-/** Each function member of `form`, by where it sits. */
-function functionsOf(form: ConnectionFormSpec): Record<string, unknown> {
-  return {
-    hostHint: form.hostHint,
-    hostIdentity: form.hostIdentity,
-    ...Object.fromEntries(
-      Object.entries(form.fieldRules ?? {}).map(([field, rule]) => [`check:${field}`, rule?.check]),
-    ),
-  };
-}
 
 /** The planted engine of `withDialogFacts`, as the browser's copy of a catalog serving it holds it. */
 function plantedEngine(): ClientEngine {
@@ -71,41 +37,6 @@ function plantedEngine(): ClientEngine {
 }
 
 describe("connectionFormOf", () => {
-  test("every bundled engine's form from its catalog entry is its CONNECTION_FORM entry, each bound function the same function", () => {
-    const engines = bundledClientCatalog().engines;
-    expect(engines.map(({ id }) => id).sort()).toEqual(Object.keys(CONNECTION_FORM).sort());
-    for (const engine of engines) {
-      const bundled = typeIdRow(CONNECTION_FORM, engine.id) as LegacyRowOf<typeof CONNECTION_FORM>;
-      const served = connectionFormOf(engine);
-      // The static entry holds no descriptor and no class of a field the engine declares for itself, since it reaches
-      // the browser with no grant; the served form carries both (the case below).
-      const servedData = Object.fromEntries(
-        Object.entries(dataOf(served) as Record<string, unknown>).filter(
-          ([key]) => key !== "declaredFields" && key !== "fieldClasses" && key !== "operatorOnlyFields",
-        ),
-      );
-      expect<unknown>({ id: engine.id, form: servedData }).toEqual({ id: engine.id, form: dataOf(bundled) });
-      expect({ id: engine.id, functions: functionsOf(served) }).toEqual({
-        id: engine.id,
-        functions: functionsOf(bundled),
-      });
-      for (const [slot, bound] of Object.entries(functionsOf(served))) {
-        expect({ id: engine.id, slot, same: bound === functionsOf(bundled)[slot] }).toEqual({
-          id: engine.id,
-          slot,
-          same: true,
-        });
-      }
-      expect({ id: engine.id, tlsModes: bundled.tlsModes }).toEqual({
-        id: engine.id,
-        tlsModes: [
-          ...(typeIdRow(BUNDLED_CONNECTION_FORMS, engine.id) as LegacyRowOf<typeof BUNDLED_CONNECTION_FORMS>).tls.modes,
-        ],
-      });
-      expect(Object.isFrozen(served)).toBe(true);
-    }
-  });
-
   test("an engine's form is composed once per engine object", () => {
     // Two parses of the published catalog, every engine being a package's since LibreDB's move (#3182).
     const [first, second] = [publishedClientCatalog(), publishedClientCatalog()].map(
@@ -311,33 +242,6 @@ describe("a field an engine declares for itself", () => {
       viewNote: "",
       planNote: "",
     });
-  });
-
-  test("a shipped engine's composed form declares exactly the fields its declaration declares, each at its granted class", () => {
-    // Each legacy engine's census states the fields its declaration declares for itself; the form holds the ones the
-    // dialog draws, each with its control and its granted class.
-    const legacy = new Set<string>(legacyEngineIds());
-    const own = (id: string) => {
-      const drawn = legacy.has(id) ? censusOf(id).declaredFields.filter(({ control }) => control !== null) : [];
-      if (drawn.length === 0) return undefined;
-      return {
-        classes: Object.fromEntries(drawn.map(({ field, class: fieldClass }) => [field, fieldClass])),
-        controls: Object.fromEntries(drawn.map(({ field, control }) => [field, control])),
-      };
-    };
-    for (const engine of bundledClientCatalog().engines) {
-      const form = connectionFormOf(engine);
-      const expected = own(engine.id);
-      if (expected === undefined) {
-        expect([engine.id, form.declaredFields, form.fieldClasses]).toEqual([engine.id, undefined, undefined]);
-        continue;
-      }
-      expect<unknown>([engine.id, form.fieldClasses]).toEqual([engine.id, expected.classes]);
-      const controls = Object.fromEntries(
-        Object.entries(form.declaredFields ?? {}).map(([name, descriptor]) => [name, descriptor.control.kind]),
-      );
-      expect<unknown>([engine.id, controls]).toEqual([engine.id, expected.controls]);
-    }
   });
 });
 

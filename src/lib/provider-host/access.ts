@@ -16,9 +16,8 @@
  * deadline ended, at any wait of the run, is the view's own time refusal, built fresh for the call; every other refusal
  * answers as `refusalError` answers it.
  *
- * Four rows are reached by a session that may offer less than a legacy caller asks for, each refused before the call and
- * answered `not-sent`: three only by a provider package's session, which may offer less than Studio's bridge (clause
- * C-111), and the fourth also by the bridged session of a legacy provider that holds no transaction session. A non-zero
+ * Four rows are reached by a provider package's session that offers less than a caller asks for (clause C-111), each
+ * refused before the call and answered `not-sent`. A non-zero
  * offset the session does not honour is `StudioOffsetRefusal`, Studio's own offset refusal, bound params it does not
  * honour are `FacetNotOfferedError` naming the field, a facet it does not offer is `FacetNotOfferedError` naming the
  * call by its contract name, never a value of the package's, and a statement sent inside a transaction to a session
@@ -28,7 +27,7 @@
  * A tree request naming a container level or an object kind the session's object model does not state
  * (`request-level-not-stated`, `request-kind-not-stated`, clause M-89), and a source request naming a kind it does
  * not state, a kind whose source it does not state, or a path deeper than it admits (`request-source-not-stated`,
- * `request-path-not-admitted`, clause C-115), on a package's session or the bridge's, is `StudioObjectModelRefusal`, Studio's own, one sentence per refusal in order and never a value of the request,
+ * `request-path-not-admitted`, clause C-115), on a package's session, is `StudioObjectModelRefusal`, Studio's own, one sentence per refusal in order and never a value of the request,
  * answered `not-sent`. A record holding such a refusal beside a rule no row reads is the host defect below, naming
  * every refusal it holds.
  *

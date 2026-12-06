@@ -48,8 +48,8 @@ function fieldRefusal(field: string, expected: string): DatabaseConfigError {
  * whether a tunnel is absent, refused or to be opened, so no provider decides any of it.
  *
  * WHERE IT RUNS. In `getOrCreateProvider`, `acquireExecutionProfileProvider`, a provider package's cached sessions
- * (`openPackageEntry`) and the one-shot tunnel scope (`withEngineOneShotTunnel`, which `withOneShotTunnel` runs for a
- * legacy engine) in `./factory`, ahead of the cache key and of `createSSHTunnel`, each of which then dials exactly when
+ * (`openPackageEntry`) and the one-shot tunnel scope (`withEngineOneShotTunnel`, which `withOneShotTunnel` runs) in
+ * `./factory`, ahead of the cache key and of `createSSHTunnel`, each of which then dials exactly when
  * this answers `open: true`, with the tunnel, host and port it answers; and in the one ordered open check
  * (`assertOpenable` and `assertOpenableBeforeTunnel` in `./open-check`), for a record that offers a tunnel, which
  * `createDatabaseProvider`, `readProviderDeclarations` and every package open run before any provider or session is
@@ -66,8 +66,8 @@ function fieldRefusal(field: string, expected: string): DatabaseConfigError {
  *    must be the bastion's non-empty name or address, `port` absent (the bastion's 22, as `src/lib/ssh/tunnel.ts` dials
  *    it) or a whole number from 1 to 65535, and `authMethod` `password` or `privateKey`. Nothing else is checked: a
  *    secret's or a host key fingerprint's shape is the dial's to judge.
- * 4. A tunnel that is on, on an engine whose record's `grants.sshTunnel`, Studio's grant of its tunnel claim (for a
- *    legacy engine its legacy row of the grant register), names a reason, is refused with that sentence.
+ * 4. A tunnel that is on, on an engine whose record's `grants.sshTunnel`, Studio's grant of its tunnel claim, names a
+ *    reason, is refused with that sentence.
  * 5. A tunnel that is on, for a connection that names no `host` or no `port` (a connection-string record, for one),
  *    is refused: there is nothing to forward to, so no tunnel can be opened, and a provider built anyway would reach
  *    its server past the tunnel the connection asked for.

@@ -20,48 +20,38 @@
  * An engine record holds:
  * - `id`, an `EngineId`, a type brand with no value at run time: server code that holds an engine's id from the
  *   catalog holds one, never a `DatabaseType`;
- * - `displayName`: the name the server's texts give the engine, a legacy engine's connection form label
- *   (`CONNECTION_FORM`, whose label is its declaration's `displayName`) and a package engine's declared `displayName`;
+ * - `displayName`: the name the server's texts give the engine, its package's declared `displayName`;
  * - `source`: the name and version the engine is served under, the digest its lock entry pins and the admitted package
  *   (`ServedPackage`, its digest, directory, whether it is bundled, validated manifest, Studio's record of it and the
  *   session its declaration states), which `servedPackage` reads;
  * - `catalog`, `connection`, `fieldRules` and `statementGrammar`: the engine's catalog entry, its data-only connection
  *   tables, its field rules and the grammar its statements are confirmed under, composed for a package from its
- *   declaration with the projections Studio's generator projects its own declarations with, the grammar null where
- *   the declaration states no SQL text, and for a legacy engine from Studio's committed tables, never from a
- *   declaration read at run time;
+ *   declaration with the projections of ./engine-catalog/projection, the grammar null where the declaration states no
+ *   SQL text;
  * - `sqlText`: the SQL text the engine's declaration states without its redaction, which is a claim: its
- *   `readsSqlText`, `grammar`, `updateTarget` and `completion` as declared, a legacy engine's entry of the generated SQL
- *   text by reference and a package engine's picked from its admitted declaration by reference, null where it states
- *   none. The client catalog serves it to the browser only where the record's grant says a register row reviewed the
+ *   `readsSqlText`, `grammar`, `updateTarget` and `completion` as declared, picked from its admitted declaration by
+ *   reference, null where it states none. The client catalog serves it to the browser only where the record's grant says a register row reviewed the
  *   grammar it declares (`clientCatalogOf` in src/lib/catalog/client-catalog-of.ts);
  * - `paging`: that Studio writes the engine's bounded pages, its clause, its statement grammar and its unpaged endings
  *   compiled, composed once (`composeHostPaging` in ./host-paging) where its declaration states `sqlText.paging`, a
- *   register row reviewed the grammar it declares and its grants read its text as SQL, null otherwise and for every
- *   legacy engine, whose provider's own prepare writes its pages;
+ *   register row reviewed the grammar it declares and its grants read its text as SQL, null otherwise;
  * - `readQueryForms`: what `run_read_query` tells a caller about the engine's SQL, the statements it runs and its paging
- *   words (`ReadQueryForms` in src/lib/sql/read-query-forms.ts): a legacy engine's row of Studio's hand table
- *   (`READ_QUERY_FORMS`) by reference, null where the table holds none, and a package engine's composed once
- *   (`composeReadQueryForms`) from the statements its declaration's `sqlText.readQueryForms` states and either the
+ *   words (`ReadQueryForms` in src/lib/sql/read-query-forms.ts), composed once (`composeReadQueryForms`) from the statements its declaration's `sqlText.readQueryForms` states and either the
  *   clause of `paging` or the session's own paging words the forms state (`sessionPaging`), null where it states none,
  *   where its grants review no grammar or read no SQL text, or, for forms that state no session paging, where `paging`
  *   is null;
  * - `schemaRefreshPattern`: the source of the pattern its declaration's `editor.schemaRefresh` states, after which a
- *   statement re-reads the engine's object tree, null where it states none and for every legacy engine, whose
- *   provider answers its own;
+ *   statement re-reads the engine's object tree, null where it states none;
  * - `implicitCommit`: the statements its declaration's `editor.implicitCommit` states end an open transaction
- *   implicitly and their exceptions, by reference, null where it states none and for every legacy engine, whose
- *   provider answers its own;
+ *   implicitly and their exceptions, by reference, null where it states none;
  * - `sqlStatements`: the SQL statement facts its declaration states, its generator quoting, terminator, preview window,
- *   written-in words and row bound, by reference, null where it states none and for every legacy engine, whose provider answers
- *   its own capabilities and labels;
- * - `sqlWriting`: the engine's SQL writing row, a legacy engine's row of Studio's SQL writing (`sqlWritingFor` in
- *   ./sql-writing) by reference and a package engine's composed once from the shared SQL writing functions its
+ *   written-in words and row bound, by reference, null where it states none;
+ * - `sqlWriting`: the engine's SQL writing row, composed once from the shared SQL writing functions its
  *   declaration names (`composeSharedSqlWriting`), null where it states none; no server reader reads it yet, and the
  *   readers move to it as the browser and the server read SQL writing from the engine catalog;
  * - `grants`: Studio's grant of each claim, the agent overlay's claim that its catalog read is a command among them,
  *   and of the four host facts it reads from no declaration, `grantEngineClaims` (./claim-grants) against the
- *   engine's row of the grant register: a legacy engine's legacy row, a package engine's row keyed by its
+ *   engine's row of the grant register: a package engine's row keyed by its
  *   package's name, version and digest, or, where the register holds none, each claim at its restrictive value; its
  *   SQL text claims only for the grammar the row reviewed, and whether it did, and its statement language,
  *   decides-alone and text-not-SQL claims also only for the statement language data the row reviewed, the last two
@@ -69,35 +59,31 @@
  * - `statementLanguageRow`: the engine's statement language row, the one the confirmation gate, the console text bound
  *   and the editor's refusal read (`statementLanguageRow` in ./statement-language-row), composed for a package from
  *   the statement language data its declaration states, with its package's confirmation reader where that data names
- *   one and the register row reviewed it, and for a legacy engine from Studio's code row of its id, once, when the
+ *   one and the register row reviewed it, once, when the
  *   record is composed; null where the engine's statements are SQL, or where it states no SQL text and no
  *   statement language data;
- * - `statementLanguageData`: the statement language data the engine's declaration states, by reference, or null: a
- *   legacy engine's from the projection Studio generates from its declaration, a package engine's from its admitted
- *   declaration. It is no grant: the server's agent registries compose it only where `grants.statementLanguage` names
+ * - `statementLanguageData`: the statement language data the engine's declaration states, by reference, or null, from
+ *   its package's admitted declaration. It is no grant: the server's agent registries compose it only where
+ *   `grants.statementLanguage` names
  *   it (`servedLanguageData` in ./operations/served-language-data);
- * - `explainReading`: how the gate reads the statement grammar's explain claim, `"declared"` for a legacy engine and
- *   `"either"` for a package's (`StatementReading` in src/lib/sql/dangerous-query.ts);
- * - `maintenance`: the maintenance operations the engine offers before Studio connects, a legacy engine's engine facets
- *   row's list and a package engine's declared one, which the maintenance routes read before any open;
+ * - `explainReading`: how the gate reads the statement grammar's explain claim, `"either"` for a package's engine
+ *   (`StatementReading` in src/lib/sql/dangerous-query.ts);
+ * - `maintenance`: the maintenance operations the engine offers before Studio connects, its package's declared list,
+ *   which the maintenance routes read before any open;
  * - `client`: the engine's client facts, what the browser reads of it, every member declared data
  *   (`ClientFactsEntry` in ./engine-catalog/projection): its display name, location, connection form, connection
  *   tables, connection string, editor facts, explain format, its SQL generator forms, its SQL writing, its migration DDL, its statement language's
- *   confirmation part, its monitoring panels and its object model, composed by one composer (`clientFactsOf`) for a
- *   legacy engine from Studio's generated modules and its engine facets row and for a package engine from its
+ *   confirmation part, its monitoring panels and its object model, composed by one composer (`clientFactsOf`) from its
  *   declaration (`projectClientFacts`). It holds no grant, claim request, grammar, SQL text or language agent part;
  * - `relatives`: the compatible products the engine's package declares as its relatives (`DeclaredRelative`), the
  *   entries of its manifest's `compatibility` for the engine whose product is not its display name, in manifest order;
- *   none for a legacy engine, whose relatives are Studio's rows (`WIRE_COMPATIBLE_ENGINES` in ./compatibility) until
- *   it moves into its package;
+ *   Studio's own rows (`WIRE_COMPATIBLE_ENGINES` in ./compatibility) hold none;
  * - `presentation`: how the engine's package declares Studio draws it, its labels, icon and colour
- *   (docs/providers/CONTRACT.md, clause M-92), or null where it declares none and for a legacy engine, whose
- *   presentation is Studio's rows (`DB_UI_CONFIG` in src/lib/db-ui-config.ts and its provider's labels);
- * - `offers`: what the engine offers each server path that tells a legacy engine from a package's today, one member
- *   per difference, each true for a legacy engine and false for a package's (`EngineOffers`).
+ *   (docs/providers/CONTRACT.md, clause M-92), or null where it declares none;
+ * - `offers`: what the engine offers each server path that reads an offer, one member per path (`EngineOffers`).
  *
  * Every server path reads a connection's record through `servedEngineRecord`, which refuses a refused package's engine
- * as `ProviderUnavailableError` and every other value exactly as `assertDatabaseType` refuses it. Test Connection, the query route, its cancel and a
+ * as `ProviderUnavailableError` and every other value as `UnknownProviderError` with `typeIdRefusal`'s answer (./type-id). Test Connection, the query route, its cancel and a
  * transaction, a multi-statement script, a disconnect, the object tree's and the object source's reads, the monitoring,
  * health and maintenance requests, the provider metadata read, MCP and agent mode each read the type through
  * `servedEngineRecord`, the routes when they resolve the connection with its record through `resolveServedConnection` (src/lib/seed/resolve-connection.ts); Test Connection
@@ -142,8 +128,6 @@
  * too: a run grounds and takes its curated readings on the record's read-only metadata session
  * (`readOnlyMetadataSession`), and a run whose workflow sends statements is served through the record's read-only
  * statement session where it offers `readOnlyStatements`, and refused by availability otherwise.
- *
- * The published `DatabaseType`, `isDatabaseType`, `typeIdRefusal` and `assertDatabaseType` (./type-id) are unchanged.
  *
  * The installed catalog lives in a global under a registered symbol, as the host core does
  * (src/lib/provider-host/instance.ts), because Next.js loads instrumentation, which installs it, and each route
@@ -243,8 +227,7 @@ export interface EngineConnectionTables {
   /**
    * That the engine's host holds one endpoint URL of these schemes rather than a bare host name: the declaration's
    * `connection.hostEndpoint`, copied and frozen, which core reads only through ./host-endpoint (the open check's host
-   * step, the tunnel decision's far end and the tunnel's local rewrite). Null where the declaration states none, and for
-   * every legacy record.
+   * step, the tunnel decision's far end and the tunnel's local rewrite). Null where the declaration states none.
    */
   readonly hostEndpoint: { readonly schemes: readonly HostEndpointScheme[] } | null;
   /**
@@ -339,17 +322,16 @@ export interface EngineSource {
 }
 
 /**
- * What an engine offers the server paths that tell a legacy engine from a package's engine today, one member per
- * difference, each true for a legacy engine, served by a legacy `DatabaseProvider`, and false for a package's engine,
- * served through the provider contract, except the ones a package's engine offers where its package, its declaration or
- * its grant states the fact: `readOnlyStatements`, `sshTunnel`, `hostFiles`, `keyScan`, `objectEdit`,
+ * What an engine offers the server paths that read an offer, one member per path, each offered where the engine's
+ * package, its declaration or its grant states the fact: `readOnlyStatements`, `sshTunnel`, `hostFiles`, `keyScan`,
+ * `objectEdit`,
  * `editorStatements`, `testCautions`, `unboundedPage`, `explain`, `columnProfile` and `database` (`packageOffers` in
  * ./server-catalog-compose).
  */
 export interface EngineOffers {
   /**
-   * A plan of a statement (`explain`), built by the strategy of the format its console target supports: a legacy
-   * provider's capabilities, or, for a package's engine, the format its declaration states, offered where that format's
+   * A plan of a statement (`explain`), built by the strategy of the format its console target supports: the format
+   * its declaration states, offered where that format's
    * statement is one of the engine's own language, a register row reviewed the grammar it declares, Studio reads its
    * text as SQL and its execute serves the editor's session (`packagePlanOffer` in ./server-catalog-compose,
    * docs/providers/CONTRACT.md, clause M-48).
@@ -357,14 +339,14 @@ export interface EngineOffers {
   readonly explain: boolean;
   /**
    * A key-space `database` on a query, the numbered database a key tab's statement runs in, applied to the resolved
-   * connection before the confirmation gate and the open: a legacy record's, read further from its provider's
-   * declarations at the route, and a package engine's exactly where its package offers `objects.keyScan`, its walk
+   * connection before the confirmation gate and the open: a package engine's exactly where its package offers
+   * `objects.keyScan`, its walk
    * states `database: "numbered"` and its grant opens no local file (`packageDatabaseOffer` in ./server-catalog-compose).
    */
   readonly database: boolean;
   /**
-   * An unbounded page (`options.unlimited`), which Load All asks for: a page of `MAX_UNLIMITED_ROWS` a legacy provider's
-   * prepare writes, and for a package's engine the page Studio writes where its record states `paging` and its execute
+   * An unbounded page (`options.unlimited`), which Load All asks for: the page Studio writes where its record states
+   * `paging` and its execute
    * serves the editor's session; any other package engine's session is sent a bounded page.
    */
   readonly unboundedPage: boolean;
@@ -372,7 +354,7 @@ export interface EngineOffers {
   readonly sshTunnel: boolean;
   /**
    * Host files: the host path fields a connection may set, each file admitted by core before the open, which the open
-   * check refuses where this is false (`assertHostFilesOffered` in ./open-check). A legacy provider's offer, and a
+   * check refuses where this is false (`assertHostFilesOffered` in ./open-check). A
    * package engine's exactly where its declaration names a host path field and its register row names every one its
    * grant holds (`hostFilesGranted` in ./claim-grants). The local file a connection names is admitted by the record's
    * `grants.opensLocalFile` on either source, not by this offer (`admittedFile` in ./provider-files), and MCP's
@@ -381,14 +363,14 @@ export interface EngineOffers {
    */
   readonly hostFiles: boolean;
   /**
-   * Test Connection's cautions: a legacy provider's connect warnings and test-only cautions, or, for a package's engine,
-   * the cautions its declaration states, which its open names (docs/providers/CONTRACT.md, clause C-120), and the ones its
+   * Test Connection's cautions: the cautions its declaration states, which its open names (docs/providers/CONTRACT.md,
+   * clause C-120), and the ones its
    * package's Test Connection check answers, where the package offers `testConnection.check`.
    */
   readonly testCautions: boolean;
   /**
    * A column profile (`POST /api/db/profile`), which runs on the engine's editor session and writes the names in its
-   * statements with the SQL generator forms of the engine's catalog entry. Every legacy record offers it; a provider
+   * statements with the SQL generator forms of the engine's catalog entry. A provider
    * package's record offers it exactly where its declaration's query language is SQL, its execute serves the editor's
    * session, its declaration states no SQL generator forms of its own and its editor facts state no
    * `withholdsColumnProfile` (`packageProfileOffer` in ./server-catalog-compose). The route refuses an engine whose record does not offer it by name before any open, and
@@ -404,7 +386,7 @@ export interface EngineOffers {
   readonly readOnlyStatements: boolean;
   /**
    * An editor statement (docs/providers/CONTRACT.md, clauses C-118 and C-107): the query, the multi-statement script and
-   * every transaction action on the connection's editor session. Every legacy record offers it; a provider package's
+   * every transaction action on the connection's editor session. A provider package's
    * record offers it exactly where its manifest's console execute serves the editor's session, which an execute that
    * states no statement sessions does (`calls.console.execute.sessions`). An engine whose record does not offer it is
    * refused each editor statement by name before any open (`assertEditorFieldsOffered` in
@@ -412,15 +394,15 @@ export interface EngineOffers {
    */
   readonly editorStatements: boolean;
   /**
-   * The object edit plan and the edit apply (`POST /api/db/objects/edit-plan` and `/edit-apply`): a legacy provider's
-   * edit builder and applier, and a package's `objects.edit`, offered exactly where its manifest offers the facet; an
+   * The object edit plan and the edit apply (`POST /api/db/objects/edit-plan` and `/edit-apply`): a package's
+   * `objects.edit`, offered exactly where its manifest offers the facet; an
    * engine whose record does not offer it is refused both requests by this offer before any open
    * (`handleObjectRequest` in src/lib/api/object-route.ts), and the source route withholds the Edit offer from its
    * documents (`offeredSourceEdits` there).
    */
   readonly objectEdit: boolean;
   /**
-   * The key scan (`POST /api/db/keys/scan`): a legacy provider's key walk, which every legacy record offers, and a
+   * The key scan (`POST /api/db/keys/scan`): a
    * package's `objects.keyScan` (clause C-117), offered exactly where its manifest offers the facet; an engine whose
    * record does not offer it is refused the request by this offer before any open (`handleObjectRequest` in
    * src/lib/api/object-route.ts).
@@ -429,7 +411,7 @@ export interface EngineOffers {
 }
 
 /**
- * Studio's record of one engine the server serves, legacy or package alike; see the module's docblock for each
+ * Studio's record of one engine the server serves; see the module's docblock for each
  * member. It holds the connection form, the connection string, the SQL generator forms, the SQL writing's names and the
  * migration DDL only as declared data in `client`, the composed SQL writing row only as `sqlWriting` states, the
  * declared SQL text only as `sqlText` states, and no composed migration DDL row, which only the browser composes.
@@ -449,15 +431,14 @@ export interface EngineRecord {
    * no row reviewed it (`statementAsks` in src/lib/sql/dangerous-query.ts); null for a package whose
    * declaration states `sqlText` as null, which no register row can review, so the gate asks about every statement,
    * unless its grants grant `readsSqlText: false` and its statement language row decides alone, which its row alone
-   * then answers, and the query event log keeps none of its text; for a legacy engine, its row of Studio's grammar
-   * table (`sqlGrammarFor`), never null. The query event builder reads a statement and its error text under it too
+   * then answers, and the query event log keeps none of its text. The query event builder reads a statement and its
+   * error text under it too
    * (`buildQueryEvent` in src/lib/query-events/build.ts).
    */
   readonly statementGrammar: SqlGrammar | null;
   /**
-   * The SQL text the engine's declaration states, without its redaction, which is a claim: a legacy engine's entry of
-   * the generated SQL text (`BUNDLED_SQL_TEXT`) by reference, a package engine's four members picked from its admitted
-   * declaration by reference and frozen, null where the declaration states none. It is declared data, no grant: the
+   * The SQL text the engine's declaration states, without its redaction, which is a claim: its four members picked
+   * from its admitted declaration by reference and frozen, null where the declaration states none. It is declared data, no grant: the
    * client catalog serves it only where `grants.reviewedGrammar` holds, and the browser composes its grammar row from
    * it (`sqlTextOf` in ./sql-grammar), with the claims that loosen the gate counted only as `grants` grant them.
    */
@@ -466,8 +447,8 @@ export interface EngineRecord {
    * That Studio writes the engine's bounded pages (docs/providers/CONTRACT.md, clause S-25), composed once by
    * `composeHostPaging` (./host-paging): the clause its declaration's `sqlText.paging` states, `statementGrammar` by
    * reference and its unpaged endings compiled, where it states the member, a register row reviewed the grammar it
-   * declares and `grants` read its text as SQL; null otherwise, and null for every legacy record, whose provider's own
-   * prepare writes its pages. Every host reader of a page Studio writes reads this member: the editor's statement and
+   * declares and `grants` read its text as SQL; null otherwise. Every host reader of a page Studio writes reads this
+   * member: the editor's statement and
    * script (src/lib/api/session-target.ts), the read-only execute (src/lib/api/read-only-execute.ts), the published
    * library's session-backed provider's `prepareQuery` (src/lib/provider-host/session-backed-provider.ts),
    * `recordCapabilities` (./client-capabilities), which offers result pagination where it holds, and the composer's
@@ -475,9 +456,8 @@ export interface EngineRecord {
    */
   readonly paging: HostPaging | null;
   /**
-   * What `run_read_query` tells a caller about the engine's SQL (docs/providers/CONTRACT.md, clause S-27): for a legacy
-   * engine its row of Studio's hand table (`READ_QUERY_FORMS` in src/lib/sql/read-query-forms.ts), by reference, null
-   * where the table holds none; for a package, composed once by `composeReadQueryForms` from the statements its
+   * What `run_read_query` tells a caller about the engine's SQL (docs/providers/CONTRACT.md, clause S-27): for a
+   * package, composed once by `composeReadQueryForms` from the statements its
    * declaration's `sqlText.readQueryForms` states and either the paging words of `paging`'s clause or the session's own
    * the forms state (`sessionPaging`), null where it states none, where its grants review no grammar or read no SQL
    * text, or, for forms that state no session paging, where `paging` is null. Every reader of the tool's words reads it
@@ -488,14 +468,14 @@ export interface EngineRecord {
   /**
    * The source of the pattern Studio re-reads the engine's object tree after a matching statement by, tested in any
    * case (docs/providers/CONTRACT.md, clause M-96): its declaration's `editor.schemaRefresh` source, composed once by the
-   * composer, and null where it states none and for every legacy record, whose provider answers its own pattern.
+   * composer, and null where it states none.
    * `recordCapabilities` (./client-capabilities) answers it as `schemaRefreshPattern`.
    */
   readonly schemaRefreshPattern: string | null;
   /**
    * The statements that end the engine's open transaction implicitly and the sequences of them that do not, as upper-case
    * word sequences: its declaration's `editor.implicitCommit`, the admitted declaration's frozen object by reference, and
-   * null where it states none and for every legacy record, whose provider answers its own lists. `recordCapabilities`
+   * null where it states none. `recordCapabilities`
    * (./client-capabilities) answers them as `implicitCommitStatements` and `implicitCommitExceptions`, which SANDBOX
    * refuses by (`sandboxRefusal` in src/lib/editor/sandbox-refusal.ts).
    */
@@ -503,8 +483,8 @@ export interface EngineRecord {
   /**
    * The SQL statement facts the engine's declaration states (its `sqlStatements`): the quoting, terminator, preview
    * window and Generate Query row bound of the statements Studio writes for it and the words its statements are written
-   * in, the admitted declaration's frozen object by reference, and null where it states none and for every legacy
-   * record, whose provider answers its own capabilities and labels. `recordCapabilities` (./client-capabilities) answers
+   * in, the admitted declaration's frozen object by reference, and null where it states none. `recordCapabilities`
+   * (./client-capabilities) answers
    * the quoting, terminator, window and row bound as `identifierQuoting`, `statementTerminator`, `previewTimeWindow` and
    * `selectRowBound`, and `agentEngineDeclarations`
    * (src/lib/agent/engine-view.ts) the words as the `statementLanguage` label, only under its grant of the engine's
@@ -512,10 +492,9 @@ export interface EngineRecord {
    */
   readonly sqlStatements: SqlStatements | null;
   /**
-   * The engine's SQL writing row (docs/providers/CONTRACT.md, clause S-16): for a legacy engine, its row of Studio's
-   * SQL writing (`sqlWritingFor` in ./sql-writing), by reference; for a package, composed once from its declaration's
-   * `sqlWriting` by `composeSharedSqlWriting`, each function the shared one its vocabulary name names, so it equals a
-   * legacy engine's composition of the same names; null for a package whose declaration states `sqlWriting` as null.
+   * The engine's SQL writing row (docs/providers/CONTRACT.md, clause S-16): composed once from its declaration's
+   * `sqlWriting` by `composeSharedSqlWriting`, each function the shared one its vocabulary name names; null for a
+   * package whose declaration states `sqlWriting` as null.
    * Agent mode's table profile quotes with its identifier writer, and a package dialect's composers are handed its
    * literal writer; the other readers that read SQL writing by type move to it with the engine catalog.
    */
@@ -529,24 +508,23 @@ export interface EngineRecord {
    */
   readonly statementLanguageRow: DestructiveVocabulary | null;
   /**
-   * The statement language data the engine's declaration states, by reference, or null where it states none: a legacy
-   * engine's from the projection Studio generates from its declaration, a package engine's from its admitted
-   * declaration. It is no grant: the server's agent registries compose it only where `grants.statementLanguage` names
+   * The statement language data the engine's declaration states, by reference, or null where it states none, from its
+   * package's admitted declaration. It is no grant: the server's agent registries compose it only where
+   * `grants.statementLanguage` names
    * it (`servedLanguageData` in ./operations/served-language-data).
    */
   readonly statementLanguageData: StatementLanguageData;
   /** How the confirmation gate reads the statement grammar's explain claim (`StatementReading.explainReading`). */
   readonly explainReading: StatementReading["explainReading"];
   /**
-   * The maintenance operations the engine offers before Studio connects, in its declaration's order: a legacy engine's
-   * `ENGINE_FACETS` row (./engine-facets), which the facets census holds equal to its declaration, and a package
-   * engine's declared `facets.maintenance`. The maintenance routes refuse any other operation by name before any open
+   * The maintenance operations the engine offers before Studio connects, in its declaration's order: its declared
+   * `facets.maintenance`. The maintenance routes refuse any other operation by name before any open
    * (`assertMaintenanceOffered` in ./engine-facets/maintenance).
    */
   readonly maintenance: readonly MaintenanceOperation[];
   /**
-   * The state directory the engine declares, frozen, or null where it declares none: a legacy engine's from its
-   * `ENGINE_FACETS` row (./engine-facets), and a package engine's from its manifest's `runtime.stateDirectory`, shared
+   * The state directory the engine declares, frozen, or null where it declares none: its manifest's
+   * `runtime.stateDirectory`, shared
    * by every engine of the package, only where Studio's own distribution ships the package (`ServingPackage.bundled`);
    * any other package's engine declares none and is refused at every open by its grants (`ungrantedRefusals`). Core
    * resolves its root for the engine's open (`stateDirectoryRoot` and `packageStateDirectory` in ./provider-files), and
@@ -555,25 +533,19 @@ export interface EngineRecord {
    */
   readonly stateDirectory: StateDirectoryDeclaration | null;
   /**
-   * The engine's client facts, frozen to its leaves and JSON-serialisable: a legacy engine's composed from Studio's
-   * generated modules and its engine facets row's editor binding and monitoring panels, which
-   * tests/unit/db/client-engine-facts.test.ts holds
-   * equal to the projection of its committed declaration, and a package engine's projected from its declaration, both
-   * by `clientFactsOf` (./engine-catalog/projection).
+   * The engine's client facts, frozen to its leaves and JSON-serialisable: projected from its declaration by
+   * `clientFactsOf` (./engine-catalog/projection).
    */
   readonly client: ClientFactsEntry;
   /**
    * The compatible products the engine's package declares as its relatives (docs/providers/CONTRACT.md, clause M-14),
    * frozen: each entry of its manifest's `compatibility` for the engine whose product is not the engine's display name,
-   * in manifest order, composed once by `composeServerCatalog`. A legacy engine's list is empty: a bundled engine's
-   * relatives are Studio's rows (`WIRE_COMPATIBLE_ENGINES` in ./compatibility) until it moves into its package.
+   * in manifest order, composed once by `composeServerCatalog`.
    */
   readonly relatives: readonly DeclaredRelative[];
   /**
    * How the engine's package declares Studio draws it (docs/providers/CONTRACT.md, clause M-92): its declaration's
-   * `presentation` by reference, frozen with the admitted manifest, or null where it states none. A legacy engine's is
-   * null: a bundled engine's icon and colour are its `DB_UI_CONFIG` row (src/lib/db-ui-config.ts) and its labels its
-   * provider's, until it moves into its package.
+   * `presentation` by reference, frozen with the admitted manifest, or null where it states none.
    */
   readonly presentation: Presentation | null;
   readonly offers: EngineOffers;
@@ -643,12 +615,12 @@ export function serverEngine(value: unknown): ServerEngine {
     if (codes !== undefined) return { kind: "unavailable", id: value, codes };
   }
   // The value names no engine the catalog serves, so the type id check refuses it.
-  return { kind: "refused", refusal: typeIdRefusal(value) as TypeIdRefusal };
+  return { kind: "refused", refusal: typeIdRefusal(value) };
 }
 
 /**
  * The refusal of a type the catalog serves no record of: a refused package's engine as `ProviderUnavailableError`
- * naming its codes, every other value as `UnknownProviderError`, exactly as `assertDatabaseType` refuses it.
+ * naming its codes, every other value as `UnknownProviderError` with `typeIdRefusal`'s answer.
  */
 function notServedRefusal(
   engine: Exclude<ServerEngine, { readonly kind: "served" }>,
@@ -676,7 +648,7 @@ export function servedEngineRecord(value: unknown): EngineRecord {
 /**
  * The refusal `servedEngineRecord` throws for `value`, answered rather than thrown, or null for a type the catalog serves a
  * record of: a refused package's engine as `ProviderUnavailableError` naming its codes, and every other value as
- * `UnknownProviderError`, exactly as `assertDatabaseType` refuses it. A surface that answers a refusal as text reads its
+ * `UnknownProviderError` with `typeIdRefusal`'s answer. A surface that answers a refusal as text reads its
  * message: MCP's availability (src/lib/mcp/availability.ts) and `list_connections`.
  */
 export function servedEngineRefusal(value: unknown): ProviderUnavailableError | UnknownProviderError | null {

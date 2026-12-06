@@ -56,7 +56,7 @@ import { type RecordedUnit, runRecorded } from "@/lib/query-events/recorded-run"
  * no column profile is refused by name before the open, outcome not-sent, 400 `FACET_NOT_OFFERED`
  * (docs/providers/CONTRACT.md, clause C-107), and so is a catalog on a connection that serves no catalog session
  * (`assertEditorFieldsOffered`); on one that does, the profile reads in that catalog's session (`editorTarget`). Every failure of the open and of each read is the request's one answer of the engine's
- * failures (`packageAnswers` in src/lib/api/package-errors.ts): a legacy record's and Studio's own as themselves, a
+ * failures (`packageAnswers` in src/lib/api/package-errors.ts): Studio's own as themselves, a
  * provider package's in the words its register row grants, logged once, so a kind that ends the profile answers its own
  * status and any other failure is one measure's refusal.
  */

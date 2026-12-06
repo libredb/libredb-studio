@@ -2030,7 +2030,7 @@ export interface AgentRunRecord {
    */
   readonly statementLanguage?: AgentStatementLanguageId;
   /**
-   * The engine id of the run's connection when it opened, a legacy engine's or a provider package's, which picks
+   * The engine id of the run's connection when it opened, a provider package's engine's, which picks
    * the curated `inspect_operations` readings the run is offered (Studio's grant of its agent readings, its engine
    * record's `grants.agentReadings`).
    *

@@ -9,10 +9,8 @@ import {
 } from "@libredb/provider-sdk/sql";
 import type { DatabaseType } from "@/lib/types";
 import { committedPackageGrammar } from "../../helpers/committed-package-catalog";
-import { censusOf } from "../../helpers/engine-census";
 import { refusalOf, refusalThrownBy } from "../../helpers/outside-the-union";
 import { plantedSqlGrammar, withProceduralScript } from "../../helpers/planted-sql-grammar";
-import { legacyEngineIds } from "../../helpers/shipped-engines";
 
 /**
  * The one place a database type becomes a set of grammar facts (#292).
@@ -206,19 +204,6 @@ describe("hashRunIsAmbiguous", () => {
  * database type to the answer, so no reader grows a type test of its own.
  */
 /**
- * The two census keys read below, `grammarCoverage` and `sqlTextCoverage` in each legacy engine's census module
- * (tests/helpers/engine-census/), are the real checklist for a new provider: every legacy engine has exactly one module
- * and every module states both, so the census refuses an engine until it is decided.
- *
- * When these were written, neither table in `grammar.ts` could enforce this on its own - `SQL_GRAMMARS` was a
- * `Partial<Record<…>>` because "absent" was a meaningful answer, and the non-SQL set
- * was a set. So a provider added without touching that file silently inherited the
- * compatibility grammar and was silently declared to write SQL, and nothing failed.
- * Deciding is mandatory; deciding "leave it at the default" is a fine decision.
- */
-const LEGACY_TYPES: readonly DatabaseType[] = legacyEngineIds();
-
-/**
  * How a script is cut (#1312). Each non-default row was measured in the end-to-end pass of
  * 2026-10-03/04 before the fact existed, the cost quoted beside it.
  */
@@ -250,10 +235,6 @@ describe("backslashAlwaysEscapes", () => {
   test("the compatibility default does not read a backslash as an escape", () => {
     expect(DEFAULT_SQL_GRAMMAR.backslashAlwaysEscapes).toBe(false);
   });
-
-  test.each(LEGACY_TYPES)("%s declares false", (type) => {
-    expect(resolveSqlGrammar(type).backslashAlwaysEscapes).toBe(false);
-  });
 });
 
 // Two opt-outs from readings every other row shares: whether `$tag$ … $tag$` is a string (`dollarTags`, absent means
@@ -263,12 +244,6 @@ describe("dollarTags and doubleQuoteBackslashEscapes", () => {
   test("the compatibility default declares neither", () => {
     expect(DEFAULT_SQL_GRAMMAR.dollarTags).toBeUndefined();
     expect(DEFAULT_SQL_GRAMMAR.doubleQuoteBackslashEscapes).toBeUndefined();
-  });
-
-  test.each(LEGACY_TYPES)("%s declares neither", (type) => {
-    expect(resolveSqlGrammar(type).dollarTags).toBeUndefined();
-    expect(resolveSqlGrammar(type).doubleQuoteBackslashEscapes).toBeUndefined();
-    expect(resolveSqlGrammar(type).singleQuoteBackslashEscapes).toBeUndefined();
   });
 
   test("the compatibility default declares no single-quote reading", () => {
@@ -287,41 +262,12 @@ describe("the reader facts of raw strings, hints and line comments", () => {
     expect(DEFAULT_SQL_GRAMMAR.lineCommentBackslashContinues).toBeUndefined();
     expect(DEFAULT_SQL_GRAMMAR.lineCommentEndsAtCarriageReturn).toBeUndefined();
   });
-
-  test.each(LEGACY_TYPES)("%s declares none of the four", (type) => {
-    expect(resolveSqlGrammar(type).rawStrings).toBeUndefined();
-    expect(resolveSqlGrammar(type).hintsAreCode).toBeUndefined();
-    expect(resolveSqlGrammar(type).lineCommentBackslashContinues).toBeUndefined();
-    expect(resolveSqlGrammar(type).lineCommentEndsAtCarriageReturn).toBeUndefined();
-  });
-});
-
-describe("every database type has a recorded grammar decision", () => {
-  // The legacy engines' grammar decisions had LibreDB as their last subject: no engine is served by the legacy path
-  // since LibreDB's move into its provider package (#3182), and the legacy rows go with the legacy machinery (backlog
-  // PP398).
-
-  test.each(LEGACY_TYPES.map((type) => [type, censusOf(type).grammarCoverage] as const))(
-    "%s is %s",
-    (type, expected) => {
-      const isDefault = Bun.deepEquals(resolveSqlGrammar(type), DEFAULT_SQL_GRAMMAR);
-
-      expect(isDefault ? "default" : "established").toBe(expected);
-    },
-  );
 });
 
 describe("readsSqlText", () => {
   // The legacy engines that write SQL text had LibreDB as their last subject: no engine is served by the legacy path
   // since LibreDB's move into its provider package (#3182), and the legacy rows go with the legacy machinery (backlog
   // PP398).
-
-  test.each(LEGACY_TYPES.map((type) => [type, censusOf(type).sqlTextCoverage] as const))(
-    "%s writes SQL: %s",
-    (type, expected) => {
-      expect(readsSqlText(type)).toBe(expected);
-    },
-  );
 
   test("a call that names no dialect is read as SQL", () => {
     // The compatibility default once more. A caller that named nothing was reading

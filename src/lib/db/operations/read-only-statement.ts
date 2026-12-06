@@ -3,8 +3,8 @@
  * byte hold of those reads and of the host core's read-only execute.
  *
  * Every statement the agent, the editor's hand-over replay and MCP's statement tools send reaches a provider's
- * `queryReadOnly` through the host core's read-only execute (`runReadOnlyExecute` in src/lib/api/read-only-execute.ts,
- * on the legacy bridge's read-only statement session), and no other module reads it, which
+ * `queryReadOnly` through the host core's read-only execute (`runReadOnlyExecute` in src/lib/api/read-only-execute.ts),
+ * and no other module reads it, which
  * `tests/unit/db/operations/read-only-statement-callers.test.ts` holds. `holdReadOnlyRows` is the row and byte check
  * below, which `runReadOnlyReading`, the host core's read-only execute and the agent reading facade of a provider
  * package's curated reading (`runAgentReading` in src/lib/api/agent-reading.ts, its bytes alone, in the reading's own

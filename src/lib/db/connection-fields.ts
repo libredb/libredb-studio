@@ -1,36 +1,22 @@
 /**
- * Each connection type's connection fields and the fields only its provider reads, declared as data.
+ * The vocabulary of an engine's connection fields, declared as data, and the readers of the rows an engine states.
  *
- * `CONNECTION_FIELDS` names the fields the connection dialog draws for a type and `buildConnection` saves, in the
- * order the dialog draws them unless the type's form entry declares a `dialogOrder`; `CONNECTION_FORM` (src/lib/db/connection-form.ts) takes each type's array from here by
- * reference, so the list exists once, and the reason a list holds what it does stays beside that type's entry there.
- * `SEED_ONLY_FIELDS` names, per type, the fields a seed of any other type is refused for, with the sentence it is
- * refused with; with `CONNECTION_FIELDS` it declares what a provider is built from (`providerFields` in
- * src/lib/db/provider-connection.ts). `REFUSED_CONNECTION_FIELDS` maps, per type, each field its engine refuses by name
- * to the sentence core refuses it with before any provider is built; no provider receives one.
- *
- * Those three are authored in each engine's declaration (`connection.fields`, `connection.seedOnly` and
- * `connection.refused` in src/lib/db/engine-declarations/<type-id>.json) and projected into
- * `./engine-catalog/connection.generated.ts` by scripts/generate-engine-catalog.ts (docs/providers/CONTRACT.md, clause
- * M-71), which this module reads; the reason a row holds what it does is in the engine's provider doc. None of them is
- * a claim, and `SeedAgentCredential` below is the shape of Studio's grant of the agent credential claim, which
+ * Each engine states, in its manifest, the fields the connection dialog draws for it and `buildConnection` saves
+ * (`connection.fields`), the fields only its provider reads, with the sentence a seed of another engine carrying one is
+ * refused with (`connection.seedOnly`, `SeedOnlyFields`), and each field it refuses by name with the sentence core
+ * refuses it with before any open (`connection.refused`); its record holds them. None of them is a
+ * claim, and `SeedAgentCredential` below is the shape of Studio's grant of the agent credential claim, which
  * src/lib/db/claim-grants.ts reads from the grant register.
  *
  * `CONNECTION_FIELD_DESCRIPTORS` says how the dialog draws each core field, as data its one renderer reads; a field an
  * engine declares for itself is drawn by the same renderer from its own declaration (src/lib/db/connection-form.ts).
  *
- * Pure, browser-safe and UI-free: it imports types and the generated records only. It is not in
+ * Pure, browser-safe and UI-free: it imports types only. It is not in
  * src/lib/db-ui-config.ts because that module imports React icon components, which the seed loader must not load, the
  * reason src/lib/db/credential-warnings.ts is a module of its own.
  */
 import type { DeclaredFieldName } from "@libredb/provider-sdk/manifest";
 import type { DatabaseConnection } from "@/lib/types";
-import type { BundledEngineId } from "./engine-catalog/catalog.generated";
-import {
-  BUNDLED_CONNECTION_FIELDS,
-  BUNDLED_REFUSED_FIELDS,
-  BUNDLED_SEED_ONLY,
-} from "./engine-catalog/connection.generated";
 
 /** One addressing field, named by the same list that decides whether a save writes it. */
 export type ConnectionField =
@@ -419,15 +405,6 @@ export function savedFieldValues(values: BodyFieldValues): Partial<Record<BodyCo
   return saved;
 }
 
-/**
- * Each type's connection fields, in the order the connection dialog draws them unless the entry says otherwise: each
- * engine's `connection.fields`, projected from its declaration, each a field of `ConnectionField` or one the engine
- * declares for itself (`connection.declaredFields`). The SDK's validator, which admits every declaration before the
- * generator projects it, refuses a name that is neither (`field-not-declared`).
- */
-export const CONNECTION_FIELDS: Readonly<Record<BundledEngineId, readonly (ConnectionField | DeclaredFieldName)[]>> =
-  BUNDLED_CONNECTION_FIELDS;
-
 /** The fields only one engine's provider reads, and how a seed of another type that carries one is refused. */
 export interface SeedOnlyFields {
   /** The fields only this engine's provider reads, in the order a seed of another type is refused for them. */
@@ -436,24 +413,10 @@ export interface SeedOnlyFields {
   readonly kind: "each" | "set";
   /** The refusal's template, in which `{field}` stands for the field refused; `seedOnlyRefusal` renders it. */
   readonly refusal: string;
-  /**
-   * The projection gate's template in filterByRoles, in which `{id}` and `{type}` stand for the connection's id and
-   * type, or null where the mapper has none; `seedOnlyProjectionRefusal` renders it.
-   */
-  readonly projectionRefusal: string | null;
 }
-
-/**
- * Each type's seed-only fields, or null where a seed of another type may carry every field this type reads: each
- * engine's `connection.seedOnly`, projected from its declaration, its `scope` read as `kind`.
- */
-export const SEED_ONLY_FIELDS: Readonly<Record<BundledEngineId, SeedOnlyFields | null>> = BUNDLED_SEED_ONLY;
 
 /** The refusal template's one placeholder. */
 const FIELD_PLACEHOLDER = /\{field\}/g;
-
-/** The projection refusal template's two placeholders. */
-const ID_TYPE_PLACEHOLDER = /\{(id|type)\}/g;
 
 /**
  * The sentence a seed of another type carrying `field` is refused with: `row`'s template with each `{field}` replaced,
@@ -462,33 +425,6 @@ const ID_TYPE_PLACEHOLDER = /\{(id|type)\}/g;
 export function seedOnlyRefusal(row: SeedOnlyFields, field: string): string {
   return row.refusal.replaceAll(FIELD_PLACEHOLDER, () => field);
 }
-
-/**
- * The sentence the projection gate refuses the seed connection `id` of type `type` with: `row`'s template with each
- * `{id}` and `{type}` replaced, in one pass, by its value as it is.
- *
- * @throws {Error} When `row` declares no projection refusal, naming its fields.
- */
-export function seedOnlyProjectionRefusal(row: SeedOnlyFields, id: string, type: string): string {
-  if (row.projectionRefusal === null) {
-    throw new Error(`The seed-only fields ${row.fields.join(", ")} declare no projection refusal`);
-  }
-  return row.projectionRefusal.replaceAll(ID_TYPE_PLACEHOLDER, (_, name: string) => (name === "id" ? id : type));
-}
-
-/** The sentence one refused field is refused with, keyed by the field. */
-export type RefusedFieldRow = Readonly<Partial<Record<ConnectionField, string>>>;
-
-/**
- * The fields each type's engine does not take and refuses by name, each mapped to the sentence it is refused with:
- * fields its dialog never draws, which a seed, a stored record or an embedder could still set (FND-2 slice 6c).
- * `createDatabaseProvider` refuses a connection that sets one (any value but `undefined`, `null` and `""`) with that
- * sentence, before any provider is built (`assertOpenable` in src/lib/db/open-check.ts, which reads the row from the
- * engine's record as `connection.refused`), while `readProviderDeclarations`, which never connects, drops it; no
- * provider receives one (`providerFields`). Each sentence is quoted in its engine's provider doc. A field is listed in
- * the order it is checked: each engine's `connection.refused`, projected from its declaration in its list order.
- */
-export const REFUSED_CONNECTION_FIELDS: Readonly<Record<BundledEngineId, RefusedFieldRow>> = BUNDLED_REFUSED_FIELDS;
 
 /**
  * What an agent credential on a seed of one engine is: `agentUser` and `agentPassword`, the principal every agent

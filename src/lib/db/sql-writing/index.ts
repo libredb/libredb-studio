@@ -1,23 +1,21 @@
 /**
- * Every engine's SQL writing row, one per type id, composed when this module loads (docs/providers/CONTRACT.md, clause
- * M-79) from two sources:
+ * The SQL writing row of an engine a catalog entry serves (docs/providers/CONTRACT.md, clause M-79), composed from two
+ * sources:
  *
- * - the SQL writing each engine's declaration authors, its whole `sqlWriting` segment, projected into
- *   src/lib/db/engine-catalog/sql-writing.generated.ts as `BUNDLED_SQL_WRITING`;
- * - Studio's SQL writing function table, `SQL_WRITING_FUNCTIONS`, which binds each function name a declaration gives:
+ * - the SQL writing the engine's catalog entry serves, its whole `sqlWriting` segment, from its package's manifest;
+ * - Studio's SQL writing function table, `SQL_WRITING_FUNCTIONS`, which binds each function name the entry gives:
  *   a shared function by its vocabulary name, the SDK's `SHARED_SQL_WRITING_FUNCTIONS`, for any engine, and an engine's
  *   own function by its slot's own name under that engine (docs/providers/CONTRACT.md, clause S-16).
  *
  * Each type name list becomes a set in its declared order, each type pattern is compiled once, here, and a function a
  * declaration states as null is left out of the row, or is the row's null where the row's member takes one
  * (`placeholder` and `temporalLiteral`); a temporal literal stated as templates is written from them, no function named
- * (`temporalLiteralOf`). A declaration's SQL writing facts and the names of its functions are therefore
- * edited in its file under src/lib/db/engine-declarations and regenerated with `bun run engines:generate`; a function
- * an engine needs of its own is added to `SQL_WRITING_FUNCTIONS` under its engine. `composeSharedSqlWriting` composes
+ * (`temporalLiteralOf`). `composeSharedSqlWriting` composes
  * the row of an engine Studio holds no function of its own for, a package's engine among them, from the shared
  * functions alone, reading no table keyed by engine id; such an engine's composite cells are written from the composite
- * literal forms its declaration states (`compositeLiteralWriter`, ./composite-literals), which name no function. The
- * browser reads an engine's row from its catalog entry with `sqlWritingOf`, never by its type.
+ * literal forms its declaration states (`compositeLiteralWriter`, ./composite-literals), which name no function. Studio
+ * holds no row by type id: the browser reads an engine's row from its catalog entry with `sqlWritingOf`, and
+ * `sqlWritingFor` answers only the no-connection row.
  *
  * At the slots a provider package's engine may name a function of its own at (the SDK's `PACKAGE_SQL_WRITING_SLOTS`:
  * the typed literal, the type read from a sample, the bound edit and the CREATE TABLE key clause), a name that is no shared one and that Studio's
@@ -34,12 +32,10 @@ import {
   type SharedSqlWritingFunction,
   type SqlWritingSlot,
 } from "@libredb/provider-sdk/sql";
-import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
-import { BUNDLED_SQL_WRITING } from "@/lib/db/engine-catalog/sql-writing.generated";
 import type { SqlWritingEntry } from "@/lib/db/engine-catalog/projection";
 import { boundFunction, type FunctionTable, holdsFunction, slotFunctionTable } from "@/lib/db/function-table";
-import { typeIdRow } from "@/lib/db/type-id";
-import type { DatabaseType } from "@/lib/types";
+import { UnknownProviderError } from "@/lib/db/errors";
+import { typeIdRefusal } from "@/lib/db/type-id";
 import {
   binaryBinaryHex,
   binaryHexToRaw,
@@ -493,32 +489,15 @@ export function composeSharedSqlWriting(engine: string, entry: SqlWritingEntry):
 }
 
 /**
- * Every engine's SQL writing row, composed when this module loads from `BUNDLED_SQL_WRITING` and Studio's SQL writing
- * function table, so a committed module naming a function Studio holds none for fails every importer by that sentence.
- * Keyed in the projection's ascending id order, and total over the bundled ids, `BundledEngineId`, since the generated
- * record is typed over them: a provider cannot be bundled without an answer here, because the silent wrong answer is exactly the defect the
- * literal rules exist to close (issue #290).
- */
-export const SQL_WRITING: Readonly<Record<BundledEngineId, SqlWritingSpec>> = Object.freeze(
-  Object.fromEntries(
-    (Object.keys(BUNDLED_SQL_WRITING) as BundledEngineId[]).map((id) => [
-      id,
-      composeSqlWriting(id, BUNDLED_SQL_WRITING[id], SQL_WRITING_FUNCTIONS),
-    ]),
-  ) as Record<BundledEngineId, SqlWritingSpec>,
-);
-
-/**
- * The rules for `type`: the no-connection spec for `undefined`, and its row for a type id, read through `typeIdRow`,
- * so any other value is refused by name and `"constructor"` or `"__proto__"` is never read off the prototype as if it
- * were a row.
+ * The rules of a call that names no engine, `NO_CONNECTION_SQL_WRITING`. Studio holds no SQL writing row by type id, so
+ * every defined value, a type id of a served engine included, is refused by name: a reader holding an engine reads its
+ * row from the engine's catalog entry with `sqlWritingOf`.
  *
- * @throws {UnknownProviderError} When `type` is defined and not a type id: a string that names no provider, `""`,
- * `null`, or a value that is not text.
+ * @throws {UnknownProviderError} When `type` is defined: a string, `""`, `null`, or a value that is not text.
  */
 export function sqlWritingFor(type: string | undefined): SqlWritingSpec {
   if (type === undefined) return NO_CONNECTION_SQL_WRITING;
-  return typeIdRow(SQL_WRITING, type);
+  throw new UnknownProviderError(typeIdRefusal(type));
 }
 
 /**
@@ -582,7 +561,7 @@ const COMPOSED_WRITING = new WeakMap<object, Map<string, SqlWritingSpec>>();
  * `engine`'s SQL writing row: Studio's no-connection row for undefined, null where its catalog entry states none, and
  * otherwise its row composed by `composeSqlWriting` from its entry under its id and Studio's SQL writing function
  * table, once per entry. A package's entry names only shared functions (docs/providers/CONTRACT.md, clause S-16), so it
- * composes as a bundled engine stating the same names does, but at the slots of `PACKAGE_SQL_WRITING_SLOTS`, where a
+ * composes from Studio's shared functions, but at the slots of `PACKAGE_SQL_WRITING_SLOTS`, where a
  * name of the package's own binds `writtenOnServer`'s refusal, since that SQL is written on Studio's server.
  *
  * @throws {Error} `composeSqlWriting`'s sentence naming the engine and the name, for a name Studio holds no function for

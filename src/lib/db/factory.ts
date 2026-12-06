@@ -485,7 +485,7 @@ function sessionName(connectionId: string, engine: EngineRecord): string {
  * That last case is not a nicety. `path.resolve(":memory:")` is a path in the working
  * directory, so two unrelated in-memory connections came out with ONE identity and the
  * second was handed the first's open handle (the single-writer borrow Test Connection made while
- * legacy providers were served) - reading a database nobody pointed it at. It fires on the engines
+ * Studio served engines itself) - reading a database nobody pointed it at. It fires on the engines
  * granted a single-writer file: DuckDB accepts `:memory:` (LibreDB does not). An anonymous in-memory
  * database is per-handle by definition - there is no file to share and no lock to work around, so no
  * stale handle of it is closed and no open beside it is held to read-only.

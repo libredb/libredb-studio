@@ -33,11 +33,9 @@ import type { ClientCatalog } from "@/lib/catalog/client-catalog";
 import { servedClientCatalog } from "@/lib/catalog/served-client-catalog";
 import { forgetServerCatalog, installServerCatalog, servedEngines } from "@/lib/db/server-catalog";
 import { AGENT_PACKAGE_LANGUAGE, agentPackageLanguageCatalog } from "../../helpers/agent-package-catalog";
-import { expectNoBundledRows } from "../../helpers/bundled-rows";
 import { AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
 import { agentPosture, autoExecuteTerms } from "@/lib/agent/posture";
 import type { AgentRunWorkflowType, AgentThreadContext } from "@/lib/agent/types";
-import { getDBConfig } from "@/lib/db-ui-config";
 import type { DatabaseConnection } from "@/lib/types";
 import { mockGlobalFetch, restoreGlobalFetch } from "../../helpers/mock-fetch";
 import { holdWorkspaceOwner } from "@/lib/config/base-path";
@@ -4213,7 +4211,6 @@ describe("AgentRail", () => {
       test("a planted package engine granted its own declared language draws the words the server composed for it", async () => {
         try {
           // The engine has no row in any table of bundled rows: the rail draws it from its record alone.
-          expectNoBundledRows(AGENT_PACKAGE_LANGUAGE);
           installServerCatalog(agentPackageLanguageCatalog({ honours: ["readOnly"] }));
           // The route's own body: the server composed the engine's rail words from the language it granted.
           const catalog = JSON.parse(servedClientCatalog().text) as ClientCatalog;

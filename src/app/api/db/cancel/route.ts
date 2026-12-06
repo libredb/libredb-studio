@@ -64,9 +64,7 @@ export async function POST(req: NextRequest) {
     });
 
     // Through the provider host core's cancel call on each session in turn, under the cleanup deadline and the
-    // request's own signal: a request already aborted calls nothing and answers 499. A legacy provider without the same `supportsQueryCancel` that
-    // `/api/db/provider-meta` reports is not offered the cancel, so the editor does not offer a Cancel this refuses
-    // (#1364).
+    // request's own signal: a request already aborted calls nothing and answers 499.
     const answer = await cancelEditorRunOnEach(targets, queryId, req.signal, ROUTE).catch((error: unknown) => {
       throw answering.answer("cancel", error);
     });

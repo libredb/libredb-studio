@@ -17,11 +17,10 @@ import { RequestRefusal } from "./dialect";
  * added and nothing else: a text is comment lines, one request line and one JSON object, refused by name at the first
  * rule it breaks.
  *
- * Core answers a legacy provider's error by class, so a legacy console's refusal must be a `QueryError`. The SDK's
+ * Core answers an error by class, so a console's refusal must be a `QueryError`. The SDK's
  * `ConsoleRefusal` is a plain `Error`, so each of the three readers here is the SDK's, called inside `raisedAsCore`,
  * which raises the SDK's refusal as core's `ConsoleRefusal` with the same reason, sentence, place and key, and the
- * SDK's refusal as its `cause`; any other throw passes as it is. The binding leaves with the last legacy console
- * engine, when the confirmation gate and the editor read the SDK's classes directly.
+ * SDK's refusal as its `cause`; any other throw passes as it is.
  */
 export type { ConsoleRefusalCode, ConsoleRequest, ConsoleText } from "@libredb/provider-sdk/console";
 

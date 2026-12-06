@@ -72,7 +72,7 @@ import {
  * resolves, before anything is acquired, and the refusal names the statement tool that reads it, which its arm
  * declares (`holdsNoTables`), rather than answering an empty page.
  *
- * On an engine whose record offers execution profiles, a legacy engine's, it acquires under agent-operations, which
+ * On an engine whose record offers execution profiles, it acquires under agent-operations, which
  * sends no statement and so is served on every such engine; an engine's granted agent readings decide only which
  * readings agent mode's `inspect_operations` offers, never this acquisition. On a provider package's engine, whose
  * record offers none, it reads the record's read-only metadata session instead (`metadataTargetWithinCall`, clause
@@ -82,8 +82,8 @@ import {
  * session. A failure the package's open raised, and one a tree read of the package's session raised
  * (`recordingRaised`, `raisedByTreeRead`), is answered by the record (`packageFailureAnswer`, clause C-112), logged
  * once: behind the notice naming the package where its register row grants the package its own words, and in Studio's
- * sentence naming its code otherwise, a refused execution profile behind that notice in this tool's sentence, as a
- * legacy provider's is. Every other failure on a package's engine is Studio's own, a session that offers
+ * sentence naming its code otherwise, a refused execution profile behind that notice in this tool's sentence. Every
+ * other failure on a package's engine is Studio's own, a session that offers
  * no `objects.tree` (`FacetNotOfferedError`) or a defect of Studio's host among them, and is answered in Studio's words
  * with its error record, with no notice, no package named and no package log line (`studioFailure`). A package's
  * sentence in a schema answer, an index read's `unavailable`, reaches the client under the same grant

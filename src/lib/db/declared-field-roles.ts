@@ -1,8 +1,7 @@
 /**
  * The roles of the connection fields an engine declares for itself, composed once onto its record (the
- * `EngineConnectionTables` lists in ./server-catalog): the one function both record builders call, the package
- * composer (./server-catalog-compose) and the legacy records (src/lib/provider-host/legacy-adapter/records.ts), so a
- * package engine and a legacy engine that declare the same field compose the same lists.
+ * `EngineConnectionTables` lists in ./server-catalog): the function the package composer (./server-catalog-compose)
+ * calls, so two package engines that declare the same field compose the same lists.
  *
  * The class a role reads is always Studio's grant, never the declaration's request: a field Studio stores as secret,
  * an ungranted readable one included, is framed in the provider cache key whatever its declaration states, since it is

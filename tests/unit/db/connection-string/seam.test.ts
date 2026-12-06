@@ -10,16 +10,9 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { basename, dirname, extname, join, relative } from "node:path";
 import ts from "typescript";
-import { BUNDLED_CONNECTION_STRINGS } from "@/lib/db/engine-catalog/connection-string.generated";
-import { legacyRows } from "../../../helpers/legacy-rows";
 
 const ROOT = join(import.meta.dir, "..", "..", "..", "..");
 const REGISTRY = join(ROOT, "src/lib/db/connection-string");
-/** The engines whose declaration names a URL TLS reader, a paste reader or a seed check. */
-const NAMING: readonly string[] = Object.entries(legacyRows(BUNDLED_CONNECTION_STRINGS))
-  .filter(([, entry]) => entry.urlTls !== null || entry.paste !== null || entry.seedCheck !== null)
-  .map(([id]) => id)
-  .sort();
 /** An export the registry index binds: an engine's id, upper-cased, then the slot it fills. */
 const BOUND_EXPORT = /^([A-Z0-9]+)_(URL_TLS|PASTE_READER|SEED_CHECK)$/;
 
@@ -179,11 +172,10 @@ function reachedImports(entry: string): { from: string; specifier: string; resol
 }
 
 describe("the engine connection string modules", () => {
-  test("the registry index imports the module of exactly the engines whose declaration names a connection string function, each once", () => {
-    expect(MODULES.map(({ id }) => id).sort()).toEqual([...NAMING]);
-    expect(new Set(MODULES.map(({ specifier }) => specifier)).size).toBe(NAMING.length);
-    // No bundled declaration names a connection string function since PostgreSQL's moved into its provider package
-    // (#3177), so both lists are empty until the legacy declarations leave in M18a (PP398).
+  test("the registry index imports no engine's module", () => {
+    // PostgreSQL's, the last engine's connection string function, left with its move into its provider package (#3177):
+    // an engine's URL TLS reader, paste reader and seed check are its package's.
+    expect(MODULES.map(({ id }) => id)).toEqual([]);
   });
 
   test.each(MODULES.map(({ id, path }) => [id, path] as const))("%s imports only the registry's leaves", (id, path) => {

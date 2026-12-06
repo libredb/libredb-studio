@@ -34,8 +34,8 @@ const RUN: MaintenanceRouteForm<string | undefined> = {
 };
 
 /**
- * Runs one maintenance operation, for an admin, on any engine the server serves: a legacy provider's bridged session or
- * a provider package's own (docs/providers/CONTRACT.md, clause C-107). The request is checked in this order, and
+ * Runs one maintenance operation, for an admin, on any engine the server serves, on its provider package's session
+ * (docs/providers/CONTRACT.md, clause C-107). The request is checked in this order, and
  * nothing is run or recorded for a request refused on the way: the guard and the admin check; the checks the preview
  * shares, in `handleMaintenanceRequest` (src/lib/api/maintenance-route.ts): a JSON object body; the connection and the
  * record of its engine (`resolveServedConnection`); `type` present and text; `container` and `target` text or absent;
@@ -46,9 +46,9 @@ const RUN: MaintenanceRouteForm<string | undefined> = {
  * declares.
  *
  * The run goes through the host core (docs/providers/CONTRACT.md, clause C-70): after those checks the route builds the
- * opening's target, which for a legacy provider reads its declarations as the query route reads them, and runs the
- * operation through `providerMaintenance` on the session's maintenance, a legacy provider's declaration narrowed by
- * what the connected provider accepts or a package's narrowed maintenance, until the statement timeout plus ten
+ * opening's target and runs the
+ * operation through `providerMaintenance` on the session's maintenance, the package's narrowed maintenance, until the
+ * statement timeout plus ten
  * seconds and until the request leaves. A run the host refused before the call, or failed before it by an error the
  * host raised, reached no provider and writes no audit row; a run Studio stopped waiting for is audited as an unknown
  * outcome, since the engine may still complete it, and answers 499 or 504 with outcome unknown. Each row names the
@@ -131,8 +131,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error }, { status: 400 });
     }
 
-    // The target the run is made on, built only now the checks above passed: a legacy provider's reads its
-    // maintenance as declared before it connects, as the query route reads it, under the session's editor posture.
+    // The target the run is made on, built only now the checks above passed, under the session's editor posture.
     const runTarget = await served.opened.target();
     const maintenance = providerMaintenance(runTarget, answers, request.signal);
 

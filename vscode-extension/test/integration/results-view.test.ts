@@ -10,8 +10,6 @@ import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { executionUiFor } from "@/lib/db/execution-ui";
-import { resolveSqlGrammar } from "@/lib/sql/grammar";
 import { spanGrammarOf } from "@/lib/sql/spans";
 import { BackendClient } from "../../src/host/backend-client";
 import { type BackendCrash, type BackendLink, BackendSupervisor } from "../../src/host/backend-supervisor";
@@ -39,6 +37,7 @@ import { type HostToWebview, parseHostMessage } from "../../src/results-protocol
 import { type BackendSession, openSession } from "../backend-session";
 import { FakeSetting } from "../fakes/connections-setting";
 import { FakeTextDocument, FakeTextEditor } from "../fakes/documents";
+import { publishedPackageCatalog } from "../fakes/package-catalog";
 import { MemorySecretStorage } from "../fakes/secret-storage";
 import {
   answerMessages,
@@ -380,11 +379,14 @@ describe("the Results view against PostgreSQL, SQL Server, MySQL and MongoDB", (
     }
   });
 
-  it("posts the commit keyword and the span grammar connection/open answers, the registries' for each engine (H1)", async () => {
+  it("posts the commit keyword and the span grammar connection/open answers, each engine's record's (H1)", async () => {
+    const published = publishedPackageCatalog().engines;
     for (const fixture of ENGINES) {
       const id = profileId(fixture.service);
       const type = fixture.connection(engineOf(fixture.service), id).type;
-      const expected = executionUiFor(type).commitKeyword;
+      const record = published.get(type);
+      assert.ok(record, `${type} is served by no bundled package`);
+      const expected = record.client.editor.executionUi.commitKeyword;
       const text =
         fixture.service === "mongodb"
           ? JSON.stringify({ collection: "it_four", operation: "find", filter: {} })
@@ -393,8 +395,9 @@ describe("the Results view against PostgreSQL, SQL Server, MySQL and MongoDB", (
       console.log(`${fixture.service}: commitKeyword ${JSON.stringify(grid.commitKeyword)}`);
       assert.equal(host.opened.get(id)?.description.commitKeyword, expected, fixture.service);
       assert.equal(grid.commitKeyword, expected, fixture.service);
-      // The grid's grammar is the open answer's, the span facts of the row Studio's grammar table holds for the type.
-      assert.deepEqual(grid.resultGrammar, spanGrammarOf(resolveSqlGrammar(type)), fixture.service);
+      // The grid's grammar is the open answer's, the span facts of the record's reviewed statement grammar.
+      const grammar = record.grants.reviewedGrammar ? record.statementGrammar : null;
+      assert.deepEqual(grid.resultGrammar, grammar === null ? null : spanGrammarOf(grammar), fixture.service);
       assert.equal(Object.hasOwn(grid, "databaseType"), false, fixture.service);
     }
   });

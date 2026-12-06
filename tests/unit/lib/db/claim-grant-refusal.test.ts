@@ -6,7 +6,6 @@
  */
 import { describe, expect, test } from "bun:test";
 import { UNGRANTED_SINGLE_WRITER_FILE_SENTENCE } from "@/lib/db/claim-grants";
-import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { DatabaseConfigError, UnknownProviderError } from "@/lib/db/errors";
 import { assertClaimsGranted } from "@/lib/db/open-check";
 import { type EngineRecord, servedEngineRecord } from "@/lib/db/server-catalog";
@@ -34,10 +33,6 @@ describe("the open refusal of an engine whose claims no grant covers", () => {
     // it names none; the legacy type naming went with the legacy machinery in M18a (#3204).
     expect((thrown as DatabaseConfigError).provider).toBeUndefined();
     expect(() => assertClaimsGranted(LIBREDB)).not.toThrow();
-    // The bundled records refuse no shipped engine.
-    for (const type of SHIPPED_DATABASE_TYPES) {
-      expect(() => assertClaimsGranted(servedEngineRecord(type))).not.toThrow();
-    }
     // A type outside the union is refused by name before any record is read.
     expect(() => assertClaimsGranted(servedEngineRecord("acmefoo"))).toThrow(UnknownProviderError);
   });

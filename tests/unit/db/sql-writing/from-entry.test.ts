@@ -1,24 +1,23 @@
 /**
  * The browser reads an engine's SQL writing from its catalog entry, never its type (#2677, part c2): `sqlWritingOf`
  * composes the entry's SQL writing once per entry from Studio's SQL writing function table under the engine's id, so a
- * bundled engine's row is its row of Studio's SQL writing, and a package engine naming Studio's shared functions
- * (docs/providers/CONTRACT.md, clause S-16) composes as the server composes its record's row. A name Studio holds no
+ * package engine naming Studio's shared functions (docs/providers/CONTRACT.md, clause S-16) composes as the server
+ * composes its record's row. A name Studio holds no
  * function for under the engine's id is refused by name; no connection reads Studio's no-connection writing, and an
  * entry stating none has none.
  *
  * Every engine is read from a browser's copy of a catalog (tests/helpers/generator-engine.ts and
- * tests/helpers/planted-client-catalog.ts), the bundled one or one serving planted package engines whose ids are
- * generated at run time; only the two crafted refusals clone the entry of a bundled engine by its id.
+ * tests/helpers/planted-client-catalog.ts), the published one or one serving planted package engines whose ids are
+ * generated at run time.
  */
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { ClientEngine } from "@/lib/catalog/client-catalog";
-import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 import type { SqlWritingEntry } from "@/lib/db/engine-catalog/projection";
-import { SQL_WRITING, SqlWrittenOnServerError, sqlWritingOf } from "@/lib/db/sql-writing";
+import { SqlWrittenOnServerError, sqlWritingOf } from "@/lib/db/sql-writing";
 import { NO_CONNECTION_SQL_WRITING } from "@/lib/db/sql-writing/no-connection";
 import type { SqlWritingSpec } from "@/lib/db/sql-writing/types";
-import { bundledGeneratorCatalog, generatorEngine, plantedEngineId } from "../../../helpers/generator-engine";
+import { generatorEngine, plantedEngineId } from "../../../helpers/generator-engine";
 import { plantedClientCatalog } from "../../../helpers/planted-client-catalog";
 
 /** Every function `value` holds, with its path, in member order: a type pattern and a type name set hold none. */
@@ -57,29 +56,7 @@ function servedOf(engines: readonly ClientEngine[], id: string): ClientEngine {
 }
 
 describe("an engine's SQL writing from its catalog entry", () => {
-  test("every bundled engine's SQL writing from its entry is its row of Studio's SQL writing", () => {
-    const { engines } = bundledGeneratorCatalog();
-    expect(engines.map(({ id }) => id).sort()).toEqual(Object.keys(SQL_WRITING).sort());
-    for (const engine of engines) {
-      expectSameRow(sqlWritingOf(engine), SQL_WRITING[engine.id as BundledEngineId], engine.id);
-    }
-    // Vacuity: the census reads every kind of function member a bundled row binds, and a changed name composes a
-    // different row. No bundled row binds a document insert or a declaration from a sample since the last engines that
-    // did moved into their packages, none a declared type rewrite or a CREATE TABLE key since Apache Cassandra's, and
-    // none a bound edit or column writers since Oracle's, and none a typed literal since PostgreSQL's (#3177; backlog
-    // PP398).
-    const paths = new Set(engines.flatMap((engine) => functionsOf(sqlWritingOf(engine)).map(([at]) => at)));
-    for (const at of [
-      "row.export.typedLiteral",
-      "row.insertDocuments",
-      "row.export.declareFromSample",
-      "row.export.rewriteDeclared",
-      "row.export.createTableKey.clause",
-      "row.inlineEdit.boundEdit",
-      "row.export.columnWriters",
-    ]) {
-      expect([at, paths.has(at)]).toEqual([at, false]);
-    }
+  test("a changed function name in an entry composes a different row", () => {
     const libredb = generatorEngine("libredb");
     const backticked = withSqlWriting(libredb, {
       ...structuredClone(statedWriting(libredb)),

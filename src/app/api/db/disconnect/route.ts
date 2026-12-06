@@ -22,8 +22,8 @@ const SEED_NAMESPACE = "seed:";
  * every provider of the id would let any signed-in user tear down other users' providers and SSH tunnels by naming it
  * (docs/SECURITY.md, note 0.9). A connection of the user's own is resolved from the record the request carries, for
  * any engine the server serves (`resolveServedConnection`), and only the entries its own key names go
- * (`removeProvider`): a legacy provider's editor and execution-profile entries, and a provider package's editor and
- * metadata sessions, whose entries are framed by the same key (`editorCacheKey`). The key frames the server and the
+ * (`removeProvider`): a provider package's editor and metadata sessions, whose entries are framed by the same key
+ * (`editorCacheKey`). The key frames the server and the
  * credentials, so a record naming another user's connection id names entries of its own. A `seed:` id removes nothing, because one provider serves every user of that seed, and the
  * idle sweep reclaims it.
  *

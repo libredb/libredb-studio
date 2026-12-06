@@ -12,8 +12,8 @@ interface DatabaseShowcaseProps {
  *
  * The engines and their order come from the showcase the page's server component composes from the served records
  * (`loginShowcaseOf` in src/lib/catalog/login-showcase.ts, in the order distribution/showcase-order.json states), and
- * each name, icon and accent colour from `presentationOf` (src/lib/engine-presentation.ts): a bundled engine's
- * `DB_UI_CONFIG` row, or the icon and colour a provider package declares. Nothing here types an engine name: the
+ * each name, icon and accent colour from `presentationOf` (src/lib/engine-presentation.ts): the icon and colour a
+ * provider package declares, or the neutral icon where it declares none. Nothing here types an engine name: the
  * defect issue #425 closes was two hand-written five-item arrays in `login-form.tsx` that stopped tracking
  * `DatabaseType` three providers ago, so serving an engine must be enough to publish it.
  *
@@ -103,7 +103,7 @@ function DesktopDatabases({ showcase }: { showcase: readonly ShowcaseEntry[] }) 
       className="flex flex-wrap gap-x-1.5 gap-y-0.5 pointer-events-none select-none"
     >
       {showcase.map((db) => {
-        const { icon: Icon, color } = presentationOf(db.id, db.label, db.presentation);
+        const { icon: Icon, color } = presentationOf(db.label, db.presentation);
         return (
           <li key={db.id} className="flex items-center gap-1.5 text-xs text-fg-tertiary">
             <Icon className={`h-3.5 w-3.5 ${color}`} aria-hidden="true" />

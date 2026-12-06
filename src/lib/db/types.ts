@@ -625,7 +625,7 @@ export function offersSqlExport(dialect: DialectOffers | null): boolean {
 
 /**
  * Whether the connection's session offers the object tree (`objects.tree`), read through `supportsObjectTree`: absent
- * reads as offered, as every legacy provider's session offers it, and so do capabilities that have not answered yet;
+ * reads as offered, and so do capabilities that have not answered yet;
  * false withholds it. Where it is withheld Studio reads none of the connection's objects, and the sidebar, the schema
  * explorer and the flat object list say the engine lists no objects.
  */
@@ -798,7 +798,7 @@ export interface KeyScanCapability {
    * Present where the walk names a numbered database: the Keys panel then walks the database the reader picks at the
    * engine's first container level, and draws that picker nowhere else, since a walk that names no database walks one
    * key space whatever level the tree draws. Projected from a provider package's key scan shape
-   * (`capabilityKeyScan`); a legacy engine's walk states none.
+   * (`capabilityKeyScan`).
    */
   readonly database?: "numbered";
 }
@@ -1102,10 +1102,8 @@ export interface ProviderCapabilities {
    * `"firestore"` is the Firestore provider's, served from its provider package: one statement of a read-only subset of
    * the Admin SDK's query chain per run, `db.collection(...)` and the rest of its chain.
    *
-   * Those arms are now records keyed by the dialects the bundled declarations state: a dialect a bundled declaration
-   * states has its row in `QUERY_DIALECTS` (`src/lib/db/query-dialects.ts`) by construction, and does not compile until
-   * its row states request templates
-   * or Studio holds its generator functions for `DIALECT_GENERATORS` (`src/lib/db/query-generators/index.ts`); every
+   * Those arms are now each engine's dialect row, read from its catalog entry: the row states its request templates or
+   * names its package's request functions (`dialectGeneratorsOf` in `src/lib/db/query-generators/index.ts`); every
    * other reader of this field and of `queryLanguage` is held to a closed list by
    * `tests/unit/lib/dialect-reader-allowlist.test.ts`.
    */
@@ -1293,7 +1291,7 @@ export interface ProviderCapabilities {
    * False where the connection's session offers no object tree (`objects.tree`): Studio reads none of its objects, and
    * the schema explorer and the object list say the engine lists no objects (`offersObjectTree`), as the sidebar does
    * unless the session offers a key scan (`keyScan`), whose Keys panel is then the whole sidebar. Absent:
-   * the tree is offered, as every legacy provider's session offers it through the legacy bridge. Written by
+   * the tree is offered. Written by
    * `recordCapabilities` (src/lib/db/client-capabilities.ts) for a provider package's engine from its session's declared
    * calls; a provider never writes it.
    * Only `false` is accepted, so the field can withhold the tree and never grant it to an engine whose session lacks it.
@@ -1308,7 +1306,7 @@ export interface ProviderCapabilities {
    * it holds no session for one and the route refuses the call.
    *
    * It exists because the route's own gate is the session's offer of `console.transaction`,
-   * which for a legacy provider's bridged session is `isTransactionProvider(provider)`, a
+   * which for a legacy provider's bridged session was `isTransactionProvider(provider)`, a
    * runtime shape check no client can read. `Studio.tsx` therefore supplied
    * BEGIN/COMMIT/ROLLBACK — and SANDBOX, which auto-rolls-back through the same
    * route — on every connection. Measured 2026-08-19 on OpenSearch: HTTP 400,
@@ -1518,8 +1516,7 @@ export interface ProviderCapabilities {
    * `grants.readOnlyEnforced`, by the seed schema, which reads the engine record's `grants.writeReach`, and by the
    * connection form, which reads the engine's catalog entry's `grants.writeReach`, each before a provider exists; all
    * are derived in `src/lib/db/claim-grants.ts` from Studio's grant of the engine's write reach.
-   * `tests/unit/db/read-only-enforced-capability.test.ts` holds each legacy engine's `readOnlyEnforced` grant equal to
-   * this declaration's summary as well.
+   * A package's grant is its register row's summary of the same reach.
    *
    * Absent means open on every path; every provider whose reach is not open declares all four paths. Optional for the
    * same published-interface reason as `supportsInlineRowEdit` (`src/exports/types.ts`): a required field added after
@@ -1571,20 +1568,19 @@ export interface ProviderCapabilities {
    * opens its editor handle under that file-access posture: `false` closes every statement-level file
    * and network route outside the handle's private temp directory and its database's own file names
    * while the database stays writable, `true` keeps the full reach (the non-admin DuckDB file-access change; DuckDB
-   * and SQLite read it in their provider packages since their moves, and no legacy provider declares it).
+   * and SQLite read it in their provider packages since their moves).
    *
    * It is what tells `src/lib/db` that an editor handle of this engine must be split by posture: the
    * writable cache key carries the deny posture as a segment, and the single-writer borrow lends a
    * handle only to a caller of its own posture. Both read the engine record's `grants.readsFileAccessPosture`,
    * Studio's grant of `policy.readsFileAccessPosture` (the cache key through `servedEngineRecord`),
    * rather than this field, because each decides before a provider exists (the cache key is computed
-   * to find or open one), and `tests/unit/db/reads-file-access-posture-capability.test.ts` holds each
-   * shipped engine's legacy register row equal to this declaration, so the two cannot drift and no
+   * to find or open one), and no
    * `connection.type` branch is needed in `src/lib/db` (forbidden by `CLAUDE.md`).
    *
    * Optional for the same published-interface reason as `supportsInlineRowEdit`: a required field added
    * after the fact stops every external implementer compiling. Only the literal `true` is declared, so
-   * an absent flag reads as "this engine has no file-access posture", the answer for every legacy engine.
+   * an absent flag reads as "this engine has no file-access posture".
    */
   readonly readsFileAccessPosture?: true;
   /**
@@ -2036,7 +2032,7 @@ export interface ProviderLabels {
    * `pg_stat_statements` advice here, so the extension is named only on the engine that
    * has it.
    *
-   * An engine whose `ENGINE_FACETS` row does not offer `slowQueries` declares none,
+   * An engine whose declared monitoring panels do not offer `slowQueries` declares none,
    * because nothing draws the panel there; the monitoring panels census holds that.
    */
   slowQueriesEmptyState?: string;
@@ -2050,7 +2046,7 @@ export interface ProviderLabels {
    * renders its own reason instead (`activeSessions` absent from the payload, the reason under
    * `errors`), because a refusal is not an empty answer.
    *
-   * An engine whose `ENGINE_FACETS` row does not offer `activeSessions` declares none, because
+   * An engine whose declared monitoring panels do not offer `activeSessions` declares none, because
    * nothing draws the panel there; the monitoring panels census holds that.
    */
   sessionsEmptyState?: string;
@@ -2071,7 +2067,7 @@ export interface ProviderLabels {
    * frames the list as the top N).
    *
    * Every engine whose list is whole leaves this absent, and both lists then render as they always
-   * have. An engine whose `ENGINE_FACETS` row does not offer `tables` declares none, because neither
+   * have. An engine whose declared monitoring panels do not offer `tables` declares none, because neither
    * list nor the agent's table reading exists for it; the monitoring panels census holds that.
    * Optional, like every field added to this published interface after the fact, so an external
    * implementer keeps compiling.
@@ -2265,8 +2261,8 @@ export interface TransactionProvider {
 
 /**
  * Whether `provider` holds the transaction session `POST /api/db/transaction` drives: the duck typing of begin, commit
- * and rollback the route has always read, shared with the legacy bridge, which offers `console.transaction` exactly
- * for such a provider (docs/providers/CONTRACT.md, clause C-50).
+ * and rollback the route read before every engine moved into a provider package (docs/providers/CONTRACT.md, clause
+ * C-50).
  */
 export function isTransactionProvider(provider: unknown): provider is TransactionProvider {
   return (
@@ -2293,9 +2289,7 @@ export interface DatabaseProvider {
   readonly type: DatabaseType;
 
   /**
-   * The connection this provider was built from, as `providerConnection` (./provider-connection) hands it to a provider:
-   * a copy of the caller's record holding only the fields its engine declares (`providerFields`) and core's markers, the
-   * tunnel's route under `TUNNEL_ROUTE` (@/lib/types) for a record that carries a tunnel. A connection to an engine
+   * The connection this provider was built from. A connection to an engine
    * whose record grants `opensLocalFile` also carries `ADMITTED_FILE` (@/lib/types), the file the factory admitted, and
    * one to an engine whose record's `hostPathFields` grant names fields carries `ADMITTED_HOST_PATHS`, the files it
    * admitted for them.
@@ -2508,7 +2502,7 @@ export interface DatabaseProvider {
    * Optional, declared only by a provider whose engine has no request that lists what it holds, so its inventory is
    * the configuration a connection keeps, such as a map of what to read that the user supplies. With none kept,
    * such a provider lists no container, and a reader of that empty answer could not tell "holds nothing" from
-   * "was asked nothing". The legacy bridge asks it on the tree's top-level `containers` listing and answers its reason
+   * "was asked nothing". The tree's top-level `containers` listing answers its reason
    * as the containers answer's `needsConfiguration` (docs/providers/CONTRACT.md, clauses C-50 and C-61), which the
    * agent's grounding walk reads first (`walkObjectInventory` in `src/lib/agent/tools.ts`), marking every kind
    * unavailable with this sentence and saying nothing was listed, instead of "reported no tables". The sentence
@@ -2827,10 +2821,8 @@ export interface ProviderOptions {
  * factory called without a context opens a provider that reads the posture with file access denied, see
  * `allowExternalFileAccess`.
  *
- * The legacy adapter's open (`openLegacyEngine` in src/lib/provider-host/legacy-adapter/open.ts) hands a provider a
- * copy of this context with core's egress decision and, for the engines that take it, core's trust material added, as
- * `ProviderBuildContext`, so `createDatabaseProvider` refuses a context that is not plain data with a
- * `DatabaseConfigError`, in the open check it runs first.
+ * A provider built with this context is handed a copy of it with core's egress decision and, for the engines that take
+ * it, core's trust material added, as `ProviderBuildContext`.
  */
 export interface ProviderExecutionContext {
   /**
@@ -2955,9 +2947,9 @@ export interface TrustMaterial {
 }
 
 /**
- * What the legacy adapter's open (`openLegacyEngine` in src/lib/provider-host/legacy-adapter/open.ts) hands a provider
- * it builds as its context argument: the caller's execution context, `egress`, the egress decision core took, and
- * `trust`, the trust material core read (FND-2, the provider plugins design section 0.1). The open builds it; `egress`
+ * What a provider built in process is handed as its context argument: the caller's execution context, `egress`, the
+ * egress decision core took, and `trust`, the trust material core read (FND-2, the provider plugins design section
+ * 0.1). Core builds it; `egress`
  * and `trust` are always core's, never a caller's. A provider whose
  * connections pass the shared egress guard keeps `egress` and, when it builds its origin, transport or dial, hands
  * `requireEgressDecision(context.egress)` from `./http/egress-policy` to the guard, so a provider built without a
@@ -2967,7 +2959,7 @@ export interface TrustMaterial {
 export interface ProviderBuildContext extends ProviderExecutionContext {
   readonly egress?: EgressDecision;
   /**
-   * Core's trust material, for an engine whose `READS_TRUST_MATERIAL` row in `./compatibility` is true, the engines
+   * Core's trust material, for an engine whose declaration reads it (`connection.readsTrustMaterial`), the engines
    * whose TLS library does not read Node.js's trust store and so never sees `NODE_EXTRA_CA_CERTS` on its own (Db2
    * today); `undefined` for every other engine, whose TLS Node.js already gives the variable's certificates. Such a
    * provider hands `requireTrustMaterial(context.trust)` from `./utils/require-trust-material` to its TLS wherever a
@@ -2982,9 +2974,8 @@ export interface ProviderBuildContext extends ProviderExecutionContext {
  * connections, such as a client identity. `name` is the directory's name under Studio's data directory, the default
  * root, and `environment` the variable an operator sets to an absolute path to put the root elsewhere. Core alone
  * resolves the root (`stateDirectoryRoot` in `./provider-files`), and no connection's database file may name a path in
- * it (`admittedFile` in `./provider-files`). A legacy engine states it in its engine facets row (`EngineFacets` in
- * `./engine-facets/types`), and a provider package Studio's own distribution ships in its manifest's
- * `runtime.stateDirectory`. Internal: the package does not export this type.
+ * it (`admittedFile` in `./provider-files`). A provider package Studio's own distribution ships states it in its
+ * manifest's `runtime.stateDirectory`. Internal: the package does not export this type.
  */
 export interface StateDirectoryDeclaration {
   readonly name: string;
@@ -3278,7 +3269,7 @@ export interface MonitoringData {
   errors?: Partial<Record<MonitoringPanel, string>>;
   /**
    * Every panel the engine does not offer, in `MONITORING_PANELS` order, whether or not the
-   * caller requested it: the engine's `ENGINE_FACETS` row says it has nothing to read for it,
+   * caller requested it: the engine's declared monitoring panels say it has nothing to read for it,
    * so it was never read, and no surface draws it. `getMonitoringData` always sets it (`[]`
    * on an engine that offers all seven). Optional because a payload an embedding host builds
    * itself may predate it.
@@ -3693,9 +3684,9 @@ export interface DescribeObjectsOptions extends ObjectReadOptions {
  * What an object-surface read of an agent run carries: the run's billed-read allowance (`read-allowance.ts`).
  *
  * The grounding walk reads `countObjects`, `listObjects` and `describeObjects` with no statement budget, so on an
- * engine that bills every read those reads would be the run's only spending that nothing charged. The walk's session
- * of the legacy bridge hands each of them the allowance its drive carries, by reference (`bridgedConsole`'s third
- * input, docs/providers/CONTRACT.md clause C-50), and an engine that bills charges it before every request the read
+ * engine that bills every read those reads would be the run's only spending that nothing charged. The walk hands each
+ * of them the allowance its drive carries, by reference (docs/providers/CONTRACT.md clause C-50), and an engine that
+ * bills charges it before every request the read
  * sends and sends nothing when a read carries none; every other engine ignores it. Absent on every other caller, the
  * editor's routes included.
  */

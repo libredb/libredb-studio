@@ -15,7 +15,7 @@
  * A stored statement is cut at `queryLog.maxStatementBytes` UTF-8 bytes on a character boundary, with
  * `statement_truncated` set. A refused request whose connection did not resolve keeps no statement and no error text
  * in any mode, because the engine that would read them is unknown. Every other unit is read from its engine's record in
- * the server's catalog (src/lib/db/server-catalog.ts), a legacy engine's and a provider package's alike: its text under
+ * the server's catalog (src/lib/db/server-catalog.ts): its text under
  * the record's grammar, `statementGrammar`, and the redaction and `readsSqlText` its register row grants for that
  * grammar (`EngineGrants` in src/lib/db/claim-grants.ts; docs/providers/CONTRACT.md, S-7). A unit of an engine whose
  * grammar no register row reviewed, `grants.reviewedGrammar` false, keeps no statement and no error text in any mode,

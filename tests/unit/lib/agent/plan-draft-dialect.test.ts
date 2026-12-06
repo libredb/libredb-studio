@@ -2,11 +2,9 @@ import { describe, expect, test } from "bun:test";
 import { readPlanStatement } from "@/lib/agent/plan-draft";
 import { readServedPlanStatement } from "@/lib/agent/served-plan-draft";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
-import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { committedPackagesWithFunctions } from "../../../helpers/committed-package-catalog";
 import { type EngineRecord, type ServerCatalog, servedEngineRecord } from "@/lib/db/server-catalog";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
-import { resolveSqlGrammar } from "@/lib/sql/grammar";
 import { BUNDLED_FENCE_TAGS, bundledDraftConnection } from "../../../helpers/bundled-fence-tags";
 import { plantedEngineId } from "../../../helpers/generator-engine";
 import { admittedFor, admittedManifest, type EditableEngine, withCatalog } from "../../../helpers/package-catalog";
@@ -176,9 +174,5 @@ describe("a package SQL engine's plan draft reads its record's grammar", () => {
         tag: undefined,
       });
     });
-    // A bundled engine's record holds the very grammar row its type names.
-    for (const id of SHIPPED_DATABASE_TYPES) {
-      expect(servedEngineRecord(id).statementGrammar).toBe(resolveSqlGrammar(id));
-    }
   });
 });

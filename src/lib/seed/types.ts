@@ -2,7 +2,6 @@ import type { SeedCheckEntry } from "@libredb/provider-sdk/calls";
 import type { FieldName } from "@libredb/provider-sdk/manifest";
 import { z } from "zod";
 import type { EngineGrants } from "@/lib/db/claim-grants";
-import { CONNECTION_STRING_ACCEPTED, SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import {
   type EngineRecord,
   serverCatalogBooting,
@@ -10,17 +9,11 @@ import {
   servedEngineRecord,
   servedEngines,
 } from "@/lib/db/server-catalog";
-import { isDatabaseType } from "@/lib/db/type-id";
 import type { DatabaseConnection, DatabaseType, WithLiteralSeedFile } from "@/lib/types";
 import { agentCredentialStandIn, connectionFieldRuleRefusal } from "@/lib/db/connection-field-rules";
-import {
-  publishedDefaultPairWarningIn,
-  readOnlySeedRefusal,
-  readOnlySeedRefusalIn,
-} from "@/lib/db/credential-warnings";
+import { publishedDefaultPairWarningIn, readOnlySeedRefusalIn } from "@/lib/db/credential-warnings";
 import { seedOnlyRefusal } from "@/lib/db/connection-fields";
 import { isCredentialReference, isResolvableSeedField } from "./credential-resolver";
-import { connectionStringFor } from "@/lib/db/connection-string";
 import { connectionTextScrub, scrubProviderText } from "@/lib/db/operations/provider-text";
 import { checkPackageSeed } from "@/lib/provider-host/package-functions";
 import { readRootsShapeRefusal } from "@/lib/db/read-roots";
@@ -347,7 +340,7 @@ function refuseReadRootsWhereNotRead<T extends string = DatabaseType>(grantsOf: 
  * reads them (`readRootsRequired`): core's own form rule (`readRootsShapeRefusal` in src/lib/db/read-roots.ts), the
  * one the open context holds them to, so a seed whose roots no read-only session would be handed is refused with the
  * file rather than at its first open, and a gate that reads only whether roots are set never admits it. Names the
- * field and the rule, never a value. A bundled engine's seed is left to its own load check (its validateSeed).
+ * field and the rule, never a value.
  */
 function refuseMalformedReadRoots(engine: EngineRecord) {
   return (conn: PackageSeedConnection, ctx: z.RefinementCtx): void => {
@@ -375,9 +368,10 @@ interface SeedCredential {
 
 /**
  * The load's refusal of a read-only seed whose credential its type declares unsafe to rely on, read by `refusalOf`, the
- * reader of the engine's declared credential warnings it is handed (`readOnlySeedRefusal` over Studio's table of a
- * bundled engine's in `SeedConnectionSchema`, `readOnlySeedRefusalIn` over the record's in a provider package engine's
- * seed schema), never a type-id branch. Why, at its place in `SeedConnectionSchema`.
+ * reader of the engine's declared credential warnings it is handed (`readOnlySeedRefusalIn` over the record's in a
+ * provider package engine's seed schema), never a type-id branch: the file shows only literals, so a pair with a
+ * `${ENV}` or `${vault:...}` reference in either field passes here and the package checks the resolved value before it
+ * dials, while a password the file leaves absent or empty is refused whatever the user is.
  */
 function refuseReadOnlyCredential<T extends string>(
   refusalOf: (type: T, credential: SeedCredential) => string | undefined,
@@ -406,13 +400,12 @@ function refuseReadOnlyCredential<T extends string>(
 /** A provider sentence as a load refusal: the "Nothing was sent." ending is a connect's, not a file's. */
 const atLoad = (sentence: string): string => sentence.replace(/ Nothing was sent\.$/, "");
 
-// The type ids are SHIPPED_DATABASE_TYPES, the one list: the engine catalog's ids, `BundledEngineId`, read from the
-// generated catalog (src/lib/db/compatibility.ts), so a type id the product ships is never refused here for want of a
-// hand edit. Text of a type id's shape that names no bundled engine never reaches this enum (a provider package's
-// engine or an unavailable entry, `seedEntrySchema`), so what it refuses is a type that is not text of that shape, and
-// its refusal says what a type id is rather than listing ids: zod's own message lists the enum's values, and a build
-// that bundles no engine has none to list.
-const SeedDatabaseType = z.enum(SHIPPED_DATABASE_TYPES, {
+// Studio bundles no engine of its own, so this schema's type takes no value: text of a type id's shape never reaches it
+// (a provider package's engine or an unavailable entry, `seedEntrySchema`), so what it refuses is a type that is not
+// text of that shape, and its refusal says what a type id is. The schema's fields are the shape every other seed schema
+// is built from (`PackageSeedFieldsSchema`, `UnavailableSeedEntrySchema`), and since its type refuses every value, zod
+// runs none of its object-level refinements.
+const SeedDatabaseType = z.never({
   error:
     'type is not the type id of an installed engine and cannot name one: a type id is text of 1 to 64 ASCII letters, digits, ".", "_", "-" and spaces.',
 });
@@ -564,31 +557,16 @@ export const SeedConnectionSchema = z
     // The read roots, the node ids beneath which agent mode and MCP read, a member core reads itself on an engine whose
     // grant states readRootsRequired. Declared for the reason skipObjectScan is: zod strips an undeclared key
     // silently, and a seed's roots would validate and vanish, leaving every agent and MCP read refused for roots the
-    // file did declare. Accepted here whatever it holds, so that a bundled engine's load check (its validateSeed)
-    // answers every case in its own words, a value that is not a list of strings included, framed with the connection's
-    // id; a provider package engine's entry is held to core's form rule instead (refuseMalformedReadRoots).
+    // file did declare. Accepted here whatever it holds: a provider package engine's entry is held to core's form rule
+    // (refuseMalformedReadRoots).
     // Never resolved from a reference, and refused on an engine whose grant reads none (refuseReadRootsWhereNotRead).
     agentReadRoots: z.custom<readonly string[]>(() => true).optional(),
   })
-  // A field only one engine's provider reads, refused at load on every other type: why, at that engine's row of
-  // SEED_ONLY_FIELDS in src/lib/db/connection-fields.ts, or a provider package engine's `connection.seedOnly`.
+  // A field only one engine's provider reads, refused at load on every other type: why, at that engine's
+  // `connection.seedOnly`.
   .superRefine(refuseSeedOnlyFields)
   // Read roots on an engine whose grant holds agent mode and MCP to none, read from the engine record's grant.
   .superRefine(refuseReadRootsWhereNotRead(servedGrants))
-  // The type's own checks before any socket (SF-038), from the validateSeed of its row in CONNECTION_STRING, so an entry
-  // that can never open is refused with the file, by name, instead of loading and failing only when it is opened. A
-  // type without one is not checked here. The message names the connection and the field, never the value, since a
-  // refused account URL may carry a token.
-  .superRefine((conn, ctx) => {
-    for (const { field, sentence } of connectionStringFor(conn.type).validateSeed?.(conn, isCredentialReference) ??
-      []) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        message: `Seed connection "${conn.id}": ${field} is refused: ${atLoad(sentence)}`,
-        path: [field],
-      });
-    }
-  })
   // An MCP opt-in on an engine MCP is not offered for (#1089), read from the engine record's grant of exposure.
   .superRefine(refuseMcpWhereNotOffered(servedGrants))
   // An MCP opt-in without an agent credential on an engine MCP reads only under one, read from the engine record's
@@ -599,28 +577,7 @@ export const SeedConnectionSchema = z
   // An agent credential the engine's grant does not take, read from the engine record's grant.
   .superRefine(refuseInvalidAgentCredential(servedGrants))
   // A read-only mode on an engine Studio can write unguarded, read from the engine record's grant of write reach.
-  .superRefine(refuseReadOnlyWhereOpen(servedGrants))
-  // A read-only seed whose credential its type declares unsafe to rely on (src/lib/db/credential-warnings.ts): a
-  // published default pair, or no secret where the type accepts none, so the mode would promise a boundary the
-  // server does not keep. The file shows only literals, so a pair with a `${ENV}` or `${vault:...}` reference in
-  // either field passes here and the type's provider checks the resolved value before it dials, while a password
-  // the file leaves absent or empty is refused whatever the user is: load refuses what the file shows; resolution
-  // refuses the rest. Read from the declared record, never a type-id branch. The message names the connection and
-  // the field, never the value.
-  .superRefine(refuseReadOnlyCredential(readOnlySeedRefusal))
-  // A connection string the type's provider does not read (Spec A section 7): the provider would drop it in
-  // silence and open whatever the other fields say, so the seed would be listed as one database and reach
-  // another, or none. Read from CONNECTION_STRING_ACCEPTED, never a type-id branch. Any set value counts, a
-  // reference included, because the file is validated before anything is resolved. The message names the
-  // connection and the type, never the value.
-  .superRefine((conn, ctx) => {
-    if (conn.connectionString === undefined || CONNECTION_STRING_ACCEPTED[conn.type]) return;
-    ctx.addIssue({
-      code: z.ZodIssueCode.custom,
-      message: `Seed connection "${conn.id}" sets connectionString, which the ${conn.type} provider does not read: move the value into host, port, user, password and database`,
-      path: ["connectionString"],
-    });
-  });
+  .superRefine(refuseReadOnlyWhereOpen(servedGrants));
 
 /**
  * The load's refusal of a read-only seed that is not managed (#1089). An editable seed is copied into
@@ -658,7 +615,7 @@ const UNAVAILABLE_TYPE_SHAPE = /^[A-Za-z0-9._ -]{1,64}$/;
 
 /** Whether `type` is text that names no provider and has the shape `UNAVAILABLE_TYPE_SHAPE` allows. */
 const isUnavailableType = (type: unknown): type is string =>
-  typeof type === "string" && !isDatabaseType(type) && UNAVAILABLE_TYPE_SHAPE.test(type);
+  typeof type === "string" && UNAVAILABLE_TYPE_SHAPE.test(type);
 
 /**
  * A seed entry whose `type` is text that names no provider this Studio has (FND-1): an engine of a newer Studio, or one
@@ -710,16 +667,13 @@ export class SeedCatalogBootUnfinishedError extends Error {
 }
 
 /**
- * The record of the engine a provider package serves that `type` names, or undefined for a value that is not text, a
- * bundled type id (which `SeedConnectionSchema` parses), or text no admitted package serves. It reads the boot's state
- * first, only for text that is not a bundled type id, so a file of bundled engines never throws for the boot's state
- * (it reads only the served engines' seed-only rows, `servedSeedOnlyRows`): a read while boot
- * has begun and not installed the catalog throws `SeedCompositionOrderError`, and a read after a boot that ended
+ * The record of the engine a provider package serves that `type` names, or undefined for a value that is not text or
+ * text no admitted package serves. It reads the boot's state first, for every text: a read while boot has begun and not installed the catalog throws `SeedCompositionOrderError`, and a read after a boot that ended
  * unfinished `SeedCatalogBootUnfinishedError`. With nothing installed and no boot begun (a unit test, the library) no
  * package is served, so such a type is unavailable.
  */
 function servedSeedEngine(type: unknown): EngineRecord | undefined {
-  if (typeof type !== "string" || isDatabaseType(type)) return undefined;
+  if (typeof type !== "string") return undefined;
   if (serverCatalogBootUnfinished()) throw new SeedCatalogBootUnfinishedError();
   if (serverCatalogBooting()) throw new SeedCompositionOrderError();
   return servedEngines().get(type);
@@ -763,9 +717,6 @@ export type PackageSeedConnection = z.infer<typeof PackageSeedFieldsSchema>;
 
 /** A parsed seed connection of a bundled engine or of a provider package's engine, as a seed file's `connections` holds. */
 export type SeedFileConnection = SeedConnection | PackageSeedConnection;
-
-/** Whether `conn` is a bundled engine's, which `SeedConnectionSchema` parsed, rather than a provider package engine's. */
-export const isBundledSeedConnection = (conn: SeedFileConnection): conn is SeedConnection => isDatabaseType(conn.type);
 
 /**
  * Whether a seed entry's value of `field` is the value the package receives, and so is judged whole by the load's
@@ -1084,7 +1035,7 @@ type SeedEntry = SeedFileConnection | UnavailableSeedEntry;
  * type names no provider.
  */
 export const isSeedConnection = (entry: SeedEntry): entry is SeedFileConnection =>
-  isDatabaseType(entry.type) || servedSeedEngine(entry.type) !== undefined;
+  servedSeedEngine(entry.type) !== undefined;
 
 /** `SeedConnectionSchema` and its fields without its object-level refinements, for an entry of no engine. */
 const CORE_SEED_SCHEMA = Object.freeze({

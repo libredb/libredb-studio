@@ -1,10 +1,9 @@
 import { describe, test, expect } from "bun:test";
-import { SQL_GRAMMAR } from "@/lib/db/sql-grammar";
 import { resolveSqlGrammar } from "@/lib/sql/grammar";
 import { hasResultOrder } from "@/lib/sql/result-order";
 import { spanGrammarOf } from "@/lib/sql/spans";
 import { plantedSqlGrammar } from "../../helpers/planted-sql-grammar";
-import { legacyRows } from "../../helpers/legacy-rows";
+import { publishedServerCatalog } from "../../helpers/planted-client-catalog";
 
 /** Statements whose own result is ordered. */
 const ORDERED: [string, string][] = [
@@ -104,9 +103,10 @@ describe("hasResultOrder", () => {
       ["a hash run", "SELECT * FROM t # ORDER BY id"],
       ["a bracketed run", "SELECT * FROM [ORDER BY id]"],
     ].map(([, sql]) => sql);
-    for (const row of Object.values(legacyRows(SQL_GRAMMAR))) {
-      const span = spanGrammarOf(row.grammar);
-      for (const sql of statements) expect(hasResultOrder(sql, span)).toBe(hasResultOrder(sql, row.grammar));
+    for (const { statementGrammar } of publishedServerCatalog().engines.values()) {
+      if (statementGrammar === null) continue;
+      const span = spanGrammarOf(statementGrammar);
+      for (const sql of statements) expect(hasResultOrder(sql, span)).toBe(hasResultOrder(sql, statementGrammar));
     }
   });
 });

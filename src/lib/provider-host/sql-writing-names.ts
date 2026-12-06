@@ -5,9 +5,8 @@
  * is no shared one is the package's own function, which the function table's slots read (`readFunctionSlots`), the
  * package's table must export (`checkProviderModule`), Studio binds (./bound-function-slots) and calls on its server
  * (./server-sql-writing), and the manifest validator refuses where it is a shared function of another slot
- * (`function-name-shared`). The SDK's schema reads a name for its form only, since the same schema admits Studio's
- * legacy declarations, which may name an engine's own function; Studio holds the vocabulary rule for a package here, on
- * its own side.
+ * (`function-name-shared`). The SDK's schema reads a name for its form only; Studio holds the vocabulary rule for a
+ * package here, on its own side.
  *
  * `unsharedSqlWritingPointers` is pure and engine-neutral: it reads the SDK's vocabulary and no table of Studio's, so
  * admission's import closure stays free of every table keyed by engine id. Membership is `includes` over a frozen array,

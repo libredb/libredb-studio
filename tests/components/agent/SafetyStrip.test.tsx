@@ -9,7 +9,6 @@ import { agentRailOfRecords } from "../../helpers/bundled-agent-registry";
 import { clientCatalogOf } from "@/lib/catalog/client-catalog-of";
 import { SafetyStrip } from "@/components/agent/SafetyStrip";
 import { type AgentPosture, type AgentPostureTone, agentPosture } from "@/lib/agent/posture";
-import { getDBConfig } from "@/lib/db-ui-config";
 import type { DatabaseType } from "@/lib/types";
 
 /**
@@ -70,14 +69,12 @@ const WIDENED: StripCase = { mode: "agent", engine: SUPPORTED_ENGINE, handover: 
 const BLOCKED: StripCase = { mode: "agent", engine: UNSUPPORTED_ENGINE, handover: false };
 const UNRESOLVED: StripCase = { mode: "agent", engine: null, handover: false };
 
-const labelFor = (engine: DatabaseType | null): string =>
-  engine === null
-    ? ""
-    : engine === UNSUPPORTED_ENGINE
-      ? UNSUPPORTED_LABEL
-      : engine === SUPPORTED_ENGINE
-        ? SUPPORTED_LABEL
-        : getDBConfig(engine).label;
+const labelFor = (engine: DatabaseType | null): string => {
+  if (engine === null) return "";
+  if (engine === UNSUPPORTED_ENGINE) return UNSUPPORTED_LABEL;
+  if (engine === SUPPORTED_ENGINE) return SUPPORTED_LABEL;
+  throw new Error(`no label is planted for ${engine}`);
+};
 
 const postureFor = (input: StripCase): AgentPosture =>
   agentPosture({

@@ -121,13 +121,14 @@ describe("every provider factory call opens under the server-derived file-access
   test(
     "the scan found the real call sites, so it is not vacuously green",
     () => {
-      // A path or parse bug that found nothing would pass every assertion below. The routes and the API cores call
-      // the session openers, so the total number of calls (postured and not) must be above zero.
+      // A path or parse bug that found fewer calls would pass every assertion below. The API cores, the test
+      // connection core, the library's provider and the factory call the session openers 14 times (measured in M18a,
+      // #3204), so the total number of calls (postured and not) may not fall below that.
       const total = listSources(SRC_DIR).reduce(
         (sum, file) => sum + factoryCalls(file, readFileSync(join(SRC_DIR, file), "utf8")).length,
         0,
       );
-      expect(total).toBeGreaterThan(0);
+      expect(total).toBeGreaterThanOrEqual(14);
     },
     platformTimeoutMs(40_000),
   );

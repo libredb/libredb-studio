@@ -1,5 +1,5 @@
 /**
- * The gRPC channel and its option set, for the legacy gRPC engines. The code is the SDK's gRPC entry
+ * The gRPC channel and its option set. The code is the SDK's gRPC entry
  * (`@libredb/provider-sdk/grpc`, packages/provider-sdk/src/grpc/channel.ts), re-exported here under the names each
  * engine imports until it moves into its package, except `openGrpcChannel` and its config, which this binding gives
  * Studio's egress rule: the SDK's channel takes its caller's lookup source, and here that source is core's socket rule
@@ -8,7 +8,7 @@
  * checked by the lookup before the channel dials it. Every refusal is core's `DatabaseConfigError` in core's sentence,
  * marked not-sent where it is raised, both the one the source throws and the one the lookup calls back with. The
  * decision is read at each open, so no engine threads it and none can open a channel outside the rule. This binding,
- * and its place among the egress decision's importers, leave with the last legacy gRPC engine. Server-only.
+ * and its place among the egress decision's importers, are core's. Server-only.
  */
 import type { LookupFunction } from "node:net";
 import {

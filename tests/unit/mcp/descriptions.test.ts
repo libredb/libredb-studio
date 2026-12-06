@@ -5,31 +5,26 @@
  * from the one engine list rather than written out.
  */
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import {
-  AGENT_MCP_DESCRIPTION_BOUND,
-  compileManifestValidator,
-  type EngineDeclaration,
-} from "@libredb/provider-sdk/manifest";
+import { AGENT_MCP_DESCRIPTION_BOUND, compileManifestValidator } from "@libredb/provider-sdk/manifest";
 import { MANIFEST_SCHEMA_TEXT } from "@libredb/provider-sdk/manifest-schema";
 import { namedList } from "@/lib/agent/engine-support";
 import { agentLanguageMcpFacets, type AgentLanguageMcpFacet } from "@/lib/agent/languages/mcp";
-import { getDBConfig } from "@/lib/db-ui-config";
 import { MCP_UNTRUSTED_NOTICE } from "@/lib/mcp/output";
 import { MCP_INSTRUCTIONS } from "@/lib/mcp/server";
 import { INSPECT_SCHEMA_DESCRIPTION, InspectSchemaInputSchema } from "@/lib/mcp/tools/inspect-schema";
 import { LIST_CONNECTIONS_DESCRIPTION } from "@/lib/mcp/tools/list-connections";
 import { MCP_STATEMENT_LIMITS } from "@/lib/mcp/tools/read-query-limits";
-import { type McpStatementTool, mcpStatementArm, servingStatementArms } from "@/lib/mcp/tools/statement-arms";
-import type { DatabaseType } from "@/lib/types";
+import { servingStatementArms } from "@/lib/mcp/tools/statement-arms";
 import { RUN_READ_QUERY_DESCRIPTION, RUN_READ_QUERY_ENGINES, RUN_READ_QUERY_TYPES } from "../../helpers/run-read-query";
 import { pinMcpTestEnvironment, resetMcpTestState, writeSeedFile } from "../../helpers/mcp-fixtures";
 import { handlerServe, legacyPost, readJsonRpc } from "../../helpers/mcp-harness";
 import { servedEngineSeeds } from "../../helpers/mcp-served-seeds";
-import { entriesOf, shippedEngines } from "../../helpers/shipped-engines";
-import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
+import { nonEmptySubjects } from "../../helpers/served-subjects";
+import { shippedEngines } from "../../helpers/shipped-engines";
+import { forgetServerCatalog, installServerCatalog, servedEngineRecord } from "@/lib/db/server-catalog";
 import { servingCommittedPackages } from "../../helpers/committed-package-catalog";
 
 // LibreDB is served from its provider package (#3182), as boot admits it, so a token reaches an engine a statement tool
@@ -104,7 +99,7 @@ describe("the tool descriptions", () => {
   // The labels are read here from the display records, not from the arm's engines, which the description interpolates.
   test.each(STATEMENT_ARMS)("%s names the engines it serves by their labels", (_tool, arm) => {
     expect(arm.description).toContain(
-      `Runs on ${namedList(arm.types.map((type) => getDBConfig(type as string as DatabaseType).label))}`,
+      `Runs on ${namedList(arm.types.map((type) => servedEngineRecord(type).displayName))}`,
     );
   });
 
@@ -118,27 +113,17 @@ describe("the tool descriptions", () => {
     expect(maxLength + 1 + MCP_UNTRUSTED_NOTICE.length).toBeLessThanOrEqual(2_048);
     // The limits clause Studio fills, at its longest.
     expect(MCP_STATEMENT_LIMITS.length).toBeLessThanOrEqual(fillLengths.limits);
-    // Every bundled declared language's MCP tool passes the SDK's rule, and its arm serves the one engine stating it.
+    // Every shipped package's declared language's MCP tool passes the SDK's rule; a package's arm is composed from its
+    // served record (`servingStatementArms`).
     const validator = compileManifestValidator(new TextEncoder().encode(MANIFEST_SCHEMA_TEXT));
-    const directory = path.join(import.meta.dir, "..", "..", "..", "src", "lib", "db", "engine-declarations");
-    const stating = entriesOf(directory)
-      .filter((file) => file.endsWith(".json"))
-      .map((file) => JSON.parse(readFileSync(path.join(directory, file), "utf8")) as EngineDeclaration)
-      .filter((engine) => engine.statementLanguageData?.agent?.mcp);
-    // The committed declarations stating an MCP tool are the legacy part of the shipped engines whose declaration or
-    // manifest states one, a package's tool admitted against the same rule; the loop holds the rule for each of them.
-    const shippedStating = shippedEngines().filter(({ declaration }) => declaration.statementLanguageData?.agent?.mcp);
-    expect(shippedStating.length).toBeGreaterThan(0);
-    expect(stating.map(({ id }) => id).sort()).toEqual(
-      shippedStating
-        .filter(({ layout }) => layout === "legacy")
-        .map(({ id }) => id)
-        .sort(),
+    const stating = nonEmptySubjects(
+      "the shipped package engines stating an MCP tool",
+      shippedEngines()
+        .map(({ declaration }) => declaration)
+        .filter((engine) => engine.statementLanguageData?.agent?.mcp),
     );
     for (const engine of stating) {
       expect(validator.validateEngine(engine), engine.id).toEqual({ admitted: true, engine });
-      const tool = engine.statementLanguageData?.agent?.mcp?.tool as McpStatementTool;
-      expect(mcpStatementArm(tool).types as readonly string[], engine.id).toEqual([engine.id]);
     }
   });
 
@@ -148,7 +133,9 @@ describe("the tool descriptions", () => {
   });
 
   test("run_read_query names the engines it serves, from the one list its handler gates on", () => {
-    expect(RUN_READ_QUERY_ENGINES).toBe(namedList(RUN_READ_QUERY_TYPES.map((type) => getDBConfig(type).label)));
+    expect(RUN_READ_QUERY_ENGINES).toBe(
+      namedList(RUN_READ_QUERY_TYPES.map((type) => servedEngineRecord(type).displayName)),
+    );
     expect(RUN_READ_QUERY_DESCRIPTION).toContain(
       `Runs on ${RUN_READ_QUERY_ENGINES}; other engines refuse it, and list_connections' read_tool names the tool that reads each connection.`,
     );

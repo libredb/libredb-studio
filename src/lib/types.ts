@@ -303,8 +303,8 @@ export interface SSLConfig {
 
 /**
  * An SSH tunnel to the database through a bastion. Core decides and opens the tunnel with these fields, the secret ones
- * (`password`, `privateKey`, `passphrase`) included, and a provider receives none of it: Studio hands it the route under
- * `TUNNEL_ROUTE` (`providerConnection` in `src/lib/db/provider-connection.ts`).
+ * (`password`, `privateKey`, `passphrase`) included, and a provider receives none of it: a package's open context
+ * hands only the tunnel's far end (src/lib/provider-host/open-context.ts).
  */
 export interface SSHTunnelConfig {
   enabled: boolean;
@@ -381,28 +381,6 @@ export interface WithTunnelFarEnd {
 }
 
 /**
- * The SSH tunnel's route, `tunnelRoute` of the record's `sshTunnel` (`src/lib/db/connection-fingerprint.ts`): the
- * switch, the bastion's host and port and the user name, length-framed. Studio hands it to a provider in place of the
- * record's `sshTunnel`, so a provider frames the bastion it was built behind without ever receiving the tunnel's
- * configuration or credentials (FND-2 slice 5b, docs/SECURITY.md control 3.41).
- *
- * Set in one place, `providerConnection` in `src/lib/db/provider-connection.ts`, which replaces any value a caller set,
- * for every connection that carries a tunnel object, on or off: the edit-plan seal frames an off tunnel's route too, so
- * the provider side must frame the same string as the record side. Read by `connectionFingerprint` (the provider side
- * of the seal).
- *
- * A symbol key on the footing of {@link TUNNEL_FAR_END}, made with `Symbol()` and not `Symbol.for()`, so only code
- * holding this export can write it: `JSON.parse` never produces one, so no seed file, request body or stored connection
- * can carry it, and `JSON.stringify` drops it from every response.
- */
-export const TUNNEL_ROUTE: unique symbol = Symbol("libredb.tunnelRoute");
-
-/** Carries {@link TUNNEL_ROUTE} alongside a connection, deliberately not a field of `DatabaseConnection`. */
-export interface WithTunnelRoute {
-  readonly [TUNNEL_ROUTE]?: string;
-}
-
-/**
  * Marks a connection of a seed file read in literal mode (SEED_LITERAL_VALUES on). That mode exists for a seed file a
  * platform writes from data its users control, so on such a row `managed: true` does not mean the server side wrote
  * the credential text, and the row is not server-written (`isServerWritten` in
@@ -425,13 +403,13 @@ export interface WithLiteralSeedFile {
 }
 
 /**
- * The file a connection of a legacy engine granted a local file opens, as Studio's provider factory admitted it (FND-2
- * slice 3): an absolute path, or `:memory:`, resolved against the working directory when the provider was built and
- * checked against Studio's own storage files there, so the provider opens it and resolves nothing itself.
+ * The file a connection of an engine granted a local file opens, as Studio's provider factory admitted it (FND-2
+ * slice 3): an absolute path, or `:memory:`, resolved against the working directory and checked against Studio's own
+ * storage files there.
  *
  * Set in one place, `admittedFileConnection` in `src/lib/db/provider-files.ts`, which replaces any value a caller set.
  * Its reader went with LibreDB's legacy provider, the last legacy provider that opened a file, at its move into its
- * provider package (#3182).
+ * provider package (#3182); a provider package's open is handed the same path as `admittedFile`.
  *
  * A symbol key on the footing of {@link TUNNEL_FAR_END}: `JSON.parse` never produces one, so no seed file, request body
  * or stored connection can carry it, and `JSON.stringify` drops it from every response. It sits beside the record's
@@ -453,8 +431,7 @@ export interface WithAdmittedFile {
  * A field the connection leaves absent, `null` or empty has no entry.
  *
  * Set in one place, `admittedHostPathConnection` in `src/lib/db/provider-files.ts`, which replaces any value a caller
- * set. No legacy provider reads it now, since no legacy engine's grant names a host path field; a provider package's
- * open is handed the same paths as `admittedHostPaths`.
+ * set. A provider package's open is handed the same paths as `admittedHostPaths`.
  *
  * A symbol key on the footing of {@link ADMITTED_FILE}: JSON never carries one, and it sits beside the record's own
  * fields, which stay as the record holds them, so neither the connection fingerprint nor the provider cache key frames

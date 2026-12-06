@@ -30,7 +30,7 @@ import {
 import { canonicalJsonText } from "@/lib/db/canonical-json";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { grammarSha256 } from "@/lib/db/grammar-digest";
-import { EXTERNAL_DATABASE_TYPES, WIRE_COMPATIBLE_ENGINES } from "@/lib/db/compatibility";
+import { WIRE_COMPATIBLE_ENGINES } from "@/lib/db/compatibility";
 import {
   beginServerCatalogBoot,
   endServerCatalogBootUnfinished,
@@ -412,9 +412,8 @@ describe("served client catalog", () => {
 
   test("the login facts count the served engines agent mode executes on and the external engines, a package's included", () => {
     const bundled = loginCatalogFacts();
-    // The parity oracle while the bundled lists exist: the served records count what the lists count.
     expect(bundled).toEqual({
-      databaseEngines: EXTERNAL_DATABASE_TYPES.length,
+      databaseEngines: 0,
       agentExecutionEngines: 0,
       wireCompatibleNames: WIRE_COMPATIBLE_ENGINES.map(({ name }) => name),
       showcase: loginShowcaseOf(servedEngines().values(), SHOWCASE_ORDER),

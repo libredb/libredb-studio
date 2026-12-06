@@ -48,7 +48,6 @@ import {
   renderBaseline,
   SECOND_CONSUMER_PENDING,
   type SecondConsumerPending,
-  STATEMENT_LANGUAGE_PROJECTION,
 } from "../../scripts/isolation-ratchet";
 import { INWARD_IMPORTS } from "./lib/db/provider-imports/inward-allowlist";
 
@@ -1641,7 +1640,7 @@ describe("statement languages", () => {
   const LANGUAGE_LINES = "statementLanguages.lines";
   const SINGLE_LANGUAGE = "coreHandwritten.linesNamingASingleEngineLanguage";
 
-  test("a line of a statement language module, a language admission module or the language data projection counts toward statementLanguages.lines, and the projection toward no generated line", () => {
+  test("a line of a statement language module or a language admission module counts toward statementLanguages.lines, and toward no generated line", () => {
     const before = measureFiles({});
     const counted = [
       "src/lib/languages/x/a.ts",
@@ -1650,7 +1649,6 @@ describe("statement languages", () => {
       "src/lib/agent/languages/x/a.ts",
       "src/lib/agent/languages/engines/client.ts",
       "src/lib/db/operations/x-admission.ts",
-      STATEMENT_LANGUAGE_PROJECTION,
     ];
     const ignored = [
       "src/lib/db/operations/descriptors.ts",
@@ -1661,7 +1659,6 @@ describe("statement languages", () => {
       "tests/unit/db/operations/x-admission.ts",
     ];
 
-    expect(STATEMENT_LANGUAGE_PROJECTION).toBe("src/lib/db/engine-catalog/statement-language.generated.ts");
     expect(before.baseline.counters[LANGUAGE_LINES]).toBe(0);
     for (const file of counted) {
       const after = measureFiles({ [file]: "a\n" });
@@ -1679,8 +1676,6 @@ describe("statement languages", () => {
         lines: 0,
       });
     }
-    const projection = measureFiles({ [STATEMENT_LANGUAGE_PROJECTION]: 'export const L = { alpha: "alpharead" };\n' });
-    expect(projection.baseline.counters["coreHandwritten.linesNamingAnEngine"]).toBe(1);
     const handwrittenLanguage = measureFiles({ "src/lib/languages/x/a.ts": 'x = "alpha";\n' });
     expect(handwrittenLanguage.baseline.counters["coreHandwritten.linesNamingAnEngine"]).toBe(2);
     expect(
@@ -1691,7 +1686,6 @@ describe("statement languages", () => {
   test("every generated core module and every statement language module is counted by exactly one line gate, and a hand-written module by none", () => {
     const counted: Record<string, string> = {
       "src/lib/db/engine-catalog/rows.generated.ts": "coreGenerated.lines",
-      [STATEMENT_LANGUAGE_PROJECTION]: LANGUAGE_LINES,
       "src/lib/languages/x/rows.generated.ts": LANGUAGE_LINES,
       "src/lib/languages/x/a.ts": LANGUAGE_LINES,
       "src/lib/agent/languages/x/a.ts": LANGUAGE_LINES,
@@ -1718,7 +1712,7 @@ describe("statement languages", () => {
         .sort(),
     );
     expect(measured.baseline.counters["coreGenerated.lines"]).toBe(1);
-    expect(measured.baseline.counters[LANGUAGE_LINES]).toBe(5);
+    expect(measured.baseline.counters[LANGUAGE_LINES]).toBe(4);
   });
 
   test("a generated core module that projects no engine data is read by no counter, though a word in it reads as an engine id", () => {
@@ -1768,7 +1762,6 @@ describe("statement languages", () => {
       "src/lib/agent/languages/alpharead/a.ts",
       "src/lib/agent/languages/engines/client.ts",
       "src/lib/db/operations/alpharead-admission.ts",
-      STATEMENT_LANGUAGE_PROJECTION,
       "src/lib/db/engine-catalog/rows.generated.ts",
       "src/lib/db/providers/stream/alpha.ts",
       "tests/unit/x.test.ts",
@@ -2937,8 +2930,7 @@ describe("the working tree", () => {
     const statementLanguage = (file: string) =>
       file.startsWith("src/lib/languages/") ||
       /^src\/lib\/agent\/languages\/[^/]+\/./.test(file) ||
-      /^src\/lib\/db\/operations\/[^/]+-admission\.ts$/.test(file) ||
-      file === STATEMENT_LANGUAGE_PROJECTION;
+      /^src\/lib\/db\/operations\/[^/]+-admission\.ts$/.test(file);
     const expected = files.filter((file) => coreGenerated(file) || statementLanguage(file)).sort();
     const counted = LINE_GATES.flatMap((name) => measured.lineGateFiles[name]);
 

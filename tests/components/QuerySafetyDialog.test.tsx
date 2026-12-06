@@ -1090,8 +1090,6 @@ describe("QuerySafetyDialog", () => {
   // their own (tests/helpers/stand-in-vocabulary.ts), so each rule is pinned apart from any engine's own language, and
   // the texts are read under the stand-in's grammar.
   describe("a vocabulary's typed confirmation and its safety-analysis switch", () => {
-    const MISSING_NAME =
-      "This statement is confirmed by typing the connection's name, which this editor did not provide, so it cannot run from here.";
     const LOCAL_ONLY =
       "This editor checked the statement itself: statements for this engine are not sent to an AI provider for a risk analysis.";
     const CONNECTION_NAME = "prod-orders";
@@ -1153,7 +1151,6 @@ describe("QuerySafetyDialog", () => {
       );
 
       expect(screen.getByLabelText("Type /App/ to confirm")).toBeTruthy();
-      expect(screen.getByRole("alertdialog").textContent).not.toContain(MISSING_NAME);
     });
 
     test("draws the text to type with its whitespace kept", () => {

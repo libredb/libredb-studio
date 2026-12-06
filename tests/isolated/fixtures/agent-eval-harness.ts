@@ -69,7 +69,7 @@ import type { DatabaseProvider, ProviderCapabilities } from "@/lib/db/types";
 import { TABLE_LABELS } from "../../fixtures/provider-labels";
 import type { DatabaseConnection, QueryResult } from "@/lib/types";
 import { type ScriptedTurn, modelOver, scriptedModel } from "./agent-scripted-model";
-import { LEGACY_RUN_SESSIONS } from "../../helpers/agent-engine-sessions";
+import { REFUSED_RUN_SESSIONS } from "../../helpers/agent-engine-sessions";
 import { BUNDLED_CLIENT_PACKS } from "../../helpers/bundled-agent-registry";
 import type { AgentEngineCapabilities, AgentEngineLabels } from "@/lib/agent/engine-view";
 import type { AgentEngineSessions } from "@/lib/agent/tools";
@@ -718,7 +718,7 @@ export async function openEvalRun(options: EvalRunOptions = {}): Promise<EvalRun
       repairs: new AgentRepairLedger(),
       sessions:
         packageEngine === undefined
-          ? LEGACY_RUN_SESSIONS
+          ? REFUSED_RUN_SESSIONS
           : engine.packageSessions === "stood-in"
             ? stoodInSessions(
                 packageEngine,

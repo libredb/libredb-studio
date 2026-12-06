@@ -1,15 +1,13 @@
 /**
- * `providerConnection`, the connection a provider is built from (FND-2, docs/SECURITY.md control 3.41).
- *
- * Core decides and opens the SSH tunnel with the record's tunnel fields, so the provider is handed the record without
- * its `sshTunnel` and with the tunnel's route under `TUNNEL_ROUTE` (slice 5b). What stays here are its refusals of a
- * record or a tunnel that is not plain data, which it makes before reading any engine's record.
+ * The refusals of a connection or a tunnel that is not plain data (FND-2, docs/SECURITY.md control 3.41), which core
+ * makes before it reads any engine's record: `assertConnectionIsPlainData` in the open check and the factory's entry
+ * points, and `assertTunnelRecordIsPlainData` first in core's decision about the tunnel.
  */
 import { describe, expect, test } from "bun:test";
 import { DatabaseConfigError } from "@/lib/db/errors";
-import { assertTunnelRecordIsPlainData, providerConnection } from "@/lib/db/provider-connection";
+import { assertConnectionIsPlainData, assertTunnelRecordIsPlainData } from "@/lib/db/provider-connection";
 import type { DatabaseConnection } from "@/lib/db/types";
-import { type WithLiteralSeedFile, type WithTunnelFarEnd, type WithTunnelRoute } from "@/lib/types";
+import { type WithLiteralSeedFile, type WithTunnelFarEnd } from "@/lib/types";
 
 const TUNNEL_MARKER_ONE = "not-a-real-tunnel-marker-7f3a";
 const TUNNEL_MARKER_TWO = "not-a-real-tunnel-marker-91c2";
@@ -17,7 +15,7 @@ const TUNNEL_MARKER_THREE = "not-a-real-tunnel-marker-5d0e";
 const CLIENT_MARKER = "not-a-real-client-marker-0a9f";
 const BASTION_FINGERPRINT = "SHA256:bm90LWEtcmVhbC1iYXN0aW9uLWZpbmdlcnByaW50";
 
-type MarkedConnection = DatabaseConnection & WithTunnelFarEnd & WithLiteralSeedFile & WithTunnelRoute;
+type MarkedConnection = DatabaseConnection & WithTunnelFarEnd & WithLiteralSeedFile;
 
 /** A record whose tunnel holds all nine fields, a marker in each secret one; no case reads its engine's record. */
 function record(overrides: Record<string, unknown> = {}): MarkedConnection {
@@ -47,7 +45,7 @@ function record(overrides: Record<string, unknown> = {}): MarkedConnection {
 
 const PLAIN_DATA_REFUSAL = "A connection must be a plain object of data fields; no provider was built.";
 
-/** `providerConnection` refuses `given` by naming its `sshTunnel`, and quotes none of the tunnel's values. */
+/** `assertConnectionIsPlainData` refuses `given` by naming its `sshTunnel`, and quotes none of the tunnel's values. */
 function expectTunnelRefused(given: DatabaseConnection): void {
   const refusal = refusalOf(given);
   expect(refusal.message).toBe(
@@ -55,7 +53,7 @@ function expectTunnelRefused(given: DatabaseConnection): void {
   );
 }
 
-/** `providerConnection` refuses `given` by naming the connection, and quotes none of its values. */
+/** `assertConnectionIsPlainData` refuses `given` by naming the connection, and quotes none of its values. */
 function expectConnectionRefused(given: unknown): void {
   const refusal = refusalOf(given as DatabaseConnection);
   expect(refusal.message).toBe(
@@ -66,7 +64,7 @@ function expectConnectionRefused(given: unknown): void {
 function refusalOf(given: DatabaseConnection): DatabaseConfigError {
   let caught: unknown;
   try {
-    providerConnection(given);
+    assertConnectionIsPlainData(given);
   } catch (error) {
     caught = error;
   }
@@ -76,13 +74,7 @@ function refusalOf(given: DatabaseConnection): DatabaseConfigError {
   return refusal;
 }
 
-describe("providerConnection, the connection a provider is built from (FND-2)", () => {
-  // The cases of the copy itself (the received fields, the route under core's marker, the markers kept and dropped,
-  // the seal framed on the copy, the seed-only and read-roots rows) left with the last legacy engine's move into its
-  // provider package (#3182): `providerConnection` builds only a legacy provider's connection (`openLegacyEngine`), and
-  // `providerFields` reads a legacy record, which no engine has now; the legacy open goes with PP398. Its refusals of
-  // a record that is not plain data run before any record is read, so they stay here.
-
+describe("a connection that is not plain data is refused before any record is read (FND-2)", () => {
   test.each([
     ["a string", "on"],
     ["a number", 5],
@@ -134,7 +126,7 @@ describe("providerConnection, the connection a provider is built from (FND-2)", 
     }
     expectConnectionRefused(new Connection({ enabled: false, host: "bastion.example", password: TUNNEL_MARKER_ONE }));
     const withoutTunnel = new Connection(undefined) as unknown as DatabaseConnection;
-    expect(() => providerConnection(withoutTunnel)).toThrow(PLAIN_DATA_REFUSAL);
+    expect(() => assertConnectionIsPlainData(withoutTunnel)).toThrow(PLAIN_DATA_REFUSAL);
 
     const hidden = record();
     Object.defineProperty(hidden, "readOnly", { value: true, enumerable: false });
@@ -145,7 +137,7 @@ describe("providerConnection, the connection a provider is built from (FND-2)", 
     expectConnectionRefused(accessor);
   });
 
-  test("assertTunnelRecordIsPlainData passes a record without a tunnel whatever its shape, and refuses as providerConnection does", () => {
+  test("assertTunnelRecordIsPlainData passes a record without a tunnel whatever its shape, and refuses as assertConnectionIsPlainData does", () => {
     class Connection {
       type = "libredb" as const;
       sshTunnel: unknown;
@@ -182,7 +174,7 @@ describe("providerConnection, the connection a provider is built from (FND-2)", 
     for (const given of [new Connection(), inherited, accessor, hidden]) {
       let caught: unknown;
       try {
-        providerConnection(given as DatabaseConnection);
+        assertConnectionIsPlainData(given as DatabaseConnection);
       } catch (error) {
         caught = error;
       }

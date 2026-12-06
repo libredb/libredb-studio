@@ -7,7 +7,6 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type * as Monaco from "monaco-editor";
 import { formatConsole } from "@/lib/db/console/format";
-import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import type { ConsoleData, EditorTokenizer } from "@libredb/provider-sdk/manifest";
 import { ConsoleRefusal, parseConsole } from "@/lib/db/console/parser";
 import {
@@ -38,8 +37,6 @@ import {
   GET_POST_STAND_IN_ROUTES,
   POST_STAND_IN,
 } from "../../helpers/console-stand-ins";
-import { censusOf } from "../../helpers/engine-census";
-import { legacyEngineIds } from "../../helpers/shipped-engines";
 import { craftedCatalog, engineIn, plantedEditorEngine, type Writable } from "../../helpers/planted-editor-engine";
 import {
   completionRecordingMonaco,
@@ -74,22 +71,6 @@ function recordingMonaco() {
   return { monaco: { languages } as unknown as typeof Monaco, registered, completions };
 }
 
-/**
- * The editor language each legacy engine's census states (`editorLanguage`), the rows besides core's own `sql` and
- * `json`; the exact per-engine lists below are read from it.
- */
-const STATED_LANGUAGES = legacyEngineIds().flatMap((id) => {
-  const language = censusOf(id).editorLanguage;
-  return language === null ? [] : [language];
-});
-
-/** The ids of `STATED_LANGUAGES` that `holds`, in ascending order. */
-function statedIds(holds: (language: (typeof STATED_LANGUAGES)[number]) => boolean = () => true): string[] {
-  return STATED_LANGUAGES.filter(holds)
-    .map((language) => language.id)
-    .sort();
-}
-
 const EMPTY_CONTEXT: EditorCompletionContext = {
   schemaCache: { tableItems: [], columnMap: new Map(), allColumns: new Map() },
   schemaObjects: [],
@@ -103,9 +84,9 @@ describe("EDITOR_LANGUAGES", () => {
     expect([fromRegistry, fromTabLanguage]).toEqual([true, true]);
   });
 
-  test("holds sql, json and the language each engine's census states, each keyed by its own Monaco id", () => {
-    // No census states a language since LibreDB's, the last, moved into its provider package (#3182).
-    expect(Object.keys(EDITOR_LANGUAGES).sort()).toEqual(["sql", "json", ...statedIds()].sort());
+  test("holds sql and json only, each keyed by its own Monaco id: every engine's language is its package's", () => {
+    // LibreDB's, the last engine language Studio held, moved into its provider package (#3182).
+    expect(Object.keys(EDITOR_LANGUAGES).sort()).toEqual(["json", "sql"]);
     for (const [key, language] of Object.entries(EDITOR_LANGUAGES)) expect(language.monacoId).toBe(key);
   });
 
@@ -125,11 +106,10 @@ describe("EDITOR_LANGUAGES", () => {
     }
   });
 
-  test("each language keeps the accent its census states", () => {
+  test("each language keeps the accent Studio holds it with", () => {
     expect(Object.fromEntries(Object.entries(EDITOR_LANGUAGES).map(([key, row]) => [key, row.accent]))).toEqual({
       sql: "border-hue-blue/40",
       json: "border-hue-cyan/40",
-      ...Object.fromEntries(STATED_LANGUAGES.map((language) => [language.id, language.accent])),
     });
   });
 });
@@ -707,13 +687,13 @@ function sortedKeys(record: object): string[] {
 }
 
 describe("the formatters", () => {
-  test("only SQL, JSON and the languages whose census states a formatter have one", () => {
+  test("only SQL and JSON have a formatter", () => {
     const formatted = Object.entries(EDITOR_LANGUAGES)
       .filter(([, language]) => language.format !== undefined)
       .map(([key]) => key);
     // No language Studio states holds a formatter now that the last console engine moved into its provider package,
     // whose console formats through its composed row (the stated console's test below), so only SQL and JSON do.
-    expect(formatted.sort()).toEqual(["sql", "json", ...statedIds((language) => language.formats)].sort());
+    expect(formatted.sort()).toEqual(["json", "sql"]);
   });
 
   test("SQL formats with the options QueryEditor always passed sql-formatter", () => {
@@ -735,15 +715,6 @@ describe("the formatters", () => {
       );
     }
     expect(sql?.(typed, { ...grammar, formatterLanguage: "postgresql" })).toBe(sql?.(typed));
-  });
-
-  test("every bundled dialect formats SQL exactly as before", () => {
-    const typed = "select a, b from t where a = 1 group by 1 qualify x = 1 order by 2";
-    const sql = formatterForLanguage("sql");
-    const before = sql?.(typed);
-    for (const type of SHIPPED_DATABASE_TYPES) {
-      expect(sql?.(typed, resolveSqlGrammar(type)), type).toBe(before);
-    }
   });
 
   test("a MongoDB query and a JSON read request format as two-space JSON", () => {
@@ -809,13 +780,13 @@ describe("the formatters", () => {
 });
 
 describe("the console field", () => {
-  test("the rows whose census states a console carry their console languages, and no other row carries one", () => {
+  test("no row carries a console language", () => {
     const carrying = Object.entries(EDITOR_LANGUAGES)
       .filter(([, language]) => language.console !== undefined)
       .map(([key]) => key);
     // No language Studio states holds a console now that the last console engine moved into its provider package,
     // whose console is stated as data (the stated console's tests above), so no row carries one.
-    expect(carrying.sort()).toEqual(statedIds((language) => language.console));
+    expect(carrying).toEqual([]);
   });
 });
 
@@ -844,17 +815,11 @@ describe("registerEditorLanguages", () => {
     expect(registered.map((language) => language.id)).toEqual(["first-console", "custom"]);
   });
 
-  test("registers the shipped languages Monaco does not ship, in the registry's order, once each, every console language after every other", () => {
+  test("registers no language of its own registry: sql and json are Monaco's own", () => {
     const { monaco, registered } = recordingMonaco();
     registerEditorLanguages(monaco);
     registerEditorLanguages(monaco);
-    const ids = registered.map((language) => language.id);
-    expect(ids).toEqual(Object.keys(EDITOR_LANGUAGES).filter((key) => key !== "sql" && key !== "json"));
-    expect([...ids].sort()).toEqual(statedIds());
-    // The order is held over the console languages the census states, none since the last console engine moved into
-    // its provider package.
-    const consoles = new Set(statedIds((language) => language.console));
-    expect(ids).toEqual([...ids.filter((id) => !consoles.has(id)), ...ids.filter((id) => consoles.has(id))]);
+    expect(registered.map((language) => language.id)).toEqual([]);
   });
 });
 

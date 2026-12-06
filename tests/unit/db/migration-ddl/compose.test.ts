@@ -1,8 +1,7 @@
 /**
- * Studio's migration DDL is composed when its module loads (docs/providers/CONTRACT.md, clause M-80): each engine's row
- * from the migration DDL its declaration authors, projected into src/lib/db/engine-catalog/migration-ddl.generated.ts,
- * and Studio's migration DDL function table, `MIGRATION_DDL_FUNCTIONS`, which binds each function name the declaration
- * gives.
+ * Studio's migration DDL composition (docs/providers/CONTRACT.md, clause M-80): an engine's row from the migration DDL
+ * its declaration authors and Studio's migration DDL function table, `MIGRATION_DDL_FUNCTIONS`, which binds each
+ * function name the declaration gives.
  *
  * The golden files hold what the schema diff writes from the rows; this file holds the composition itself: a refused
  * form as its line, no wrapper and its reasons, naming no function; a written form with its wrapper, its CREATE TABLE
@@ -12,14 +11,8 @@
  */
 import { describe, expect, test } from "bun:test";
 import { SHARED_MIGRATION_DDL_FUNCTIONS } from "@libredb/provider-sdk/sql";
-import { BUNDLED_MIGRATION_DDL } from "@/lib/db/engine-catalog/migration-ddl.generated";
 import type { MigrationDdlEntry } from "@/lib/db/engine-catalog/projection";
-import {
-  composeMigrationDdl,
-  MIGRATION_DDL,
-  MIGRATION_DDL_FUNCTIONS,
-  type MigrationDdlFunctions,
-} from "@/lib/db/migration-ddl";
+import { composeMigrationDdl, MIGRATION_DDL_FUNCTIONS, type MigrationDdlFunctions } from "@/lib/db/migration-ddl";
 import {
   insideCreateTableForeignKey,
   standardAddColumn,
@@ -35,13 +28,8 @@ import {
   standardPrimaryKey,
 } from "@/lib/db/migration-ddl/shared";
 import type { ColumnDiff, ForeignKeyDdl, IndexDdl } from "@/lib/db/migration-ddl/types";
-import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 import { plantedEngineId } from "../../../helpers/generator-engine";
-import { shippedEngines } from "../../../helpers/shipped-engines";
 import { publishedClientCatalog } from "../../../helpers/planted-client-catalog";
-import { legacyRows } from "../../../helpers/legacy-rows";
-
-const IDS = Object.keys(BUNDLED_MIGRATION_DDL) as BundledEngineId[];
 
 /** A refused declaration: an entry that refuses table DDL. */
 type RefusedEntry = Extract<MigrationDdlEntry, { tableDdl: "refused" }>;
@@ -107,38 +95,6 @@ const SLOT_NAMES: Readonly<Record<OwnKind, (entry: MigrationDdlEntry) => string 
   dropTables: (entry) => nameAt(written(entry)?.dropTable),
 };
 
-/** Each slot kind of the table, with the function a composed row holds at that slot. */
-const ROW_FUNCTIONS: Readonly<Record<OwnKind, (id: BundledEngineId) => unknown>> = {
-  createTablePrimaryKeys: (id) => {
-    const row = legacyRows(MIGRATION_DDL)[id];
-    return row.tableDdl === "written" && row.createTable.kind === "written" ? row.createTable.primaryKey : undefined;
-  },
-  createTableForeignKeys: (id) => {
-    const row = legacyRows(MIGRATION_DDL)[id];
-    return row.tableDdl === "written" && row.createTable.kind === "written" ? row.createTable.foreignKey : undefined;
-  },
-  createTableRefusals: (id) => {
-    const row = legacyRows(MIGRATION_DDL)[id];
-    return row.tableDdl === "written" && row.createTable.kind === "refused"
-      ? row.createTable.createTableRefusal
-      : undefined;
-  },
-  columnDefs: (id) => writtenRow(id)?.columnDef,
-  createIndexes: (id) => writtenRow(id)?.createIndex,
-  dropIndexes: (id) => writtenRow(id)?.dropIndex,
-  addForeignKeys: (id) => writtenRow(id)?.addForeignKey,
-  dropForeignKeys: (id) => writtenRow(id)?.dropForeignKey,
-  addColumns: (id) => writtenRow(id)?.addColumn,
-  dropColumns: (id) => writtenRow(id)?.dropColumn,
-  modifyColumns: (id) => writtenRow(id)?.modifyColumn,
-  dropTables: (id) => writtenRow(id)?.dropTable,
-};
-
-function writtenRow(id: BundledEngineId) {
-  const row = legacyRows(MIGRATION_DDL)[id];
-  return row.tableDdl === "written" ? row : undefined;
-}
-
 /**
  * PostgreSQL's migration DDL entry as its provider package's committed manifest states it and the browser's catalog
  * serves it: a written declaration naming only shared functions by their vocabulary names, which Studio composes under
@@ -156,19 +112,7 @@ const POSTGRES_ENTRY = (() => {
 const POSTGRES_ROW = composeMigrationDdl("postgres", POSTGRES_ENTRY, MIGRATION_DDL_FUNCTIONS);
 
 describe("Studio's migration DDL, composed from the declarations", () => {
-  test("each row is its declaration's migration DDL composed with Studio's migration DDL function table", () => {
-    expect(Object.keys(MIGRATION_DDL)).toEqual(IDS);
-    for (const id of IDS) {
-      const entry = legacyRows(BUNDLED_MIGRATION_DDL)[id];
-      const row = legacyRows(MIGRATION_DDL)[id];
-      expect({ id, row }).toEqual({ id, row: composeMigrationDdl(id, entry, MIGRATION_DDL_FUNCTIONS) });
-      expect(row.tableDdl).toBe(entry.tableDdl);
-      expect(row.reasons).toEqual(entry.reasons);
-      expect(row.transactionWrapper).toEqual(entry.transactionWrapper);
-      if (row.tableDdl === "written" && entry.tableDdl === "written") {
-        expect(row.createTable.kind).toBe(entry.createTable.kind);
-      }
-    }
+  test("a written row holds every member in the contract's order", () => {
     // Every member of a written row, in the contract's order, and a wrapper as its two statements: PostgreSQL's, composed
     // from its package's entry, since no legacy declaration writes table DDL (#3177).
     expect(Object.keys(POSTGRES_ROW)).toEqual([
@@ -235,10 +179,6 @@ describe("Studio's migration DDL, composed from the declarations", () => {
   });
 
   test("the rows and their records are frozen", () => {
-    expect(Object.isFrozen(MIGRATION_DDL)).toBe(true);
-    for (const id of IDS) {
-      expect({ id, frozen: frozenThrough(legacyRows(MIGRATION_DDL)[id]) }).toEqual({ id, frozen: true });
-    }
     // A composition answers a copy: the reasons and the wrapper are its own, not the entry's.
     const entry = POSTGRES_ENTRY;
     const composed = composeMigrationDdl("postgres", entry, MIGRATION_DDL_FUNCTIONS);
@@ -292,48 +232,13 @@ describe("Studio's migration DDL, composed from the declarations", () => {
     );
   });
 
-  test("Studio's migration DDL function table holds exactly the functions the committed declarations name, each at its own slot", () => {
-    const tableNames = (table: Readonly<Record<string, Readonly<Record<string, unknown>> | undefined>>) =>
-      Object.fromEntries(Object.entries(table).map(([id, slots]) => [id, Object.keys(slots ?? {})]));
+  test("Studio's migration DDL function table binds no engine's own function", () => {
     expect(Object.keys(MIGRATION_DDL_FUNCTIONS)).toEqual(["shared", ...Object.keys(SLOT_NAMES)]);
-    // A declaration names a shared function by its vocabulary name, which binds in `shared`, and its own by the slot's.
-    const vocabulary = new Set<string>(Object.values(SHARED_MIGRATION_DDL_FUNCTIONS).flat());
-    for (const kind of Object.keys(SLOT_NAMES) as OwnKind[]) {
-      const named = Object.fromEntries(
-        IDS.flatMap((id) => {
-          const name = SLOT_NAMES[kind](legacyRows(BUNDLED_MIGRATION_DDL)[id]);
-          return name === null || vocabulary.has(name) ? [] : [[id, [name]]];
-        }),
-      );
-      expect({ kind, names: tableNames(MIGRATION_DDL_FUNCTIONS[kind]) }).toEqual({ kind, names: named });
-      // Each row runs, at the slot, the very function the table binds there.
-      for (const [id, slots] of Object.entries(MIGRATION_DDL_FUNCTIONS[kind]) as [BundledEngineId, object][]) {
-        expect({ kind, id, bound: ROW_FUNCTIONS[kind](id) === Object.values(slots)[0] }).toEqual({
-          kind,
-          id,
-          bound: true,
-        });
-      }
-    }
-    // The bindings are over exactly the legacy engines whose committed declaration names a function of its own.
+    // DuckDB's, the last function of an engine's own, left with its move into its provider package (backlog PP398).
     const bindings = (Object.keys(SLOT_NAMES) as OwnKind[]).flatMap((kind) =>
       Object.keys(MIGRATION_DDL_FUNCTIONS[kind]),
     );
-    const writing = shippedEngines()
-      .filter(
-        ({ layout, declaration }) =>
-          layout === "legacy" &&
-          (Object.keys(SLOT_NAMES) as OwnKind[]).some((kind) => {
-            const ddl = declaration.migrationDdl;
-            const name = ddl === null ? null : SLOT_NAMES[kind](ddl);
-            return name !== null && !vocabulary.has(name);
-          }),
-      )
-      .map(({ id }) => id);
-    // No legacy declaration names a function of its own since DuckDB's move into its provider package, so the table
-    // binds none (backlog PP398).
-    expect(writing).toEqual([]);
-    expect([...new Set(bindings)].sort()).toEqual(writing.sort());
+    expect(bindings).toEqual([]);
     // An engine naming only shared functions has no row: its row binds them by their vocabulary names.
     expect(Object.hasOwn(MIGRATION_DDL_FUNCTIONS.dropTables, "postgres")).toBe(false);
     expect(POSTGRES_ROW.tableDdl === "written" && POSTGRES_ROW.dropTable).toBe(standardDropTable);

@@ -397,8 +397,8 @@ interface PlanningEngine {
   /** What this engine calls the rows of its inventory. See `inventory-noun.ts`. */
   readonly noun: AgentInventoryNoun;
   /**
-   * The engine's `tablesAreDerivedGroupings` (`ProviderCapabilities.tablesAreDerivedGroupings` for a legacy
-   * engine, its object model's member for a provider package's), already resolved to a boolean.
+   * The engine's `tablesAreDerivedGroupings` (its object model's member for a provider package's engine), already
+   * resolved to a boolean.
    *
    * Resolved at the edge rather than carried optional, so the `=== true` gate the
    * published-interface default requires is applied once, where the capability is
@@ -406,12 +406,12 @@ interface PlanningEngine {
    */
   readonly derivedGroupings: boolean;
   /**
-   * The words the engine's statements are written in: the run's `statementLanguage` label, a legacy engine's
-   * `ProviderLabels.statementLanguage` or the written-in words a package SQL engine's SQL statement facts state, which
+   * The words the engine's statements are written in: the run's `statementLanguage` label, the written-in words a
+   * package SQL engine's SQL statement facts state, which
    * its labels carry only under the register row's grant of its statement language (`agentEngineDeclarations` in
    * ./engine-view); else the `writtenIn` of a package engine's declared language, carried by the run's own server pack
-   * only under the register row's grant of that language. The two never meet: no legacy declaration states statement
-   * language data, and a package engine stating that data states no words among its SQL statement facts, which
+   * only under the register row's grant of that language. The two never meet: a package engine stating statement
+   * language data states no words among its SQL statement facts, which
    * admission refuses. Absent on every engine that states neither. Said by agent mode's rules and by
    * `planningStatementContract`.
    */
@@ -1261,8 +1261,8 @@ const planningStatementContract = (
     engine.language === "sql"
       ? `Produce ONE runnable statement: ${deliverable.noun}.`
       : `Produce ONE runnable statement or command, written in this ${engine.type} database's own query language: ${deliverable.noun}. This engine speaks no SQL, and SQL written for it would answer a question about a different database.`,
-    // Only where the engine states one (`PlanningEngine.statementLanguage`): a legacy
-    // provider's label, or a granted declared language's writtenIn. For the search
+    // Only where the engine states one (`PlanningEngine.statementLanguage`): its SQL
+    // statement facts' words, or a granted declared language's writtenIn. For the search
     // engines `queryLanguage: "sql"` is true and settles nothing for a
     // model: asked for a statement on a connection stamped `elasticsearch`, a live run
     // on 2026-08-19 wrote a native aggregation body, which is correct for the product
@@ -3788,8 +3788,7 @@ export async function runInvestigation(
       // connection's type onto a fence the model labelled `mysql` would file the run as
       // having drafted for a database it explicitly did not write for. A provider package's
       // engine is named by its own id and declared aliases, read from the served catalog's
-      // fence tags, and its unfenced draft reads under the compatibility grammar, since its
-      // record offers no legacy provider.
+      // fence tags, and its unfenced draft reads under the compatibility grammar.
       const draft = readServedPlanStatement(closing, runEngine(context));
       if (draft.kind !== "statement") return;
       await service.recordEvent(runId, {

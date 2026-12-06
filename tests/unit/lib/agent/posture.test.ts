@@ -554,21 +554,10 @@ describe("what a language pack supplies to the posture", () => {
     const modules = readdirSync(LANGUAGES_DIR, { withFileTypes: true })
       .filter((entry) => entry.isDirectory() && entry.name !== "engines")
       .map((entry) => entry.name);
-    // Every language has a pack module but one a declaration states as data, which has no module of its own.
-    const dataDeclared = new Set<string>(DECLARED_AGENT_LANGUAGES.map(({ id }) => id));
-    // The bundled languages stated as data are the legacy part of the languages every shipped engine's declaration or
-    // manifest states with an agent part.
-    const stated = shippedEngines().flatMap(({ layout, declaration }) =>
-      declaration.statementLanguageData?.agent ? [{ layout, name: declaration.statementLanguageData.name }] : [],
-    );
-    expect(stated.length).toBeGreaterThan(0);
-    expect([...dataDeclared].sort()).toEqual(
-      stated
-        .filter(({ layout }) => layout === "legacy")
-        .map(({ name }) => name)
-        .sort(),
-    );
-    expect([...modules].sort()).toEqual(LANGUAGES.filter((language) => !dataDeclared.has(language)).sort());
+    // Every language of the default registry has a pack module: it states no language as data, every language stated
+    // as data being its provider package's.
+    expect(DECLARED_AGENT_LANGUAGES).toEqual([]);
+    expect([...modules].sort()).toEqual([...LANGUAGES].sort());
     for (const language of modules) {
       const source = readFileSync(join(LANGUAGES_DIR, language, "client.ts"), "utf8");
       expect(source, language).not.toMatch(/from "(?:\.\.\/\.\.\/|@\/lib\/agent\/)posture"/);

@@ -1,8 +1,8 @@
 /**
  * Migration SQL from a schema diff. Each engine's statements, and the comment that names a limitation where the
  * engine has no statement to write (#284), are what its catalog entry's migration DDL states: Studio's shared
- * functions by name, declined changes and column statements as data, or for an engine Studio still serves through its
- * legacy adapter its own functions beside its provider, composed by `migrationDdlOf` in `src/lib/db/migration-ddl/`
+ * functions by name, declined changes and column statements as data, composed by `migrationDdlOf` in
+ * `src/lib/db/migration-ddl/`
  * (spec 5.3, docs/providers/CONTRACT.md, clause S-19); this file only orders them and quotes every identifier with the
  * engine's declared identifier quoting. It reads the served engine and never a type id. The live regression probe was
  * tests/live/schema-diff-dialects.ts (at 06446c4c0), deleted with Oracle's move into its package, its last engine.

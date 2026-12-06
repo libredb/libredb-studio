@@ -21,6 +21,7 @@ import { servedEngineSeeds } from "../../helpers/mcp-served-seeds";
 import { registeredMcpToolNames } from "../../helpers/mcp-tool-names";
 import { DECLARED_AGENT_LANGUAGES } from "../../helpers/bundled-agent-registry";
 import { shippedEngines } from "../../helpers/shipped-engines";
+import { nonEmptySubjects } from "../../helpers/served-subjects";
 import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
 import { servingCommittedPackages } from "../../helpers/committed-package-catalog";
 
@@ -118,26 +119,19 @@ describe("the string literals of MCP's own sources and statement facets", () => 
 
   test("the scan reads the MCP context and every declared statement facet", () => {
     expect(sources).toContain("src/lib/mcp/context.ts");
-    // A language an engine's declaration states as data has no facet module: its texts are data, which the served
-    // texts above read as MCP serves them.
-    const dataDeclared = new Set<string>(DECLARED_AGENT_LANGUAGES.map(({ id }) => id));
-    // The bundled languages stated as data are the legacy part of the languages every shipped engine's declaration or
-    // manifest states with an agent part.
-    const stated = shippedEngines().flatMap(({ layout, declaration }) =>
-      declaration.statementLanguageData?.agent ? [{ layout, name: declaration.statementLanguageData.name }] : [],
+    // The default registry states no language as data.
+    expect(DECLARED_AGENT_LANGUAGES).toEqual([]);
+    // A language a served package states as data has no facet module: its texts are data, which the served texts above
+    // read as MCP serves them; LibreDB's libredbkv among them since its move into its provider package (#3182).
+    const stated = nonEmptySubjects(
+      "the shipped packages' agent languages",
+      shippedEngines().flatMap(({ declaration }) =>
+        declaration.statementLanguageData?.agent ? [declaration.statementLanguageData.name] : [],
+      ),
     );
-    expect(stated.length).toBeGreaterThan(0);
-    expect([...dataDeclared].sort()).toEqual(
-      stated
-        .filter(({ layout }) => layout === "legacy")
-        .map(({ name }) => name)
-        .sort(),
-    );
-    // A language a served package states as data has no facet module either: LibreDB's libredbkv since its move into
-    // its provider package (#3182).
-    const statedAsData = new Set<string>(stated.map(({ name }) => name));
+    const statedAsData = new Set<string>(stated);
     const declared = Object.entries(agentLanguageMcpFacets())
-      .filter(([language, facet]) => facet !== null && !dataDeclared.has(language) && !statedAsData.has(language))
+      .filter(([language, facet]) => facet !== null && !statedAsData.has(language))
       .map(([language]) => `src/lib/agent/languages/${language}/mcp.ts`);
     expect(declared.length).toBeGreaterThan(0);
     for (const file of declared) expect(sources).toContain(file);

@@ -2,10 +2,7 @@ import { beforeAll, describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import ts from "typescript";
-import { SQL_WRITING } from "@/lib/db/sql-writing";
 import { ENGINE_MODULES, REGISTRY_INDEX, ROOT, TYPED_LITERAL_MODULES, type EngineModule } from "./engine-modules";
-import { censusOf } from "../../../helpers/engine-census";
-import { legacyEngineIds } from "../../../helpers/shipped-engines";
 
 /**
  * The seam between one engine's SQL writing functions and every other engine's (spec 5.3).
@@ -218,22 +215,10 @@ describe("SQL writing seam", () => {
     ]);
   });
 
-  test("the registry imports the function modules of exactly the engines that hold a SQL writing function of their own", () => {
-    // Each legacy engine's census states the modules of its own the registry imports.
-    const stated = legacyEngineIds()
-      .flatMap((id) => censusOf(id).sqlWritingModules)
-      .sort((a, b) => a.localeCompare(b));
-    // None since PostgreSQL's typed literals, the last module of an engine's own, left with its move into its provider
-    // package (#3177), after DuckDB's (backlog PP398).
-    expect(stated).toEqual([]);
-    expect(ENGINE_MODULES.map(({ repoPath }) => repoPath)).toEqual(stated);
-    const engines = [...new Set(ENGINE_MODULES.map(({ id }) => id))].sort();
-    expect(engines).toEqual(
-      legacyEngineIds()
-        .filter((id) => censusOf(id).sqlWritingModules.length > 0)
-        .sort(),
-    );
-    expect(engines.every((id) => Object.hasOwn(SQL_WRITING, id))).toBe(true);
+  test("the registry imports no engine's function module", () => {
+    // PostgreSQL's typed literals, the last module of an engine's own, left with its move into its provider package
+    // (#3177): an engine's SQL writing functions are its package's.
+    expect(ENGINE_MODULES.map(({ repoPath }) => repoPath)).toEqual([]);
   });
 
   for (const engine of ENGINE_MODULES) {
@@ -245,18 +230,9 @@ describe("SQL writing seam", () => {
     });
   }
 
-  test("the typed writer siblings on disk and their owners", () => {
-    // The owners are the legacy engines whose census states a typed writer sibling among their own modules.
-    const owners = legacyEngineIds()
-      .filter((id) =>
-        censusOf(id).sqlWritingModules.some(
-          (repoPath) => repoPath.endsWith(`/${id}/typed-literals.ts`) || repoPath.endsWith(`/${id}-typed-literals.ts`),
-        ),
-      )
-      .sort();
-    // No legacy engine owns a typed writer sibling since PostgreSQL's and DuckDB's moves (#3177; backlog PP398).
-    expect(owners).toEqual([]);
-    expect(TYPED_LITERAL_MODULES.map(({ ownerId }) => ownerId).sort()).toEqual(owners);
+  test("no typed writer sibling is on disk: an engine's typed writer is its provider package's", () => {
+    // PostgreSQL's and DuckDB's, the last, left with their moves into their provider packages (#3177).
+    expect(TYPED_LITERAL_MODULES.map(({ ownerId }) => ownerId)).toEqual([]);
   });
 
   for (const sibling of TYPED_LITERAL_MODULES) {

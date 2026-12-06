@@ -3,8 +3,8 @@
  * refused packages name (`ClientCatalog` in ./client-catalog). Pure, and it loads only the pure reader of a package
  * engine's granted dialect (src/lib/db/granted-dialect.ts), whose imports are types: the
  * server composes `GET /api/engines` with it from the served records (./served-client-catalog), and the published
- * library composes the catalog it serves with it from the legacy records its bundle carries when the bundle loads
- * (src/workspace/library-catalog.ts) and from its packages' records at build time (scripts/library-providers.ts). Each
+ * library composes the catalog it serves with it from its packages' records at build time
+ * (scripts/library-providers.ts). Each
  * caller hands it the composer of an engine's agent rail words over the caller's registry of client facets
  * (`agentRailOf` in src/lib/agent/posture.ts), which would load the language facets here.
  */

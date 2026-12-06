@@ -3,17 +3,13 @@
  * Studio's grant on the engine's record, so a client never reads the grant itself, and a client with no answer yet
  * exempts nothing:
  *
- * - `clientCapabilities`, a built provider's own capabilities, for an engine whose record offers connection
- *   declarations (a legacy engine's);
+ * - `clientCapabilities`, a built provider's own capabilities;
  * - `recordCapabilities`, composed from an engine's record, its session's declared object model and its session's
  *   declared calls and maintenance, for an engine that has no provider to build: `POST /api/db/provider-meta` answers
  *   it for a provider package's engine, read without opening a session. A package states its capabilities as
  *   declarations Studio admits, never as a built provider's answer, so the composition reads only those and Studio's
  *   grants; where the connection's editor session is open, provider-meta spreads that session's own run controls
- *   (`sessionRunControls`) over it, as the published library's session-backed provider does over the session it holds. It never tells a legacy record from a package's, and tests/unit/db/record-capabilities.test.ts holds it,
- *   applied to each legacy record, its provider's declared model and its bridged session's calls and maintenance, equal
- *   to provider-meta's answer for that engine on every member it composes from the session or the record's editor
- *   facts.
+ *   (`sessionRunControls`) over it, as the published library's session-backed provider does over the session it holds.
  *
  * The held-name guards below are Studio's one set for a declared query language and explain format read outside
  * admission; the agent's view of a package engine (src/lib/agent/engine-view.ts) reads the query language's, and
@@ -111,8 +107,7 @@ const NOT_OFFERED = Object.freeze({
  *   member by member, so the projection back into the declaration's form reads it as `model`.
  * - `keyScan`: the model's key scan shape (`capabilityKeyScan`), absent where the model states none, null or absent.
  * - `declaresForeignKeys`: the model's claim (clause M-89), absent where it states none, which keeps the weaker claim
- *   that no foreign key could be read. The legacy projection does not read it back either: a legacy engine's claim is
- *   its provider's.
+ *   that no foreign key could be read.
  * - The session's declared calls: `supportsQueryCancel` and `supportsTransactions` as booleans, true exactly where
  *   `console.cancel` and `console.transaction` are offered, and `supportsObjectTree` false where `objects.tree` is not
  *   offered, absent where it is. Each is the pre-connect answer, as provider-meta answers every engine before an open;
@@ -134,7 +129,7 @@ const NOT_OFFERED = Object.freeze({
  *   form in Studio's form, the identifier byte bound that form states, and the two offers as booleans
  *   (`writingFormMembers`); absent where the record states no forms or no SQL writing, which their readers read as no
  *   Create action, no identifier limit, no inline edit and no test data, and the bound absent too where the form
- *   leaves it out. A legacy record states none: provider-meta answers a legacy engine its provider's own.
+ *   leaves it out.
  * - `identifierQuoting`, `statementTerminator`, `previewTimeWindow`, `selectRowBound`, `supportsConstantPredicate`,
  *   `supportsMultiRowInsert` and `countExpression`: the SQL statement facts the record states
  *   (`EngineRecord.sqlStatements`, `sqlStatementMembers`), the quoting where it states one, `"none"` where its
@@ -142,27 +137,23 @@ const NOT_OFFERED = Object.freeze({
  *   `"fetch-first"`, `false` where its grammar takes no constant predicate or no multi-row INSERT, and the count where
  *   it states one other than `COUNT(*)`; each absent otherwise, which the generators, the import, the test data
  *   generator and the run target read as Studio's default quoting, a statement ending with `;`, an unwindowed
- *   preview, a `LIMIT` row bound, a `WHERE 1=1`, an INSERT carrying several rows and a `COUNT(*)` count. A
- *   legacy record states none: provider-meta answers a legacy engine its provider's own. The written-in words are no
+ *   preview, a `LIMIT` row bound, a `WHERE 1=1`, an INSERT carrying several rows and a `COUNT(*)` count. The
+ *   written-in words are no
  *   capability: the agent reads them as a label (`agentEngineDeclarations` in src/lib/agent/engine-view.ts).
  * - `schemaRefreshPattern`: the record's declared pattern (`EngineRecord.schemaRefreshPattern`, clause M-96), or
  *   `NO_SCHEMA_REFRESH_PATTERN` where it states none, so no tree is refreshed on a statement.
  * - `implicitCommitStatements` and `implicitCommitExceptions`: the word sequences the record states end an open
  *   transaction implicitly and the ones of them that do not (`EngineRecord.implicitCommit`), by reference, both absent
  *   where it states none, which SANDBOX reads as no statement beyond COMMIT, ROLLBACK and ABORT ending its
- *   transaction (`sandboxRefusal` in src/lib/editor/sandbox-refusal.ts). A legacy record states none: provider-meta
- *   answers a legacy engine its provider's own lists.
+ *   transaction (`sandboxRefusal` in src/lib/editor/sandbox-refusal.ts).
  * - `supportsResultPagination`: true where the record states the paging Studio writes by the `limit-offset` clause
  *   (`EngineRecord.paging`, docs/providers/CONTRACT.md, clause S-25), so the grid offers Load More for a page Studio
  *   bounded, absent under the `limit` clause, which writes no page past offset 0, and, where the record states no
  *   paging, true where a package's console execute honours `offset`, so the grid offers it for a page the session applied, which is where
  *   the query route offers the next one (`sessionPagedStatement` in src/lib/api/session-target.ts); absent otherwise.
- *   A legacy record states none, and its bridged session's offset is the bridge's, not a page its provider applies:
- *   provider-meta answers a legacy engine its provider's own capabilities.
  * - `supportsColumnProfiling`: absent exactly where the record offers the column profile (`offers.columnProfile`), so
  *   the menus' gate keeps the language's rule (`offersColumnProfiling` in ./types), and false otherwise, which
- *   withholds the profiler, so the menus and the route's refusal are one reading for an engine of any language. A
- *   legacy record offers it, so the member is absent; provider-meta answers a legacy engine its provider's own.
+ *   withholds the profiler, so the menus and the route's refusal are one reading for an engine of any language.
  * - `NOT_OFFERED`'s members at its values.
  * - Every other member absent, which its reader reads as not offered: no blocking claim (an opened session's own is
  *   `sessionRunControls`'), metadata-only reading, agent reading or catalog session. The record's grants, not this answer, are read for its write reach, file access posture, single writer, agent credential and billed compute,
@@ -212,8 +203,8 @@ export function recordCapabilities(
  * `connection.billedCompute` alone, so it is answered without a provider, a session or a socket: true where the record
  * states `always`; in the named form, true where one of its fields holds a non-empty text on the connection, or where
  * the connection's host, lower-cased and with one trailing dot dropped, ends in one of its host domains (each written
- * with its leading dot, so a match falls on a label boundary); false where the record states none, every legacy record
- * included, whose provider answers it through its declarations instead. The host read is the connection's own, the
+ * with its leading dot, so a match falls on a label boundary); false where the record states none. The host read is
+ * the connection's own, the
  * server's address before any tunnel opens. `POST /api/db/provider-meta` spreads `{ resumesBilledCompute: true }` over
  * a package engine's capabilities where this answers true, and fleet health answers such a row `not-checked` before any
  * open. It branches on no engine id.
@@ -318,8 +309,8 @@ function maintenanceMembers(
 }
 
 /**
- * The members `facts`, the SQL statement facts a record states, answers, each under the capability a legacy provider
- * answers it with; none where the record states none. See `recordCapabilities`.
+ * The members `facts`, the SQL statement facts a record states, answers, each under the capability member of
+ * `ProviderCapabilities` that carries it; none where the record states none. See `recordCapabilities`.
  */
 function sqlStatementMembers(
   facts: SqlStatements | null,
@@ -488,8 +479,8 @@ function capabilityLevelWalk(levels: NonNullable<DeclaredKeyScanShape["levels"]>
 /**
  * `shape`, an engine's declared key scan shape (clause C-117), in Studio's form: a new frozen `KeyScanCapability` with
  * every member the shape states, so `keyScanShape` (./types) reads no default for it, and, where the shape states
- * `levels`, a frozen `levels` declaration (`capabilityLevelWalk`), so the Keys panel asks it for levels as it asks a
- * legacy engine that declares them and the row actions offer Browse Keys on its root kind's rows; no `levels` member
+ * `levels`, a frozen `levels` declaration (`capabilityLevelWalk`), so the Keys panel asks it for levels
+ * and the row actions offer Browse Keys on its root kind's rows; no `levels` member
  * otherwise; and, where the shape states `database: "numbered"`, that member, from which alone the Keys panel draws its
  * database picker. The key scan route reads a package's walk through it too, so the browser's shape and the route's
  * checks are one reading.

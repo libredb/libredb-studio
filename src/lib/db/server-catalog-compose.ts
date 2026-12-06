@@ -6,17 +6,17 @@
  * over Studio's bundled providers directory.
  *
  * `catalogConflicts(admitted, register)` reads the rules across the whole set that admitting each package on its own
- * cannot see, over Studio's bundled catalog, every admitted declaration and each one's row of `register`, which boot
+ * cannot see, over Studio's held editor languages, every admitted declaration and each one's row of `register`, which boot
  * reads as Studio's grant register with the admitted packages' grants (an operator package's lock grants, a bundled
  * package's manifest grants), at once, and answers every admitted
  * claimant of each rule, so the answer is the same for every order of the packages:
- * - `engine-id`: an engine id the bundled catalog states as a fence alias, or another admitted package serves;
- * - `fence-alias`: a fence alias that is a bundled alias, another admitted package's alias, or another
+ * - `engine-id`: an engine id another admitted package serves;
+ * - `fence-alias`: a fence alias that is another admitted package's alias, or another
  *   admitted package's engine id, the package serving that engine a claimant too;
  * - `query-dialect`, `tab-type` and `editor-language`: a query dialect row, a tab type's editor language or an editor
- *   language's accent, console, console data, tokenizer data or completion data stated otherwise than Studio's bundled
- *   catalog states it, an editor language Studio holds of its own (`HELD_EDITOR_LANGUAGES`) included; a key the
- *   bundled catalog does not state refuses every admitted claimant of it unless they all state it alike. A tokenizer
+ *   language's accent, console, console data, tokenizer data or completion data stated otherwise than Studio holds it
+ *   (`HELD_DIALECT_EDITORS` and `HELD_EDITOR_LANGUAGES`; Studio holds no query dialect row); a key Studio does not
+ *   hold refuses every admitted claimant of it unless they all state it alike. A tokenizer
  *   and completion table an engine states together beside a held editor language are its own, read for its editors'
  *   completion alone, so the projection leaves them out of that language's facts (`HELD_LANGUAGE_IDS`);
  * - `statement-language`: a statement language an admitted engine is granted as its own data's name (its register row
@@ -25,14 +25,12 @@
  * - `mcp-tool`: the MCP statement tool of a statement language an admitted engine is granted as its own data's name
  *   that another admitted engine's granted language states; the module languages' tools, which only the agent holds,
  *   are read by `moduleMcpToolConflicts` from the list boot's caller hands it;
- * - `paste-scheme`: a scheme an admitted engine's paste URL form lists that a paste reader bundled with Studio claims
- *   (`bundledReaderClaimsScheme` in ./connection-string), or that another admitted package's URL form lists; and, for
- *   an engine whose paste is no catch-all, a prefix it claims (its named reader's declared claims, or its URL form's
- *   schemes written `<scheme>://`) that a bundled reader claims, or that is a prefix of, or starts with, a prefix
- *   another admitted package's engine that is no catch-all claims, so two such rows never claim one text. Bundled
- *   readers are walked first, but a form that is no catch-all is walked before the bundled catch-all and would take
- *   its pastes, and a row the walk never reached would still put its format in the Paste URL box and its scheme on the
- *   login page; a catch-all's claims are not compared, since it is offered a text only after every other row.
+ * - `paste-scheme`: a scheme an admitted engine's paste URL form lists that another admitted package's URL form lists;
+ *   and, for an engine whose paste is no catch-all, a prefix it claims (its named reader's declared claims, or its URL
+ *   form's schemes written `<scheme>://`) that is a prefix of, or starts with, a prefix another admitted package's
+ *   engine that is no catch-all claims, so two such rows never claim one text. A row the walk never reached would
+ *   still put its format in the Paste URL box and its scheme on the login page; a catch-all's claims are not compared,
+ *   since it is offered a text only after every other row.
  * - `state-directory`: a state directory name or variable an admitted package's manifest states
  *   (`runtime.stateDirectory`) that another admitted package states, names compared as written; every admitted package that states one is a claimant, whether or not
  *   Studio's distribution ships it and so hands it the directory.
@@ -106,7 +104,6 @@ import {
   type SqlTextRequest,
 } from "./claim-grants";
 import { packageFieldRules } from "./connection-form";
-import { bundledReaderClaimsScheme, bundledReaderClaimsText } from "./connection-string";
 import { grammarSha256 } from "./grammar-digest";
 import { engineLanguageSha256 } from "./language-digest";
 import { grammarFromFacts } from "./sql-grammar";
@@ -117,7 +114,6 @@ import { logger } from "@/lib/logger";
 import { composeSharedSqlWriting } from "./sql-writing";
 import { statedConsole, statementLanguageRow } from "./statement-language-row";
 import { composeDeclaredFieldRoles } from "./declared-field-roles";
-import { BUNDLED_FENCE_ALIASES } from "./engine-catalog/editor.generated";
 import {
   projectCatalog,
   projectClaimRequests,
@@ -127,7 +123,6 @@ import {
   projectQueryEditorFacts,
 } from "./engine-catalog/projection";
 import { HELD_DIALECT_EDITORS, HELD_EDITOR_LANGUAGES } from "./held-editor-languages";
-import { BUNDLED_QUERY_DIALECTS } from "./engine-catalog/query-editor.generated";
 import type {
   DeclaredRelative,
   EngineConnectionTables,
@@ -509,18 +504,15 @@ function claimedPrefixes(engine: EngineDeclaration): readonly string[] {
 }
 
 /**
- * The packages of `claims` whose engine claims, where its paste is no catch-all (`claimedPrefixes`), a named reader's
- * prefix a bundled reader claims, or any prefix that is a prefix of, or starts with, a prefix an engine of another
- * package claims: both packages of such a pair.
+ * The packages of `claims` whose engine claims, where its paste is no catch-all (`claimedPrefixes`), a prefix that is a
+ * prefix of, or starts with, a prefix an engine of another package claims: both packages of such a pair.
  */
 function overlappingClaimants(claims: readonly Claim[]): ReadonlySet<AdmittedForCatalog> {
   const stated = claims.flatMap(({ pkg, engine }) =>
     claimedPrefixes(engine).map((prefix) => ({ pkg, engine, prefix })),
   );
   const found = new Set<AdmittedForCatalog>();
-  for (const { pkg, engine, prefix } of stated) {
-    if (engine.connection.connectionString.paste?.claims !== undefined && bundledReaderClaimsText(prefix))
-      found.add(pkg);
+  for (const { pkg, prefix } of stated) {
     for (const other of stated) {
       if (other.pkg !== pkg && (other.prefix.startsWith(prefix) || prefix.startsWith(other.prefix))) {
         found.add(pkg);
@@ -544,14 +536,20 @@ function another(packages: ReadonlySet<AdmittedForCatalog> | undefined, pkg: Adm
 }
 
 /**
- * The editor facts `claims` state under each key, read by `read` from each engine's own projection, with the bundled
- * record `bundled` as the reference: each claimant whose fact differs from the reference, or, for a key the reference
+ * The query dialect rows Studio holds of its own: none, so every admitted claimant of a dialect key is compared with the
+ * other claimants of it alone.
+ */
+const NO_HELD_QUERY_DIALECTS: Readonly<Record<string, unknown>> = Object.freeze({});
+
+/**
+ * The editor facts `claims` state under each key, read by `read` from each engine's own projection, with Studio's held
+ * record `held` as the reference: each claimant whose fact differs from the reference, or, for a key the reference
  * does not state, each claimant of a key not every claimant states alike.
  */
 function editorFactClaimants(
   claims: readonly Claim[],
   read: (facts: ReturnType<typeof projectQueryEditorFacts>) => Readonly<Record<string, unknown>>,
-  bundled: Readonly<Record<string, unknown>>,
+  held: Readonly<Record<string, unknown>>,
 ): AdmittedForCatalog[] {
   const stated = new Map<string, { pkg: AdmittedForCatalog; text: string }[]>();
   for (const { pkg, engine } of claims) {
@@ -561,7 +559,7 @@ function editorFactClaimants(
   }
   const refused: AdmittedForCatalog[] = [];
   for (const [key, claimants] of stated) {
-    const reference = Object.hasOwn(bundled, key) ? JSON.stringify(bundled[key]) : undefined;
+    const reference = Object.hasOwn(held, key) ? JSON.stringify(held[key]) : undefined;
     const texts = new Set(claimants.map(({ text }) => text));
     for (const { pkg, text } of claimants) {
       if (reference === undefined ? texts.size > 1 : text !== reference) refused.push(pkg);
@@ -701,7 +699,7 @@ function refuseInto(found: Map<string, CatalogConflict>, pkg: AdmittedForCatalog
 /**
  * Every admitted package a set rule refuses, by each rule it breaks, sorted by name and then rule, each once. Pure: it
  * reads `admitted`, `register`, the grant register each admitted engine's statement language grant is read from, and
- * Studio's bundled catalog only.
+ * Studio's held editor tables only.
  */
 export function catalogConflicts(
   admitted: readonly AdmittedForCatalog[],
@@ -714,22 +712,19 @@ export function catalogConflicts(
   const found = new Map<string, CatalogConflict>();
   const refuse = (pkg: AdmittedForCatalog, rule: CatalogConflictRule) => refuseInto(found, pkg, rule);
   for (const { pkg, engine } of claims) {
-    // A bundled fence alias is refused as an engine id too, so no fence tag names a bundled engine and a package's.
-    const bundledId = Object.hasOwn(BUNDLED_FENCE_ALIASES, engine.id);
-    if (bundledId || another(ids.get(engine.id), pkg)) refuse(pkg, "engine-id");
+    if (another(ids.get(engine.id), pkg)) refuse(pkg, "engine-id");
     for (const alias of engine.editor.fenceAliases) {
-      const bundled = Object.hasOwn(BUNDLED_FENCE_ALIASES, alias);
       const servedElsewhere = ids.get(alias);
-      if (bundled || another(aliases.get(alias), pkg) || another(servedElsewhere, pkg)) refuse(pkg, "fence-alias");
+      if (another(aliases.get(alias), pkg) || another(servedElsewhere, pkg)) refuse(pkg, "fence-alias");
       for (const other of servedElsewhere ?? []) if (other !== pkg) refuse(other, "fence-alias");
     }
     for (const scheme of urlFormSchemes(engine)) {
-      if (bundledReaderClaimsScheme(scheme) || another(pasteSchemes.get(scheme), pkg)) refuse(pkg, "paste-scheme");
+      if (another(pasteSchemes.get(scheme), pkg)) refuse(pkg, "paste-scheme");
     }
   }
   for (const pkg of overlappingClaimants(claims)) refuse(pkg, "paste-scheme");
   const editorRules = [
-    ["query-dialect", (facts) => facts.queryDialects, BUNDLED_QUERY_DIALECTS],
+    ["query-dialect", (facts) => facts.queryDialects, NO_HELD_QUERY_DIALECTS],
     ["tab-type", (facts) => facts.dialectEditors, HELD_DIALECT_EDITORS],
     ["editor-language", (facts) => facts.editorLanguages, HELD_EDITOR_LANGUAGES],
   ] as const satisfies readonly (readonly [
@@ -737,8 +732,8 @@ export function catalogConflicts(
     (facts: ReturnType<typeof projectQueryEditorFacts>) => Readonly<Record<string, unknown>>,
     Readonly<Record<string, unknown>>,
   ])[];
-  for (const [rule, read, bundled] of editorRules) {
-    for (const pkg of editorFactClaimants(claims, read, bundled)) refuse(pkg, rule);
+  for (const [rule, read, held] of editorRules) {
+    for (const pkg of editorFactClaimants(claims, read, held)) refuse(pkg, rule);
   }
   const granted = grantedLanguages(claims, register);
   for (const { claim, name, tool } of granted) {

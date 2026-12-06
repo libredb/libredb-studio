@@ -162,8 +162,7 @@ const classifySystems = new WeakMap<
  * and written in the union's order. Every fact is read from the server's registry composed from the installed catalog
  * (`servedClientPacks`), so a language only a provider package declares is classified in its own variants.
  *
- * @throws AgentManifestError when nothing is left to offer, before any model is called: every legacy engine opens at
- *         least one workflow in each mode (`tests/unit/lib/agent/agent-manifest.test.ts`), and the classify route asks
+ * @throws AgentManifestError when nothing is left to offer, before any model is called: the classify route asks
  *         only where one opens, so an empty set is a defect in the caller or the manifest rather than an answer.
  */
 function offeredWorkflows(

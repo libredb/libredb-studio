@@ -19,7 +19,7 @@ import { packageRows } from "@/lib/api/package-rows";
 import { packageColumnChannels } from "@/lib/api/package-result-columns";
 import type { ConsoleTarget } from "@/lib/api/session-target";
 import { pageOptionError } from "@/lib/api/page-probe";
-import { connectBudgetFor, openDeadlineSentence } from "@/lib/db/connect-budget";
+import { openDeadlineSentence } from "@/lib/db/connect-budget";
 import { consoleTextOverLimit, rowTextByteLimit } from "@/lib/db/statement-language-row";
 import { errorCode, errorKind } from "@/lib/db/error-record";
 import type { EngineRecord } from "@/lib/db/server-catalog";
@@ -43,7 +43,7 @@ import type {
 import type { HostCore } from "@/lib/provider-host/core/host-core";
 import type { OpenWait } from "@/lib/provider-host/core/open-once";
 import { hostCore } from "@/lib/provider-host/instance";
-import type { DatabaseType, QueryPagination, QueryResult, QueryWarning } from "@/lib/types";
+import type { QueryPagination, QueryResult, QueryWarning } from "@/lib/types";
 
 /*
  * THE EDITOR QUERY'S PROVIDER-FACING STEPS, WITH NO NEXT IN THEM.
@@ -193,30 +193,17 @@ export function executeDeadlineFor(timeout: number, now: number): number {
 }
 
 /**
- * Resolves an editor call's provider through `open`, waiting for it at most its engine's connect budget from `now`
- * (`connectBudgetFor`, src/lib/db/connect-budget.ts) or until `caller` aborts (docs/providers/CONTRACT.md, clauses
- * C-44, C-51 and M-51). The budget is the engine's own connect bound plus 10 s for its connect failure to arrive, so a
- * provider that bounds its connect answers in its own words, as `EXECUTE_SLACK_MS` lets the engine's own timeout win.
- * `open` is handed the call's open wait, which the caller passes to the provider factory's open, so the call stops waiting
- * while the open goes on for every other caller and admits itself. A rejection with the wait's own reason answers this
- * bundle's class (`openStopError`): `QueryCancelledError` when the caller left, `StudioTimeoutRefusal` naming the
- * engine's budget when the allowance ended, both not-sent. Any other failure of the open passes as the same object,
- * and an opener that answers despite its wait is answered as it is. The open's own deadline, the same budget from the
- * open's start (clause C-55), answers the same class and sentence. The execute keeps its own deadline, which starts
- * once the provider resolved.
- */
-export function openWithinCall<T>(
-  caller: AbortSignal,
-  type: DatabaseType,
-  open: (wait: OpenWait) => Promise<T>,
-  now: number = Date.now(),
-): Promise<T> {
-  return openWithinBudget(caller, connectBudgetFor(type), open, now);
-}
-
-/**
- * `openWithinCall` with the allowance `budget` in milliseconds rather than read by type: the query route reads every
- * engine's budget from its record (`packageConnectBudget`).
+ * Resolves an editor call's provider through `open`, waiting for it at most `budget` milliseconds from `now`, the
+ * engine's connect budget its record states (`packageConnectBudget`), or until `caller` aborts
+ * (docs/providers/CONTRACT.md, clauses C-44, C-51 and M-51). The budget is the engine's own connect bound plus 10 s for
+ * its connect failure to arrive, so a provider that bounds its connect answers in its own words, as `EXECUTE_SLACK_MS`
+ * lets the engine's own timeout win. `open` is handed the call's open wait, which the caller passes to the open, so the
+ * call stops waiting while the open goes on for every other caller and admits itself. A rejection with the wait's own
+ * reason answers this bundle's class (`openStopError`): `QueryCancelledError` when the caller left,
+ * `StudioTimeoutRefusal` naming the engine's budget when the allowance ended, both not-sent. Any other failure of the
+ * open passes as the same object, and an opener that answers despite its wait is answered as it is. The open's own
+ * deadline, the same budget from the open's start (clause C-55), answers the same class and sentence. The execute keeps
+ * its own deadline, which starts once the provider resolved.
  */
 export async function openWithinBudget<T>(
   caller: AbortSignal,

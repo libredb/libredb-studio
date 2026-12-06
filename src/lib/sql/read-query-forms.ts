@@ -3,7 +3,6 @@ import type {
   ReadQueryForms as DeclaredReadQueryForms,
 } from "@libredb/provider-sdk/manifest";
 import type { EngineGrants } from "@/lib/db/claim-grants";
-import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 import type { HostPaging } from "@/lib/db/host-paging";
 import type { EngineRecord } from "@/lib/db/server-catalog";
 
@@ -13,8 +12,8 @@ import type { EngineRecord } from "@/lib/db/server-catalog";
  * without `ANALYZE`), and how the engine's own SQL pages a result. The fence is one rule for every engine, so a
  * refusal that listed its whole set would offer `TABLE` on SQLite, which has no such statement; the refusal reads the
  * engine's forms instead (`src/lib/mcp/tools/read-query-limits.ts`). Every engine's record carries its forms
- * (`EngineRecord.readQueryForms`): a legacy engine's are its row of `READ_QUERY_FORMS` below, and a provider package
- * engine's are composed from its declaration (`composeReadQueryForms`, docs/providers/CONTRACT.md, clause S-27).
+ * (`EngineRecord.readQueryForms`), composed from its package's declaration (`composeReadQueryForms`,
+ * docs/providers/CONTRACT.md, clause S-27).
  *
  * Measured on 2026-10-27 by running each form: SQLite 3.53.4 refuses `TABLE`; DuckDB 1.5.5 runs all four (its package
  * states them as its `sqlText.readQueryForms` since its move); SQL Server 2022 refuses a bare `VALUES` and `TABLE` and
@@ -73,37 +72,15 @@ export interface ReadQueryForms {
 
 const LIMIT_OFFSET = "LIMIT n OFFSET m";
 
-/** The paging words of the `offset-limit` clause, which no legacy row pages with. */
+/** The paging words of the `offset-limit` clause. */
 const OFFSET_LIMIT = "OFFSET m LIMIT n";
-
-/**
- * An exhaustive Record over the bundled ids, `BundledEngineId`, checked on its literal, so a bundled engine cannot join
- * without someone answering and a row for an engine no longer bundled fails the typecheck. `null` is an engine whose
- * statements `run_read_query` does not run: an engine that opens there adds its row in the same change, and
- * `tests/unit/mcp/read-query-limits.test.ts` holds every served engine to having one. Only the legacy adapter reads it,
- * once per legacy record (src/lib/provider-host/legacy-adapter/records.ts), which holds each row by reference, so every
- * row is frozen to its leaves (`frozenRows`), as every record is; every other reader reads the record.
- */
-export const READ_QUERY_FORMS: Readonly<Record<BundledEngineId, ReadQueryForms | null>> = frozenRows(
-  {} satisfies Record<BundledEngineId, ReadQueryForms | null>,
-);
-
-/** `rows` with each row, its row limit and the table itself frozen, answered by reference. */
-function frozenRows<T extends Record<string, ReadQueryForms | null>>(rows: T): Readonly<T> {
-  for (const row of Object.values(rows)) {
-    if (row === null) continue;
-    if (row.rowLimit !== undefined) Object.freeze(row.rowLimit);
-    Object.freeze(row);
-  }
-  return Object.freeze(rows);
-}
 
 /**
  * The paging words of each clause a package engine's declared paging may state (`sqlText.paging.clause`): an exhaustive
  * Record over the schema's clause values, so a clause the schema adds fails the typecheck until it has words. Each names
  * the order the host's page writer writes for that clause (`prepareHostPage`), so a package engine's forms agree with
- * its declared paging by construction and state no paging words of their own: `limit-offset` pages with the words every
- * legacy row that pages with `LIMIT n OFFSET m` holds, and `limit`, under which Studio writes no page past offset 0,
+ * its declared paging by construction and state no paging words of their own: `limit-offset` pages with
+ * `LIMIT n OFFSET m`, and `limit`, under which Studio writes no page past offset 0,
  * names no next offset and pages by key.
  */
 const CLAUSE_PAGING_WORDS: Readonly<

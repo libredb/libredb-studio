@@ -21,12 +21,10 @@ import {
 import { CLOSED_ENGINE, closedAgentEngine } from "../../../helpers/closed-agent-engine";
 import { composeDeclaredClientPack } from "@/lib/agent/languages/declared-client";
 import { servedAvailabilityTables, servedClientPacks } from "@/lib/agent/languages/server";
-import { composesCatalogFor, composesEstimatingExplainFor } from "@/lib/agent/composed-sql";
 import { AGENT_WORKFLOW_GOALS } from "@/lib/agent/goal-verifier";
 import { agentToolDefinition } from "@/lib/agent/tools";
 import { AGENT_WORKFLOW_PRESENTS_ANSWER, type AgentRunWorkflowType } from "@/lib/agent/types";
 import { OPERATIONS_VARIANT } from "@/lib/agent/workflow-tool-sets";
-import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import {
   forgetServerCatalog,
   installServerCatalog,
@@ -49,8 +47,6 @@ import {
   openWorkflows,
   workflowAvailability,
 } from "../../../helpers/bundled-agent-registry";
-import { censusOf } from "../../../helpers/engine-census";
-import { legacyEngineIds } from "../../../helpers/shipped-engines";
 
 /** The published server catalog: every engine its listed provider packages serve. */
 const PUBLISHED = publishedServerCatalog();
@@ -90,32 +86,6 @@ function publishedTables(): AgentAvailabilityTables {
 const ACMEREAD = "acmeread" as AgentDeclaredLanguageId;
 const DECLARED_TEXT = acmereadText();
 const DECLARED_PACKS = { ...BUNDLED_CLIENT_PACKS, acmeread: composeDeclaredClientPack(DECLARED_TEXT) };
-
-describe("the requirement mirrors", () => {
-  test("sql-composers names exactly the engines the composer registries serve", () => {
-    const measured = SHIPPED_DATABASE_TYPES.filter(
-      (type) => composesCatalogFor(type) && composesEstimatingExplainFor(type),
-    );
-    expect([...AGENT_REQUIREMENT_ENGINES["sql-composers"]].sort()).toEqual([...measured].sort());
-  });
-
-  test("sql-composers is frozen, and names the engines whose census states a catalog read and a plan estimate", () => {
-    const stated = legacyEngineIds().filter((type) => {
-      const dialect = censusOf(type).agentDialect;
-      return dialect !== null && dialect.planEstimate !== "unsupported";
-    });
-    // No legacy census states a plan estimate since PostgreSQL's and DuckDB's moves into their provider packages
-    // (#3177), so both sides are empty until the legacy census leaves in M18a (backlog PP398).
-    expect(stated).toEqual([]);
-    expect([...AGENT_REQUIREMENT_ENGINES["sql-composers"]].sort()).toEqual([...stated].sort());
-    expect(Object.isFrozen(AGENT_REQUIREMENT_ENGINES["sql-composers"])).toBe(true);
-  });
-
-  test("sql-catalog names exactly the engines whose catalog read composes", () => {
-    const measured = SHIPPED_DATABASE_TYPES.filter((type) => composesCatalogFor(type));
-    expect([...AGENT_REQUIREMENT_ENGINES["sql-catalog"]].sort()).toEqual([...measured].sort());
-  });
-});
 
 describe("AGENT_LANGUAGE_COPY", () => {
   test("the SQL copy is the words the agent rules have always used", () => {

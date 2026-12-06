@@ -11,7 +11,7 @@ export const dynamic = "force-dynamic";
  * GET /api/engines - the server's engine catalog as a signed-in browser reads it (`servedClientCatalog` in
  * src/lib/catalog/served-client-catalog.ts, its shape `ClientCatalog` in src/lib/catalog/client-catalog.ts).
  *
- * The body holds every engine the server serves, legacy or package alike and in the catalog's order, each with its id,
+ * The body holds every engine the server serves, in the catalog's order, each with its id,
  * its client facts as its record holds them (declared data: display name, location, connection form and tables,
  * connection string, editor facts, SQL generator forms, SQL writing, migration DDL, its statement language's confirmation part, monitoring panels,
  * its object model) and the grants the browser reads, each Studio's grant from the record, its declared SQL text but

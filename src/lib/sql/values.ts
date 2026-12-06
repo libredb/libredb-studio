@@ -2,18 +2,13 @@ import { sqlWritingFor } from "@/lib/db/sql-writing";
 import type { DatabaseType } from "@/lib/types";
 
 /**
- * Literals and binds for a dialect, read from the engine's SQL writing row.
+ * Literals and binds for a call that names no engine, read from Studio's no-connection SQL writing row.
  *
- * Each engine declares how it escapes a string literal, which placeholder its driver binds
- * and how it spells a date in the `sqlWriting` segment of its engine declaration, each
- * function by the name Studio's SQL writing function table binds; the measurements that
- * justify each answer live in its provider document. `SQL_WRITING` in
- * `src/lib/db/sql-writing/index.ts` is the total record of the rows composed from those
- * declarations, so a new provider cannot be added without TypeScript demanding an answer,
- * because the silent wrong answer is exactly the defect this file exists to close (issue
- * #290). The functions below are the surface the by-type callers read; a browser writer reads
- * an engine's row from its catalog entry instead (`sqlWritingOf`), and a packaged id is
- * refused here by name.
+ * An engine states how it escapes a string literal, which placeholder its driver binds and how it spells a date in the
+ * `sqlWriting` segment its catalog entry serves, each function by the name Studio's SQL writing function table binds.
+ * A writer holding an engine reads the engine's row from its catalog entry (`sqlWritingOf`); the functions below answer
+ * an undefined dialect only, and refuse any defined one by name (`sqlWritingFor`), since Studio holds no row by type id
+ * (issue #290 is why no engine's text is written under another engine's rules).
  */
 
 /**

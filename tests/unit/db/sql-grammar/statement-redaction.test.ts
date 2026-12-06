@@ -1,9 +1,8 @@
 /**
  * The statement redaction the query event log keeps a statement's text by is composed per event from the engine
  * record's grant of its redaction (`EngineGrants.redaction`, read from the engine's register row): a `sql` and a `none`
- * redaction as granted, and a `command` redaction with the reader it names bound through Studio's grammar function
- * table under the record's legacy engine's id for a legacy record, and, for a package engine, through the package's
- * function table by the name its grant states, so the log reads the grant and never a request.
+ * redaction as granted, and a `command` redaction with the reader it names bound through the package's function table
+ * by the name its grant states, so the log reads the grant and never a request.
  *
  * The module sits beside the grammar rows rather than in them, because the browser bundles the grammar module
  * (src/lib/db/sql-grammar/index.ts), and the server catalog's closure holds the grant reader and the register package,
@@ -14,19 +13,12 @@ import { randomUUID } from "node:crypto";
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import type { ProviderFunction } from "@libredb/provider-sdk/calls";
-import type { StatementRedaction } from "@libredb/provider-sdk/manifest";
-import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
-import { type EngineRecord, servedEngineRecord } from "@/lib/db/server-catalog";
-import { SQL_GRAMMAR_FUNCTIONS, type SqlGrammarFunctions } from "@/lib/db/sql-grammar";
-import { LEGACY_KEY, readGrantRegister } from "@libredb/grant-register";
 import { REDACTED_VALUE } from "@/lib/db/sql-grammar/shared";
 import { composeStatementRedaction } from "@/lib/db/sql-grammar/statement-redaction";
 import { logger } from "@/lib/logger";
 import { commandRedactionRecord, PLANTED_REDACTION_READER } from "../../../helpers/planted-redaction-readers";
 import { counting } from "../../../helpers/planted-request-readers";
 import { throwing } from "../../../helpers/planted-seed-checks";
-import { censusOf } from "../../../helpers/engine-census";
-import { legacyEngineIds } from "../../../helpers/shipped-engines";
 import { valueImportClosure, valueImportsOf } from "../../../helpers/value-import-closure";
 
 const REPO_ROOT = join(import.meta.dir, "..", "..", "..", "..");
@@ -44,30 +36,7 @@ function sourceModules(): string[] {
     .sort();
 }
 
-/** Each legacy engine whose record is granted a command redaction, with the reader the grant names, in id order. */
-function commandRedacted(): { readonly id: string; readonly reader: string }[] {
-  return legacyEngineIds().flatMap((id) => {
-    const { redaction } = servedEngineRecord(id).grants;
-    return redaction.kind === "command" ? [{ id, reader: redaction.reader }] : [];
-  });
-}
-
-/** `engine`'s record with its granted redaction replaced by `redaction`, which may be one no register row grants. */
-function grantingRedaction(engine: EngineRecord, redaction: unknown): EngineRecord {
-  return Object.freeze({
-    ...engine,
-    grants: Object.freeze({ ...engine.grants, redaction: redaction as EngineRecord["grants"]["redaction"] }),
-  });
-}
-
 describe("the statement redaction composed from the engine record's grant", () => {
-  // Every legacy record's statement redaction had LibreDB's as its last subject: no engine is served by the legacy
-  // path since LibreDB's move into its provider package (#3182), and the legacy rows go with the legacy machinery
-  // (backlog PP398).
-
-  // A command reader bound through Studio's function table is bound only for a legacy record's type, and LibreDB's was
-  // the last (#3182); a package's command redaction reads its own row (backlog PP398).
-
   test("a package engine granted a command redaction is redacted by its bound reader, and a throw keeps nothing", () => {
     const marker = `marker-${randomUUID()}`;
     const logged = spyOn(logger, "error").mockImplementation(() => undefined);

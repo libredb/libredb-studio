@@ -882,10 +882,9 @@ export function resolveKinds<K extends ObjectKindView>(
 /**
  * A 400 for a source read the connection's session cannot serve for one kind (#789 Phase 2).
  *
- * ONE branch with TWO conjuncts, on purpose. The first is reachable through a provider that
- * declares a kind with source and omits the method, which `readObjectSource` being optional makes
- * representable: the legacy bridge offers `objects.source` exactly where the provider defines it,
- * so its session does not offer the facet (`checkObjectsFacet`). The second is reachable on every
+ * ONE branch with TWO conjuncts, on purpose. The first is reachable through a package whose model
+ * declares a kind with source while its session does not offer `objects.source` (`checkObjectsFacet`).
+ * The second is reachable on every
  * engine: a kind whose model states no source, or no such kind at all, is an ordinary thing to ask
  * for, because a caller can hold a stale menu or a path it built itself. The model is read only for
  * a session that offers the facet (`sourceModel`), so a session that offers it and states no model
@@ -973,7 +972,7 @@ export function offeredSourceEdits(
  * was the only engine that had landed; the day-one set grew and the count was re-measured
  * rather than the digit bumped, because what it counts is what the paragraph is for.
  *
- * No legacy provider produces `edit` now: the day-one producer, PostgreSQL's `readObjectSource`, moved into its
+ * The day-one producer of `edit`, PostgreSQL's `readObjectSource`, moved into its
  * provider package (`PostgresSession.readObjectSource` in `packages/provider-postgres/src/session.ts`), gated on
  * `kindAcceptsSourceEdits(capabilities, kind)` over its manifest's object model. Provider packages produce it: Trino's for a function in
  * `packages/provider-trino/src/object-calls.ts` (its source read gated on `spec.acceptsSourceEdits === true`, the

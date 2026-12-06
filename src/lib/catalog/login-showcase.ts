@@ -1,6 +1,6 @@
 /**
  * The login page's showcase of engines, the "Supported databases" list and the connection signature's rotation:
- * every served engine, a legacy engine or a provider package's alike, in the order Studio's distribution states.
+ * every served engine, in the order Studio's distribution states.
  *
  * The order is product data, not engine knowledge: distribution/showcase-order.json lists the engine ids the login page
  * advertises, recognisability first, so an evaluator meets the names they already know before the ones they do not.
@@ -13,9 +13,8 @@
  * an engine it leaves out is still drawn here.
  *
  * Each entry carries what the page draws of the engine, read from its record on the server: its declared display name,
- * whether it is embedded, the icon and colour its presentation declares (null where it declares none and for a legacy
- * engine, whose icon and colour are Studio's `DB_UI_CONFIG` row, both drawn through `presentationOf` in
- * src/lib/engine-presentation.ts), the URI scheme its connection string shows and its form's default port.
+ * whether it is embedded, the icon and colour its presentation declares (null where it declares none, both drawn
+ * through `presentationOf` in src/lib/engine-presentation.ts), the URI scheme its connection string shows and its form's default port.
  * `loginCatalogFacts` (./served-client-catalog) composes it with the login page's other facts.
  *
  * Pure, and type imports only besides the picker's order. tests/unit/login-showcase.test.ts holds the rule and the

@@ -40,7 +40,7 @@ import { hostCore } from "@/lib/provider-host/instance";
  * `POST /api/db/pool-stats`, of the health route, `POST /api/db/health`, and of fleet health's health and overview
  * reads, `POST /api/admin/fleet-health`. Each panel read, each pool statistics read and each health read is one host
  * core call on the session of the target the route hands it (`MonitoringTarget` in src/lib/api/session-target.ts), a
- * legacy provider's bridged session (`providerMonitoringTarget`) or a provider package's, under the target's
+ * provider package's, under the target's
  * environment, counted on the target's entry while it runs (`markedCall`). The core is the one the process's
  * composition root installed, read before anything else, so a read made before the install fails by name and reaches
  * no provider. A dashboard read on a session that does not offer `monitoring.panel` is refused by name before any call,
@@ -75,7 +75,7 @@ import { hostCore } from "@/lib/provider-host/instance";
  * that never aborts (`driveCaller`), since the agent's drive has none. Each reads the core synchronously, so a read
  * made before the install throws `HostCoreBootOrderError` before any promise, and builds a fresh request copy and a
  * fresh context of the grant's deadline, its deadline signal and the target's environment, the call counted on the
- * target's entry. Their failures are answered as raised: a legacy provider's are the reading's as they are, and a
+ * target's entry. Their failures are answered as raised: a
  * provider package's are answered by the run's `PackageAnswers` (src/lib/agent/tools.ts). A panel the session does not
  * offer answers `not-offered` with no call. A read its deadline stopped hands the stopped call's settlement to the
  * grant's `holdUntilSettled`, so the run counts the provider call until it settles, and throws `StudioTimeoutRefusal`
@@ -87,7 +87,7 @@ import { hostCore } from "@/lib/provider-host/instance";
  * deadline, outcome not-sent when refused before the call and unknown once the provider was called, or a defect of
  * Studio's bridge. A route facade's read passes every failure through the request's `PackageAnswers` (./package-errors,
  * clause C-112), the record of the engine's failures the route handed it, which answers each as `packageFailureAnswer`
- * does and remembers what it logged: a legacy record's provider error and Studio's own error pass as the same object,
+ * does and remembers what it logged: Studio's own error passes as the same object,
  * and a provider package's failure is logged once and answered by the record's grant, a failed panel of a dashboard
  * holding that answer's sentence. A failure raised outside the answered span, such as a read before the host core's
  * install, is not the record's, so the route logs it as Studio's own. A read's failure after its wait ended is logged
@@ -284,7 +284,7 @@ export function providerMonitoring(
 }
 
 /**
- * Test Connection's health read of `session`, a session the test holds, a legacy provider's bridged one or a provider
+ * Test Connection's health read of `session`, a session the test holds, a provider
  * package's own (docs/providers/CONTRACT.md, clause C-75; `testConnection` in ./test-connection): one health
  * call of `core` with the context `ctx`, the test's own deadline, its signal, and the environment and, for a provider
  * package's session, the socket egress service the session's calls are given. The promise answers the session's health by reference, or `ended` when the wait ended before the call or

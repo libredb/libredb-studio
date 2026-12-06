@@ -1,13 +1,6 @@
 import type { ClientEngine } from "@/lib/catalog/client-catalog";
 import type { DestructiveVocabulary } from "@/lib/db/destructive-vocabulary";
-import {
-  rowRefusal,
-  rowTextByteLimit,
-  rowTypedAsk,
-  statedConsole,
-  statementLanguageRow,
-} from "@/lib/db/statement-language-row";
-import type { TypedConfirmationAsk } from "@/lib/db/types";
+import { rowRefusal, rowTextByteLimit, statedConsole, statementLanguageRow } from "@/lib/db/statement-language-row";
 
 /**
  * The browser's readers of an engine's statement language row, the confirmation gate's vocabulary for an engine whose
@@ -80,22 +73,6 @@ export function confirmationReadByServer(engine?: ClientEngine): boolean {
 /** `engine`'s row, or null for no connection. */
 function rowOf(engine: ClientEngine | undefined): DestructiveVocabulary | null {
   return engine === undefined ? null : engineStatementLanguageRow(engine);
-}
-
-/**
- * What this statement asks the person to type before it runs on `engine`, or undefined where the gate's one click is
- * the whole confirmation (#1089, section 5.5): the ask of its row (`rowTypedAsk`).
- *
- * Undefined for no connection, for every engine with no row, and for every row that declares no `typedConfirmation`.
- * The text reaches the row as it was written.
- *
- * @throws {Error} `engineStatementLanguageRow`'s host defect.
- */
-export function vocabularyTypedConfirmation(
-  engine: ClientEngine | undefined,
-  text: string,
-): TypedConfirmationAsk | undefined {
-  return rowTypedAsk(rowOf(engine), text);
 }
 
 /**

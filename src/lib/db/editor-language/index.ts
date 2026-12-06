@@ -1,5 +1,4 @@
 import type * as Monaco from "monaco-editor";
-import { BUNDLED_EDITOR_LANGUAGES } from "@/lib/db/engine-catalog/query-editor.generated";
 import type { EditorLanguageEntry } from "@/lib/db/engine-catalog/projection";
 import { compileCompletions } from "@libredb/provider-sdk/completion";
 import type { ConsoleData, EditorCompletion, EditorTokenizer } from "@libredb/provider-sdk/manifest";
@@ -37,22 +36,14 @@ const EDITOR_LANGUAGE_CODE = Object.freeze({
   json: JSON_EDITOR_LANGUAGE,
 } satisfies Readonly<Record<string, EditorLanguageCode>>);
 
-/** The Monaco ids of the consoles the admitted declarations state as data (`editor.language.consoleData`). */
-type DeclaredConsoleLanguage = {
-  [Id in keyof typeof BUNDLED_EDITOR_LANGUAGES]: (typeof BUNDLED_EDITOR_LANGUAGES)[Id] extends {
-    readonly consoleData: ConsoleData;
-  }
-    ? Id
-    : never;
-}[keyof typeof BUNDLED_EDITOR_LANGUAGES];
-
 /**
- * The Monaco language ids a query tab renders in, `QueryEditor`'s `language` prop: the keys of Studio's code and the
- * consoles the admitted declarations state as data, the two sources `EDITOR_LANGUAGES` composes. Keying it by Studio's
- * code keeps that code's row type, and with it `EditorCompletionContext`, in the published declarations, as they were
- * before a console could be stated as data (tests/unit/exports-database-type.test.ts).
+ * The Monaco language ids a query tab renders in, `QueryEditor`'s `language` prop: the keys of Studio's code, which
+ * `EDITOR_LANGUAGES` composes with the facts Studio holds for each. Keying it by Studio's code keeps that code's row
+ * type, and with it `EditorCompletionContext`, in the published declarations (tests/unit/exports-database-type.test.ts).
+ * A served package engine's console or tokenizer stated as data registers under its own Monaco id from the page's
+ * catalog, outside this type.
  */
-export type EditorLanguage = keyof typeof EDITOR_LANGUAGE_CODE | DeclaredConsoleLanguage;
+export type EditorLanguage = keyof typeof EDITOR_LANGUAGE_CODE;
 
 /**
  * Throws an error naming the first Monaco id `facts` states that `code` holds no row for, a console stated as data
@@ -172,9 +163,8 @@ function declaredContribution(
 
 /**
  * Every Monaco language a query tab renders in, keyed by its Monaco id: Studio's code of each, composed when this module
- * loads with the accent and console the admitted declarations state, projected into the generated query editor module,
- * and each console a declaration states as data. A language either side lacks, or a console they disagree on, stops
- * this module from loading, naming it.
+ * loads with the accent and console Studio holds for it (`HELD_EDITOR_LANGUAGES`). A language either side lacks, or a
+ * console they disagree on, stops this module from loading, naming it.
  */
 export const EDITOR_LANGUAGES: Readonly<Record<EditorLanguage, Readonly<EditorLanguageContribution>>> =
   composeEditorLanguages(HELD_EDITOR_LANGUAGES, EDITOR_LANGUAGE_CODE);

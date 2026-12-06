@@ -36,7 +36,7 @@ const PREVIEW: MaintenanceRouteForm<string> = {
  * called, and no audit row is written for a preview answered, because a preview changes nothing.
  *
  * The preview goes through the host core (docs/providers/CONTRACT.md, clause C-70): after those checks the route builds
- * the opening's target on the editor's session, which for a legacy provider reads its declarations, and reads the
+ * the opening's target on the editor's session and reads the
  * preview through `providerMaintenance`, on the session's maintenance, until the statement timeout plus ten seconds and
  * until the request leaves, answering 499 or 504 when either ends the wait first. Whether a preview is offered is the
  * session's offer. A raw error the provider raises answers 500 `INTERNAL_ERROR`, unmapped: the one preview Studio
@@ -78,8 +78,8 @@ export async function POST(request: Request) {
     // The target the preview is read on, built only now the checks above passed, as the maintenance route builds it.
     const maintenance = providerMaintenance(await served.opened.target(), answers, request.signal);
 
-    // A session whose spec declares a preview and that does not offer `maintenance.preview`: a legacy provider that
-    // holds no `previewMaintenance`, or a package that does not offer it, or withdrew it at its open.
+    // A session whose spec declares a preview and that does not offer `maintenance.preview`: a package that does not
+    // offer it, or withdrew it at its open.
     if (!maintenance.previewOffered) {
       return NextResponse.json({ error: "This operation has no preview" }, { status: 400 });
     }

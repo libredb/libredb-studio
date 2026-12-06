@@ -7,9 +7,7 @@
  * that declines them and one that offers them, so the rule is pinned apart from any engine.
  */
 import { describe, expect, test } from "bun:test";
-import { QUERY_DIALECTS } from "@/lib/db/query-dialects";
 import { type DialectOffers, offersSqlExport } from "@/lib/db/types";
-import { shippedEngines } from "../../helpers/shipped-engines";
 
 const ROW: DialectOffers = {
   offersColumnProfiling: false,
@@ -24,15 +22,7 @@ describe("offersSqlExport", () => {
     expect(offersSqlExport(null)).toBe(true);
   });
 
-  test("offers them to every shipped dialect whose record offers them", () => {
-    // The dialects whose legacy declaration's row offers the SQL formats, read from the JSON: none since LibreDB's, the
-    // last legacy dialect, moved into its provider package (#3182), so the planted row below stands for one.
-    const offering = shippedEngines().flatMap(({ layout, declaration: { editor } }) =>
-      layout === "legacy" && editor.dialect?.offersSqlExport ? [editor.dialect.name] : [],
-    );
-    for (const dialect of offering) {
-      expect(offersSqlExport(QUERY_DIALECTS[dialect as keyof typeof QUERY_DIALECTS]), dialect).toBe(true);
-    }
+  test("offers them to a dialect whose record offers them", () => {
     expect(offersSqlExport(ROW)).toBe(true);
   });
 

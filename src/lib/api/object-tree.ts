@@ -34,8 +34,8 @@ import { packageReadAllowance } from "@/lib/provider-host/package-read-allowance
  * `objectTree` is the caller facade of the object tree's reads: the six tree routes under `POST /api/db/objects/` and
  * the VS Code backend's tree calls read every container listing, count, object listing and description through it.
  * Each read is one host core tree call on the session of the target its caller hands it (`TreeTarget` in
- * src/lib/api/session-target.ts): a provider package's session, or the legacy bridge's session of a legacy provider,
- * which the target's builder built once, so no facade builds a bridged session itself and none reads who serves the
+ * src/lib/api/session-target.ts): a provider package's session, which the target's builder built once, so no facade
+ * builds a session itself and none reads who serves the
  * engine. Each read carries the target's environment, is counted on the target's cache entry while it runs, and reads
  * the core the process's composition root installed before anything else, so a read made before the install fails by
  * name and sends the provider no tree call. It builds a fresh request for each read, with copies of the caller's
@@ -56,7 +56,7 @@ import { packageReadAllowance } from "@/lib/provider-host/package-read-allowance
  * checks nothing of its own: an answer outside that form, a `needsConfiguration` beside a container or below the top
  * level included, is refused by the core and answered by the accessor as a `HostDefectError` naming the rule
  * `tree-answer-unreadable` and its pointer, which a route answers by whose defect the rule is (`REFUSAL_AUTHOR` in
- * src/lib/api/package-errors.ts): the package's for a provider package, Studio's own for a legacy provider. A read the
+ * src/lib/api/package-errors.ts). A read the
  * caller left is answered at once as `QueryCancelledError`, outcome unknown, or not-sent when refused before the call;
  * a read past its deadline as `StudioTimeoutRefusal` naming the read, the statement timeout and the slack. A
  * provider's error passes as the same object, and a read's failure after its wait ended is logged by route, action,
