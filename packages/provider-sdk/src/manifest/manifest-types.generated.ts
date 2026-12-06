@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "d202eb49b25bdb22347895690ef5ceeab8111b9769aecd487f2fd99823e838a6";
+export const MANIFEST_SCHEMA_SHA256 = "07c0b7e1b3b87c6cf1e0387b4fb6d9214e7223b08faff2776c3129aebaa24b7d";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -165,7 +165,7 @@ export type ExecuteRequestField = "params" | "offset" | "readOnly" | "plan";
 /** An engine's type-id: a lower-case letter, then up to 31 lower-case letters or digits. */
 export type EngineId = string;
 
-/** One engine the package serves. Every fact is required, written as null, false or an empty list where the engine has none, so no fact is left out by omission; only the object model, objects, is left out, by an engine whose package does not offer objects.tree and whose maintenance specs and catalog capture name no object kind, and a member added after M-8's amendment (docs/providers/CONTRACT.md), the grant, grants, the presentation, presentation, the cautions, cautions, the sample, sample, the container discovery, discovery, and the SQL statement facts, sqlStatements, among them, is left out where the engine has none. */
+/** One engine the package serves. A member is required unless it passes three tests, and a member that passes is optional, its absence the only spelling of none. One spelling: exactly one value, null, false or an empty list, says the engine states nothing there; an enum, a number, a name, a member with two such values, or one whose absent reading would be a positive value is required. Direction: under that value Studio only does less, offering, accepting or stepping past less; a member under whose none value Studio skips a refusal, a confirmation, a mask or a guard, reads a comment, string or statement boundary differently, or writes its own shared form where the engine would not loudly refuse it is required, and a probe shows the direction: one input Studio handles differently under the two values. History: the absent reading is what Studio did before the member existed. An optional member's schema refuses the explicit none by its shape (minItems 1, const true, or no null branch), and the one composer of its segment writes its default as null, false or an empty list. A required member of the grants, the SQL grammar, the statement language data, the console data or the policy, MCP and safeguard claims is never converted to optional; a member added there later answers the same three tests. A required member is written as null, false or an empty list where the engine has none; only the object model, objects, is left out, by an engine whose package does not offer objects.tree and whose maintenance specs and catalog capture name no object kind, and a member added after M-8's amendment (docs/providers/CONTRACT.md), the grant, grants, the presentation, presentation, the cautions, cautions, the sample, sample, the container discovery, discovery, and the SQL statement facts, sqlStatements, among them, is left out where the engine has none. */
 export interface EngineDeclaration {
   readonly id: EngineId;
   readonly displayName: string;
