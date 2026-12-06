@@ -160,9 +160,9 @@ interface SeedConnection {
 /**
  * One row of each fate admission can give a row: admitted with both levels, read only, and skips. The file engine
  * rows name duckdb and sqlite, whose packages grant `opensLocalFile`, so both are skipped as ENGINE_UNSUPPORTED; a type
- * id no admitted package serves is skipped as PROVIDER_UNKNOWN. The server-level row is admitted read only: the
- * PostgreSQL package grants `serverLevelWithoutDatabase: false`, since it opens the maintenance database when the
- * definition names none.
+ * id no admitted package serves is skipped as PROVIDER_UNKNOWN. The server-level row is skipped as
+ * SERVER_LEVEL_NOT_ALLOWED: the PostgreSQL package grants `serverLevelWithoutDatabase`, so a definition with no
+ * database reaches every database its login may open, which admission never grants.
  */
 const CONNECTIONS: readonly SeedConnection[] = [
   { id: "live-both", write: true },
@@ -323,8 +323,6 @@ const CASES: readonly LiveCase[] = [
         [
           ["live-both", true],
           ["live-read-only", false],
-          // The PostgreSQL package grants `serverLevelWithoutDatabase: false`, so a row with no database is admitted.
-          ["live-server-level", false],
         ],
         "admitted connections and whether each has a write level",
       );
@@ -343,6 +341,7 @@ const CASES: readonly LiveCase[] = [
             { kind: "connection", id: "live-secret-in-definition", path: "password", code: "DEFINITION_HAS_SECRET" },
             null,
           ],
+          [{ kind: "connection", id: "live-server-level", path: "database", code: "SERVER_LEVEL_NOT_ALLOWED" }, null],
           [{ kind: "connection", id: "live-file-engine", code: "ENGINE_UNSUPPORTED" }, null],
           [{ kind: "connection", id: "live-no-provider", code: "PROVIDER_UNKNOWN" }, null],
           [{ kind: "connection", id: "live-package-engine", code: "ENGINE_UNSUPPORTED" }, null],
