@@ -1300,15 +1300,15 @@ describe("the statement timeout of a provider package's cached sessions", () => 
     let own: CachedSession | undefined;
     try {
       const first = getOrCreateEditorSession(connection, engineOf(MAIN), ADMIN);
+      // The joiner starts only once the first caller's open is in flight, so that open is the shared one whichever
+      // caller's digests would settle first, and it reaches that open once its own key's digests settle.
+      await hooks.opened;
       const joiner = getOrCreateEditorSession(
         { ...connection, queryTimeout: 7_000 } as EngineConnection,
         engineOf(MAIN),
         ADMIN,
       );
-      // The joiner reaches the open in flight once its key's digests settle, before the open answers.
-      await hooks.opened;
       await digests.settled();
-      await turns(20);
       hooks.answer({ handle: { session: randomUUID() } });
       [shared, own] = await Promise.all([first, joiner]);
     } finally {
