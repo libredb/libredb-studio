@@ -14,6 +14,7 @@ import { cancelCall, endScopeCall, transactionCall } from "@/lib/provider-host/c
 import { forgetHostCore, HostCoreBootOrderError, hostCore } from "@/lib/provider-host/instance";
 import { forgetServerCatalog, serverCatalogInstalled } from "@/lib/db/server-catalog";
 import * as governanceConfig from "@/lib/governance/config";
+import * as governancePreflight from "@/lib/governance/preflight";
 import * as startupBanner from "@/lib/startup-banner";
 import * as boot from "@/lib/provider-host/boot";
 import * as declaredSamples from "@/lib/provider-host/declared-samples";
@@ -570,6 +571,70 @@ describe("instrumentation register()", () => {
     expect(events).toEqual(["admitted", "re-seal, catalog installed"]);
   });
 
+  test("register() runs the governance catalog check after provider admission and before the credential re-seal and governance", async () => {
+    process.env.NEXT_RUNTIME = "nodejs";
+    process.env.AUTH_BOOTSTRAP = "off";
+    process.env[SECOND_SAMPLE_SWITCH] = "false";
+    process.env[PLANTED_SAMPLE_SWITCH] = "false";
+    process.env.JWT_SECRET = randomUUID();
+    const events: string[] = [];
+    const original = boot.admitProvidersAtBoot;
+    const admit = spyOn(boot, "admitProvidersAtBoot").mockImplementation(async (moduleMcpTools) => {
+      const admitted = await original(moduleMcpTools);
+      events.push("admitted");
+      return admitted;
+    });
+    // The check reads the allow list and the metadata endpoint opt-ins against the installed catalog.
+    const check = spyOn(governancePreflight, "verifyGovernanceCatalogAtBoot").mockImplementation(() => {
+      events.push(`catalog check, catalog ${serverCatalogInstalled() ? "installed" : "absent"}`);
+      return true;
+    });
+    const reseal = spyOn(resealAtBoot, "resealStoreAtBoot").mockImplementation(async () => {
+      events.push("re-seal");
+      return true;
+    });
+    const banner = spyOn(startupBanner, "printStartupBanner").mockImplementation(() => {
+      events.push("banner");
+    });
+    try {
+      await register();
+    } finally {
+      admit.mockRestore();
+      check.mockRestore();
+      reseal.mockRestore();
+      banner.mockRestore();
+    }
+
+    expect(events).toEqual(["admitted", "catalog check, catalog installed", "re-seal", "banner"]);
+  });
+
+  test("a governance catalog check that refuses stops register before the re-seal, governance, the banner and the samples", async () => {
+    process.env.NEXT_RUNTIME = "nodejs";
+    process.env.AUTH_BOOTSTRAP = "off";
+    process.env.JWT_SECRET = randomUUID();
+    process.env[SECOND_SAMPLE_PATH] = path.join(tmpDir, SECOND_SAMPLE_FILE);
+    process.env[PLANTED_SAMPLE_PATH] = path.join(tmpDir, PLANTED_SAMPLE_FILE);
+    const check = spyOn(governancePreflight, "verifyGovernanceCatalogAtBoot").mockImplementation(() => false);
+    const reseal = spyOn(resealAtBoot, "resealStoreAtBoot");
+    const governance = spyOn(governanceConfig, "governanceEnabled");
+    const banner = spyOn(startupBanner, "printStartupBanner");
+    try {
+      await register();
+      expect(check).toHaveBeenCalledTimes(1);
+      expect(reseal).not.toHaveBeenCalled();
+      // The env preflight reads it once, before admission; the governance start never reads it again.
+      expect(governance).toHaveBeenCalledTimes(1);
+      expect(banner).not.toHaveBeenCalled();
+    } finally {
+      check.mockRestore();
+      reseal.mockRestore();
+      governance.mockRestore();
+      banner.mockRestore();
+    }
+    expect(serverCatalogInstalled()).toBe(true);
+    expect(noSampleStarted()).toBe(true);
+  });
+
   test("a boot a check refuses installs no host core", async () => {
     process.env.NEXT_RUNTIME = "nodejs";
     process.env.NEXT_MANUAL_SIG_HANDLE = "1";
@@ -621,11 +686,17 @@ describe("instrumentation register()", () => {
       seeding.mockRestore();
     }
     // After the host core and the boot checks (the governance preflight reads governanceEnabled first), and right
-    // before the governance start, the banner and the samples.
+    // before the governance catalog check and the governance start, which each read it once, the banner and the
+    // samples.
     const admitted = events.indexOf("admit, host core installed");
     expect(admitted).toBeGreaterThan(0);
-    expect(events.slice(admitted, admitted + 3)).toEqual(["admit, host core installed", "governance", "banner"]);
-    expect(events.indexOf("samples")).toBeGreaterThan(admitted + 2);
+    expect(events.slice(admitted, admitted + 4)).toEqual([
+      "admit, host core installed",
+      "governance",
+      "governance",
+      "banner",
+    ]);
+    expect(events.indexOf("samples")).toBeGreaterThan(admitted + 3);
     // The second register() reaches admission, which reads nothing once a catalog is installed.
     expect(events.filter((event) => event.startsWith("admit")).length).toBe(2);
     expect(serverCatalogInstalled()).toBe(true);

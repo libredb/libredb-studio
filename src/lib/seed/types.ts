@@ -1225,8 +1225,10 @@ const seedEntrySchema = (literalValues: boolean) =>
  * One seed entry parsed as an entry of a seed file read in literal mode is (`seedEntrySchema`), by the schema its type
  * chooses: an entry built in memory from values no reference is resolved in, a discovered CapRover service's
  * (`mapToSeedConnection` in ./discovery-fingerprint.ts), so it takes the path the same entry written in such a file
- * takes, a provider package engine's through that engine's seed schema. An entry whose type names no provider parses
- * as an `UnavailableSeedEntry`, which `isSeedConnection` tells apart.
+ * takes, a provider package engine's through that engine's seed schema. Governance validates each record it merges
+ * from a governed row and its credentials by it too (`admitConnectionRows` in src/lib/governance/admission.ts), since a
+ * governed value is never resolved either. An entry whose type names no provider parses as an `UnavailableSeedEntry`,
+ * which `isSeedConnection` tells apart.
  */
 export const LiteralSeedEntrySchema = seedEntrySchema(true);
 

@@ -5,24 +5,39 @@
  * identity provider subject is the only way to one. This file proves it on the routes themselves: every route that
  * turns a request body into a connection answers a connection granted to someone else and one that does not exist
  * with the same 404 CONNECTION_NOT_FOUND, refuses a connection the caller supplies with 403
- * CUSTOM_CONNECTIONS_DISABLED, and builds no provider for either, for an admin as for a user, because the admin role
+ * CUSTOM_CONNECTIONS_DISABLED, and opens no session for either, for an admin as for a user, because the admin role
  * toggles admin pages and maintenance only. The route inventory is `CONNECTION_ROUTES` in
  * ./helpers/provider-routes.ts, which every provider route joins unless it is named there with the reason it passes no
  * request body to `resolveServedConnection`.
  *
  * The snapshot is the real one: Studio's own loader reads it from a fake `pg` that answers a governance source's rows
  * (tests/helpers/governance/pg-fake.ts), with envelopes sealed by the test sealer to a keyring file of a fresh key, so
- * admission and the effective grant rules are the code that runs in production. A provider is counted where it is
- * built: the factory logs `[DB] Creating <type> provider` for every one, as tests/security/custom-connections.test.ts
- * relies on, and the control at the end sees that line for a granted connection.
+ * admission and the effective grant rules are the code that runs in production. Its rows name `acmegov`, the engine of
+ * a provider package written into a scratch providers directory and admitted by Studio's boot admission
+ * (tests/helpers/package-session-fixture.ts), with the register row of a networked engine
+ * (tests/helpers/governance/planted-engine.ts `GOVERNED_GRANTS`), and GOVERNANCE_ALLOWED_ENGINES names it. A session is
+ * counted where it is opened: the package's open hook records every open, and the control at the end sees one for a
+ * granted connection.
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
+import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import type { OpenContext } from "@libredb/provider-sdk/calls";
 import * as auth from "@/lib/auth";
+import { createHostCore } from "@/lib/provider-host/core/host-core";
+import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
 import { keyringFileOf, removeKeyringFiles, testKey } from "../helpers/governance/keyring-file";
 import { sealSecret } from "../helpers/governance/lsb1-seal";
 import { answerSnapshot, contractRow, FakePool, fakePg } from "../helpers/governance/pg-fake";
+import { GOVERNED_ENGINE, GOVERNED_GRANTS } from "../helpers/governance/planted-engine";
+import {
+  admitSessionPackages,
+  declaredGrammarSha256,
+  type SessionPackage,
+  setHooks,
+} from "../helpers/package-session-fixture";
+import { removeScratch, scratchDirectory } from "../helpers/provider-artifacts";
 import {
   API_ROOT_DIR,
   CONNECTION_ROUTES,
@@ -61,27 +76,31 @@ const { governanceState, recordGovernanceFailure, recordGovernanceSnapshot, rese
 const { resetGovernanceKeyring } = await import("@/lib/governance/keyring");
 const { clearRateLimitState } = await import("@/lib/api/rate-limit");
 const { logger } = await import("@/lib/logger");
+const { GET: listManaged } = await import("@/app/api/connections/managed/route");
+const { clearProviderCache } = await import("@/lib/db/factory");
 
 const KEY = testKey();
 
 const ORDERS_DEFINITION = { host: "orders.db.example.internal", port: 5432, database: "orders" };
-/** A PostgreSQL definition without a database reaches every database its credential can: never admitted. */
+/**
+ * A definition without a database reaches every database its credential can: never admitted for an engine whose
+ * register row grants a server level without a database, as the planted engine's does.
+ */
 const SERVER_WIDE_DEFINITION = { host: "cluster.db.example.internal", port: 5432 };
 
+/** The credential each row's envelope of each level seals, generated at run time, by connection id and level. */
+const CREDENTIALS = new Map<string, { user: string; password: string }>();
+
 function connectionRow(id: string, definition: Readonly<Record<string, unknown>>): Record<string, unknown> {
-  const seal = (level: "read" | "write", user: string) =>
-    sealSecret(
-      KEY.publicKey,
-      { connectionId: id, level, engine: "postgres", definition },
-      {
-        user,
-        password: `example-only-${id}-${level}-password`,
-      },
-    );
+  const seal = (level: "read" | "write", user: string) => {
+    const credential = { user, password: randomUUID() };
+    CREDENTIALS.set(`${id}/${level}`, credential);
+    return sealSecret(KEY.publicKey, { connectionId: id, level, engine: GOVERNED_ENGINE, definition }, credential);
+  };
   return {
     connection_id: id,
     name: `Connection ${id}`,
-    engine: "postgres",
+    engine: GOVERNED_ENGINE,
     environment: "production",
     group_name: null,
     color: null,
@@ -102,10 +121,7 @@ const grantRow = (subject: string, connectionId: string, level: "read" | "write"
   granted_at: new Date("2026-10-15T08:00:00.000Z"),
 });
 
-/**
- * Alice holds orders; Bob holds a grant on a server-level row; the admin holds nothing. Admission skips both rows, since
- * governance admits no provider package's engine (PP123), PostgreSQL's included since #3177.
- */
+/** Alice holds orders; Bob holds a grant on a server-level row, which admission skips; the admin holds nothing. */
 const SOURCE = {
   contract: [contractRow(1)],
   connections: [connectionRow("orders", ORDERS_DEFINITION), connectionRow("server-wide", SERVER_WIDE_DEFINITION)],
@@ -123,7 +139,7 @@ const ENV: Readonly<Record<string, string | undefined>> = {
   GOVERNANCE_POSTGRES_URL: "postgresql://libredb_studio:example-only-url-password@db.internal:5432/libredb",
   GOVERNANCE_PRIVATE_KEYS_FILE: keyringFileOf(KEY),
   GOVERNANCE_POSTGRES_SCHEMA: undefined,
-  GOVERNANCE_ALLOWED_ENGINES: undefined,
+  GOVERNANCE_ALLOWED_ENGINES: GOVERNED_ENGINE,
   GOVERNANCE_REFRESH_MS: undefined,
   GOVERNANCE_MAX_STALENESS_MS: undefined,
   ALLOW_CUSTOM_CONNECTIONS: undefined,
@@ -138,7 +154,39 @@ function setEnv(name: string, value: string | undefined): void {
 /** The snapshot the loader read in beforeAll, swapped back in fresh before every test. */
 let loaded: NonNullable<ReturnType<typeof governanceState>["snapshot"]>;
 
+/** The context of every open the planted package received, oldest first. */
+const opened: OpenContext[] = [];
+
+const providers = scratchDirectory("studio-governance-grants-");
+const GOVERNED_PACKAGE: SessionPackage = { name: "acme-governed", engine: GOVERNED_ENGINE };
+
 beforeAll(async () => {
+  setHooks(GOVERNED_ENGINE, {
+    open: (ctx) => {
+      opened.push(ctx as OpenContext);
+      return Promise.resolve({ handle: { session: randomUUID() } });
+    },
+    close: () => Promise.resolve(),
+    health: () => Promise.resolve({}),
+    execute: () =>
+      Promise.resolve({
+        results: [
+          {
+            columns: [{ name: "answer" }],
+            next: () => Promise.resolve({ rows: [[1]], done: true }),
+            close: () => Promise.resolve(),
+          },
+        ],
+        warnings: [],
+        executionTimeMs: 1,
+        pageApplied: false,
+      }),
+  });
+  // Its register row reviews the grammar it declares, so a read statement runs without a confirmation.
+  await admitSessionPackages(providers, [GOVERNED_PACKAGE], {
+    [GOVERNED_ENGINE]: { ...GOVERNED_GRANTS, grammarSha256: declaredGrammarSha256(GOVERNED_PACKAGE) },
+  });
+  installHostCore(createHostCore(), "test");
   for (const [name, value] of Object.entries(ENV)) {
     saved.set(name, process.env[name]);
     setEnv(name, value);
@@ -157,6 +205,9 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  await clearProviderCache();
+  forgetHostCore();
+  removeScratch(providers);
   await closeGovernancePool();
   resetGovernanceState();
   resetGovernanceKeyring();
@@ -174,6 +225,7 @@ const signIn = (session: auth.UserPayload): void => {
 };
 
 beforeEach(() => {
+  opened.length = 0;
   clearRateLimitState();
   recordGovernanceSnapshot({ ...loaded, loadedAt: Date.now() });
   getSession = spyOn(auth, "getSession").mockResolvedValue(ADMIN);
@@ -237,9 +289,12 @@ async function answer(handler: Handler, route: string, body: unknown) {
   return { status: response.status, body: (await response.json()) as unknown };
 }
 
-/** How many providers the factory announced while `log` was installed. */
-function providersBuilt(log: { mock: { calls: unknown[][] } }): number {
-  return log.mock.calls.filter((call) => typeof call[0] === "string" && call[0].startsWith("[DB] Creating ")).length;
+/** The connection ids the managed route lists for `session`. */
+async function listedFor(session: auth.UserPayload): Promise<string[]> {
+  signIn(session);
+  const response = await listManaged();
+  expect(response.status).toBe(200);
+  return ((await response.json()) as { connections: { id: string }[] }).connections.map((connection) => connection.id);
 }
 
 /** Blanks out comments, as route-auth.test.ts does, so a mention in prose is not a call. */
@@ -277,7 +332,6 @@ describe("the connection route inventory", () => {
 
 describe("under governance, a grant is the only way to a connection", () => {
   test("under governance an admin session without grants gets 404 CONNECTION_NOT_FOUND for a non-granted seed id and 403 CUSTOM_CONNECTIONS_DISABLED for an inline connection on every connection route, and no provider is constructed", async () => {
-    const log = spyOn(console, "log").mockImplementation(() => {});
     const warn = spyOn(logger, "warn").mockImplementation(() => {});
     try {
       // Keyed by route, so a failing route names itself in the diff below.
@@ -286,8 +340,7 @@ describe("under governance, a grant is the only way to a connection", () => {
           Object.entries(CONNECTION_ROUTES).map(async ([route, body]) => {
             const handler = await postHandler(route);
             const [notGranted, notAdmitted, unknown, inline] = await Promise.all([
-              // Granted to Alice; the admin holds no grant on it. Its PostgreSQL row is refused at admission since
-              // PostgreSQL moved into its provider package (#3177), as governance admits no package's engine (PP123).
+              // Granted to Alice, so it exists; the admin holds no grant on it.
               answer(handler, route, { ...body, connectionId: "seed:orders" }),
               // A grant row names it, but admission never admitted it.
               answer(handler, route, { ...body, connectionId: "seed:server-wide" }),
@@ -313,15 +366,13 @@ describe("under governance, a grant is the only way to a connection", () => {
           ]),
         ),
       );
-      expect(providersBuilt(log)).toBe(0);
+      expect(opened).toEqual([]);
     } finally {
-      log.mockRestore();
       warn.mockRestore();
     }
   });
 
   test("an inline connection on POST /api/db/query answers 403 CUSTOM_CONNECTIONS_DISABLED", async () => {
-    const log = spyOn(console, "log").mockImplementation(() => {});
     const warn = spyOn(logger, "warn").mockImplementation(() => {});
     try {
       const handler = await postHandler("db/query");
@@ -332,18 +383,39 @@ describe("under governance, a grant is the only way to a connection", () => {
         status: 403,
         body: CUSTOM_REFUSAL_BODY,
       });
-      expect(providersBuilt(log)).toBe(0);
+      expect(opened).toEqual([]);
     } finally {
-      log.mockRestore();
       warn.mockRestore();
     }
   });
 
-  // The cases of an admitted row, another user's granted connection neither listed nor resolvable beside a server-
-  // level row admission skips, and the control of Alice's granted connection reaching the factory, left with
-  // PostgreSQL's move into its provider package (#3177): governance admits no provider package's engine (PP123), so
-  // the snapshot's PostgreSQL rows are refused at admission, and no networked engine is left on the legacy path to
-  // admit.
+  test("another user's granted connection is neither listed nor resolvable, and a server-level row is never admitted", async () => {
+    // The row is skipped at admission, so Bob's write grant on it grants nothing.
+    expect(loaded.skipped.map(({ item }) => item)).toEqual([
+      { kind: "connection", id: "server-wide", path: "database", code: "SERVER_LEVEL_NOT_ALLOWED" },
+    ]);
+    expect([...loaded.connections.keys()]).toEqual(["orders"]);
+
+    expect(await listedFor(BOB)).toEqual([]);
+    expect(await listedFor(ADMIN)).toEqual([]);
+    expect(await listedFor(ALICE)).toEqual(["seed:orders"]);
+
+    const warn = spyOn(logger, "warn").mockImplementation(() => {});
+    try {
+      const handler = await postHandler("db/query");
+      signIn(BOB);
+      for (const connectionId of ["seed:orders", "seed:server-wide"]) {
+        // oxlint-disable-next-line no-await-in-loop -- one request at a time, as a browser sends them.
+        expect(await answer(handler, "db/query", { sql: "SELECT 1", connectionId })).toEqual({
+          status: 404,
+          body: NOT_FOUND_BODY,
+        });
+      }
+      expect(opened).toEqual([]);
+    } finally {
+      warn.mockRestore();
+    }
+  });
 
   test("while the snapshot cannot be served, a seed id answers 503 GOVERNANCE_UNAVAILABLE and an inline connection still 403", async () => {
     recordGovernanceFailure({
@@ -373,5 +445,19 @@ describe("under governance, a grant is the only way to a connection", () => {
     } finally {
       warn.mockRestore();
     }
+  });
+
+  // The control: the same detector, and a connection Alice holds. An empty list above is a measurement and not a blind
+  // spot.
+  test("the control: Alice's granted connection reaches the package's open, with her grant's credential", async () => {
+    const handler = await postHandler("db/query");
+    signIn(ALICE);
+
+    const response = await answer(handler, "db/query", { sql: "SELECT 1", connectionId: "seed:orders" });
+
+    expect(response.status).toBe(200);
+    expect(opened.map((ctx) => [ctx.engine, ctx.connectionId])).toEqual([[GOVERNED_ENGINE, "seed:orders"]]);
+    // Alice holds a read grant, so her session opens with the read envelope's credential and never the write one.
+    expect(opened[0]?.connection).toEqual({ ...ORDERS_DEFINITION, ...CREDENTIALS.get("orders/read") });
   });
 });
