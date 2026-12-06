@@ -90,37 +90,22 @@
  * the query dialect row, tab type editor and editor language its tabs open with, its explain format, its SQL generator
  * forms, SQL writing and migration DDL as its declaration states them, its statement language data's name and
  * confirmation part only, its monitoring panels, and its object model or null. `clientFactsOf` composes one entry from a `ClientFactsSource`, the one composer
- * of a legacy engine's record's client facts (src/lib/provider-host/legacy-adapter/records.ts, from the generated
- * modules and its engine facets row) and of a package engine's (`composeServerCatalog` in ../server-catalog-compose,
- * through `projectClientFacts`), refusing by name a dialect, tab type or editor language its keyed records lack. No
+ * of a package engine's record's client facts (`composeServerCatalog` in ../server-catalog-compose, through
+ * `projectClientFacts`), refusing by name a dialect, tab type or editor language its keyed records lack. No
  * grant, claim request, grammar, SQL text or language agent part is read into it.
  *
- * Every member a projection reads is one a declaration authors (scripts/generate-engine-catalog.ts,
- * `AUTHORED_MEMBERS`), so none reads anything the declaration generator writes but `agent.overlay`, which it writes
- * for a legacy engine from Studio's agent overlay registry, and `projectClientFacts`'s `editor.explainFormat`, which it
- * writes for a legacy engine from its provider's capabilities, and its `objects`, which no bundled declaration states;
- * no generated module renders the client facts, so the catalog generator never calls `projectClientFacts`. None of
- * them is a claim but the policy, MCP, connection and agent mode claims, which only the grant reader reads, and the
- * confirmation gate's two, `sqlText.readsSqlText` and an exempt form of the grammar, which the gate counts only where
- * Studio's review record lists them (docs/providers/CONTRACT.md, clause S-8). Each takes `AuthoredDeclaration`, those
- * members alone: an admitted `EngineDeclaration` is one, and so are the authored members the catalog generator's
- * `--write` reads from a file whose generated members are not yet rewritten; `projectClientFacts` takes
- * `ClientDeclaration`, those members and the two above. The SQL text, SQL writing and migration DDL projections take
- * `SqlFamilyDeclaration`, one whose `sqlText`, `sqlWriting` and `migrationDdl` are stated, since an engine may state
- * each as null and those projections hold a row for every declaration they are handed.
+ * None of the members a projection reads is a claim but the policy, MCP, connection and agent mode claims, which only
+ * the grant reader reads, and the confirmation gate's two, `sqlText.readsSqlText` and an exempt form of the grammar,
+ * which the gate counts only where Studio's review record lists them (docs/providers/CONTRACT.md, clause S-8). Each
+ * takes `AuthoredDeclaration`, those members alone: an admitted `EngineDeclaration` is one; `projectClientFacts` takes
+ * `ClientDeclaration`, those members and the two above.
  *
  * The projections are pure: their keys are the ids in ascending code-unit order, so the same set gives the same answer
  * whatever order it is admitted in, and removing a declaration gives exactly what a fresh build from the rest gives.
  * Two declarations of one id are refused by name before any entry is built. Every record, row and member they answer
  * is frozen, and a copy: no list or record of a declaration is handed out.
  *
- * `scripts/generate-engine-catalog.ts` projects the committed declarations' authored members here and renders the
- * results into `catalog.generated.ts`, `connection.generated.ts`, `connection-flags.generated.ts`,
- * `connection-form.generated.ts`, `connection-string.generated.ts`, `editor.generated.ts`, `query-editor.generated.ts`,
- * `sql-text.generated.ts`, `sql-writing.generated.ts`, `migration-ddl.generated.ts`, `sql-generators.generated.ts`,
- * `claims.generated.ts` and `statement-language.generated.ts`, the modules Studio's readers read, and holds each
- * module to the projection of the set it admits through the SDK's validator. A loader that admits a provider package
- * at run time projects its set through these same functions.
+ * A loader that admits a provider package at run time projects its set through these functions.
  */
 import type {
   ConnectBudget,
@@ -207,18 +192,6 @@ export interface AuthoredDeclaration {
   readonly safeguards: Safeguards;
 }
 
-/**
- * A declaration that states every SQL-family member, its `sqlText`, `sqlWriting` and `migrationDdl`, none of them
- * null: what the SQL text, SQL writing and migration DDL projections read. Every bundled declaration is one, the
- * catalog generator refusing a null member in it by engine and member; a package engine may state each as null, and
- * gets no entry in these projections (docs/providers/CONTRACT.md, clauses S-3, S-11 and S-17).
- */
-export type SqlFamilyDeclaration = AuthoredDeclaration & {
-  readonly sqlText: SqlTextEntry;
-  readonly sqlWriting: SqlWritingEntry;
-  readonly migrationDdl: MigrationDdlEntry;
-};
-
 /** The SDK's `SqlText` as an engine that states SQL text states it. */
 type StatedSqlText = NonNullable<SqlText>;
 
@@ -233,17 +206,11 @@ export interface SqlTextEntry {
   readonly completion: StatedSqlText["completion"];
 }
 
-/** The SQL text: one frozen entry per engine id, keyed in ascending code-unit order of the ids. */
-export type SqlTexts = Readonly<Record<string, SqlTextEntry>>;
-
 /**
  * One engine's SQL writing as its declaration authors it, the SDK's `SqlWriting`: a type pattern is its source and
  * flags, each type name list a list and each function its name.
  */
 export type SqlWritingEntry = NonNullable<SqlWriting>;
-
-/** The SQL writing: one frozen entry per engine id, keyed in ascending code-unit order of the ids. */
-export type SqlWritings = Readonly<Record<string, SqlWritingEntry>>;
 
 /**
  * One engine's migration DDL as its declaration authors it, the SDK's `MigrationDdl`: refused, with its refusal line
@@ -251,9 +218,6 @@ export type SqlWritings = Readonly<Record<string, SqlWritingEntry>>;
  * its reasons.
  */
 export type MigrationDdlEntry = NonNullable<MigrationDdl>;
-
-/** The migration DDL: one frozen entry per engine id, keyed in ascending code-unit order of the ids. */
-export type MigrationDdls = Readonly<Record<string, MigrationDdlEntry>>;
 
 /**
  * One engine's SQL generator forms as its declaration authors them, the SDK's `SqlGenerators`: null where the engine
@@ -334,8 +298,6 @@ export interface SeedOnlyTemplate {
   readonly kind: "each" | "set";
   /** The refusal sentence, in which `{field}` stands for the field refused. */
   readonly refusal: string;
-  /** The projection gate's sentence, in which `{id}` and `{type}` stand for the connection's id and type, or null. */
-  readonly projectionRefusal: string | null;
 }
 
 /** The data-only connection tables, each keyed in ascending code-unit order of the ids, frozen at every level. */
@@ -416,8 +378,7 @@ export interface EditorFacts {
  * member present, the history mask null where history keeps a statement as typed, the generators null where the row
  * states no request templates, and the request functions, the names of the package's own functions that write its
  * requests on Studio's server (src/lib/provider-host/dialect-requests.ts), present only where the row names them, as
- * the manifest states them. The tab type is a plain name here; `QUERY_DIALECTS` (src/lib/db/query-dialects.ts)
- * types the generated record over core's own tab types.
+ * the manifest states them. The tab type is a plain name here.
  */
 export interface QueryDialectEntry {
   readonly tabType: string;
@@ -436,8 +397,8 @@ export interface QueryDialectEntry {
 }
 
 /**
- * One tab type's editor: the Monaco language its tabs render in, a plain name here, as
- * `HELD_DIALECT_EDITORS` (src/lib/db/held-editor-languages.ts) reads the generated record.
+ * One tab type's editor: the Monaco language its tabs render in, a plain name here, as `HELD_DIALECT_EDITORS`
+ * (src/lib/db/held-editor-languages.ts) holds Studio's own.
  */
 export interface DialectEditorEntry {
   readonly monacoId: string;
@@ -583,7 +544,6 @@ export function projectConnectionTables(declarations: readonly AuthoredDeclarati
             fields: Object.freeze([...seedOnly.fields]),
             kind: seedOnly.scope,
             refusal: seedOnly.refusal,
-            projectionRefusal: seedOnly.projectionRefusal,
           }),
     ),
     refused: recordOf(ordered, ({ connection }) =>
@@ -829,50 +789,12 @@ export function projectQueryEditorFacts(
 }
 
 /**
- * The SQL text of `declarations`, each entry read from `sqlText.readsSqlText`, `grammar`, `updateTarget` and
- * `completion`, members every declaration it is handed states, the grammar in the declaration's own member order. No
- * entry holds the declaration's `sqlText.redaction`: it is a claim, granted from the engine's register row.
- *
- * @throws {Error} When two declarations state the same `id`, naming it.
- */
-export function projectSqlText(declarations: readonly SqlFamilyDeclaration[]): SqlTexts {
-  return recordOf(inIdOrder(declarations), ({ sqlText }) =>
-    frozenCopy<SqlTextEntry>({
-      readsSqlText: sqlText.readsSqlText,
-      grammar: sqlText.grammar,
-      updateTarget: sqlText.updateTarget,
-      completion: sqlText.completion,
-    }),
-  );
-}
-
-/**
- * The SQL writing of `declarations`, each entry the declaration's `sqlWriting` as it states it, a segment every
- * declaration it is handed states, in its own member order at every level.
- *
- * @throws {Error} When two declarations state the same `id`, naming it.
- */
-export function projectSqlWriting(declarations: readonly SqlFamilyDeclaration[]): SqlWritings {
-  return recordOf(inIdOrder(declarations), ({ sqlWriting }) => frozenCopy<SqlWritingEntry>(sqlWriting));
-}
-
-/**
- * The migration DDL of `declarations`, each entry the declaration's `migrationDdl` as it states it, a segment every
- * declaration it is handed states, in its own member order at every level.
- *
- * @throws {Error} When two declarations state the same `id`, naming it.
- */
-export function projectMigrationDdl(declarations: readonly SqlFamilyDeclaration[]): MigrationDdls {
-  return recordOf(inIdOrder(declarations), ({ migrationDdl }) => frozenCopy<MigrationDdlEntry>(migrationDdl));
-}
-
-/**
  * The SQL generator forms of `declarations`, each entry the declaration's `sqlGenerators` as it states it, a segment
  * every declaration authors, null where it states none, so the record holds every admitted id.
  *
  * @throws {Error} When two declarations state the same `id`, naming it.
  */
-export function projectSqlGenerators(declarations: readonly AuthoredDeclaration[]): SqlGeneratorForms {
+function projectSqlGenerators(declarations: readonly AuthoredDeclaration[]): SqlGeneratorForms {
   return recordOf(inIdOrder(declarations), ({ sqlGenerators }) => frozenCopy<SqlGeneratorsEntry>(sqlGenerators));
 }
 
@@ -913,7 +835,7 @@ export function projectClaimRequests(declarations: readonly AuthoredDeclaration[
  *
  * @throws {Error} When two declarations state the same `id`, naming it.
  */
-export function projectStatementLanguageData(declarations: readonly AuthoredDeclaration[]): StatementLanguageDatas {
+function projectStatementLanguageData(declarations: readonly AuthoredDeclaration[]): StatementLanguageDatas {
   return recordOf(inIdOrder(declarations), ({ statementLanguageData }) =>
     frozenCopy<StatementLanguageEntry>(statementLanguageData),
   );
@@ -945,8 +867,8 @@ export type ClientDeclaration = AuthoredDeclaration & {
 };
 
 /**
- * What one engine's client facts are composed from, each fact as a projection or a generated module holds it, so the
- * legacy adapter and the server catalog's composer hand `clientFactsOf` the same shape.
+ * What one engine's client facts are composed from, each fact as its projection holds it, as the server catalog's
+ * composer hands it to `clientFactsOf`.
  */
 export interface ClientFactsSource {
   readonly id: string;
@@ -1034,8 +956,8 @@ export interface ClientDeclaredField {
  *   (src/lib/provider-host/server-sql-writing.ts);
  * - `languageConfirmation`: its statement language data's name and confirmation part, or null where it states none,
  *   never its agent part;
- * - `monitoring`: the seven monitoring panels, each offered or not, the panels its session reads (a legacy engine's
- *   engine facets row, a package's declared `facets.monitoring`);
+ * - `monitoring`: the seven monitoring panels, each offered or not, the panels its session reads (its package's
+ *   declared `facets.monitoring`);
  * - `objectModel`: the object model its declaration states, or null.
  * It holds no claim request, no grant, no grammar, no SQL text, and no function.
  */
@@ -1087,9 +1009,9 @@ function ownEntry<Value>(record: Readonly<Record<string, Value>>, key: string, i
 }
 
 /**
- * The client facts of one engine, composed from `source`: the one composer of a legacy record's and a package record's
+ * The client facts of one engine, composed from `source`: the one composer of a package record's
  * client facts. Each list and record it builds is frozen; each member `source` holds is taken by reference, frozen as
- * its projection or generated module froze it.
+ * its projection froze it.
  *
  * @throws {Error} Naming the engine and the key: when `source.queryEditor` holds no row of its query dialect, no editor
  * of its tab type or no entry of that editor's language, and when Studio holds no tab type for its query language.

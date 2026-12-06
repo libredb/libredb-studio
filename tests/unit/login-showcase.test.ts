@@ -10,7 +10,6 @@ import path from "node:path";
 import type { ClientEngine } from "@/lib/catalog/client-catalog";
 import { clientCatalogOf } from "@/lib/catalog/client-catalog-of";
 import { inPickerOrder } from "@/lib/catalog/engine-order";
-import { DB_UI_CONFIG } from "@/lib/db-ui-config";
 import { enginePresentation, presentationOf } from "@/lib/engine-presentation";
 import {
   loginShowcaseOf,
@@ -30,7 +29,6 @@ import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { admittedFor, admittedManifest, plantedPresentation } from "../helpers/package-catalog";
 import { publishedServerCatalog } from "../helpers/planted-client-catalog";
 import { shippedEngines } from "../helpers/shipped-engines";
-import { legacyRows } from "../helpers/legacy-rows";
 
 const ROOT = path.resolve(import.meta.dir, "..", "..");
 
@@ -187,24 +185,14 @@ describe("the login showcase", () => {
       });
     }
     expect(showcase.find(({ id }) => id === "libredb")?.embedded).toBe(true);
-    // Each entry is drawn as every other surface draws its engine: a bundled engine with its DB_UI_CONFIG row's label,
-    // icon and colour, a package engine with the icon and colour its presentation declares.
+    // Each entry is drawn as every other surface draws its engine: with the icon and colour its presentation declares.
     for (const entry of showcase) {
       const record = published.engines.get(entry.id) as EngineRecord;
-      const drawn = presentationOf(entry.id, entry.label, entry.presentation);
+      const drawn = presentationOf(entry.label, entry.presentation);
       const expected = enginePresentation(
         clientCatalogOf(new Map([[entry.id, record]]), new Map(), () => null).engines[0] as ClientEngine,
       );
       expect({ id: entry.id, ...drawn }).toEqual({ id: entry.id, ...expected });
-      if (Object.hasOwn(DB_UI_CONFIG, entry.id)) {
-        const row = legacyRows(DB_UI_CONFIG)[entry.id as keyof typeof DB_UI_CONFIG];
-        expect({ id: entry.id, label: drawn.label, icon: drawn.icon, color: drawn.color }).toEqual({
-          id: entry.id,
-          label: row.label,
-          icon: row.icon,
-          color: row.color,
-        });
-      }
     }
     expect(Object.isFrozen(showcase)).toBe(true);
 

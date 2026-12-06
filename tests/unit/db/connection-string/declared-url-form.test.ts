@@ -1,8 +1,7 @@
 /**
  * A paste read from a served engine's declared URL form (docs/providers/CONTRACT.md, clauses M-40, M-41 and M-95):
  * Studio's own URL reader reads the form as data, so a provider package's engine reads a pasted URL with no package
- * code, and the served walk offers each paste to Studio's bundled readers that claim their own spellings, then to the
- * declared forms, then to every catch-all.
+ * code, and the served walk offers each paste to the declared forms, then to every catch-all.
  *
  * Every engine here is a planted `acme<case>` engine whose manifest the SDK's validator admitted, every host a reserved
  * example name, and every password or marker generated at run time.
@@ -12,8 +11,6 @@ import { randomUUID } from "node:crypto";
 import { parsePaste } from "@/lib/connection-string-parser";
 import {
   CONNECTION_STRING_FUNCTIONS,
-  CONNECTION_STRING_PASTE_OVERLAPS,
-  CONNECTION_STRING_PASTES,
   composeServedPaste,
   type PasteSource,
   servedPasteRows,
@@ -117,30 +114,10 @@ describe("a declared URL form", () => {
     });
     expect(pasted(`acmeurlthree://db.example.test/%zz`, source)?.database).toBe("%zz");
 
-    // The walk: the bundled readers that claim their own spellings, then the declared forms, then every catch-all.
+    // The walk: the declared forms that are no catch-all in the catalog's order, then every catch-all.
     const catchAll = formSource("acmeurlcatch", { schemes: [["acmeurlcatch", 9000, null]] }, true);
     const rows = servedPasteRows([catchAll, source]);
-    const bundled = CONNECTION_STRING_PASTES.map(({ type }) => type);
-    const bundledCatchAlls = CONNECTION_STRING_PASTES.filter(({ paste }) => paste.catchAll).map(({ type }) => type);
-    expect(rows.map(({ type }) => type)).toEqual([
-      ...bundled.filter((type) => !bundledCatchAlls.includes(type)),
-      "acmeurlthree",
-      ...bundledCatchAlls,
-      "acmeurlcatch",
-    ]);
-    // A bundled row that claims a catch-all's text on its own host still reads it first: every overlap of the bundled
-    // walk keeps its answer with the declared forms walked beside it.
-    const texts = [
-      ...CONNECTION_STRING_PASTES.flatMap(({ paste }) =>
-        paste.formats
-          .filter((text) => /^[a-z][a-z0-9+.-]*:\/\/$/.test(text))
-          .map((format) => `${format}db.example.test`),
-      ),
-      ...CONNECTION_STRING_PASTE_OVERLAPS.map(({ text }) => text),
-    ];
-    for (const text of texts) {
-      expect<string | undefined>(parsePaste(text, rows)?.type).toBe(parsePaste(text, CONNECTION_STRING_PASTES)?.type);
-    }
+    expect(rows.map(({ type }) => type)).toEqual(["acmeurlthree", "acmeurlcatch"]);
   });
 
   test("a form reads the user and the path only where it says so, and never decodes a part it does not read", () => {

@@ -14,9 +14,6 @@ import {
   type QueryLimitOptions,
 } from "@/lib/db/utils/query-limiter";
 import { QueryError } from "@/lib/db/errors";
-import { SQL_GRAMMAR } from "@/lib/db/sql-grammar";
-import { resolveSqlGrammar } from "@/lib/sql/grammar";
-import type { DatabaseType } from "@/lib/types";
 import { plantedSqlGrammar } from "../../helpers/planted-sql-grammar";
 import { publishedServerCatalog } from "../../helpers/planted-client-catalog";
 
@@ -55,9 +52,9 @@ const limitPostgres = (sql: string, limit: number, offset = 0, options: Partial<
   applyLimitUnderGrammar(sql, limit, offset, POSTGRES_GRAMMAR, options);
 const analyzePostgres = (sql: string) => analyzeUnderGrammar(sql, POSTGRES_GRAMMAR);
 
-/** The grammar a dialect of these cases names: PostgreSQL's served one for postgres, else the bundled row. */
-const grammarOf = (dialect: DatabaseType | undefined) =>
-  dialect === "postgres" ? POSTGRES_GRAMMAR : resolveSqlGrammar(dialect);
+/** The served grammar a dialect of these cases names. */
+const SERVED_GRAMMARS = { postgres: POSTGRES_GRAMMAR } as const;
+const grammarOf = (dialect: keyof typeof SERVED_GRAMMARS) => SERVED_GRAMMARS[dialect];
 
 // ─── analyzeQuery ───────────────────────────────────────────────────────────
 
@@ -2621,8 +2618,8 @@ describe("the trailing-clause strip stays linear in the statement's length", () 
   test("every declared clause pattern opens with a whitespace run", () => {
     // The strip anchors each pattern behind a non-space; a pattern that opened
     // with anything else would lose its first character to that anchor.
-    for (const type of Object.keys(SQL_GRAMMAR) as DatabaseType[]) {
-      for (const clause of resolveSqlGrammar(type).trailingLimitClauses) {
+    for (const { statementGrammar } of publishedServerCatalog().engines.values()) {
+      for (const clause of statementGrammar?.trailingLimitClauses ?? []) {
         expect(clause.source.startsWith("\\s+")).toBe(true);
       }
     }

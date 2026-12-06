@@ -1,13 +1,11 @@
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { CONNECTION_FORM } from "@/lib/db/connection-form";
 import { DEFAULT_QUERY_LIMIT } from "@/lib/db/utils/query-limiter";
 import { HELD_BACK } from "../../src/backend/channel";
 import { MORE_OPTIONS_TOOLTIP } from "../../src/host/connections/add-connection-flow";
 import { COMMANDS, CONTEXT_KEYS } from "../../src/host/names";
 import { committedPackageCatalog } from "../fakes/package-catalog";
-import { legacyRows } from "../fakes/legacy-rows";
 
 const root = join(__dirname, "..", "..");
 const readme = readFileSync(join(root, "README.md"), "utf8");
@@ -28,11 +26,6 @@ const containers: Named[] = Object.values<Named[]>(manifest.contributes.viewsCon
 const views: Named[] = Object.values<Named[]>(manifest.contributes.views).flat();
 /** The view and container names a reader sees: Connections, Results, LibreDB and LibreDB Results. */
 const VIEW_NAMES = new Set([...views.map((view) => view.name), ...containers.map((container) => container.title)]);
-/**
- * The product's own names: the display name, the command category and the container titles. The embedded LibreDB
- * store's engine label is one of them, so the README naming the product is not the README naming that engine.
- */
-const PRODUCT_NAMES = new Set([manifest.displayName, ...commands.map((command) => command.category), ...VIEW_NAMES]);
 
 /** Where the README's screenshots live: media/screenshots on main, raw, so the Marketplace page can load them. */
 const SCREENSHOT_BASE = `https://raw.githubusercontent.com/libredb/libredb-studio/main/vscode-extension/media/screenshots/`;
@@ -40,20 +33,17 @@ const SCREENSHOT_BASE = `https://raw.githubusercontent.com/libredb/libredb-studi
 const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 describe("the Marketplace README", () => {
-  it("names no engine the channel holds back, nor any engine of the bundled forms", () => {
+  it("names no engine the channel holds back", () => {
     // The engines the channel holds back are served from their provider packages since Db2's and DuckDB's moves, so
-    // their names are read from the packages' records beside the bundled forms the channel does not enable.
+    // their names are read from the packages' records.
     const served = committedPackageCatalog("provider-db2", "provider-duckdb").engines;
     const heldBack = Object.keys(HELD_BACK).map((type) => {
       const record = served.get(type);
       if (record === undefined) throw new Error(`no committed package serves the held-back engine ${type}`);
       return record.displayName;
     });
-    const others = Object.entries(legacyRows(CONNECTION_FORM))
-      .filter(([, form]) => !PRODUCT_NAMES.has(form.label))
-      .map(([, form]) => form.label);
-    assert.ok([...others, ...heldBack].length > 0);
-    for (const label of [...others, ...heldBack]) assert.ok(!new RegExp(`\\b${escape(label)}\\b`).test(readme), label);
+    assert.ok(heldBack.length > 0);
+    for (const label of heldBack) assert.ok(!new RegExp(`\\b${escape(label)}\\b`).test(readme), label);
   });
 
   it("calls itself a pre-release exactly when the manifest's version has an odd minor", () => {

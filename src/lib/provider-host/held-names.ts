@@ -9,8 +9,8 @@
  *
  * `unheldNamePointers` is pure and engine-neutral: it reads the tables it is handed (`HeldNames`), never one of
  * Studio's, so admission's import closure stays free of every table keyed by engine id. Boot hands admission Studio's
- * tables (`STUDIO_HELD_NAMES`, src/lib/db/studio-held-names.ts), and the declaration generator holds every legacy
- * declaration to the same tables. Membership is `includes` over a frozen array, so an inherited member of an object
+ * tables (`STUDIO_HELD_NAMES`, src/lib/db/studio-held-names.ts). Membership is `includes` over a frozen array, so an
+ * inherited member of an object
  * (`constructor`, `toString`) is never a held name.
  */
 import type { EngineDeclaration } from "@libredb/provider-sdk/manifest";

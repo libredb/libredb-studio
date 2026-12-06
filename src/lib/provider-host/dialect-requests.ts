@@ -219,7 +219,7 @@ export function writePackageRequest(
  * `actionId` for the object kind `kind`, as the row menu reads it (`rowActionsForKind`); false where the engine states
  * no object model, which declares no row action.
  *
- * @throws {Error} A host defect, `declaredSessionModel`'s: `engine` is a legacy engine's record.
+ * @throws {Error} A host defect, `declaredSessionModel`'s: `engine` is a record no provider package serves.
  */
 export function isDeclaredRowAction(engine: EngineRecord, kind: string, actionId: string): boolean {
   const model = declaredSessionModel(engine);

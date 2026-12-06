@@ -7,29 +7,16 @@
  * provider that marked its deepest default and not the parent above it would lose both with no failing test of its own:
  * its session's catalog, failing to list, would be named as not read, and the run grounded on nothing of the session's.
  *
- * So each scoped provider with a level above the deepest is driven here through its provider class's own
- * `listContainers`, connected on one session through the seam its own tests use; none is held since Snowflake and Apache
- * Spark, the last, moved into their provider packages. A provider class that stops passing the mark
- * through to either level the walk reads fails here by name. A provider whose census states one container level
- * (`groundingWalkScope` in tests/helpers/engine-census/index.ts) lists no parent, so `scopeReadsUnder` is never asked;
- * its depth is held instead. The census builds every shipped provider unconnected, as the capability censuses do, and
- * fails on a provider that declares a scope its census does not state, or whose stated parent is not proven here, so a
- * new scoped provider arrives with its proof. The check itself is proven both ways: each
- * provider's listing passes it, and that listing with the mark dropped at either level fails it by name, as does a
- * planted listing that stops marking the parent.
+ * No provider class is driven here: every scoped provider, Snowflake and Apache Spark the last, moved into its provider
+ * package. This file holds the check itself on planted listings: a listing that marks both levels passes it, and one
+ * that stops marking the parent, or marks another, fails it by name.
  */
 import { describe, expect, test } from "bun:test";
 import { scopeReadsUnder, sessionDefaultContainer } from "@/lib/db/container-walk";
-import type { Container, DatabaseProvider, ProviderCapabilities } from "@/lib/db/types";
+import type { Container, ProviderCapabilities } from "@/lib/db/types";
 
 /** A provider's `listContainers` on one session: the top level, or the level below `parent`. */
 type Listing = (parent?: readonly string[]) => Promise<readonly Container[]>;
-
-/** The provider class's own `listContainers`, the method the walk calls. */
-const listingOf =
-  (provider: DatabaseProvider): Listing =>
-  (parent) =>
-    parent === undefined ? provider.listContainers() : provider.listContainers(parent);
 
 /**
  * What the walk needs of a scoped provider's listing and did not get, empty when it got all of it: one container of

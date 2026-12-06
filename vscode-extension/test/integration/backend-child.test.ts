@@ -5,9 +5,9 @@ import { type AddressInfo, createServer, type Socket } from "node:net";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { type CancellationToken, CancellationTokenSource, ErrorCodes, ResponseError } from "vscode-jsonrpc/node";
-import { connectBudgetFor } from "@/lib/db/connect-budget";
 import { withheldErrorMessage } from "@/lib/db/operations/provider-text";
 import type { Container, DatabaseObject, KindCount, ObjectDetail } from "@/lib/db/types";
+import { packageConnectBudget } from "@/lib/provider-host/open-context";
 import {
   type BackendErrorData,
   type CancelResult,
@@ -21,6 +21,7 @@ import {
   type WireConnection,
 } from "../../src/protocol";
 import { type BackendSession, openSession } from "../backend-session";
+import { publishedPackageCatalog } from "../fakes/package-catalog";
 import { STABLE_RUNTIME } from "../vscode-floor";
 import { type EngineService, psql, type RunningEngine, START_DEADLINE_MS, startEngine, stopEngine } from "./containers";
 import { ENGINES, type EngineFixture, engineFixture } from "./engines";
@@ -463,7 +464,9 @@ describe("the backend child against PostgreSQL, SQL Server, MySQL and MongoDB", 
         assert.equal(error.data?.retryable, true, service);
         // Each engine ends its own connect against the silent listener, PostgreSQL and SQL Server at their pools' 60 s
         // acquire bound and MySQL and MongoDB at 10 s, inside the connect budget the host waits for Test connection.
-        assert.ok(took < connectBudgetFor(service), `${service} answered after ${took} ms`);
+        const record = publishedPackageCatalog().engines.get(service);
+        assert.ok(record, `${service} is served by no bundled package`);
+        assert.ok(took < packageConnectBudget(record), `${service} answered after ${took} ms`);
       }
       assert.ok(selectTook < 2000, `select 1 took ${selectTook} ms`);
     } finally {

@@ -1,6 +1,7 @@
 /**
- * The rows of a provider package's pumped page, in the form a legacy provider's rows of the same data hold in process,
- * so every reader of a legacy result (the grid, the row detail, the exports, copy, the inline edit, the VS Code results
+ * The rows of a provider package's pumped page, in Studio's row form, the form rows of the same data held in process
+ * when Studio served engines itself, so every reader of a result (the grid, the row detail, the exports, copy, the
+ * inline edit, the VS Code results
  * view, the agent's row text, the artifact and hand-over routes, MCP and the library) reads a package's result with the
  * code it already has, and no reader learns a second cell form.
  *
@@ -21,16 +22,16 @@
  * An object's `undefined` member is left out, as `JSON.stringify` leaves it out.
  *
  * A page whose first result stated sparse rows (`ResultSource.sparseRows`, carried on the host's page record) may hold
- * a row's own cell whose value is `undefined`: a member the row lacks, whose key is left out of the answered row, as a
- * legacy document provider's row lacks it; a `null` cell stays a null member. Every reader then reads the row as it
- * reads a legacy row that lacks the member: the grid and CSV export show it as they show null, and each JSON boundary,
+ * a row's own cell whose value is `undefined`: a member the row lacks, whose key is left out of the answered row; a
+ * `null` cell stays a null member. Every reader then reads the row as one that lacks the member: the grid and CSV
+ * export show it as they show null, and each JSON boundary,
  * MCP and the agent's row text write nothing for it.
  *
- * A JSON boundary then writes the text a legacy provider's rows are written as: a blob as `Buffer`'s JSON
+ * A JSON boundary then writes the text Studio's row form is written as: a blob as `Buffer`'s JSON
  * (`{"type":"Buffer","data":[...]}`), an instant as what `toISOString` writes, a 64-bit integer as its digits, and a
  * non-finite number as its word where the boundary writes rows through `rowsWithNonFiniteWords`
  * (src/lib/non-finite.ts).
- * That is the form a legacy provider's rows hold where its driver answers a blob as a `Buffer` and a 64-bit integer as
+ * That is the form rows hold where a driver answers a blob as a `Buffer` and a 64-bit integer as
  * its digits; the value codec's own tags are written only where a reader encodes the rows itself, as MCP does, once.
  *
  * The bytes are the package's own, as the contract's pump clause already states for the rows it hands on; arrays and
@@ -66,7 +67,7 @@ function refuse(kind: string): never {
   );
 }
 
-/** The cell `value` in a legacy provider's row form, inside `depth` arrays and objects. */
+/** The cell `value` in Studio's row form, inside `depth` arrays and objects. */
 function legacyCell(value: unknown, depth: number): unknown {
   switch (typeof value) {
     case "string":
@@ -97,7 +98,7 @@ function legacyCell(value: unknown, depth: number): unknown {
 
 /**
  * The rows of a provider package's page, `rows`, as records keyed by `fields`, the first result's column names, each
- * cell in a legacy provider's row form. With `sparseRows`, the page's record stating that its first result stated
+ * cell in Studio's row form. With `sparseRows`, the page's record stating that its first result stated
  * sparse rows, a row's own cell whose value is `undefined` has its key left out of the row.
  *
  * @throws {Error} For a cell outside the value codec's domain, an `undefined` cell of a page not stated sparse, or a

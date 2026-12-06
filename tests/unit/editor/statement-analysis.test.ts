@@ -15,6 +15,7 @@ import {
   TYPED_NAME_MISSING_REFUSAL,
   type TypedConfirmation,
   typedConfirmationExpected,
+  typedConfirmationFor,
 } from "@/lib/editor/statement-analysis";
 import { type GateGrants, rowRefusal } from "@/lib/db/statement-language-row";
 import type { ConfirmationReading, ProviderFunction } from "@libredb/provider-sdk/calls";
@@ -36,8 +37,6 @@ import {
   readingOfType,
   runsAsScript,
   statementRefusal,
-  typedConfirmationFor,
-  vocabularyTypedConfirmation,
 } from "../../helpers/browser-gate-by-type";
 import type { SqlGrammar } from "@libredb/provider-sdk/sql";
 import { grammarFromFacts } from "@/lib/db/sql-grammar";
@@ -575,12 +574,11 @@ describe("analyzeStatement", () => {
  * as `QueryEditor.tsx`'s `getEffectiveQuery` picks it (a non-blank selection through `selectionTarget`, then the
  * caret's statement through `cursorTarget`, then the whole text); the refusal, then the confirmation gate, as
  * `use-query-execution.ts` asks them of that text; its route; and the typed value and the unreadable notice as
- * `QuerySafetyDialog` reads them. A typed ask with nothing to type opens the dialog with Proceed disabled, which
- * `analyzeStatement` has no variant for. Nothing here decides "nothing": the web editor has no such step.
+ * `QuerySafetyDialog` reads them. The browser's row of an engine states no typed ask, so the web editor's dialog draws a
+ * typed field only for the connection's environment, which these cases do not set. Nothing here decides "nothing": the
+ * web editor has no such step.
  */
-type WebDecision =
-  | StatementAnalysis
-  | { decision: "confirm-disabled"; statement: string; range: OffsetRange; route: StatementRoute; unreadable: boolean };
+type WebDecision = StatementAnalysis;
 
 function webDecision(c: Case, capabilities: ProviderCapabilities): WebDecision {
   const rule = {
@@ -603,25 +601,13 @@ function webDecision(c: Case, capabilities: ProviderCapabilities): WebDecision {
   if (refusal !== undefined) return { decision: "refuse", statement, range, refusal };
   const route = runsAsScript(statement, c.type, capabilities.queryLanguage) ? "multi-query" : "query";
   if (!isDangerousQuery(statement, c.type)) return { decision: "run", statement, range, route };
-  const ask: TypedConfirmationAsk | undefined = vocabularyTypedConfirmation(c.type, statement);
-  let typedConfirmation: TypedConfirmation | null = null;
-  if (ask !== undefined) {
-    const expected = typedConfirmationExpected(ask, c.name ?? "census");
-    if (expected === undefined) {
-      return { decision: "confirm-disabled", statement, range, route, unreadable: hasUnreadableRun(statement, c.type) };
-    }
-    typedConfirmation =
-      ask.type === "text"
-        ? { type: "text", expected }
-        : { type: "connection-name", expected, targets: [...ask.targets] };
-  }
   return {
     decision: "confirm",
     statement,
     range,
     route,
     unreadable: hasUnreadableRun(statement, c.type),
-    typedConfirmation,
+    typedConfirmation: null,
   };
 }
 
@@ -947,13 +933,13 @@ describe("the connection's environment", () => {
 
   test("typedConfirmationFor answers the verdict's typed confirmation, and undefined where the name is missing", () => {
     const name = crypto.randomUUID();
-    expect(typedConfirmationFor("DELETE FROM t", "postgres", name, "production")).toStrictEqual({
+    expect(typedConfirmationFor(name, "production")).toStrictEqual({
       type: "connection-name",
       expected: name,
       targets: [],
     });
-    expect(typedConfirmationFor("DELETE FROM t", "postgres", name, "development")).toBeNull();
-    expect(typedConfirmationFor("DELETE FROM t", "postgres", "", "production")).toBeUndefined();
+    expect(typedConfirmationFor(name, "development")).toBeNull();
+    expect(typedConfirmationFor("", "production")).toBeUndefined();
   });
 });
 

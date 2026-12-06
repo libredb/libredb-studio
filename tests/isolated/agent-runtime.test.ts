@@ -28,7 +28,7 @@ import {
   ProviderTextWithheldError,
   UnknownProviderError,
 } from "@/lib/db/errors";
-import { assertDatabaseType } from "@/lib/db/type-id";
+import { typeIdRefusal } from "@/lib/db/type-id";
 import { withheldErrorMessage, withheldProviderError } from "@/lib/db/operations/provider-text";
 import { secretForms } from "@/lib/db/utils/server-text";
 import * as realResolveConnection from "@/lib/seed/resolve-connection";
@@ -527,8 +527,7 @@ describe("a drive that fails before the loop", () => {
   test("a drive whose connection's type names no provider records provider-unknown, not internal", async () => {
     await openRun("arun_providerunknown");
     mockResolveConnection.mockImplementationOnce(async () => {
-      assertDatabaseType("acmefoo");
-      return CONNECTION;
+      throw new UnknownProviderError(typeIdRefusal("acmefoo"));
     });
 
     await expect(driveAgentRun("arun_providerunknown")).rejects.toThrow(UnknownProviderError);

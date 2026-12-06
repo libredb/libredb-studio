@@ -143,13 +143,11 @@ describe("the plan-draft reader stays reachable from a browser", () => {
 
     // The SQL grammar registry joined the closure when `grammar.ts` started reading each engine's row from it (engine
     // contract spec 5.3). Its own closure is walked here, re-exports included and type-only lines left out: every
-    // module it reaches is the registry, the generated SQL text it composes each row from, the function table lookup,
-    // an engine's `sql-grammar` function module, or the one leaf an engine module may import, and that leaf
-    // imports nothing at all (docs/providers/CONTRACT.md, clause M-78). The type-id check joined it with FND-1: the
-    // registry refuses a value outside the type-id union through `typeIdRow`, and the check reaches only its refusal
-    // sentences and through them the one-line quote, which imports nothing, the compatibility table, the engine catalog it reads the shipped engines from, the
-    // connection flags module it reads three records from, the error classes and the error codes, each named below
-    // with its exact value imports. The SDK's SQL grammar facts joined it when the engine rows started importing the
+    // module it reaches is the registry, the function table lookup, an engine's `sql-grammar` function module, or the
+    // one leaf an engine module may import, and that leaf imports nothing at all (docs/providers/CONTRACT.md, clause
+    // M-78). The type-id refusal joined it with FND-1: the registry refuses a type with `typeIdRefusal`, which reaches
+    // only its refusal sentences and through them the one-line quote, which imports nothing, beside the error classes
+    // and the error codes, each named below with its exact value imports. The SDK's SQL grammar facts joined it when the engine rows started importing the
     // compatibility default from `@libredb/provider-sdk/sql`: the specifier resolves through the package's `exports`,
     // and each file it reaches value-imports only files of its own directory. The grammar compiler and the canonical
     // JSON text it compares a fact with its absent reading by are the SDK's since they moved there, so the registry
@@ -164,18 +162,12 @@ describe("the plan-draft reader stays reachable from a browser", () => {
       return fs.existsSync(path.join(ROOT, `${base}.ts`)) ? `${base}.ts` : `${base}/index.ts`;
     };
     const LEAVES = new Set(["src/lib/is-record.ts"]);
-    const COMPOSITION = new Set(["src/lib/db/engine-catalog/sql-text.generated.ts", "src/lib/db/function-table.ts"]);
+    const COMPOSITION = new Set(["src/lib/db/function-table.ts"]);
     const TYPE_ID_CHECK: Readonly<Record<string, readonly string[]>> = {
-      "src/lib/db/type-id.ts": ["./compatibility", "./errors", "./type-id-sentences", "./type-id-sentences"],
+      "src/lib/db/type-id.ts": ["./type-id-sentences", "./type-id-sentences"],
       "src/lib/db/type-id-sentences.ts": ["@/lib/one-line-quote"],
       "src/lib/one-line-quote.ts": [],
       "src/lib/db/errors.ts": ["@/lib/api/error-codes"],
-      "src/lib/db/compatibility.ts": [
-        "./engine-catalog/catalog.generated",
-        "./engine-catalog/connection-flags.generated",
-      ],
-      "src/lib/db/engine-catalog/catalog.generated.ts": [],
-      "src/lib/db/engine-catalog/connection-flags.generated.ts": [],
       "src/lib/api/error-codes.ts": [],
     };
     const registry = new Set<string>();

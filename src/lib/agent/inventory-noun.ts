@@ -50,7 +50,7 @@ export interface AgentInventoryNoun {
  */
 export const TABLE_INVENTORY_NOUN: AgentInventoryNoun = Object.freeze({ singular: "table", plural: "tables" });
 
-/** The noun an engine's labels declare (`AgentEngineLabels`): a legacy provider's own, or a package's model's. */
+/** The noun an engine's labels declare (`AgentEngineLabels`): its package's model's. */
 export function inventoryNoun(labels: AgentEngineLabels): AgentInventoryNoun {
   return { singular: labels.entityName.toLowerCase(), plural: labels.entityNamePlural.toLowerCase() };
 }

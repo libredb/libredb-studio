@@ -305,8 +305,8 @@ export function OperationsTab() {
   // Adjusting state during render, as SavedQueries does for its refresh trigger: the id recorded is the one drawn.
   if (selectedConnection !== null && selectedConnection.id !== shownId) setShownId(selectedConnection.id);
   const selectedRefusal = selectedConnection === null ? null : engineRefusal(engineCatalog, selectedConnection.type);
-  // The monitoring panels the connection's engine offers (FND-4), read from its entry in the served catalog: a legacy
-  // engine's facets row, a package's declared panels. Read only for a served engine: the refusal above answers any
+  // The monitoring panels the connection's engine offers (FND-4), read from its entry in the served catalog: its
+  // package's declared panels. Read only for a served engine: the refusal above answers any
   // other. A Sessions or Tables card is drawn only for a panel the engine offers.
   const monitoringOffer =
     selectedConnection !== null && selectedRefusal === null

@@ -63,7 +63,6 @@ export function keyScanCountRefusal(count: unknown, maxCount: number): string | 
  * states (`isKeyScanCursor`), or undefined for one it admits: what the key scan route answers 400 for a provider
  * package's walk and the published library's session-backed provider throws, each before calling this facade, so a
  * caller's cursor the session would refuse is the caller's mistake in its own words and never a defect of Studio's.
- * The sentences are the ones the route answers a legacy walk's cursor of the same spelling in.
  */
 export function keyScanCursorRefusal(shape: KeyScanShape, cursor: unknown): string | undefined {
   if (isKeyScanCursor(shape, cursor)) return undefined;
@@ -75,7 +74,7 @@ export function keyScanCursorRefusal(shape: KeyScanShape, cursor: unknown): stri
 /**
  * The sentence refusing a key scan's `level`, or undefined for an absent level or a `true` one asked of a walk that
  * `stated` levels: a level other than the literal `true`, or one asked of a walk that states none, named by `type`, the
- * engine's id. What the key scan route answers 400 for every walk, a legacy declaration's `levels` or a package shape's
+ * engine's id. What the key scan route answers 400 for every walk, a package shape's levels
  * read as `stated`, and the published library's session-backed provider throws, each before calling this facade.
  * Absent means a walk of keys, the walk every engine answers. Only the literal `true` asks for a level: `false`,
  * `"true"`, `1` and `null` are values a caller can send, and reading any of them as a choice would forward a question

@@ -37,9 +37,9 @@ import type { McpToolCall } from "../context";
  * answers each read's end as a raced step's.
  *
  * The statements an engine takes and its own paging clause differ by engine, so every text that names either reads the
- * read query forms the engine's record carries (`EngineRecord.readQueryForms`, src/lib/sql/read-query-forms.ts), a
- * legacy engine's row of Studio's hand table and a provider package engine's composed from its declaration, rather
- * than one engine's words for all; the offset refusal reads the statement under the grammar the record holds.
+ * read query forms the engine's record carries (`EngineRecord.readQueryForms`, src/lib/sql/read-query-forms.ts),
+ * composed from its provider package's declaration, rather than one engine's words for all; the offset refusal reads
+ * the statement under the grammar the record holds.
  */
 
 /** The kinds of read-only budget refusal a provider raises. */

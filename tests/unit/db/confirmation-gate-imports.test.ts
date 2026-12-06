@@ -4,26 +4,19 @@
  * imports the language's family module or the provider's own `destructive.ts` for it (PLAN M4's exit test).
  *
  * The gate's modules are the entries below; each is walked with tests/helpers/value-import-closure.ts, so a type-only
- * import is left out and a re-export is counted. The declared languages are read from the committed declarations and
- * from every provider package's manifest (tests/helpers/declared-language-census.ts), so a language a package states
- * is held the day the package lands. A language's modules are every file under `src/lib/languages/<name>/`, and the
- * `destructive.ts` beside the engine's legacy provider or, for a package's engine, every file under the package's
- * directory. That package branch matches a closure member by its path, so it sees a package module the gate reaches by a path; a gate module importing the package by its name is
- * refused by tests/unit/package-imports.test.ts ("core imports no provider package, by name or by path"), and the two
- * tests hold the package case together. The check runs on every declaration, committed or a package's, that states its
- * language as data, a census the test pins; the controls below plant other engines' languages to show it names a gate
- * module of each kind.
+ * import is left out and a re-export is counted. The declared languages are read from every provider package's manifest
+ * (tests/helpers/declared-language-census.ts), so a language a package states is held the day the package lands. A
+ * language's modules are every file under `src/lib/languages/<name>/` and every file under the package's directory.
+ * That package branch matches a closure member by its path, so it sees a package module the gate reaches by a path; a
+ * gate module importing the package by its name is refused by tests/unit/package-imports.test.ts ("core imports no
+ * provider package, by name or by path"), and the two tests hold the package case together. The check runs on every
+ * package declaration that states its language as data.
  */
 import { describe, expect, test } from "bun:test";
-import { existsSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import type { DatabaseType } from "@/lib/types";
 import { shippedStatementLanguages } from "../../helpers/declared-language-census";
-import { ACME_LANGUAGE_DATA } from "../../helpers/package-catalog";
-import { plantedRoot, removePlantedRoot } from "../../helpers/planted-package";
-import { providerTriad } from "../../helpers/provider-layout";
+import { nonEmptySubjects } from "../../helpers/served-subjects";
 import { valueImportClosure, valueImportsOf } from "../../helpers/value-import-closure";
-import { shippedEngines } from "../../helpers/shipped-engines";
 
 const ROOT = path.join(import.meta.dir, "..", "..", "..");
 
@@ -58,11 +51,20 @@ const BROWSER_GATE_MODULES = [
   ...BROWSER_GATE_READERS,
 ] as const;
 
-/** An engine that states its statement language as data, and the language's name. */
+/** A declared language's agent, MCP or request-form data, the composers of its facets and registries from it. */
+const LANGUAGE_DATA_MODULES: readonly string[] = [
+  "src/lib/agent/languages/declared-client.ts",
+  "src/lib/agent/languages/declared-registry.ts",
+  "src/lib/agent/languages/declared-server.ts",
+  "src/lib/agent/languages/declared-mcp.ts",
+  "packages/provider-sdk/src/manifest/declared-request-form.ts",
+];
+
+/** An engine that states its statement language as data, the language's name and the engine's package directory. */
 interface DeclaredLanguage {
   readonly engine: string;
   readonly name: string;
-  readonly packageDirectory?: string;
+  readonly packageDirectory: string;
 }
 
 /** Every module the gate's entries reach by value, repository-relative and sorted. */
@@ -77,68 +79,35 @@ function gateClosure(): string[] {
 }
 
 /**
- * Every engine under `root` that states its statement language data, in a committed declaration or in a provider
- * package's manifest (tests/helpers/declared-language-census.ts), with the language's name and, for a package's
- * engine, the package's directory.
+ * Every engine under `root` that states its statement language data in its provider package's manifest
+ * (tests/helpers/declared-language-census.ts), with the language's name and the package's directory.
  */
 function declaredLanguages(root: string = ROOT): DeclaredLanguage[] {
-  return shippedStatementLanguages(root).map(({ engine, source, directory, data }) =>
-    source === "package" ? { engine, name: data.name, packageDirectory: directory } : { engine, name: data.name },
-  );
-}
-
-/** The statement languages whose family directory under src/lib/languages/ `closure` reaches, in closure order. */
-function familyLanguages(closure: readonly string[]): string[] {
-  const names = closure.flatMap((member) => /^src\/lib\/languages\/([^/]+)\//.exec(member)?.[1] ?? []);
-  return [...new Set(names)];
-}
-
-/** `file` repository-relative, with forward slashes on every platform. */
-function repoRelative(file: string): string {
-  return path.relative(ROOT, file).split(path.sep).join("/");
+  return shippedStatementLanguages(root).map(({ engine, directory, data }) => ({
+    engine,
+    name: data.name,
+    packageDirectory: directory,
+  }));
 }
 
 /**
  * The members of `closure` that are a module of a language in `declared`: a file under the language's family
- * directory, any file under the provider package's directory for a package's engine, or the `destructive.ts` of the
- * engine's legacy provider where its code is a directory.
- *
- * @throws {Error} Naming the engine, where a declared legacy engine's provider code is missing.
+ * directory, or any file under the provider package's directory.
  */
 function declaredLanguageModules(closure: readonly string[], declared: readonly DeclaredLanguage[]): string[] {
   return closure.filter((member) =>
-    declared.some(({ engine, name, packageDirectory }) => {
-      if (member.startsWith(`src/lib/languages/${name}/`)) return true;
-      if (packageDirectory !== undefined) return member.startsWith(`${packageDirectory}/`);
-      const code = providerTriad(ROOT, engine as DatabaseType).code;
-      if (!existsSync(code)) {
-        throw new Error(
-          `The engine ${engine} declares its statement language ${name} as data, but its provider code ${repoRelative(code)} is missing, so this check cannot tell whether the gate imports that code's destructive.ts.`,
-        );
-      }
-      return statSync(code).isDirectory() && member === repoRelative(path.join(code, "destructive.ts"));
-    }),
+    declared.some(
+      ({ name, packageDirectory }) =>
+        member.startsWith(`src/lib/languages/${name}/`) || member.startsWith(`${packageDirectory}/`),
+    ),
   );
 }
 
 describe("the confirmation gate's imports", () => {
   test("the confirmation gate imports no module of a statement language some engine declares as data", () => {
-    const declared = declaredLanguages();
-    // Every language a shipped engine's declaration or manifest states as data, the committed declarations' exactly the
-    // legacy engines' part of them; the walk below holds that the gate imports no module of any of them.
-    expect(declared.length).toBeGreaterThan(0);
-    const stating = shippedEngines().filter(({ declaration }) => declaration.statementLanguageData !== null);
-    expect(
-      declared
-        .filter(({ packageDirectory }) => packageDirectory === undefined)
-        .map(({ engine }) => engine)
-        .sort(),
-    ).toEqual(
-      stating
-        .filter(({ layout }) => layout === "legacy")
-        .map(({ id }) => id)
-        .sort(),
-    );
+    // Every language a shipped package's manifest states as data; the walk below holds that the gate imports no module
+    // of any of them.
+    const declared = nonEmptySubjects("the shipped packages' declared statement languages", declaredLanguages());
     const closure = gateClosure();
     expect(declaredLanguageModules(closure, declared)).toEqual([]);
 
@@ -147,11 +116,10 @@ describe("the confirmation gate's imports", () => {
   });
 
   test("the browser's confirmation gate modules load no statement language data", () => {
-    const data = "src/lib/db/engine-catalog/statement-language.generated.ts";
     for (const entry of BROWSER_GATE_MODULES) {
       const closure = valueImportClosure(entry);
       expect([entry, closure.unresolved]).toEqual([entry, []]);
-      expect([entry, closure.modules.includes(data)]).toEqual([entry, false]);
+      expect([entry, closure.modules.filter((member) => LANGUAGE_DATA_MODULES.includes(member))]).toEqual([entry, []]);
     }
     // Vacuity: each React reader's walk reaches the browser's catalog store, which it reads the entry from.
     for (const entry of BROWSER_GATE_READERS) {

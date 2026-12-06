@@ -2,7 +2,7 @@ import "../setup-dom";
 import React from "react";
 import { ConnectionSignature, signatureUris } from "@/components/login/connection-signature";
 import { loginCatalogFacts } from "@/lib/catalog/served-client-catalog";
-import { ENGINE_URI_SCHEMES, parsePaste } from "@/lib/connection-string-parser";
+import { parsePaste } from "@/lib/connection-string-parser";
 import { servedPasteRows } from "@/lib/db/connection-string";
 import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
 import { withUrlForm } from "../helpers/package-catalog";
@@ -128,19 +128,6 @@ describe("ConnectionSignature", () => {
     } finally {
       cycle.restore();
     }
-  });
-
-  test("shows one scheme per engine that has one", () => {
-    // The line is the evidence behind the engine count on the login hero, so it may only
-    // show URIs the product honours, and the next test reads each through the dialog's paste
-    // reader. SQLite is a file, LibreDB is embedded and Druid is plain HTTP - a scheme
-    // invented for any of them would be a claim the parser rejects.
-    // Every engine the parser's own scheme table names is shown once; an engine whose scheme comes from its package's
-    // catalog entry joins the rotation beside them.
-    const tabled = SIGNATURE_URIS.filter(
-      ({ type }) => ENGINE_URI_SCHEMES[type as keyof typeof ENGINE_URI_SCHEMES] !== undefined,
-    );
-    expect(tabled.map(({ type }) => type).sort()).toEqual(Object.keys(ENGINE_URI_SCHEMES).sort());
   });
 
   test("every signature URI is read by the dialog's paste reader as its own engine, a package engine's declared URL form included", () => {

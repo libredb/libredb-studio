@@ -1,10 +1,10 @@
 /**
  * The db and open readers of a grant read the grant of the connection's engine record (`servedEngineRecord` in
- * src/lib/db/server-catalog.ts), never a table of Studio's keyed by the connection's type: the masking exemption a client is handed (`clientCapabilities`), the provider cache key's posture
- * segment and owner (`providerCacheKey`, `providerOwner`), the fields a provider receives (`providerFields`), the file
- * and host path admissions (`admittedFileConnection`, `namesInMemoryDatabase`, `admittedHostPathConnection`) and the
- * session capacity class (`sessionCapacity`). So a package engine's grant reaches each of them through its register row
- * (docs/providers/CONTRACT.md, clause M-54).
+ * src/lib/db/server-catalog.ts), never a table of Studio's keyed by the connection's type: the masking exemption a
+ * client is handed (`clientCapabilities`), the provider cache key's posture segment and owner (`providerCacheKey`,
+ * `providerOwner`), the file and host path admissions (`admittedFileConnection`, `namesInMemoryDatabase`,
+ * `admittedHostPathConnection`) and the session capacity class (`sessionCapacity`). So a package engine's grant reaches
+ * each of them through its register row (docs/providers/CONTRACT.md, clause M-54).
  *
  * Every catalog here is composed in memory (tests/helpers/package-catalog.ts) and installed by the case that reads it,
  * then forgotten in `finally`, so no case leaves a catalog behind for the next.
@@ -15,9 +15,8 @@ import path from "node:path";
 import { parseGrantRegister, type RegisterRow } from "@libredb/grant-register";
 import { type EngineGrants, STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { clientCapabilities } from "@/lib/db/client-capabilities";
-import { ProviderUnavailableError, UnknownProviderError } from "@/lib/db/errors";
+import { ProviderUnavailableError } from "@/lib/db/errors";
 import { providerCacheKey, providerOwner } from "@/lib/db/provider-cache-key";
-import { providerFields } from "@/lib/db/provider-connection";
 import { admittedFileConnection, admittedHostPathConnection, namesInMemoryDatabase } from "@/lib/db/provider-files";
 import {
   forgetServerCatalog,
@@ -27,7 +26,6 @@ import {
 } from "@/lib/db/server-catalog";
 import { type AdmittedForCatalog, composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { sessionCapacity } from "@/lib/db/session-capacity";
-import { unknownTypeSentence } from "@/lib/db/type-id";
 import type { ProviderCapabilities } from "@/lib/db/types";
 import {
   ADMITTED_FILE,
@@ -122,10 +120,6 @@ describe("the db and open readers of a grant", () => {
         expect([reader, error instanceof ProviderUnavailableError]).toEqual([reader, true]);
         expect((error as ProviderUnavailableError).codes).toEqual(["PROVIDER_LOAD_FAILED"]);
       }
-      // The provider's fields read the engine's declaration rows first, which hold no package's engine.
-      const fields = await thrownBy(() => providerFields("acmegone" as DatabaseType));
-      expect(fields).toBeInstanceOf(UnknownProviderError);
-      expect((fields as Error).message).toBe(unknownTypeSentence("acmegone"));
     });
   });
 

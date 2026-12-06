@@ -7,8 +7,8 @@
  * grants that its text is SQL, and is null otherwise, so an engine whose grammar no row reviewed keeps its session's own
  * page. Every host reader reads that one member and nothing else of the declaration for it.
  *
- * `prepareHostPage` is the writer: the SQL base's `prepareQuery` (src/lib/db/providers/sql/sql-base.ts) with the
- * record's grammar in place of a type and the engine's unpaged endings, in the shape the legacy steps read
+ * `prepareHostPage` is the writer: the former SQL base provider's `prepareQuery` with the
+ * record's grammar in place of a type and the engine's unpaged endings, in the shape `PreparedQuery` states
  * (`PreparedQuery`), so the page probe (`probePastPage` in src/lib/api/page-probe.ts) applies to it
  * unchanged. A SELECT is bounded by the limiter under the record's grammar (`applyLimitUnderGrammar`), a trailing
  * `LIMIT n OFFSET m`, or `LIMIT n` alone at offset 0, before the statement's trailing limit clauses; under the
@@ -76,8 +76,8 @@ function endsUnpaged(paging: HostPaging, statement: string): boolean {
 }
 
 /**
- * The statement Studio sends for `statement` with the page `options` on an engine `paging` describes, in the shape the
- * legacy prepare answers: the effective limit, `MAX_UNLIMITED_ROWS` for `unlimited` and otherwise the limit or
+ * The statement Studio sends for `statement` with the page `options` on an engine `paging` describes, in the shape
+ * `PreparedQuery` states: the effective limit, `MAX_UNLIMITED_ROWS` for `unlimited` and otherwise the limit or
  * `DEFAULT_QUERY_LIMIT`, the offset, and, for a SELECT the limiter bounds whose end matches no unpaged ending, the
  * statement with the bound written and `wasLimited` true; every other statement as written, `wasLimited` false, and so
  * a page past offset 0 under the `limit` clause, which writes no `OFFSET`, and a text of more than one statement, counted under the engine's grammar as the confirmation gate and the script path
@@ -134,8 +134,7 @@ function transposedBound(statement: string, written: string, limit: number, offs
  * read with the request's page `options`: its last statement with the page written into it where the writer bounds it
  * (`prepareHostPage`), spliced back in place, and everything else as written; a unit of several statements that is a
  * module definition (`unitIsModuleBody`) is sent whole as written, since its last statement is part of the body the
- * server stores. The legacy bridge bounds a legacy provider's last unit by the same rule (`boundedText` in
- * src/lib/provider-host/legacy-bridge.ts). No row past the page is probed: a script's answer is every row its statement
+ * server stores. No row past the page is probed: a script's answer is every row its statement
  * returned.
  *
  * @throws {QueryError} A limit or offset that is no row bound, for a last statement that is a SELECT.
@@ -150,8 +149,7 @@ export function hostScriptUnitText(paging: HostPaging, unit: ExecutionUnit, opti
 /**
  * The text the last unit of a script inside a transaction is sent as on an engine `paging` describes, read with the
  * request's page `options`: a unit of one statement prepared by the writer (`prepareHostPage`), any other unit as
- * written, as the legacy bridge bounds a legacy provider's (`bridgedTransactionScriptUnit` in
- * src/lib/provider-host/legacy-bridge.ts). No row past the page is probed.
+ * written. No row past the page is probed.
  *
  * @throws {QueryError} A limit or offset that is no row bound, for a unit that is a SELECT.
  */

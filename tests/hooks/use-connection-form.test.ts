@@ -270,7 +270,6 @@ import { resolveAgentRunConnectionId } from "@/hooks/use-connection-payload";
 import { ENVIRONMENT_LABELS, type DatabaseConnection, type DatabaseType } from "@/lib/types";
 import { providerCacheKey } from "@/lib/db/provider-cache-key";
 import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
-import { CONNECTION_FORM } from "@/lib/db/connection-form";
 import { inPickerOrder } from "@/lib/catalog/engine-order";
 import { pasteFormatsText } from "@/lib/connection-paste-formats";
 import { BODY_CONNECTION_FIELDS, initialFieldValues } from "@/lib/db/connection-fields";

@@ -26,7 +26,7 @@ import { hostCore } from "@/lib/provider-host/instance";
  *
  * The caller facade of `POST /api/db/transaction`, beside `runEditorQuery`: a begin, a COMMIT, a ROLLBACK, the state
  * read and one statement inside the transaction each run on the console target's session (`ConsoleTarget` in
- * ./session-target), a legacy provider's bridged session or a provider package's session, through the host core's
+ * ./session-target), a provider package's session, through the host core's
  * transaction or execute call, each call counted on the cache entry its session lives in from its start until it
  * answered, or until the call a stop answered has settled, on the core the process's composition root installed, read
  * before anything else in every call. Each
@@ -343,7 +343,7 @@ export async function runInTransaction(
   } catch (error) {
     // Refused before anything was sent: a non-zero offset on a statement Studio did not write a page into.
     if (error instanceof StudioOffsetRefusal) return { kind: "not-sent", error };
-    // Studio's refusal to write the statement's bound, nothing sent: a failed statement, as the legacy path answers it.
+    // Studio's refusal to write the statement's bound, nothing sent: a failed statement.
     if (!(error instanceof DatabaseError)) throw error;
     markNotSent(error);
     return { kind: "failed", error, sessionState: await readTransactionStateOrUnknown(target, caller) };
@@ -421,8 +421,8 @@ export async function rollBackAfterCredentialChange(
 
 /**
  * Whether `target`'s session offers `console.transaction`, read from its calls as the host core reads them
- * (`checkConsoleFacet`): a provider package's session as its open answered them, and a legacy provider's bridged
- * session exactly where the provider holds a transaction session. The transaction route answers its one refusal where
+ * (`checkConsoleFacet`): a provider package's session as its open answered them. The transaction route answers its one
+ * refusal where
  * it does not, before any call, and the rollback after a credential change finds no transaction there.
  */
 export function transactionOffered(target: ConsoleTarget): boolean {

@@ -22,7 +22,7 @@ import type { ProviderCapabilities, ReadOnlyStatementBudget } from "@/lib/db/typ
 import type { DatabaseConnection, DatabaseType, QueryResult } from "@/lib/types";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
-import { LEGACY_RUN_SESSIONS } from "../helpers/agent-engine-sessions";
+import { REFUSED_RUN_SESSIONS } from "../helpers/agent-engine-sessions";
 import { FakePackageProvider, fakePackageCatalogBeside, PACKAGE_STAND_IN } from "../helpers/fake-package-provider";
 
 /** The engine whose review grant this file narrows: the package stand-in. */
@@ -238,7 +238,7 @@ describe("an engine the review record does not list, though its provider impleme
       // The narrowed engine is a package engine, whose statements run on its read-only statement session: the factory's
       // real open of it, which reads the review grant before anything is opened, so a session it opened is a defect.
       sessions: {
-        ...LEGACY_RUN_SESSIONS,
+        ...REFUSED_RUN_SESSIONS,
         readOnlyStatements: () =>
           getOrCreateReadOnlyStatementSession(
             { id: "conn-review", name: "Shop", type: NARROWED, database: "shop", createdAt: new Date(0) },

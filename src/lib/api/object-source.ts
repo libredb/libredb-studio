@@ -14,8 +14,8 @@ import { hostCore } from "@/lib/provider-host/instance";
  *
  * `objectSource` is the caller facade of the object source read: the source route (`POST /api/db/objects/source`)
  * reads one object's source document through it. Each read is one host core source call on the session of the target
- * its caller hands it (`SessionTarget` in src/lib/api/session-target.ts), the legacy bridge's session of a legacy
- * provider (`providerSourceTarget`) or any other session offering `objects.source`, so the facade builds no session and
+ * its caller hands it (`SessionTarget` in src/lib/api/session-target.ts), any session offering `objects.source`, so the
+ * facade builds no session and
  * reads nothing of who serves the engine. Each read carries the target's environment, is counted on the target from its
  * start until it ended (`started`, `ended`), or, for a read a stop ended, as the target counts a stopped call, and
  * reads the core the process's composition root installed when it starts, so a read made before the install fails by

@@ -3,7 +3,7 @@
  * node:crypto and reads the server's engine catalog, so no module the browser loads imports it.
  *
  * - `servedClientCatalog` answers the client catalog `GET /api/engines` serves (src/app/api/engines/route.ts): every
- *   served engine, legacy or package alike and in the catalog's order, with its id, its client facts as its record
+ *   served engine, in the catalog's order, with its id, its client facts as its record
  *   holds them (`EngineRecord.client`, declared data) and the grants the browser reads, each Studio's grant from the
  *   record (`ClientEngineGrants` in ./client-catalog), its declared SQL text and explain reading where the record's
  *   grant says a register row reviewed its grammar (`ClientSqlText`), its declared relatives and presentation as

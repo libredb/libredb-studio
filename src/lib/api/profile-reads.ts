@@ -14,11 +14,11 @@ import type { QueryResult } from "@/lib/types";
  * route sends is one host core execute (clause C-48) on the editor's console target the route opened, so the route
  * calls no provider statement member and forks on no form. A read the route composes, the row count, a column's
  * measures and its null count, runs as the target's composed read
- * (`ConsoleTarget.composedRead`), so it reaches the engine exactly as written, with every row as its page: a legacy
- * provider's on the legacy bridge's composed statement session (clause C-50), a provider package's as the composed
+ * (`ConsoleTarget.composedRead`), so it reaches the engine exactly as written, with every row as its page: a provider
+ * package's as the composed
  * statement form of its session, which Studio never pages. The SQL sample runs as the target's sample read
- * (`ConsoleTarget.sampleRead`), asking a page of the given rows: a legacy provider writes its own bound, one row past
- * the page (`probePastPage`), and a provider package's session is sent the bound Studio wrote where its record states
+ * (`ConsoleTarget.sampleRead`), asking a page of the given rows: a provider package's session is sent the bound Studio
+ * wrote where its record states
  * paging and the page otherwise, one row past it either way; at most the page's rows are answered.
  *
  * The process's host core is read and the views built when the reads are opened, synchronously, so a profile run before
@@ -26,7 +26,7 @@ import type { QueryResult } from "@/lib/types";
  * read builds its request and its context fresh when it starts: its own deadline, the target's statement timeout plus
  * the host's slack from that read's start read off `now` (`executeDeadlineFor`), a signal that aborts at it or when the
  * request leaves, and the target's environment and socket egress service. Each read is counted on the target's entry
- * while it runs (`markedCall`), until the call a stop answered has settled; a legacy provider's target counts nothing.
+ * while it runs (`markedCall`), until the call a stop answered has settled.
  * The host pumps the first result within its 32 MiB page (clause C-53): a row larger than one page is refused
  * `StudioByteBudgetRefusal` with the page's sentence, a provider package's page the host cut by bytes is refused in the
  * profile's sentence, never answered short, and an answer over 1 MiB waits for the core's large-page slot within the
@@ -37,12 +37,12 @@ import type { QueryResult } from "@/lib/types";
  * not-sent when refused at its start, outcome unknown otherwise. No read sends a run id, so no cancel is sent, and a
  * read's failure after the stop is logged under the route by kind and code, never its text (`hostPorts`). Every failure
  * of a read is thrown as the request's answer of it (`ProfileRequest.answer`), the route's one answer of the engine's
- * failures, which answers a legacy record's failure and Studio's own as themselves.
+ * failures, which answers Studio's own as themselves.
  */
 
 /** The reads of one profile, each one host core execute under a deadline of its own and the request's signal. */
 export interface ProfileReads {
-  /** Runs `statement` exactly as written and answers its whole result: a legacy provider's by reference. */
+  /** Runs `statement` exactly as written and answers its whole result. */
   composed(statement: string): Promise<QueryResult>;
   /** Runs `statement` asking a page of `rows` and answers at most that many of its rows. */
   sample(statement: string, rows: number): Promise<readonly Record<string, unknown>[]>;

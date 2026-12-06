@@ -6,7 +6,7 @@
  *
  * Both refuse with `FacetNotOfferedError`, answered `400 FACET_NOT_OFFERED`, in a sentence that names the operation,
  * quoted by `quoteTypeId` so a caller's value stays on one line, and the engine, by its record's display name; the
- * error names the record's legacy provider type, none for a provider package's engine. Both are raised before any call,
+ * error names no provider. Both are raised before any call,
  * so each error is marked not-sent (`markNotSent`) for every engine.
  *
  * It also holds Studio's one reading of a session's maintenance in Studio's form, `studioMaintenance`, which the
@@ -30,7 +30,7 @@ export type StudioMaintenance = Pick<
 /**
  * `spec`, one spec of a session's maintenance in the SDK's form, in Studio's form: the card fields `title`,
  * `description`, `confirmation` and `kinds` present only where the spec states them, and `preview` only where it is
- * true, the inverse of the bridge's `declaredSpec` (src/lib/provider-host/legacy-bridge.ts).
+ * true.
  */
 function studioSpec(spec: MaintenanceSpec): MaintenanceOperationSpec {
   return {
@@ -103,8 +103,7 @@ export function assertMaintenanceOffered(
 }
 
 /**
- * Refuses an operation the session's server does not accept: what the open session accepts, a legacy provider's
- * declaration after connect, which PostgreSQL narrows to what the server has (`narrowMaintenance`), or a
+ * Refuses an operation the session's server does not accept: what the open session accepts, a
  * provider package's narrowed maintenance (MySQL's narrows to what the server has in its open's refinement). A session that reports `supportsMaintenance` false accepts none.
  *
  * @throws {FacetNotOfferedError} Not-sent, when the session does not accept `operation`.

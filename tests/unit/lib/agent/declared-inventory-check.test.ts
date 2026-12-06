@@ -45,7 +45,7 @@ import { logger } from "@/lib/logger";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
 import type { QueryResult } from "@/lib/types";
-import { LEGACY_RUN_SESSIONS } from "../../../helpers/agent-engine-sessions";
+import { REFUSED_RUN_SESSIONS } from "../../../helpers/agent-engine-sessions";
 import { acmecheckData } from "../../../helpers/declared-agent-language";
 import { withStatementLanguageData } from "../../../helpers/package-catalog";
 import { admitSessionPackages, setHooks } from "../../../helpers/package-session-fixture";
@@ -180,7 +180,7 @@ function run() {
       ),
       repairs: new AgentRepairLedger(),
       sessions: {
-        ...LEGACY_RUN_SESSIONS,
+        ...REFUSED_RUN_SESSIONS,
         readOnlyStatements: () => readOnlyStatementSession({ role: "user" }, connection, record),
       },
       clock: () => 1_000,

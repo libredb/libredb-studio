@@ -1,7 +1,7 @@
 /**
  * Pure derivations over an engine's object model (docs/providers/CONTRACT.md, clause M-89), in either of the two forms
  * it is stated in: the engine declaration's `objects` member, which a provider package's session states and which
- * writes every member out with `null` where the engine has none, and a legacy provider's `ProviderCapabilities`, which
+ * writes every member out with `null` where the engine has none, and `ProviderCapabilities`, which
  * leaves such a member absent. `ObjectModelView` is the one type both satisfy, and every reader here reads `null` and
  * absent alike.
  *
@@ -21,7 +21,7 @@ import type {
 import type { IndexSchema } from "@/lib/types";
 
 /**
- * One object kind as an engine's object model states it: an `ObjectKindSpec` of a legacy provider's capabilities, or
+ * One object kind as an engine's object model states it: an `ObjectKindSpec` of `ProviderCapabilities`, or
  * an `ObjectKind` of an engine declaration, which writes `null` where the spec leaves a member out. Every member but
  * the kind's identity is optional, and each reader here reads `null` and absent alike.
  */
@@ -53,7 +53,7 @@ export interface RowActionView {
 
 /**
  * The members of an engine's object model the readers here take, as both forms state them: a session's `objectModel`
- * (the SDK's `ObjectModel`) and a legacy provider's `ProviderCapabilities` each satisfy it. Generic over the kind and
+ * (the SDK's `ObjectModel`) and `ProviderCapabilities` each satisfy it. Generic over the kind and
  * the row action, so a reader that answers a kind or an action answers the caller's own type.
  */
 export interface ObjectModelView<K extends ObjectKindView = ObjectKindView, A extends RowActionView = RowActionView> {
@@ -64,7 +64,7 @@ export interface ObjectModelView<K extends ObjectKindView = ObjectKindView, A ex
   readonly containersNameKinds?: boolean;
 }
 
-/** Whether a member of the model is stated: neither absent, as a legacy provider leaves it, nor `null`, as a declaration writes it. */
+/** Whether a member of the model is stated: neither absent, as capabilities leave it, nor `null`, as a declaration writes it. */
 function stated<T>(value: T | null | undefined): value is T {
   return value !== undefined && value !== null;
 }

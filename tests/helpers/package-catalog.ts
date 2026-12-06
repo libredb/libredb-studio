@@ -672,14 +672,16 @@ export function withOperatorOnlyFields(fields: readonly string[]): (engine: Edit
 export const API_KEY_PAIR_REFUSAL =
   "apiKeyId and apiKeySecret are Acme Key's only: no other engine's provider reads them.";
 
-/** The projection refusal `withApiKeyPair` states, with `{id}` and `{type}` for the connection's id and type. */
+/**
+ * The projection refusal `withApiKeyPair` states, with `{id}` and `{type}` for the connection's id and type: the
+ * manifest schema requires the member, and no Studio path reads it.
+ */
 export const API_KEY_PAIR_PROJECTION = 'Seed connection "{id}" of type "{type}" carries an Acme Key API key pair.';
 
 /**
  * An engine edit that takes the API key pair, `apiKeyId` and `apiKeySecret`, after the fields it takes, and states the
  * pair as its seed-only "set" row with a projection refusal, as a package whose provider alone reads a pair states it:
- * a seed of another engine carrying either half is refused once for the pair, at load with `API_KEY_PAIR_REFUSAL` and
- * at projection with `API_KEY_PAIR_PROJECTION`.
+ * a seed of another engine carrying either half is refused once for the pair, at load with `API_KEY_PAIR_REFUSAL`.
  */
 export function withApiKeyPair(engine: EditableEngine): void {
   engine.connection.fields = [...(engine.connection.fields as string[]), "apiKeyId", "apiKeySecret"];

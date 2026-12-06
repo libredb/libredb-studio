@@ -11,8 +11,7 @@
  * (src/workspace/library-catalog.ts): Studio's pages read the server's catalog.
  *
  * And no client module composes a statement language declared as data (issue #2678): none reaches a language's agent,
- * MCP or request-form data, that is the statement language data (src/lib/db/engine-catalog/
- * statement-language.generated.ts) or a composer of a declared language's facets or registries (src/lib/agent/
+ * MCP or request-form data, that is a composer of a declared language's facets or registries (src/lib/agent/
  * languages/declared-client.ts, declared-registry.ts, declared-server.ts, declared-mcp.ts, and
  * packages/provider-sdk/src/manifest/declared-request-form.ts), but
  * through the crossings `PENDING_LANGUAGE_CROSSINGS` lists, each with the change that removes it; the list is closed and
@@ -83,7 +82,6 @@ const PENDING_GRANT_CROSSINGS: Readonly<Record<string, PendingCrossing>> = {};
 
 /** A language's agent, MCP or request-form data, and the composers of a declared language's facets from it. */
 const LANGUAGE_DATA_MODULES: readonly string[] = [
-  "src/lib/db/engine-catalog/statement-language.generated.ts",
   "src/lib/agent/languages/declared-client.ts",
   "src/lib/agent/languages/declared-registry.ts",
   "src/lib/agent/languages/declared-server.ts",

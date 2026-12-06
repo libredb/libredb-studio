@@ -1,27 +1,9 @@
 import assert from "node:assert/strict";
 import { inPickerOrder } from "@/lib/catalog/engine-order";
 import { pasteFormatsText } from "@/lib/connection-paste-formats";
-import {
-  CONNECTION_FIELDS,
-  type ConnectionField,
-  PLACEABLE_FIELDS,
-  type PlaceableField,
-} from "@/lib/db/connection-fields";
-import {
-  CONNECTION_FORM,
-  connectionFieldHint,
-  connectionFieldLabel,
-  connectionFieldPlaceholder,
-  connectionFieldPlacement,
-  offersSslPanel,
-} from "@/lib/db/connection-form";
-import { CONNECTION_STRING } from "@/lib/db/connection-string";
 import type { EngineRecord } from "@/lib/db/server-catalog";
-import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
-import { BUNDLED_DECLARED_FIELDS } from "@/lib/db/engine-catalog/connection.generated";
 import type { DatabaseType } from "@/lib/types";
 import { engineCatalog, engineForm } from "../../../src/backend/engine-catalog";
-import type { DeclaredFieldChoice, EngineField, EngineForm } from "../../../src/protocol";
 import {
   committedPackageCatalog,
   DECLARED_FIELD_GRANTS,
@@ -33,7 +15,6 @@ import {
   plantedPackageCatalog,
   publishedPackageCatalog,
 } from "../../fakes/package-catalog";
-import { legacyRows } from "../../fakes/legacy-rows";
 
 const V0: readonly DatabaseType[] = ["postgres", "mssql", "mysql", "mongodb"];
 /** The legacy records with the four v0 engines' packages, PostgreSQL's among them, served as boot serves them. */

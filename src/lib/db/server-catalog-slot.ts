@@ -2,8 +2,7 @@
  * The process's slot of the server's engine catalog and of the boot that installs it (./server-catalog), apart from the
  * catalog module so a reader that must load no engine code reads it: the enabled-provider list
  * (./enabled-providers), which the built-in samples read at boot (src/lib/seed/samples.ts), and which
- * tests/unit/seed/no-engine-imports.test.ts holds to reach no provider file. The catalog module imports the legacy
- * adapter's records, and through them every legacy engine's facets; this module imports nothing at run time.
+ * tests/unit/seed/no-engine-imports.test.ts holds to reach no provider file. This module imports nothing at run time.
  *
  * The slot is a global under registered symbols, as the host core's is (src/lib/provider-host/instance.ts), so every
  * module instance of one process reads one catalog. Only ./server-catalog writes it, through `setServerCatalogSlot`

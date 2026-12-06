@@ -6,15 +6,12 @@
  * and the same sentence. The form is the agent's admission and the reader is the provider's, so a form that drifted
  * from its reader would tell the model one thing and the engine another; the census names every such request instead.
  *
- * `READER_ENROLLMENTS` names each language's reader and corpus by the language's name. A language enters it in the same
- * change that makes a committed declaration state the language's agent part, and the declared language admission test
- * (tests/unit/lib/agent/declared-language-admission.test.ts) holds the two sets equal, so no committed form goes
- * uncensused. A language a provider package's manifest states is censused in that package, against the package's own
- * reader, since core imports no package code.
+ * A language a provider package's manifest states is censused in that package, against the package's own reader (each
+ * package's tests/unit/agent-read-census.test.ts), since core imports no package code; the declared language admission
+ * test (tests/unit/lib/agent/declared-language-admission.test.ts) holds {@link censusDisagreements} itself.
  */
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { entriesOf } from "./shipped-engines";
 import type { AgentRequestForm, StatementLanguageData } from "@libredb/provider-sdk/manifest";
 import { admitDeclaredRequest, type DeclaredRequestRefusal } from "@libredb/provider-sdk/manifest";
 import { providerPackageDirectories } from "../../scripts/workspace-packages.mjs";
@@ -27,36 +24,14 @@ export type ProviderReading =
 /** A provider's own reader of a request in its language. */
 export type ProviderReader = (text: string) => ProviderReading;
 
-/** A reader's answer that, for a request it admits, names the plan it reads, written as JSON. */
-type PlannedReading =
-  | { readonly ok: true; readonly plan: string }
-  | { readonly ok: false; readonly code: string; readonly message: string };
-
-/** A language's reader, naming the plan of each request it admits, and the requests the census reads it over. */
-export interface ReaderEnrollment {
-  readonly reader: (text: string) => PlannedReading;
-  readonly corpus: readonly string[];
-}
-
-/**
- * Each language a committed declaration states an agent part for, by name: its reader and its corpus. None is enrolled
- * today: kafkaread and mqttread moved with their engines into packages/provider-kafka and packages/provider-mqtt, whose
- * own censuses (each package's tests/unit/agent-read-census.test.ts) read each form against its package's reader.
- */
-export const READER_ENROLLMENTS: ReadonlyMap<string, ReaderEnrollment> = new Map();
-
 const REPOSITORY_ROOT = path.resolve(import.meta.dir, "../..");
-/** Where the committed engine declarations live, relative to a repository root. */
-const DECLARATIONS = "src/lib/db/engine-declarations";
 /** The manifest's file name at a provider package's root. */
 const MANIFEST_FILE = "libredb-provider.json";
 
-/** An engine's declared statement language data, and where it is stated. */
+/** An engine's declared statement language data, and the provider package that states it. */
 export interface ShippedStatementLanguage {
   readonly engine: string;
-  /** A committed engine declaration, or a provider package's manifest. */
-  readonly source: "declaration" | "package";
-  /** The declarations' directory, or the provider package's directory, repository-relative. */
+  /** The provider package's directory, repository-relative. */
   readonly directory: string;
   readonly data: NonNullable<StatementLanguageData>;
 }
@@ -65,26 +40,15 @@ export interface ShippedStatementLanguage {
 type StatedEngine = { id: string; statementLanguageData?: StatementLanguageData };
 
 /**
- * The statement language data every engine under `root` states, the null ones left out: every committed declaration
- * under `src/lib/db/engine-declarations/` in file name order, then every provider package
+ * The statement language data every engine under `root` states, the null ones left out: every provider package
  * (`providerPackageDirectories`) in directory order, each engine of its `libredb-provider.json` in the manifest's
- * order. A language a package states is read the day the package lands, so the tests that read this hold it as they
- * hold a declaration's.
+ * order. A language a package states is read the day the package lands.
  *
  * @throws {Error} Naming the directory, for a provider package without its manifest; naming the file, for a manifest
  * whose `engines` is not an array; naming the file and the engine, for an engine that states no
  * `statementLanguageData` member, since an engine with no statement language states it as null.
  */
 export function shippedStatementLanguages(root: string = REPOSITORY_ROOT): ShippedStatementLanguage[] {
-  const declarations = entriesOf(path.join(root, DECLARATIONS))
-    .filter((file) => file.endsWith(".json"))
-    .sort()
-    .map((file) => ({
-      source: "declaration" as const,
-      directory: DECLARATIONS,
-      file: `${DECLARATIONS}/${file}`,
-      engines: [JSON.parse(readFileSync(path.join(root, DECLARATIONS, file), "utf8")) as StatedEngine],
-    }));
   const packages = providerPackageDirectories(root).map((directory: string) => {
     const file = `${directory}/${MANIFEST_FILE}`;
     if (!existsSync(path.join(root, file))) {
@@ -94,16 +58,16 @@ export function shippedStatementLanguages(root: string = REPOSITORY_ROOT): Shipp
     }
     const { engines } = JSON.parse(readFileSync(path.join(root, file), "utf8")) as { engines: unknown };
     if (!Array.isArray(engines)) throw new Error(`${file} has no engines array, so its engines cannot be read.`);
-    return { source: "package" as const, directory, file, engines: engines as StatedEngine[] };
+    return { directory, file, engines: engines as StatedEngine[] };
   });
-  return [...declarations, ...packages].flatMap(({ source, directory, file, engines }) =>
+  return packages.flatMap(({ directory, file, engines }) =>
     engines.flatMap(({ id, statementLanguageData: data }) => {
       if (data === undefined) {
         throw new Error(
           `${file} states no statementLanguageData for the engine ${id}: an engine states its statement language data, null when it has none.`,
         );
       }
-      return data === null ? [] : [{ engine: id, source, directory, data }];
+      return data === null ? [] : [{ engine: id, directory, data }];
     }),
   );
 }

@@ -15,12 +15,10 @@ import type { DatabaseType } from "@/lib/types";
  * name you have exactly as the engine reports it — a result field name is such a
  * name; a table name guessed from a tab title is not.
  *
- * Which quote character a dialect uses, and how it escapes it, is declared in the engine's
- * declaration and measured in its provider document; `SQL_WRITING` in
- * `src/lib/db/sql-writing/index.ts` is the total record of the rows composed from those
- * declarations. An undefined
- * dialect gets the SQL standard double quote: a generator with no connection to name one
- * can claim only the standard.
+ * Which quote character an engine uses, and how it escapes it, is stated in the SQL writing
+ * its catalog entry serves, read with `sqlWritingOf`. Here an undefined dialect gets the SQL
+ * standard double quote, since a generator with no connection to name one can claim only the
+ * standard, and a defined one is refused by name (`sqlWritingFor`).
  */
 export function quoteIdentifier(name: string, dialect: DatabaseType | undefined): string {
   return sqlWritingFor(dialect).quoteIdentifier(name);

@@ -11,22 +11,7 @@ import { ConnectionModal } from "@/components/ConnectionModal";
 import { useConnectionForm } from "@/hooks/use-connection-form";
 import type { ClientCatalog } from "@/lib/catalog/client-catalog";
 import { servedEngine } from "@/lib/catalog/client-catalog";
-import { EXTERNAL_DATABASE_TYPES } from "@/lib/db/compatibility";
-import { filterByRoles } from "@/lib/seed/connection-filter";
-import type { SeedConnection } from "@/lib/seed/types";
-import type { DatabaseConnection, DatabaseType } from "@/lib/types";
-
-import { seedBase, seedFileIssues, seedIssues } from "../connection-string/fixtures";
-
-/**
- * Today's connection form per engine, with the real dialog, the real form hook and the real field declarations, as
- * `tests/components/ConnectionModal-test-answer.test.tsx` renders it: every label, box, button and hint line in document
- * order, the Advanced accordion open and the connection-string mode where the engine draws them, the connection a
- * Test Connection sends, and, for each of Studio's own engines, the seed refusals of the fields another engine owns.
- * The dialog draws the form from the engine's entry in the catalog it is rendered in, the bundled catalog unless a
- * caller hands another.
- */
-export const FORM_KEYS: readonly DatabaseType[] = Object.freeze([...EXTERNAL_DATABASE_TYPES]);
+import type { DatabaseConnection } from "@/lib/types";
 
 const text = (element: Element): string => (element.textContent ?? "").replace(/\s+/g, " ").trim();
 const attr = (element: Element, name: string): string => {
@@ -115,41 +100,6 @@ async function buildLines(type: string, catalog: ClientCatalog): Promise<string[
   return lines;
 }
 
-function filterLine(conn: Record<string, unknown>): string {
-  try {
-    filterByRoles([conn as SeedConnection], ["user"]);
-    return "ok";
-  } catch (error) {
-    return `throws ${JSON.stringify((error as Error).message)}`;
-  }
-}
-
-function seedForeignLines(type: DatabaseType): string[] {
-  const base = seedBase(type);
-  return [
-    JSON.stringify(
-      seedFileIssues({
-        ...base,
-        securityMode: "Sign",
-        serverCertificateThumbprint: "aa",
-        securityPolicyUri: "u",
-        clientCertificatePath: "/c",
-        clientPrivateKeyPath: "/k",
-        apiKeyId: "kid",
-        apiKeySecret: "ksec",
-      }),
-    ),
-    JSON.stringify(seedIssues({ ...base, apiKeySecret: "ksec" })),
-    filterLine({ ...base, roles: ["*"], apiKeyId: "kid" }),
-    filterLine({ ...base, roles: ["*"], apiKeyId: "" }),
-  ];
-}
-
-/** Whether `type` is one of Studio's own engines, whose seed schema the seed lines read. */
-function isFormKey(type: string): type is DatabaseType {
-  return (FORM_KEYS as readonly string[]).includes(type);
-}
-
 /**
  * The engine picker of a new connection over the bundled catalog, no engine chosen: every dialog line, the picker's
  * prompt, group headings and buttons among them, which each engine's golden leaves out.
@@ -224,6 +174,5 @@ export async function renderFormGolden(
   }
 
   lines.push("== build", ...(await buildLines(type, catalog)));
-  if (isFormKey(type)) lines.push("== seed foreign fields", ...seedForeignLines(type));
   return `${lines.join("\n")}\n`;
 }

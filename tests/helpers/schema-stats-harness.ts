@@ -1,7 +1,7 @@
 /**
  * The harness the statistics read's tests drive `readSchemaStatistics` with: the agent tool context a run hands the
  * read, for tests/unit/lib/agent/schema-stats.test.ts and an engine's own suite. Its sessions refuse every open by name
- * (`LEGACY_RUN_SESSIONS`), so a read that sent a statement would fail the case.
+ * (`REFUSED_RUN_SESSIONS`), so a read that sent a statement would fail the case.
  */
 import { AgentRunDeadline } from "@/lib/agent/deadline";
 import { AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
@@ -15,7 +15,7 @@ import { createTargetScope } from "@/lib/db/operations/policy";
 import type { ProviderCapabilities } from "@/lib/db/types";
 import type { DatabaseConnection, DatabaseType, QueryResult } from "@/lib/types";
 import { TABLE_LABELS } from "../fixtures/provider-labels";
-import { LEGACY_RUN_SESSIONS } from "./agent-engine-sessions";
+import { REFUSED_RUN_SESSIONS } from "./agent-engine-sessions";
 
 const capabilities: ProviderCapabilities = {
   queryLanguage: "sql",
@@ -80,7 +80,7 @@ export function harness(
         frozenClock,
       ),
       repairs: new AgentRepairLedger(),
-      sessions: LEGACY_RUN_SESSIONS,
+      sessions: REFUSED_RUN_SESSIONS,
       clock: frozenClock,
     },
     artifacts,

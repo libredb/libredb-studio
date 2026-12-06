@@ -4,7 +4,6 @@ import {
   statementRefusal,
   typeStatementLanguageRow,
   vocabularySendsToModel,
-  vocabularyTypedConfirmation,
 } from "../../helpers/browser-gate-by-type";
 import { consoleTextOverLimit, rowDecidesAlone, rowNamesAsked } from "@/lib/db/statement-language-row";
 import type { DatabaseType } from "@/lib/types";
@@ -102,25 +101,6 @@ describe("a row deciding alone (rowDecidesAlone)", () => {
 // server and never in the browser, so the row the browser compiles states none; the server's reading of a typed ask is
 // held by the server readers' tests over the stand-in's record (tests/helpers/stand-in-record.ts).
 
-describe("vocabularyTypedConfirmation", () => {
-  test.each<[DatabaseType, string]>([["libredb", "DROP TABLE users"]])(
-    "asks for nothing to be typed on %s, whose row declares no typed confirmation or which has no row",
-    (type, text) => {
-      expect(vocabularyTypedConfirmation(type, text)).toBeUndefined();
-    },
-  );
-
-  test("asks for nothing to be typed with no type at all", () => {
-    expect(vocabularyTypedConfirmation(undefined, "FLUSHALL")).toBeUndefined();
-  });
-
-  test("asks for nothing to be typed on a row whose reader is its package's own, which the browser does not hold", () => {
-    const entry = standInEntry({ reader: "package-function", function: "confirmationReader" });
-    expect(browserGate.engineStatementLanguageRow(entry)?.typedConfirmation).toBeUndefined();
-    expect(browserGate.vocabularyTypedConfirmation(entry, "wipe-all")).toBeUndefined();
-  });
-});
-
 describe("vocabularySendsToModel", () => {
   // What the dialog did for every engine before the field existed, but for the engines whose census module states
   // `sendsStatementsToModel: false`, whose rows keep their statements, values included, on this deployment (#1089 E10).
@@ -191,7 +171,6 @@ describe("a type outside the union (FND-1)", () => {
   // `Object.prototype` member and a value that only spells a type id through coercion never reads that type's row.
   const READERS: readonly (readonly [string, (databaseType: DatabaseType | undefined) => unknown])[] = [
     ["typeStatementLanguageRow", (type) => typeStatementLanguageRow(type)],
-    ["vocabularyTypedConfirmation", (type) => vocabularyTypedConfirmation(type, "del /App/ --prefix")],
     ["vocabularySendsToModel", (type) => vocabularySendsToModel(type)],
     ["consoleTextByteLimit", (type) => consoleTextByteLimit(type)],
     ["statementRefusal", (type) => statementRefusal("FLUSHALL", type)],
@@ -207,7 +186,6 @@ describe("a type outside the union (FND-1)", () => {
   test("with no type at all, each keeps the no-connection reading", () => {
     expect(READERS.map(([reader, read]) => [reader, read(undefined)])).toEqual([
       ["typeStatementLanguageRow", null],
-      ["vocabularyTypedConfirmation", undefined],
       ["vocabularySendsToModel", true],
       ["consoleTextByteLimit", undefined],
       ["statementRefusal", undefined],
@@ -219,7 +197,6 @@ describe("a type outside the union (FND-1)", () => {
     // into its provider package (#3182), states one as data now.
     expect(READERS.map(([reader, read]) => [reader, read("postgres")])).toEqual([
       ["typeStatementLanguageRow", null],
-      ["vocabularyTypedConfirmation", undefined],
       ["vocabularySendsToModel", true],
       ["consoleTextByteLimit", undefined],
       ["statementRefusal", undefined],
@@ -259,7 +236,6 @@ describe("the browser's gate on an engine's catalog entry", () => {
       expect([at, entryIsDangerousQuery(statement, entry)]).toEqual([at, statementAsks(statement, server)]);
       expect([at, entryHasUnreadableRun(statement, entry)]).toEqual([at, unreadableRun(statement, server)]);
       expect([at, browserGate.statementRefusal(statement, entry)]).toEqual([at, rowRefusal(server.row, statement)]);
-      expect([at, browserGate.vocabularyTypedConfirmation(entry, statement)]).toEqual([at, undefined]);
     }
     // Every statement within the bound runs, as the server's verdict says, and the bound refuses past it.
     expect(["SELECT 1", "DELETE FROM t", ""].map((statement) => entryIsDangerousQuery(statement, entry))).toEqual([

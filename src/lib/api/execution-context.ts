@@ -28,7 +28,7 @@ const SUBJECT_MISSING_MESSAGE =
  * to `user`, to every role (`*`) or to a custom role. Every role it is offered to resolves its own copy
  * of the SAME seed, so whatever posture its handle opens under is the posture all of them share.
  *
- * A copy names only the roles its caller holds (`projectSeedConnection`), so an admin's copy of a seed
+ * A copy names only the roles its caller holds (`projectSeedFileConnection`), so an admin's copy of a seed
  * offered to `["admin", "user"]` reads `["admin"]`. The audience is read first from
  * `sharedWithNonAdminRoles`, which the projection sets from the operator's roles before it narrows them;
  * the roles on the record decide only a seed record built without that projection.

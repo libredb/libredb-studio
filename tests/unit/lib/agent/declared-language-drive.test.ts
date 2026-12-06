@@ -4,7 +4,7 @@ import type { EngineGrants } from "@/lib/db/claim-grants";
 import type { DatabaseConnection } from "@/lib/db/types";
 import type { QueryResult } from "@/lib/types";
 import { acmeanalysisData, acmereadData } from "../../../helpers/declared-agent-language";
-import { LEGACY_RUN_SESSIONS } from "../../../helpers/agent-engine-sessions";
+import { REFUSED_RUN_SESSIONS } from "../../../helpers/agent-engine-sessions";
 
 /**
  * A statement language declared as data, `acmeread` (tests/helpers/declared-agent-language.ts), offered on a legacy
@@ -13,20 +13,17 @@ import { LEGACY_RUN_SESSIONS } from "../../../helpers/agent-engine-sessions";
  * by its declared request form before any provider is acquired, in agent mode and on the MCP path alike.
  *
  * The server composes a declared language, and the browser reads what the server composed: the words its rail draws
- * reach it in the engine's catalog entry (`agentRail`). This file substitutes the statement language projection
- * (`@/lib/db/engine-catalog/statement-language.generated`) with the shipped one plus `acmeread`, stated under LibreDB,
- * and `acmeplain`, a language with no agent part, stated under Snowflake. The crafted grants the cases read
+ * reach it in the engine's catalog entry (`agentRail`). The crafted grants the cases read
  * (`STAND_IN_GRANTS`) are `acmeread`, agent execution, a statement read, and no agent reading. The server's registries compose the language data of each served record whose
  * grant names it (`servedLanguageData`), so the file installs a crafted catalog whose LibreDB record is granted the
- * same crafted grants and states the projection's very `acmeread` data object, so the server composes the language
+ * same crafted grants and states the `acmeread` data object, so the server composes the language
  * once, from LibreDB's record, and the client catalog it serves carries LibreDB's rail words composed from it.
  * LibreDB, since Db2's and DuckDB's moves into their provider packages, because the file crafts its record, a legacy engine whose every
  * fact a case reads is crafted here or read from its record; and rather than an engine whose declaration states its language as data, so no such
  * engine's test reads a substituted language. A run and an MCP read on it are answered by a stand-in provider
  * carrying its capabilities and labels, acquired as a legacy provider is, so no LibreDB file is opened. Snowflake states no statement language of its own and Studio holds no code row for it, and the
  * confirmation gate's resolver, which compiles a row from each engine's stated data and refuses an engine holding
- * both, loads in this process. The real projection is captured as a plain object before the
- * substitution, because a namespace follows its replacement.
+ * both, loads in this process.
  * `mock.module` is process-wide, so the substitutions are made before anything that reads them is loaded: every such
  * module is imported dynamically below them, and the runner gives this file its own process. The crafted catalog is
  * installed before those imports too, though the server's language registries and MCP's statement arms read the
@@ -57,15 +54,6 @@ const STAND_IN_GRANTS: Partial<EngineGrants> = Object.freeze({
   statementRead: true,
   agentReadings: Object.freeze([]),
 });
-const REAL_PROJECTION = { ...(await import("@/lib/db/engine-catalog/statement-language.generated")) };
-const SUBSTITUTED_PROJECTION = Object.freeze({
-  ...REAL_PROJECTION.BUNDLED_STATEMENT_LANGUAGE_DATA,
-  snowflake: ACMEPLAIN,
-  libredb: ACMEREAD,
-});
-mock.module("@/lib/db/engine-catalog/statement-language.generated", () => ({
-  BUNDLED_STATEMENT_LANGUAGE_DATA: SUBSTITUTED_PROJECTION,
-}));
 
 const REAL_GUARD = { ...(await import("@/lib/db/operations/statement-guard")) };
 const REAL_BUILD = { ...(await import("@/lib/query-events/build")) };
@@ -126,10 +114,8 @@ const { mcpStatementSurface, mcpStatementArm, mcpStatementToolFor, mcpTablelessR
 const { isMcpToolName, mcpToolInputSchemas } = await import("@/lib/mcp/tools");
 const { listedConnectionSchema } = await import("@/lib/mcp/tools/list-connections");
 const { databaseContentNotice, MCP_UNTRUSTED_NOTICE } = await import("@/lib/mcp/output");
-const { providerAuthor } = await import("@/lib/db/operations/provider-text");
 const { McpConnectionContext } = await import("@/lib/mcp/context");
 const { getServerAuditBuffer } = await import("@/lib/audit");
-const { getDBConfig } = await import("@/lib/db-ui-config");
 const { fillAgentText } = await import("@/lib/agent/languages/declared-words");
 const { pinMcpTestEnvironment, resetMcpTestState, writeSeedFile } = await import("../../../helpers/mcp-fixtures");
 const { connectClient, handlerServe, testAuthInfo } = await import("../../../helpers/mcp-harness");
@@ -417,7 +403,7 @@ async function packageRun(
       ),
       repairs: new AgentRepairLedger(),
       sessions: {
-        ...LEGACY_RUN_SESSIONS,
+        ...REFUSED_RUN_SESSIONS,
         readOnlyStatements: () => readOnlyStatementSession({ role: "user" }, connection, record),
       },
       clock: () => 1_000,

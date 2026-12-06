@@ -251,11 +251,7 @@ import path from "node:path";
 import { render as renderBare, cleanup, fireEvent, act, waitFor } from "@testing-library/react";
 import { QueryEditor } from "@/components/QueryEditor";
 import { ProviderUnavailableError } from "@/lib/db/errors";
-import {
-  bundledClientCatalog,
-  defaultClientCatalog,
-  renderWithEngineCatalog as render,
-} from "../helpers/engine-catalog";
+import { defaultClientCatalog, renderWithEngineCatalog as render } from "../helpers/engine-catalog";
 import { plantedClientCatalog, publishedLibraryPackageEngines } from "../helpers/planted-client-catalog";
 import { plantedEditorEngine } from "../helpers/planted-editor-engine";
 import { PLANTED_COMPLETION_MODEL, statementCompletion, statementTokenizer } from "../helpers/planted-completions";
@@ -273,8 +269,6 @@ import { UNTYPED_CAPABILITIES_SENTENCE } from "@/lib/db/type-id";
 import { logger } from "@/lib/logger";
 import type { DatabaseType } from "@/lib/types";
 import { OUTSIDE_THE_UNION, refusalOf, shapeOfRefusal } from "../helpers/outside-the-union";
-import { censusOf } from "../helpers/engine-census";
-import { legacyEngineIds } from "../helpers/shipped-engines";
 
 // The library's build carries the packages the distribution lists, PostgreSQL's among them, so `LIBRARY_CATALOG` serves
 // their engines; the published component is imported after the mock and dynamically, for the reason
@@ -1971,29 +1965,6 @@ describe("QueryEditor", () => {
   });
 
   // -----------------------------------------------------------------------
-  test("registers the console languages after the custom languages, before the editor mounts (vector-family spec 3.8)", () => {
-    // Rendered in the bundled catalog, whose engines state no console as data, so the languages registered are the rows
-    // the legacy census states.
-    render(React.createElement(QueryEditor, createDefaultProps({ language: "sql", value: "SELECT 1" })), {
-      catalog: bundledClientCatalog(),
-    });
-
-    // registerEditorLanguages runs on every mount: each language an engine's census states is registered once, and the
-    // rows whose census states a console language come after every other.
-    const stated = legacyEngineIds().flatMap((id) => {
-      const language = censusOf(id).editorLanguage;
-      return language === null ? [] : [language];
-    });
-    // The order is held over the console languages the census states, none since the last console engine moved into
-    // its provider package.
-    const consoles = new Set(stated.filter((language) => language.console).map((language) => language.id));
-    expect([...capturedLanguageRegistrations].sort()).toEqual(stated.map((language) => language.id).sort());
-    expect(capturedLanguageRegistrations).toEqual([
-      ...capturedLanguageRegistrations.filter((id) => !consoles.has(id)),
-      ...capturedLanguageRegistrations.filter((id) => consoles.has(id)),
-    ]);
-  });
-
   test("registers a console a served package engine states as data before the editor mounts, after the registry's languages", () => {
     const consoleData = CONSOLE_ROUTE_DATA;
     const { catalog } = plantedEditorEngine({
@@ -2001,15 +1972,9 @@ describe("QueryEditor", () => {
     });
     render(React.createElement(QueryEditor, createDefaultProps({ language: "sql", value: "SELECT 1" })), { catalog });
 
-    // The registry's languages, each once, as the case above reads them from the census, and the package's console
-    // after every one of them. The census states none since LibreDB's language, the last, moved into its provider
-    // package (#3182), so the console is the only registration.
-    const stated = legacyEngineIds().flatMap((id) => {
-      const language = censusOf(id).editorLanguage;
-      return language === null ? [] : [language.id];
-    });
-    expect(capturedLanguageRegistrations.slice(0, -1).sort()).toEqual([...stated].sort());
-    expect(capturedLanguageRegistrations.at(-1)).toBe("acme-console");
+    // The registry holds no language Monaco does not ship, every engine's language being its package's, so the
+    // package's console is the only registration.
+    expect(capturedLanguageRegistrations).toEqual(["acme-console"]);
   });
 
   test("a served package engine's tokenizer stated as data registers under its Monaco id before the editor mounts, and offers no Format", () => {

@@ -6,13 +6,10 @@
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
-import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { storedFieldClasses } from "@/lib/db/stored-field-classes";
-import { censusOf } from "../../../helpers/engine-census";
 import { admittedFor, admittedManifest, packageRow, withDeclaredFields } from "../../../helpers/package-catalog";
-import { legacyEngineIds } from "../../../helpers/shipped-engines";
 
 const ENGINE = "acmeclasses";
 
@@ -54,14 +51,5 @@ describe("storedFieldClasses", () => {
     expect(storedFieldClasses("acmenothing")).toBeNull();
     expect(storedFieldClasses(7)).toBeNull();
     expect(storedFieldClasses(undefined)).toBeNull();
-    // A shipped engine answers the classes its register row grants the fields its declaration declares for itself, as
-    // each legacy engine's census states them, and none for every other.
-    const legacy = new Set<string>(legacyEngineIds());
-    for (const type of SHIPPED_DATABASE_TYPES) {
-      const declaring = legacy.has(type)
-        ? censusOf(type).declaredFields.map(({ field, class: fieldClass }) => ({ field, class: fieldClass }))
-        : [];
-      expect<unknown>({ type, classes: storedFieldClasses(type) }).toEqual({ type, classes: declaring });
-    }
   });
 });

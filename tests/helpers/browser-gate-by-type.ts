@@ -21,10 +21,9 @@
 import type { DestructiveVocabulary } from "@/lib/db/destructive-vocabulary";
 import { type ClientCatalog, type ClientEngine, servedEngine } from "@/lib/catalog/client-catalog";
 import * as rows from "@/lib/db/destructive-commands";
-import type { ProviderCapabilities, TypedConfirmationAsk } from "@/lib/db/types";
+import type { ProviderCapabilities } from "@/lib/db/types";
 import * as analysis from "@/lib/editor/statement-analysis";
 import * as gate from "@/lib/sql/dangerous-query";
-import type { ConnectionEnvironment } from "@/lib/types";
 import { standInCatalog } from "./stand-in-vocabulary";
 
 let published: ClientCatalog | undefined;
@@ -66,11 +65,6 @@ export function statementRefusal(query: string, type?: unknown): string | undefi
   return rows.statementRefusal(query, entryOf(type));
 }
 
-/** `vocabularyTypedConfirmation` on `type`'s entry. */
-export function vocabularyTypedConfirmation(type: unknown, text: string): TypedConfirmationAsk | undefined {
-  return rows.vocabularyTypedConfirmation(entryOf(type), text);
-}
-
 /** `vocabularySendsToModel` on `type`'s entry. */
 export function vocabularySendsToModel(type?: unknown): boolean {
   return rows.vocabularySendsToModel(entryOf(type));
@@ -79,16 +73,6 @@ export function vocabularySendsToModel(type?: unknown): boolean {
 /** `consoleTextByteLimit` on `type`'s entry. */
 export function consoleTextByteLimit(type?: unknown): number | undefined {
   return rows.consoleTextByteLimit(entryOf(type));
-}
-
-/** `typedConfirmationFor` on `type`'s entry. */
-export function typedConfirmationFor(
-  statement: string,
-  type: unknown,
-  connectionName: string | undefined,
-  connectionEnvironment: ConnectionEnvironment | undefined,
-): analysis.TypedConfirmation | null | undefined {
-  return analysis.typedConfirmationFor(statement, servedEntryOf(type), connectionName, connectionEnvironment);
 }
 
 /** `runsAsScript` on `type`'s entry. */

@@ -1,15 +1,14 @@
 /**
  * The one list of shipped engines (tests/helpers/shipped-engines.ts) and the one total pin.
  *
- * This is the one test file that changes when an engine is added to or removed from the repository; an engine that
- * moves from the legacy layout into its provider package changes no numeral here or anywhere else, since every other
+ * This is the one test file that changes when an engine is added to or removed from the repository, since every other
  * census reads its counts, lists and pins from the list.
  */
 import { afterAll, describe, expect, test } from "bun:test";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { SHIPPED_DATABASE_TYPES, WIRE_COMPATIBLE_ENGINES } from "@/lib/db/compatibility";
+import { WIRE_COMPATIBLE_ENGINES } from "@/lib/db/compatibility";
 import { bundledProviderPackages } from "../../scripts/bundled-providers";
 import { providerPackageDirectories } from "../../scripts/workspace-packages.mjs";
 import {
@@ -17,28 +16,25 @@ import {
   publishedPackageEngineDeclarations,
   publishedWireCompatibleNames,
 } from "../helpers/published-engines";
-import { legacyEngineIds, packageEngineIds, shippedEngineIds, shippedEngines } from "../helpers/shipped-engines";
+import { shippedEngineIds, shippedEngines } from "../helpers/shipped-engines";
 
 const ROOT = path.resolve(import.meta.dir, "..", "..");
 
 describe("the shipped engines", () => {
-  test("the shipped engines are the legacy declarations and the in-repo provider packages' engines, 43 in all, and no id is in both", () => {
+  test("the shipped engines are the in-repo provider packages' engines, 43 in all, each id once", () => {
     const engines = shippedEngines();
     expect(engines).toHaveLength(43);
     expect(new Set(shippedEngineIds()).size).toBe(43);
-    expect(legacyEngineIds().length + packageEngineIds().length).toBe(43);
-    expect(shippedEngineIds()).toEqual([...legacyEngineIds(), ...packageEngineIds()]);
-    expect(legacyEngineIds()).toEqual(SHIPPED_DATABASE_TYPES);
     const manifestIds = providerPackageDirectories(ROOT).flatMap((directory: string) => {
       const manifest = JSON.parse(readFileSync(path.join(ROOT, directory, "libredb-provider.json"), "utf8")) as {
         engines: { id: string }[];
       };
       return manifest.engines.map(({ id }) => id);
     });
-    expect(packageEngineIds()).toEqual(manifestIds);
+    expect(shippedEngineIds()).toEqual(manifestIds);
     for (const engine of engines) {
       expect(engine.declaration.id).toBe(engine.id);
-      expect(engine.packageDirectory === undefined).toBe(engine.layout === "legacy");
+      expect(providerPackageDirectories(ROOT)).toContain(engine.packageDirectory);
     }
   });
 
@@ -46,12 +42,12 @@ describe("the shipped engines", () => {
     const listed = bundledProviderPackages(ROOT);
     if (!listed.ok) throw new Error(listed.refusal);
     expect<readonly string[]>(providerPackageDirectories(ROOT)).toEqual(listed.packages);
-    expect(packageEngineIds()).toEqual(publishedPackageEngineDeclarations().map(({ id }) => id));
+    expect(shippedEngineIds()).toEqual(publishedPackageEngineDeclarations().map(({ id }) => id));
   });
 
   test("the fleet counts over the union: shipped, external, wire-compatible relatives and connectable products", () => {
     // The one place these numerals live. An engine added to or removed from the repository moves them here and
-    // nowhere else; an engine that moves into its package moves none of them.
+    // nowhere else.
     const external = shippedEngines().filter(({ declaration }) => declaration.location === "external");
     expect([shippedEngines().length, external.length, publishedWireCompatibleNames().length]).toEqual([43, 42, 29]);
     expect(publishedConnectableProductCount()).toBe(71);
@@ -68,22 +64,10 @@ describe("the list refuses by name", () => {
     for (const root of roots) rmSync(root, { recursive: true, force: true });
   });
 
-  /** A planted root: a copy of the declarations and the register, and one planted provider package. */
+  /** A planted root holding one planted provider package. */
   function plantedRoot(engines: unknown): string {
     const root = mkdtempSync(path.join(tmpdir(), "shipped-engines-"));
     roots.push(root);
-    const declarations = path.join("src", "lib", "db", "engine-declarations");
-    // Git keeps no empty directory, so a checkout holds no declaration directory once no engine is declared there.
-    if (existsSync(path.join(ROOT, declarations))) {
-      cpSync(path.join(ROOT, declarations), path.join(root, declarations), { recursive: true });
-    }
-    const register = path.join(root, "packages", "grant-register");
-    mkdirSync(path.join(register, "src"), { recursive: true });
-    cpSync(path.join(ROOT, "packages", "grant-register", "package.json"), path.join(register, "package.json"));
-    cpSync(
-      path.join(ROOT, "packages", "grant-register", "src", "register.json"),
-      path.join(register, "src", "register.json"),
-    );
     const planted = path.join(root, "packages", "provider-planted");
     mkdirSync(planted, { recursive: true });
     writeFileSync(path.join(planted, "package.json"), JSON.stringify({ name: "@acme/provider-planted" }));
@@ -96,19 +80,15 @@ describe("the list refuses by name", () => {
     return root;
   }
 
-  /** A planted package engine with grants, copied from the first legacy engine's. */
+  /** A planted package engine with grants, copied from the first shipped engine's. */
   function plantedEngine(id: string): Record<string, unknown> {
     const [first] = shippedEngines();
     return { ...first!.declaration, id, grants: { grants: first!.grants } };
   }
 
-  test("the list refuses by name a stale catalog, a manifest it cannot read and an engine with no id", () => {
-    // A planted engine reads as the last package engine.
-    expect(packageEngineIds(plantedRoot([plantedEngine("acmeplanted")]))).toEqual(["acmeplanted"]);
-
-    // An id in both layouts, a stale catalog's row with no declaration and a legacy engine with no register row were
-    // refused on a legacy id until LibreDB, the last legacy engine, moved into its provider package (#3182): no legacy
-    // id is left to plant them on (backlog PP398).
+  test("the list refuses by name a manifest it cannot read, an engine with no id or no grants, and an id stated twice", () => {
+    // A planted engine reads as the package's engine.
+    expect(shippedEngineIds(plantedRoot([plantedEngine("acmeplanted")]))).toEqual(["acmeplanted"]);
 
     const missing = plantedRoot(undefined);
     expect(() => shippedEngines(missing)).toThrow(
@@ -126,14 +106,7 @@ describe("the list refuses by name", () => {
     expect(() => shippedEngines(noId)).toThrow("states an engine with no string id");
     const noGrants = plantedRoot([{ ...plantedEngine("acmeplanted"), grants: undefined }]);
     expect(() => shippedEngines(noGrants)).toThrow("states no grants for acmeplanted");
-
-    // A declaration file the generated catalog holds no row for: a stale catalog.
-    const extra = plantedRoot([]);
-    const declarations = path.join(extra, "src", "lib", "db", "engine-declarations");
-    mkdirSync(declarations, { recursive: true });
-    writeFileSync(path.join(declarations, "acmestale.json"), JSON.stringify({ id: "acmestale" }));
-    expect(() => shippedEngines(extra)).toThrow("declares acmestale, which the generated engine catalog holds no row");
-
-    // A legacy register row with no grants member was refused the same way, until no legacy row was left (#3182).
+    const twice = plantedRoot([plantedEngine("acmeplanted"), plantedEngine("acmeplanted")]);
+    expect(() => shippedEngines(twice)).toThrow("acmeplanted is shipped twice");
   });
 });

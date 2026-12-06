@@ -54,9 +54,8 @@
  *   toward generated lines unless it is a statement language module.
  * - Statement language modules: every file, of any extension, under `src/lib/languages/`; every file in a
  *   subdirectory of `src/lib/agent/languages/`, its `engines/` included; every `src/lib/db/operations/<name>-admission.ts`
- *   directly in that directory, matched by file name, so an engine-neutral module there must be named otherwise; and
- *   the generated projection of declared statement language data, `STATEMENT_LANGUAGE_PROJECTION`, when the tree holds
- *   it. A hand-written one stays hand-written core for the engine naming counters.
+ *   directly in that directory, matched by file name, so an engine-neutral module there must be named otherwise. A
+ *   hand-written one stays hand-written core for the engine naming counters.
  * - Non-engine package files: every file, of any extension, under `packages/<directory>/` for each
  *   `NON_ENGINE_PACKAGES` entry, except those under that directory's `tests/`. No exception applies to them.
  * - Grant register files: every file, of any extension, under `packages/grant-register/`
@@ -168,10 +167,12 @@
  *   its language raises a gate. No exception applies.
  * - `coreGenerated.lines`: lines of generated core source outside the statement language modules.
  * - `statementLanguages.lines`: lines of the statement language modules.
- * - `legacyProviders.files`: every file under `src/lib/db/providers/`.
+ * - `legacyProviders.files`: every file under `src/lib/db/providers/`, none since the legacy providers' deletion in
+ *   M18a (#3204); the counter stays as the guard against a return.
  * - `agentLanguages.filesInLanguageDirs`: every file in a subdirectory of `src/lib/agent/languages/`.
  * - `languages.files`: every file under `src/lib/languages/`.
- * - `engineDeclarations.files`: every `.json` file under `src/lib/db/engine-declarations/`.
+ * - `engineDeclarations.files`: every `.json` file under `src/lib/db/engine-declarations/`, none since that directory's
+ *   deletion in M18a (#3204); the counter stays as the guard against a return.
  * - `providerDocsInCore`: every `docs/providers/<id>.md` whose `<id>` is an engine id.
  * - `providerIntegrationTestsInCore`: every `tests/integration/db/<name>-provider.test.ts`.
  * - `inwardImportPairs`: the module count over `INWARD_IMPORTS`
@@ -180,9 +181,9 @@
  *   whose first type argument is `DatabaseType`, and every mapped type `[K in DatabaseType]`, either optionally inside
  *   `Exclude<` or `Extract<`, across line breaks. A list such as `readonly DatabaseType[]` is not a key.
  * - `nonEnginePackages.linesNamingAnEngine`: lines naming an engine in non-engine package files.
- * - `grantRegister.legacyRows`: the grant register's legacy rows. A legacy row is deleted as its engine moves into a
- *   package, and the legacy adapter's deletion leaves none, so the counter reaches 0. A package row counts toward no
- *   gate counter.
+ * - `grantRegister.legacyRows`: the grant register's legacy rows. A legacy row was deleted as its engine moved into a
+ *   package, and the legacy adapter's deletion in M18a (#3204) left none, so the counter is 0 and stays as the guard
+ *   against a return. A package row counts toward no gate counter.
  * - `parity.openGaps`: the parity ledger's gap rows in state `open`.
  * - `coreSource.filesWithEngineInPath`: the core files with an engine in their path, after the path exceptions.
  * - `contract.singleConsumerMembers`: the contract members exactly one shipped engine or package states, less those a
@@ -237,8 +238,9 @@
  * `legacyForks.legacyConnection` (`legacyConnection(`) and `legacyForks.providerForm` (`form === "provider"`,
  * `form !== "provider"`, `form === "session"` or `form !== "session"`, every spelling of one fork). A line counts once
  * toward a counter however often it holds the pattern, and once toward each counter whose pattern it holds. The four
- * are gate counters that only fall, since the legacy adapter's deletion leaves none; each counter's files, with the
- * lines each holds, are printed as `report legacyForks.<name>.files`.
+ * are gate counters that only fall: the legacy adapter's deletion in M18a (#3204) left none, so each is 0 and stays as
+ * the guard against a fork's return; each counter's files, with the lines each holds, are printed as
+ * `report legacyForks.<name>.files`.
  */
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
@@ -446,9 +448,6 @@ export const GRANT_REGISTER_FILE = "packages/grant-register/src/register.json";
 
 /** The parity ledger, hand-edited, read whenever the tree holds it. */
 export const PARITY_LEDGER_FILE = "tests/unit/isolation-parity-ledger.json";
-
-/** The generated module that will hold the projection of declared statement language data. */
-export const STATEMENT_LANGUAGE_PROJECTION = "src/lib/db/engine-catalog/statement-language.generated.ts";
 
 /**
  * The generated core modules that project no engine data, which no counter reads: the distribution channels
@@ -1135,12 +1134,7 @@ function ledgerRefusals(
 
 /** Whether a file is a statement language module, counted by `statementLanguages.lines`. */
 function isStatementLanguageModule(file: string): boolean {
-  return (
-    file.startsWith(LANGUAGES) ||
-    AGENT_LANGUAGE_DIR_FILE.test(file) ||
-    LANGUAGE_ADMISSION.test(file) ||
-    file === STATEMENT_LANGUAGE_PROJECTION
-  );
+  return file.startsWith(LANGUAGES) || AGENT_LANGUAGE_DIR_FILE.test(file) || LANGUAGE_ADMISSION.test(file);
 }
 
 /** A `$ref` of the form `#/$defs/<name>`, the one form the language definitions may use. */

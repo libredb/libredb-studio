@@ -121,7 +121,7 @@ function statementError(scrub: ProviderTextScrub, error: unknown): string {
  * Run one unit of the script through the editor's script facade and describe the outcome, including the error when it
  * failed: the loop decides what to do about it. The unit's text, and the bound the last one is sent with, are the
  * facade's to send (`openEditorScript`, src/lib/api/editor-script.ts); its answer is built here, from the unit's result
- * before the facade releases the unit's page: a legacy provider's result by reference, and a provider package's unit
+ * before the facade releases the unit's page, a provider package's unit
  * from its page. A failed unit's error is answered once through the request's record of a provider package's failures
  * (`answers`, as an execute's), and that answer is what its query event records and the script answers.
  */
@@ -209,7 +209,7 @@ interface ScriptRun {
  * every unit, and nothing it did not run on can be ended here.
  *
  * It ends through the host: the facade's `end` sends the scope to the session's
- * `console.endScope`, the legacy bridge's for a legacy provider, through the host core's
+ * `console.endScope` through the host core's
  * endScope call, under a cleanup context of its own that the request's leaving does not
  * end, and waits for it at most 10 s (docs/providers/CONTRACT.md, clauses C-60 and C-83).
  * After a unit Studio stopped waiting for, it ends once that unit's call settled, in the
@@ -262,8 +262,7 @@ const NO_SQL_TEXT_SENTENCE =
 
 /**
  * Refuses a script on `engine` when its record states no SQL text, before any open: `FacetNotOfferedError` of facet
- * `console`, operation `multiStatement`, outcome not-sent, as the statement analysis refuses it. Every legacy record
- * states a grammar.
+ * `console`, operation `multiStatement`, outcome not-sent, as the statement analysis refuses it.
  *
  * @throws {FacetNotOfferedError} Not-sent, when the record states no statement grammar.
  */
@@ -357,8 +356,7 @@ export async function POST(req: NextRequest) {
     // An engine whose record states no SQL text has no grammar to split a script under, so it is refused by name before
     // anything is split or opened (`scriptGrammar`); then an editor statement or a request field the record does not
     // offer, a catalog or an unbounded page (`assertEditorFieldsOffered`), refused by name the same way. Both come before the console text
-    // bound below, so they hold for an engine whose record also states one (docs/providers/CONTRACT.md, clause C-107);
-    // every legacy record states a grammar and offers every field, so neither refuses a legacy engine.
+    // bound below, so they hold for an engine whose record also states one (docs/providers/CONTRACT.md, clause C-107).
     const grammar = scriptGrammar(engine);
     assertEditorFieldsOffered(engine, {
       connection,

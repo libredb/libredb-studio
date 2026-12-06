@@ -337,9 +337,7 @@ function unsupportedPosture(engine: PostureEngine, engineLabel: string, catalog:
 /**
  * The refusal of a statement-sending run on an engine with no statement language, naming it, the engines agent mode
  * executes on, `executingEngines` (`agentExecutionEngineNames`), and the ways forward that remain on it: the operations
- * workflow only where it opens, `operationsOpens` (`operationsWorkflowOpens`), as `notReviewedSentence` names it. Every
- * legacy engine with no language opens the operations workflow, since every legacy engine opens at least one workflow
- * in agent mode (tests/unit/lib/agent/agent-manifest.test.ts), so the unsupported posture of each says it.
+ * workflow only where it opens, `operationsOpens` (`operationsWorkflowOpens`), as `notReviewedSentence` names it.
  */
 export function noAdapterSentence(
   engineLabel: string,

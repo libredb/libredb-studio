@@ -48,9 +48,9 @@ export interface DestructiveVocabulary {
    * What a statement this row asks about makes the person type before it runs, or undefined where the one-click
    * dialog is the whole confirmation (#1089, section 5.5).
    *
-   * Absent means one click for every statement the row asks about. `QuerySafetyDialog` reads it through
-   * `vocabularyTypedConfirmation`, for a statement the gate already stopped, and draws the shared typed field for
-   * the answer: the text itself, or the connection's name with every target listed.
+   * Absent means one click for every statement the row asks about. Only a package's own confirmation reader states
+   * one, on the server (`rowTypedAsk`), whose verdict the safety dialog draws as the shared typed field: the text
+   * itself, or the connection's name with every target listed.
    */
   readonly typedConfirmation?: (text: string) => TypedConfirmationAsk | undefined;
   /**

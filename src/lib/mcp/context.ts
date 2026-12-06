@@ -107,8 +107,8 @@ async function resolvedSecrets(connection: ManagedConnection): Promise<ManagedCo
  * `agentCredentialRequired` grant (`grantsOf`, injectable for the tests), never a type-id branch; the sentence names no
  * engine. A type the server's engine catalog serves no record of is refused through it (`servedEngineRecord`) before
  * any grant is read; `acquire` and `metadataTarget` call this check first, so such a connection is refused before any
- * secret is read or any provider built. A provider package's record is held to it as a legacy record is: its
- * read-only sessions open as the seed's agent credential (clause C-109), held to the engine's form by the factory
+ * secret is read or any provider built. A provider package's read-only sessions open as the seed's agent credential
+ * (clause C-109), held to the engine's form by the factory
  * (`agentSessionConnection` in src/lib/db/factory.ts).
  *
  * @throws {ProviderUnavailableError} For an engine only refused provider packages name.
@@ -137,8 +137,8 @@ export function assertAgentCredentialWhereRequired(
  * for a connection built in memory or loaded past the schema. Read from the connection's engine record, its
  * `readRootsRequired` grant (`grantsOf`, injectable for the tests), never a type-id branch. A type the server's engine
  * catalog serves no record of is refused through it, as `assertAgentCredentialWhereRequired` refuses it, before any
- * grant is read. A legacy record's provider and a provider package's open are handed the roots the connection declares
- * alike (`handedReadRoots` in src/lib/db/read-roots.ts for a package), so the rule is the same for both.
+ * grant is read. A provider package's open is handed the roots the connection declares (`handedReadRoots` in
+ * src/lib/db/read-roots.ts).
  *
  * @throws {ProviderUnavailableError} For an engine only refused provider packages name.
  * @throws {UnknownProviderError} For a type that names no engine (FND-1).

@@ -177,9 +177,9 @@ export interface ConnectionStringSpec {
    * `sqlserver://`, `couchbases://`, and ClickHouse's `http(s)://`) are not listed: this field
    * answers "what is the one scheme to show a reader for this engine", not "what will parse".
    *
-   * `tests/unit/lib/connection-string-parser.test.ts` pins the schemes against the parser
-   * itself - every scheme must round-trip to its own `DatabaseType` - so they cannot
-   * drift away from the rows' paste claims without failing CI.
+   * The SDK's manifest rules keep it beside the paste: a scheme on an engine whose connection
+   * string reads no paste is refused (`scheme-without-paste`), and so is one the engine's URL
+   * form does not list (`scheme-outside-url-form`, both in packages/provider-sdk/src/manifest/validate.ts).
    */
   readonly scheme: string | null;
   /** The TLS a URL carries in its QUERY STRING, for the engines that put it there, otherwise `null`. */

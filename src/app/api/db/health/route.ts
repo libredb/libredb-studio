@@ -27,9 +27,9 @@ export function GET() {
  * Detailed health check for a specific database connection. The health is read through the monitoring facade and the
  * host core's health call (docs/providers/CONTRACT.md, clause C-75), under its own deadline, the statement timeout
  * plus 10 s, and the request's signal, on the record's metadata session (clause C-66), never behind the editor's
- * statements, for any engine the server serves: a legacy provider's bridged session or a provider package's own
- * (clause C-107). A catalog is read in that catalog's session on a connection that serves catalog sessions, and is
- * refused by name before any open on every other (`metadataMonitoringTarget`, clause C-111). A package's
+ * statements, for any engine the server serves, on its provider package's session (clause C-107). A catalog is read
+ * in that catalog's session on a connection that serves catalog sessions, and is refused by name before any open on
+ * every other (`metadataMonitoringTarget`, clause C-111). A package's
  * failure, of its open or of the read, is answered and logged once through the request's `PackageAnswers` (clause
  * C-112), so the route writes no second line for it.
  */

@@ -29,8 +29,7 @@ import {
 } from "@/lib/db/server-catalog";
 import { type AdmittedForCatalog, composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { grammarSha256 } from "@/lib/db/grammar-digest";
-import { committedDeclarations, MARKER, sentencesOf, stringsOf } from "../helpers/client-facts-census";
-import { shippedEngines } from "../helpers/shipped-engines";
+import { MARKER, stringsOf } from "../helpers/client-facts-census";
 import { AGENT_PACKAGE_ENGINES, agentPackageCatalog } from "../helpers/agent-package-catalog";
 import { acmereadData } from "../helpers/declared-agent-language";
 import {
@@ -362,34 +361,13 @@ describe("GET /api/engines", () => {
     );
     expect(stray).toEqual([]);
 
-    // No agent, MCP or request-form sentence of a bundled declaration's language, nor any text of the planted one's,
-    // but the parts of its posture's qualifier, title and body, which the agent rail draws.
-    const unpostured = (declared: NonNullable<StatementLanguageData>): string[] => {
-      const posture = new Set(stringsOf(postureTextsOf(declared)));
-      return sentencesOf(declared.agent).filter((sentence) => !posture.has(sentence));
-    };
-    const bundled = committedDeclarations().flatMap((declaration) => {
-      const declared = declaration.statementLanguageData;
-      return declared === null ? [] : unpostured(declared);
-    });
+    // No agent, MCP or request-form text of the planted language, but the parts of its posture's qualifier, title and
+    // body, which the agent rail draws.
     const plantedPosture = new Set(stringsOf(postureTextsOf(data)));
     const planted = stringsOf(data.agent).filter((sentence) => MARKER.test(sentence) && !plantedPosture.has(sentence));
-    // Vacuity: the census reads at least one planted sentence, and the shipped engines' declarations and manifests state
-    // such sentences; the committed declarations read here state exactly the legacy engines' part of them.
-    const shipped = shippedEngines().flatMap(({ layout, declaration }) =>
-      declaration.statementLanguageData === null
-        ? []
-        : unpostured(declaration.statementLanguageData).map((sentence) => ({ layout, sentence })),
-    );
-    expect(shipped.length).toBeGreaterThan(0);
-    expect([...bundled].sort()).toEqual(
-      shipped
-        .filter(({ layout }) => layout === "legacy")
-        .map(({ sentence }) => sentence)
-        .sort(),
-    );
+    // Vacuity: the census reads at least one planted sentence.
     expect(planted.length).toBeGreaterThan(0);
-    const found = [...bundled, ...planted].filter((sentence) => text.includes(JSON.stringify(sentence).slice(1, -1)));
+    const found = planted.filter((sentence) => text.includes(JSON.stringify(sentence).slice(1, -1)));
     expect(found).toEqual([]);
     // No grammar text no row reviews: the unreviewed engine's completion keyword is nowhere in the body, and the
     // reviewed engine's grammar is served, its keyword with it.
@@ -406,21 +384,8 @@ describe("GET /api/engines", () => {
     const rows = String(bounds.maxResultRows);
     const seconds = String(bounds.statementTimeoutMs / 1000);
 
-    // Nothing installed: every bundled engine granted a language declared as data carries its words, every other null.
-    // Those are the legacy part of the shipped engines whose declaration or manifest states agent data.
-    const bundled = (await catalogOf(await get())).catalog;
-    const worded = bundled.engines.filter((engine) => engine.agentRail !== null).map(({ id }) => id);
-    const stating = shippedEngines().filter(({ declaration }) => declaration.statementLanguageData?.agent);
-    expect(stating.length).toBeGreaterThan(0);
-    expect([...worded].sort()).toEqual(
-      stating
-        .filter(({ layout }) => layout === "legacy")
-        .map(({ id }) => id)
-        .sort(),
-    );
-    for (const engine of bundled.engines) {
-      expect([engine.id, engine.agentRail]).toEqual([engine.id, expectedRail(engine) as never]);
-    }
+    // Nothing installed: the catalog serves no engine, every engine being its provider package's.
+    expect((await catalogOf(await get())).catalog.engines).toEqual([]);
 
     // A package engine granted its own declared language under its reviewed digest carries its words, filled.
     for (const reviewLanguage of [true, false]) {

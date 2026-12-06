@@ -59,11 +59,13 @@ describe("the lock commands' closures", () => {
       "node:path",
     ]);
 
-    // Controls: type-id.ts imports the engine catalog, and the providers directory module imports the logger.
-    const typeId = forbiddenModules(valueImportClosure("src/lib/db/type-id.ts"));
-    expect(typeId).toContain("src/lib/db/type-id.ts");
-    expect(typeId).toContain("src/lib/db/compatibility.ts");
-    expect(typeId.some((module) => module.startsWith("src/lib/db/engine-catalog/"))).toBe(true);
+    // Controls: the served client catalog imports the compatibility table and the type-id module, Studio's held names
+    // import the engine catalog's projection, and the providers directory module imports the logger.
+    const servedCatalog = forbiddenModules(valueImportClosure("src/lib/catalog/served-client-catalog.ts"));
+    expect(servedCatalog).toContain("src/lib/db/type-id.ts");
+    expect(servedCatalog).toContain("src/lib/db/compatibility.ts");
+    const heldNames = forbiddenModules(valueImportClosure("src/lib/db/studio-held-names.ts"));
+    expect(heldNames.some((module) => module.startsWith("src/lib/db/engine-catalog/"))).toBe(true);
     expect(forbiddenModules(valueImportClosure("src/lib/provider-host/providers-dir.ts"))).toContain(
       "src/lib/logger.ts",
     );

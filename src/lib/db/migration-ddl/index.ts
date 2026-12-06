@@ -1,27 +1,16 @@
 /**
- * Every engine's migration DDL row, one per type id, composed when this module loads (docs/providers/CONTRACT.md,
- * clause M-80) from two sources:
- *
- * - the migration DDL each engine's declaration authors, its whole `migrationDdl` segment, projected into
- *   src/lib/db/engine-catalog/migration-ddl.generated.ts as `BUNDLED_MIGRATION_DDL`;
- * - Studio's migration DDL function table, `MIGRATION_DDL_FUNCTIONS`, which binds each function name a declaration
- *   gives to the function Studio's own source holds for that engine at that slot.
+ * Every engine's migration DDL row (docs/providers/CONTRACT.md, clause M-80), composed from the migration DDL its
+ * catalog entry states and Studio's migration DDL function table, `MIGRATION_DDL_FUNCTIONS`, which binds each function
+ * name a declaration gives to the function Studio's own source holds for that slot.
  *
  * A refused form is its refusal line, no wrapper and its reasons, and names no function; a written form is its
- * transaction wrapper, its CREATE TABLE form and its nine statement writers, each bound through the table. A
- * declaration's migration DDL facts and the names of its functions are therefore edited in its file under
- * src/lib/db/engine-declarations and regenerated with `bun run engines:generate`; a function an engine needs of its own
- * is exported from the migration DDL module beside its provider, under its id and slot in upper snake case, and named
- * by the slot's own name in the declaration, and the same command writes it into the legacy module index,
- * src/lib/db/engine-catalog/legacy-migration-ddl.generated.ts (scripts/legacy-module-index.ts), which
- * `MIGRATION_DDL_FUNCTIONS` reads, so this module imports no provider module.
+ * transaction wrapper, its CREATE TABLE form and its nine statement writers, each bound through the table.
  *
  * The schema diff reads no row by type: it reads an engine's row from its catalog entry with `migrationDdlOf`, which
- * composes the entry's declared migration DDL once per entry under the engine's id, so a bundled engine and a provider
- * package's engine, whose entry names only Studio's shared functions or states declined changes
- * (docs/providers/CONTRACT.md, clause S-19), or at `columnDef` and `modifyColumn` the data Studio writes the statement
- * from (./column-statements), are written by the same path. A package's engine may also name a function of its own at
- * the column and drop slots of the SDK's `PACKAGE_MIGRATION_DDL_SLOTS`; such an engine's migration is written by
+ * composes the entry's declared migration DDL once per entry under the engine's id: an entry names only Studio's shared
+ * functions or states declined changes (docs/providers/CONTRACT.md, clause S-19), or at `columnDef` and `modifyColumn`
+ * the data Studio writes the statement from (./column-statements). A package's engine may also name a function of its
+ * own at the column and drop slots of the SDK's `PACKAGE_MIGRATION_DDL_SLOTS`; such an engine's migration is written by
  * Studio's server, which composes its row with the package's functions bound under its id
  * (src/lib/provider-host/server-sql-writing.ts), and the browser never composes it (`migrationWrittenOnServer`).
  */
@@ -33,9 +22,6 @@ import {
   SHARED_MIGRATION_DDL_FUNCTIONS,
   type SharedMigrationDdlFunction,
 } from "@libredb/provider-sdk/sql";
-import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
-import { LEGACY_MIGRATION_DDL_FUNCTIONS } from "@/lib/db/engine-catalog/legacy-migration-ddl.generated";
-import { BUNDLED_MIGRATION_DDL } from "@/lib/db/engine-catalog/migration-ddl.generated";
 import type { MigrationDdlEntry } from "@/lib/db/engine-catalog/projection";
 import { boundFunction, type FunctionTable, holdsFunction, slotFunctionTable } from "@/lib/db/function-table";
 import { declaredColumnDef, restatedModifyColumn } from "./column-statements";
@@ -135,12 +121,9 @@ function frozenSlots<T extends object>(table: T): T {
 
 /**
  * The functions the declarations name: in `shared`, the building blocks of ./shared.ts, each under its vocabulary name,
- * which binds with no engine; and in each slot kind, the engines' own functions the committed declarations name, each
- * the one the module beside the engine's provider exports for that slot, read from the legacy module index. A committed
- * declaration names a shared function by its vocabulary name and its own function by the slot's own name, so each kind
- * is built by `slotFunctionTable` from the index's record at its slot, typed here at the slot's function type, and
- * tests/unit/db/migration-ddl/compose.test.ts holds the shared table to the SDK's vocabulary and the engine tables to
- * exactly the own names the committed declarations give.
+ * which binds with no engine; and in each slot kind, an engine's own functions, of which Studio holds none, each kind
+ * built by `slotFunctionTable` and typed here at the slot's function type. tests/unit/db/migration-ddl/compose.test.ts
+ * holds the shared table to the SDK's vocabulary.
  *
  * A migration DDL function runs in the browser, in the schema diff panel, so only Studio's own functions are bound here
  * (clause S-19): a package's engine names shared functions, states a declined change, or at `columnDef` and
@@ -166,39 +149,18 @@ export const MIGRATION_DDL_FUNCTIONS: MigrationDdlFunctions = Object.freeze({
     modifyColumn: { modifyColumnStandard: standardModifyColumn },
     dropTable: { dropTableBare: bareDropTable, dropTableStandard: standardDropTable },
   }),
-  createTablePrimaryKeys: slotFunctionTable<SlotFunction<"createTablePrimaryKey">>(
-    "createTablePrimaryKey",
-    LEGACY_MIGRATION_DDL_FUNCTIONS.createTablePrimaryKey,
-  ),
-  createTableForeignKeys: slotFunctionTable<SlotFunction<"createTableForeignKey">>(
-    "createTableForeignKey",
-    LEGACY_MIGRATION_DDL_FUNCTIONS.createTableForeignKey,
-  ),
-  createTableRefusals: slotFunctionTable<SlotFunction<"createTableRefusal">>(
-    "createTableRefusal",
-    LEGACY_MIGRATION_DDL_FUNCTIONS.createTableRefusal,
-  ),
-  columnDefs: slotFunctionTable<SlotFunction<"columnDef">>("columnDef", LEGACY_MIGRATION_DDL_FUNCTIONS.columnDef),
-  createIndexes: slotFunctionTable<SlotFunction<"createIndex">>(
-    "createIndex",
-    LEGACY_MIGRATION_DDL_FUNCTIONS.createIndex,
-  ),
-  dropIndexes: slotFunctionTable<SlotFunction<"dropIndex">>("dropIndex", LEGACY_MIGRATION_DDL_FUNCTIONS.dropIndex),
-  addForeignKeys: slotFunctionTable<SlotFunction<"addForeignKey">>(
-    "addForeignKey",
-    LEGACY_MIGRATION_DDL_FUNCTIONS.addForeignKey,
-  ),
-  dropForeignKeys: slotFunctionTable<SlotFunction<"dropForeignKey">>(
-    "dropForeignKey",
-    LEGACY_MIGRATION_DDL_FUNCTIONS.dropForeignKey,
-  ),
-  addColumns: slotFunctionTable<SlotFunction<"addColumn">>("addColumn", LEGACY_MIGRATION_DDL_FUNCTIONS.addColumn),
-  dropColumns: slotFunctionTable<SlotFunction<"dropColumn">>("dropColumn", LEGACY_MIGRATION_DDL_FUNCTIONS.dropColumn),
-  modifyColumns: slotFunctionTable<SlotFunction<"modifyColumn">>(
-    "modifyColumn",
-    LEGACY_MIGRATION_DDL_FUNCTIONS.modifyColumn,
-  ),
-  dropTables: slotFunctionTable<SlotFunction<"dropTable">>("dropTable", LEGACY_MIGRATION_DDL_FUNCTIONS.dropTable),
+  createTablePrimaryKeys: slotFunctionTable<SlotFunction<"createTablePrimaryKey">>("createTablePrimaryKey", {}),
+  createTableForeignKeys: slotFunctionTable<SlotFunction<"createTableForeignKey">>("createTableForeignKey", {}),
+  createTableRefusals: slotFunctionTable<SlotFunction<"createTableRefusal">>("createTableRefusal", {}),
+  columnDefs: slotFunctionTable<SlotFunction<"columnDef">>("columnDef", {}),
+  createIndexes: slotFunctionTable<SlotFunction<"createIndex">>("createIndex", {}),
+  dropIndexes: slotFunctionTable<SlotFunction<"dropIndex">>("dropIndex", {}),
+  addForeignKeys: slotFunctionTable<SlotFunction<"addForeignKey">>("addForeignKey", {}),
+  dropForeignKeys: slotFunctionTable<SlotFunction<"dropForeignKey">>("dropForeignKey", {}),
+  addColumns: slotFunctionTable<SlotFunction<"addColumn">>("addColumn", {}),
+  dropColumns: slotFunctionTable<SlotFunction<"dropColumn">>("dropColumn", {}),
+  modifyColumns: slotFunctionTable<SlotFunction<"modifyColumn">>("modifyColumn", {}),
+  dropTables: slotFunctionTable<SlotFunction<"dropTable">>("dropTable", {}),
 });
 
 type WrittenEntry = Extract<MigrationDdlEntry, { readonly tableDdl: "written" }>;
@@ -362,21 +324,6 @@ export function composeMigrationDdl(
 }
 
 /**
- * Every engine's migration DDL row, composed when this module loads from `BUNDLED_MIGRATION_DDL` and Studio's migration
- * DDL function table, so a committed module naming a function Studio holds none for fails every importer by that
- * sentence. Keyed in the projection's ascending id order, and total over the bundled ids, `BundledEngineId`, since the
- * generated record is typed over them.
- */
-export const MIGRATION_DDL: Readonly<Record<BundledEngineId, MigrationDdlSpec>> = Object.freeze(
-  Object.fromEntries(
-    (Object.keys(BUNDLED_MIGRATION_DDL) as BundledEngineId[]).map((id) => [
-      id,
-      composeMigrationDdl(id, BUNDLED_MIGRATION_DDL[id], MIGRATION_DDL_FUNCTIONS),
-    ]),
-  ) as Record<BundledEngineId, MigrationDdlSpec>,
-);
-
-/**
  * What `migrationDdlOf` reads of an engine: its id and its catalog entry's migration DDL, each function as its name,
  * each declined change as its line and each column statement as its data, null where it states none. A served engine of the browser's catalog
  * (`ClientEngine`, src/lib/catalog/client-catalog.ts) is one.
@@ -396,7 +343,7 @@ const COMPOSED_MIGRATION_DDL = new WeakMap<object, Map<string, MigrationDdlSpec>
 /**
  * `engine`'s migration DDL row: null where its catalog entry states none, and otherwise its row composed by
  * `composeMigrationDdl` from its entry under its id and Studio's migration DDL function table, once per entry. A
- * bundled engine's row is its row of `MIGRATION_DDL`, and a package's entry names Studio's shared functions, states
+ * package's entry names Studio's shared functions, states
  * declined changes (docs/providers/CONTRACT.md, clause S-19) or states the data its column statements are written from,
  * so it composes with no package code, but where it names a function of its own (`migrationWrittenOnServer`), whose
  * migration Studio's server writes and which this refuses by name, as any name it holds no function for.

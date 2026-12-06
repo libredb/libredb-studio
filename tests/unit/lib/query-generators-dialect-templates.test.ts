@@ -21,9 +21,8 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import type { DialectRequests, RequestTemplate } from "@libredb/provider-sdk/manifest";
 import { type AuthoredDeclaration, projectQueryEditorFacts } from "@/lib/db/engine-catalog/projection";
-import { composeDialectGenerators, dialectGeneratorsOf } from "@/lib/db/query-generators";
+import { dialectGeneratorsOf } from "@/lib/db/query-generators";
 import { templateGenerators, writtenRequest } from "@/lib/db/query-generators/request-template";
-import type { DialectGenerators } from "@/lib/db/query-generators/types";
 import type { ProviderCapabilities } from "@/lib/db/types";
 import { generateSelectQuery, generateTableQuery } from "@/lib/query-generators";
 import { admittedManifest, type EditableEngine } from "../../helpers/package-catalog";
@@ -167,41 +166,6 @@ describe("a dialect's request templates", () => {
         }
       }
     }
-  });
-
-  test("the dialect generators are each row's templates where it states them and Studio's functions otherwise, and a row with both or neither is refused by name", () => {
-    const requests: NonNullable<DialectRequests> = { table: EVERY_KIND, select: EVERY_KIND };
-    const functions: DialectGenerators = Object.freeze({ table: () => "table", select: () => "select" });
-    const composed = composeDialectGenerators(
-      { templated: { generators: requests }, written: { generators: null } },
-      { written: functions },
-    );
-
-    expect(Object.keys(composed)).toEqual(["templated", "written"]);
-    expect(composed.templated.table(["orders"], undefined, undefined)).toBe(writtenRequest(EVERY_KIND, ["orders"]));
-    expect(composed.templated.select(["orders"], [], undefined)).toBe(writtenRequest(EVERY_KIND, ["orders"]));
-    expect(composed.written).toBe(functions);
-    expect(Object.isFrozen(composed)).toBe(true);
-    expect(() =>
-      composeDialectGenerators({ both: { generators: requests } }, { both: functions } as Record<
-        string,
-        DialectGenerators
-      >),
-    ).toThrow('The query dialect "both" states request templates in its row and also has generator functions.');
-    expect(() => composeDialectGenerators({ neither: { generators: null } }, {})).toThrow(
-      'The query dialect "neither" states no request templates in its row and has no generator functions.',
-    );
-    expect(() => composeDialectGenerators({}, { stray: functions } as Record<string, DialectGenerators>)).toThrow(
-      'The query dialect "stray" has generator functions and no row.',
-    );
-    // Every lookup is an own key: a name of Object.prototype is a dialect only where it is one's own member.
-    expect(() => composeDialectGenerators<string>({ toString: { generators: null } }, {})).toThrow(
-      'The query dialect "toString" states no request templates in its row and has no generator functions.',
-    );
-    expect(composeDialectGenerators({ toString: { generators: null } }, { toString: functions }).toString).toBe(
-      functions,
-    );
-    expect(Object.hasOwn(composeDialectGenerators({}, {}), "toString")).toBe(false);
   });
 
   test("a package engine's dialect row writes its requests through Studio's template reader, which names no engine", () => {

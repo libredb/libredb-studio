@@ -28,9 +28,9 @@ import ts from "typescript";
  *
  * The agent and MCP say a refusal Studio wrote in Studio's voice and fence a provider's as the provider's text
  * (src/lib/db/operations/provider-text.ts, `isStudioRefusal`). The line between the two is a class only core
- * constructs, never the text or the reason code, which do not partition by author. So outside provider code no module
- * constructs a plain `ExecutionProfileError` (core writes `StudioProfileRefusal`), no provider constructs a class that
- * marks core's sentence, and the pre-send refusal classes are constructed where their author is known. The one core
+ * constructs, never the text or the reason code, which do not partition by author. So no module of Studio's source
+ * constructs a plain `ExecutionProfileError` (core writes `StudioProfileRefusal`), and the pre-send refusal classes
+ * are constructed where their author is known. The one core
  * place that constructs a provider's class is the answer of a kind a provider package raised as data
  * (`kindErrorBuilder` in src/lib/api/package-errors.ts), whose author is the package.
  *
@@ -44,7 +44,6 @@ import ts from "typescript";
 
 const ROOT = join(import.meta.dir, "..", "..", "..", "..");
 const SOURCE_ROOTS = ["src", join("vscode-extension", "src")];
-const PROVIDER_CODE = join("src", "lib", "db", "providers") + sep;
 const READ_ALLOWANCE = join("src", "lib", "db", "read-allowance.ts");
 const PROVIDER_TEXT = join("src", "lib", "db", "operations", "provider-text.ts");
 const READ_ONLY_STATEMENT = join("src", "lib", "db", "operations", "read-only-statement.ts");
@@ -323,7 +322,6 @@ function scan(file: string, text: string): Census {
 
 const FILES = SOURCE_ROOTS.flatMap(sourceFiles).map((file) => ({
   file,
-  provider: file.startsWith(PROVIDER_CODE),
   census: scan(file, readFileSync(join(ROOT, file), "utf8")),
 }));
 
@@ -336,8 +334,8 @@ function censusOf(file: string): Census {
   return found;
 }
 
-/** The constructions of `className` in the files `where` keeps. */
-function constructed(className: string, where: (file: { file: string; provider: boolean }) => boolean): string[] {
+/** The constructions of `className` in the source files `where` keeps, every one by default. */
+function constructed(className: string, where: (file: { file: string }) => boolean = () => true): string[] {
   return FILES.filter(where).flatMap(({ census }) => census.constructions.get(className) ?? []);
 }
 
@@ -351,51 +349,31 @@ describe("who wrote a refusal", () => {
     expect(scan("planted.ts", planted).constructions.get("ExecutionProfileError")).toEqual(["planted.ts: acquire"]);
   });
 
-  test("no module outside provider code but the answer of a package's raised kind constructs a plain ExecutionProfileError", () => {
-    expect(constructed("ExecutionProfileError", (file) => !file.provider)).toEqual([PACKAGE_KIND_ANSWER]);
+  test("no module but the answer of a package's raised kind constructs a plain ExecutionProfileError", () => {
+    expect(constructed("ExecutionProfileError")).toEqual([PACKAGE_KIND_ANSWER]);
   });
 
-  test("no provider module constructs StudioProfileRefusal, ReadAllowanceExceededError or ProviderTextWithheldError", () => {
-    for (const className of ["StudioProfileRefusal", "ReadAllowanceExceededError", "ProviderTextWithheldError"]) {
-      expect(constructed(className, (file) => file.provider)).toEqual([]);
-    }
-  });
-
-  test("outside provider code only the read allowance, the host's answer of a refusal it handed a package and the answer of a package's raised kind construct a RefusedBeforeSendError, and only that answer an OffsetUnsupportedError", () => {
-    expect(constructed("RefusedBeforeSendError", (file) => !file.provider)).toEqual([PACKAGE_KIND_ANSWER]);
+  test("only the read allowance, the host's answer of a refusal it handed a package and the answer of a package's raised kind construct a RefusedBeforeSendError, and only that answer an OffsetUnsupportedError", () => {
+    expect(constructed("RefusedBeforeSendError")).toEqual([PACKAGE_KIND_ANSWER]);
     // The host's answer rebuilds the ledger's own refusal from its record, in the sentence the ledger raised.
     expect(
-      constructed("ReadAllowanceExceededError", (file) => !file.provider).every(
+      constructed("ReadAllowanceExceededError").every(
         (finding) => finding.startsWith(`${READ_ALLOWANCE}: `) || finding === PACKAGE_READ_ALLOWANCE_ANSWER,
       ),
     ).toBe(true);
-    expect(constructed("ReadAllowanceExceededError", (file) => !file.provider)).toContain(
-      PACKAGE_READ_ALLOWANCE_ANSWER,
-    );
-    expect(constructed("ReadAllowanceExceededError", (file) => !file.provider).length).toBeGreaterThan(0);
-    expect(constructed("OffsetUnsupportedError", (file) => !file.provider)).toEqual([PACKAGE_KIND_ANSWER]);
+    expect(constructed("ReadAllowanceExceededError")).toContain(PACKAGE_READ_ALLOWANCE_ANSWER);
+    expect(constructed("ReadAllowanceExceededError").length).toBeGreaterThan(0);
+    expect(constructed("OffsetUnsupportedError")).toEqual([PACKAGE_KIND_ANSWER]);
   });
 
-  test("only the accessor's refusal of a package session's offset and the host's page writer's refusal of an offset on a statement it did not bound construct a StudioOffsetRefusal, and no provider module does", () => {
-    expect(constructed("StudioOffsetRefusal", (file) => file.provider)).toEqual([]);
-    expect(constructed("StudioOffsetRefusal", () => true).sort()).toEqual([
+  test("only the accessor's refusal of a package session's offset and the host's page writer's refusal of an offset on a statement it did not bound construct a StudioOffsetRefusal", () => {
+    expect(constructed("StudioOffsetRefusal").sort()).toEqual([
       `${join("src", "lib", "db", "host-paging.ts")}: unwrittenOffsetRefusal`,
       `${providerHost("access.ts")}: notOfferedError`,
     ]);
   });
 
-  test("no provider module constructs a Studio budget refusal or StudioTimeoutRefusal", () => {
-    for (const className of [
-      "StudioRowBudgetRefusal",
-      "StudioByteBudgetRefusal",
-      "StudioTimeBudgetRefusal",
-      "StudioTimeoutRefusal",
-    ]) {
-      expect(constructed(className, (file) => file.provider)).toEqual([]);
-    }
-  });
-
-  test("no module outside provider code but the answer of a package's raised kind constructs a provider's budget refusal class", () => {
+  test("no module but the answer of a package's raised kind constructs a provider's budget refusal class", () => {
     for (const className of [
       "RowBudgetRefusal",
       "ByteBudgetRefusal",
@@ -403,7 +381,7 @@ describe("who wrote a refusal", () => {
       "CutValueRefusal",
       "SerialisedResultRefusal",
     ]) {
-      expect(constructed(className, (file) => !file.provider)).toEqual([PACKAGE_KIND_ANSWER]);
+      expect(constructed(className)).toEqual([PACKAGE_KIND_ANSWER]);
     }
   });
 
@@ -428,7 +406,7 @@ describe("who wrote a refusal", () => {
   });
 
   test("only the core scrub constructs a ProviderTextWithheldError", () => {
-    const found = constructed("ProviderTextWithheldError", () => true);
+    const found = constructed("ProviderTextWithheldError");
     expect(found.length).toBeGreaterThan(0);
     expect(found.every((finding) => finding.startsWith(`${PROVIDER_TEXT}: `))).toBe(true);
   });
@@ -789,8 +767,8 @@ describe("the one scrub of provider text", () => {
     ]);
   });
 
-  test("outside provider code and the shared auth layer only the core module reads secretForms or holdsSecretForm", () => {
-    const allowed = [PROVIDER_CODE, join("src", "lib", "db", "auth") + sep];
+  test("outside the shared auth layer only the core module reads secretForms or holdsSecretForm", () => {
+    const allowed = [join("src", "lib", "db", "auth") + sep];
     const readers = FILES.filter(
       ({ file }) =>
         !allowed.some((prefix) => file.startsWith(prefix)) &&

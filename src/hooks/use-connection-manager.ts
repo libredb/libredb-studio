@@ -38,7 +38,7 @@ import {
 } from "./use-connection-payload";
 
 /**
- * The connections of `list` whose type names an engine `catalog` serves, legacy or package alike (FND-1,
+ * The connections of `list` whose type names an engine `catalog` serves (FND-1,
  * `engineRefusal`). Every selection the hook makes by itself chooses among these: a stored connection whose type names
  * no served engine is listed, marked unavailable by each list, and never made active, so no per-engine table, editor or
  * agent surface is ever handed its type. Availability is derived here and never written into the record, so a later

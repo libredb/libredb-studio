@@ -21,12 +21,10 @@ import { hostCore } from "@/lib/provider-host/instance";
  *
  * `providerMaintenance` is the caller facade of the two maintenance routes, `POST /api/db/maintenance` and
  * `POST /api/db/maintenance/preview`. Each run and preview is one host core maintenance call on the session of the
- * target the route hands it (`MaintenanceTarget` in src/lib/api/session-target.ts), a legacy provider's bridged session
- * (`providerMaintenanceTarget`) or a provider package's, under the target's environment, counted on the target's entry
- * while it runs (`markedCall`), with the session's maintenance the target reads when the call is made: for a legacy
- * provider `bridgedMaintenance`'s answer, the declaration its maintenance opening read before the provider connected
- * narrowed by what the connected provider still accepts (clause C-68), and for a provider package the maintenance its
- * open narrowed. The core is the one the process's composition root
+ * target the route hands it (`MaintenanceTarget` in src/lib/api/session-target.ts), a provider package's, under the
+ * target's environment, counted on the target's entry
+ * while it runs (`markedCall`), with the session's maintenance the target reads when the call is made: the maintenance
+ * its open narrowed (clause C-68). The core is the one the process's composition root
  * installed, read before anything else, so a call made before the install fails by name and reaches no provider. It
  * builds a fresh request for each call, `target` and `container` present only when given and a copy of the path, so
  * the core freezes nothing a caller holds.
@@ -47,7 +45,7 @@ import { hostCore } from "@/lib/provider-host/instance";
  * provider's own preview by reference, read with `checkMaintenancePreviewAnswer`, and throws every refusal and stop as
  * the accessor's error, as a tree read does. A run's failure after the call and a preview's every failure pass through
  * the request's `PackageAnswers` (./package-errors, clause C-112), the record of the engine's failures the route handed
- * it, which answers each as `packageFailureAnswer` does: a legacy record's provider error and Studio's own error pass
+ * it, which answers each as `packageFailureAnswer` does: Studio's own error passes
  * as the same object, by run and by preview, so each route keeps its own mapping of it, and a provider package's
  * failure is logged once and answered by the record's grant, a run whose answer the core refused as the package's
  * defect. A call's failure after its wait ended is logged by route, facet, kind and
@@ -66,7 +64,7 @@ export type MaintenanceRunOutcome =
 
 /** The maintenance of one session as the two maintenance routes reach it. The calls hold no `this`. */
 export interface ProviderMaintenance {
-  /** Whether the session offers `maintenance.preview`: a legacy provider's does where it holds `previewMaintenance`. */
+  /** Whether the session offers `maintenance.preview`. */
   readonly previewOffered: boolean;
   run(operation: MaintenanceOperation, target?: string, container?: string): Promise<MaintenanceRunOutcome>;
   preview(operation: MaintenanceOperation, path: readonly string[]): Promise<MaintenancePreview>;

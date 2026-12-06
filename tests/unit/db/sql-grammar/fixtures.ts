@@ -5,7 +5,6 @@
  * diff of a golden file names the call whose output moved.
  */
 import type * as Monaco from "monaco-editor";
-import { EXTERNAL_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { sqlGrammarFor } from "@/lib/db/sql-grammar";
 import { registerSQLCompletionProvider, type SchemaCompletionCache } from "@/lib/editor/sql-completions";
 import { maskCredentials, redactStatement } from "@/lib/query-events/redact";
@@ -20,7 +19,7 @@ import type { DatabaseType } from "@/lib/types";
  * Every engine id, then the one lookup that is not one: no connection. Every other value outside the type-id union is
  * refused by name (FND-1), which the registry census pins.
  */
-export const GOLDEN_KEYS: readonly string[] = [...EXTERNAL_DATABASE_TYPES, "no-connection"];
+export const GOLDEN_KEYS: readonly string[] = ["no-connection"];
 
 export const SPAN_STATEMENTS: readonly string[] = [
   "SELECT 1 # c\nFROM t",

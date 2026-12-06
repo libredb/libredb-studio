@@ -125,8 +125,7 @@ export async function digestPlan(plan: ObjectEditPlan): Promise<string> {
 }
 
 // The SERVER fingerprint is `src/lib/db/connection-fingerprint.ts`'s and is NOT redefined here:
-// a legacy PROVIDER writes it onto the plan from the connection it was built with, and Studio writes
-// it onto a provider package's plan from the connection the plan request resolved; this module and
+// Studio writes it onto a provider package's plan from the connection the plan request resolved; this module and
 // the routes only VERIFY it. Two definitions of one digest is two chances for them to disagree.
 
 /**
@@ -141,8 +140,7 @@ export interface PlanSealSession {
 /**
  * What a token seals beside the plan: the session that built it, and, for a provider package's plan, `preimage`, the
  * digest of the text the plan read (`digestPreimage`), which the apply compares the object's current text with before
- * it sends anything (`POST` in src/app/api/db/objects/edit-apply/route.ts). A legacy provider compares the object
- * itself, so its plan seals none.
+ * it sends anything (`POST` in src/app/api/db/objects/edit-apply/route.ts).
  */
 export interface PlanSeal {
   readonly session: PlanSealSession;
@@ -151,8 +149,8 @@ export interface PlanSeal {
 
 /**
  * What an apply holds a token to: the fingerprint of the server its request resolved, the session it runs in, and
- * whether the token must seal the text its plan read (`sealed`, a provider package's plan) or must seal none (`none`,
- * a legacy provider's).
+ * whether the token must seal the text its plan read (`sealed`, a provider package's plan) or must seal none
+ * (`none`).
  */
 export interface PlanSealExpectation {
   readonly fingerprint: string;

@@ -7,7 +7,7 @@
  * catalog's record of the connection's engine. It classifies the submitted statement with `confirmationVerdict`, the one
  * verdict function the web editor's dialog and `POST /api/db/statement/analyze` read too, over the reading of the
  * engine's record (`readingOfRecord`), for every engine alike and never by the connection's type: the record's
- * statement language row (`EngineRecord.statementLanguageRow`, Studio's code row of a legacy engine or the row compiled
+ * statement language row (`EngineRecord.statementLanguageRow`, the row compiled
  * from the statement language data a package's declaration states, none where the statements are SQL), its statement
  * grammar (`EngineRecord.statementGrammar`, none where the declaration states no SQL text), the claims that loosen the
  * gate the record grants (`EngineRecord.grants`) and how it reads the explain claim (`EngineRecord.explainReading`),

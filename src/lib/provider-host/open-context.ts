@@ -26,7 +26,7 @@
  *   at the tunnel's local end, its scheme and path kept (`hostAtLocalEnd` in src/lib/db/host-endpoint.ts).
  * - `admittedFile`: where the record's grant opens a local file (`grants.opensLocalFile`, clause M-53, which reads its
  *   restrictive value, true, for an engine with no register row), the file the connection names as core admitted it,
- *   exactly as a legacy provider's is admitted (`admittedFile` in src/lib/db/provider-files.ts): read from `database`,
+ *   by `admittedFile` in src/lib/db/provider-files.ts: read from `database`,
  *   or from the connection string, a leading `file:` removed, where the declaration accepts one; `:memory:` as it is;
  *   otherwise the absolute path, resolved against the working directory now. Studio's own storage files, a path in a
  *   providers directory, a path in a state directory a served engine record declares, a path the check cannot read, a
@@ -37,8 +37,8 @@
  *   and `database` and `connectionString` stay as the connection holds them.
  * - `admittedHostPaths`: exactly where the record offers host files (`offers.hostFiles`, which a package record holds
  *   where its register row names every host path field its grant holds), the files core admitted for the host path
- *   fields the record's grant names, exactly as a legacy provider's are admitted (`admittedHostPaths` in
- *   src/lib/db/provider-files.ts): a frozen record of absolute paths, each resolved against the working directory now,
+ *   fields the record's grant names, by `admittedHostPaths` in
+ *   src/lib/db/provider-files.ts: a frozen record of absolute paths, each resolved against the working directory now,
  *   empty where the connection sets none. Studio's own storage files, a path in a providers directory, a path the check
  *   cannot read, a NUL byte and a value that is not text are refused by name, `<field>: ` first where the path was
  *   read, naming no provider, the unreadable path by the filesystem's error code alone, never the path; a path in a
@@ -56,7 +56,7 @@
  * - `stateDirectory`: exactly where the record declares a state directory, which the server catalog's composer leaves
  *   only for a package Studio's own distribution ships whose manifest states one (`runtime.stateDirectory`; any other
  *   package that states one is refused at every open by the open check's claims step), the root core resolved at this
- *   open, as a legacy build's (`packageStateDirectory` in src/lib/db/provider-files.ts): the variable's trimmed value
+ *   open (`packageStateDirectory` in src/lib/db/provider-files.ts): the variable's trimmed value
  *   where it is set and absolute, the variable read at each open, and otherwise `<name>` under Studio's data
  *   directory. A relative value, and a default root that is one of Studio's own storage files or lies in a providers
  *   directory, are refused by name, naming no provider and no path. Core creates nothing there.
@@ -200,8 +200,8 @@ function recordingLookup(checked: LookupFunction): LookupFunction {
 }
 
 /**
- * The socket egress service a package's calls are handed (clause C-109): core's socket rule, the one the legacy socket
- * dialers apply, `socketEgress` with link-local and metadata addresses always refused, under `decision`, which the
+ * The socket egress service a package's calls are handed (clause C-109): core's socket rule, `socketEgress` with
+ * link-local and metadata addresses always refused, under `decision`, which the
  * service holds and nothing else; it reads no setting itself. `lookup(host)` throws core's refusal for a literal the
  * rule refuses, before any socket exists, and otherwise answers the lookup the socket dials through, which checks every
  * DNS answer and hands the checked address to the socket. Every refusal is core's `DatabaseConfigError` with core's
@@ -253,7 +253,7 @@ function declaredMetadataHost(endpoint: MetadataEndpoint, env: EnvReader): strin
 /**
  * The metadata egress service: `lookup(host)` answers only for `declared`, the one host the package's metadata
  * endpoint declares, compared as `comparedHost` writes both, with core's socket rule under `decision` and its
- * link-local refusal off, the rule a legacy metadata lane dialled with (the private host guard, where the decision
+ * link-local refusal off (the private host guard, where the decision
  * blocks private hosts, still refuses in its own sentence), and the runtime's own lookup where that rule answers none;
  * every other host, and every host where `declared` is null, is refused with `METADATA_HOST_REFUSED` before any socket
  * exists. Every refusal is not-sent and recorded as the socket egress service's are (`recordedRefusal`).

@@ -424,7 +424,7 @@ describe("the providers directory is read by core alone, and no provider reaches
 
 // The SSH tunnel is core's (FND-2 slice 5b, docs/SECURITY.md control 3.41): core decides and opens it, and builds every
 // provider from a copy of the connection without `sshTunnel`, the tunnel's local endpoint in `host` and `port`, its far
-// end under `TUNNEL_FAR_END` and its route under `TUNNEL_ROUTE`. So no provider module, and no shared module a provider
+// end under `TUNNEL_FAR_END`. So no provider module, and no shared module a provider
 // is built on, reads `sshTunnel`, with no exception. The scan is of direct reads and does not follow imports: core
 // modules a provider imports (`src/lib/db/connection-fingerprint.ts`, which frames a record's tunnel on the record side
 // of the edit-plan seal) read the field by design.

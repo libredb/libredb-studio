@@ -13,8 +13,8 @@ export interface DeclaredConsoleTable {
  * order, its params and query keys as records built in the data's list order, so each name is an own member and keeps
  * its place. A query key keeps its words only where the data states them. Every object and list is frozen.
  *
- * Pure, and it imports types only, so no editor module owns it: the editor language registry composes a legacy
- * declaration's console with it, the browser composes a served package engine's console with it from the page's
+ * Pure, and it imports types only, so no editor module owns it: the browser composes a served package engine's
+ * console with it from the page's
  * catalog (both through src/lib/db/editor-language/declared-console.ts), and the confirmation gate's `console-route`
  * reader reads the same table (./console-route-reader.ts), so what the editor draws and what the gate classifies are
  * one table.

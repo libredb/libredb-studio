@@ -13,7 +13,6 @@ import { recordCapabilities } from "@/lib/db/client-capabilities";
 import { servedPackage } from "@/lib/db/server-catalog";
 import type { DatabaseObject, ProviderCapabilities } from "@/lib/db/types";
 import type { DatabaseConnection } from "@/lib/types";
-import { expectNoBundledRows } from "../../helpers/bundled-rows";
 import { renderWithEngineCatalog as render } from "../../helpers/engine-catalog";
 import {
   PLANTED_CAPABILITY_ENGINES,
@@ -194,7 +193,6 @@ describe("a provider package's engine in the sidebar", () => {
     installFetch();
     const connection = connectionOf(TREE);
     // The engine has no row in any table of bundled rows: the tree draws it from its session's model alone.
-    expectNoBundledRows(TREE);
     renderSidebar(connection);
 
     // The declared kind's folder in its declared words, and its object once the folder opens.

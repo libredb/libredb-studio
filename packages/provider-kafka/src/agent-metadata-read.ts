@@ -11,9 +11,8 @@
  * sentinels, and nothing else. Every refusal is agent mode's own sentence with the list of reads, and none quotes the
  * request: a key, a name or a value it wrote never comes back. The agent's admission of the same request is the
  * request form the manifest's statement language states as data, which Studio applies before the request reaches the
- * package. A census holds that form and this reader to the same answer, code and sentence, over a corpus; until the
- * SDK exports the engine-neutral admission it reads the form through, the census is Studio's
- * (tests/helpers/declared-language-census.ts), over Studio's own copy of this reader.
+ * package. A census holds that form, read by the SDK's engine-neutral admission, and this reader to the same answer,
+ * code and sentence, over a corpus (tests/unit/agent-read-census.test.ts).
  *
  * Metadata only. Topic names, partition ids, broker node ids and racks and the cluster id are object names; a record's
  * key, value, headers and timestamp are stored values, so no read here fetches a record, and no read filters, counts or

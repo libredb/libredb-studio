@@ -5,41 +5,32 @@
  * (the address row, the login row and the API-key pair) placed by rule rather than by engine.
  */
 import { describe, expect, test } from "bun:test";
-import { CONNECTION_FORM, type ConnectionFormSpec } from "@/lib/db/connection-form";
+import type { ConnectionFormSpec } from "@/lib/db/connection-form";
 import {
   BODY_CONNECTION_FIELDS,
   CONNECTION_FIELD_DESCRIPTORS,
   CONNECTION_FIELD_GROUPS,
-  CONNECTION_FIELDS,
   type ConnectionField,
   initialFieldValues,
   savedFieldValue,
   savedFieldValues,
 } from "@/lib/db/connection-fields";
 import { connectionFormLayout, type ConnectionFormSlot } from "@/lib/db/connection-field-layout";
-import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
-import { BUNDLED_DECLARED_FIELDS } from "@/lib/db/engine-catalog/connection.generated";
 import { engineConnectionForm } from "@/lib/db-ui-config";
 import { publishedPackageEngineDeclarations } from "../../../helpers/published-engines";
 import { DECLARING_ENGINE, declaredFieldsCatalog } from "../../../helpers/planted-declared-fields";
 import { plantedClientCatalog, publishedClientCatalog } from "../../../helpers/planted-client-catalog";
-import { legacyRows } from "../../../helpers/legacy-rows";
 
 /** PostgreSQL's connection form, as the browser composes it from its provider package's catalog entry (#3177). */
 const POSTGRES_FORM = engineConnectionForm(publishedClientCatalog(), "postgres");
 
 /**
- * Every core field a published engine takes: the bundled declarations' and the listed provider packages' manifests',
- * since a packaged engine's dialog draws its core fields through the same descriptors, and a field a package engine
- * declares for itself through the descriptor its declaration composes.
+ * Every core field a published engine takes: the listed provider packages' manifests', since a packaged engine's dialog
+ * draws its core fields through the same descriptors, and a field a package engine declares for itself through the
+ * descriptor its declaration composes.
  */
 const EVERY_DECLARED_FIELD = [
   ...new Set([
-    // A bundled engine's fields, but each it declares for itself, which no core descriptor describes.
-    ...Object.entries(legacyRows(CONNECTION_FIELDS)).flatMap(([id, fields]) => {
-      const declared = new Set(legacyRows(BUNDLED_DECLARED_FIELDS)[id as BundledEngineId].map(({ name }) => name));
-      return fields.filter((field) => !declared.has(field));
-    }),
     // A package engine's fields, but each it declares for itself, which no core descriptor describes.
     ...publishedPackageEngineDeclarations().flatMap((engine) => {
       const { fields, declaredFields } = engine.connection as {
@@ -57,10 +48,6 @@ function word(slot: ConnectionFormSlot): string {
   if (slot.kind === "address") return "address";
   if (slot.kind === "group") return `${slot.group}(${slot.fields.join(",")})`;
   return slot.field;
-}
-
-function bodyOf(type: BundledEngineId, values: Partial<Record<ConnectionField, string>> = {}): string[] {
-  return connectionFormLayout(legacyRows(CONNECTION_FORM)[type], values).body.map(word);
 }
 
 /** A form entry with only the given fields, for the rules no shipped engine exercises. */
@@ -210,16 +197,6 @@ describe("the connection form layout", () => {
       "location",
       "schema",
     ]);
-  });
-
-  test("holds every declared dialog order to the engine's own fields, each once", () => {
-    for (const [type, entry] of Object.entries(legacyRows(CONNECTION_FORM))) {
-      if (entry.dialogOrder === undefined) continue;
-      expect({ type, order: [...entry.dialogOrder].sort() }).toEqual({
-        type,
-        order: [...entry.connectionFields].sort(),
-      });
-    }
   });
 
   test("draws a field a dialog order leaves out after the ones it names", () => {

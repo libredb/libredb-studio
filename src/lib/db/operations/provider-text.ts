@@ -29,7 +29,6 @@ import {
   SOURCE_CHARACTER_LIMIT,
   sourceBoundTruncationReason,
 } from "@libredb/provider-sdk/calls";
-import { CONNECTION_FORM, type ConnectionFormSpec } from "@/lib/db/connection-form";
 import { type ErrorRecord, errorCode, errorKind, errorOutcome } from "@/lib/db/error-record";
 import {
   AuthenticationError,
@@ -52,7 +51,6 @@ import {
   isSourcePartUnavailable,
 } from "@/lib/db/object-kinds";
 import type { EngineRecord } from "@/lib/db/server-catalog";
-import { typeIdRow } from "@/lib/db/type-id";
 import { holdsSecretForm, secretForms } from "@/lib/db/utils/server-text";
 import { logger } from "@/lib/logger";
 import { storedFieldClasses } from "@/lib/db/stored-field-classes";
@@ -78,8 +76,8 @@ export const PROVIDER_TEXT_WITHHELD =
   "(Studio withheld this text because it contained a credential of this connection)";
 
 /**
- * The forms of one connection's secret-class values, computed once per call site, and the connection's type when its
- * engine's record offers a legacy provider, which the withheld error names its provider by.
+ * The forms of one connection's secret-class values, computed once per call site, and the type the withheld error
+ * names its provider by, where the caller names one.
  */
 export interface ProviderTextScrub {
   readonly type: DatabaseType | undefined;
@@ -94,7 +92,8 @@ export interface ProviderTextScrub {
  *   password in place of the connection's own (`resolveAgentCredential`), so the connection's own is left out.
  * - `"any"`: every provider core builds for the connection, the editor's handle and a capability read included, so
  *   the connection's own password is kept beside the agent's.
- * Neither covers the SSH tunnel's secrets: `providerConnection` strips them before any provider is built.
+ * Neither covers the SSH tunnel's secrets: core opens the tunnel, and a package's open context hands only its far end
+ * (src/lib/provider-host/open-context.ts).
  */
 export type ScrubbedProviders = "profiled" | "any";
 
@@ -115,8 +114,8 @@ export function providerTextScrub(
 
 /**
  * The scrub of a connection of any engine the server serves, `providerTextScrub`'s reading of its fields: `type` is the
- * engine's id as the published `DatabaseType` when its record offers a legacy provider (`legacyProviderType` in
- * ../server-catalog), and undefined for a provider package's engine, whose withheld error then names no provider.
+ * id the withheld error names its provider by, and undefined for a provider package's engine, whose withheld error
+ * then names no provider.
  */
 export function connectionTextScrub(
   connection: SecretFieldRecord,
@@ -155,7 +154,7 @@ export function withScrubbedWarnings(scrub: ProviderTextScrub, result: QueryResu
 /**
  * How a provider's sentences in a success answer reach the client (docs/providers/CONTRACT.md, clause C-112): core's
  * scrub of the connection, how the engine's record grants its own words (`grants.ownWords`, the register row's grant;
- * a legacy engine's row grants `"scrubbed"`), and the route a sentence Studio withholds is logged under.
+ * and the route a sentence Studio withholds is logged under.
  */
 export interface ProviderWords {
   readonly scrub: ProviderTextScrub;
@@ -249,7 +248,7 @@ function scrubSourcePart(words: ProviderWords, part: ObjectSourcePart): ObjectSo
 
 /**
  * A source document with each part's `unavailable`, `truncated.reason` and refused `edit.reason` read under `words`
- * (`scrubSourcePart`): through core's scrub where the engine's record grants its own words, a legacy engine's among them,
+ * (`scrubSourcePart`): through core's scrub where the engine's record grants its own words,
  * and as Studio's sentence where it does not, Studio's own bound sentence kept. A part's text, label and statement flag
  * and an offered edit are kept, and `parts` stays a non-empty tuple in the same order.
  *
@@ -325,7 +324,7 @@ export function scrubMaintenancePreview(words: ProviderWords, preview: Maintenan
 /**
  * A key page with its `skipped.reason`, `readOutcome.endReason` and each `readOutcome.provenLoss` entry read under
  * `words` (`providerSentence`), the provider's own words: through core's scrub where the record grants the engine its
- * words, as every legacy record does, and as Studio's sentence, each logged once, where it does not. Keys, types,
+ * words, and as Studio's sentence, each logged once, where it does not. Keys, types,
  * prefixes, the cursor, the total, the skipped count and the scope are data and kept, and a page with neither
  * `skipped` nor `readOutcome` is answered as given.
  */
@@ -354,7 +353,7 @@ export function scrubKeyScanPage(words: ProviderWords, page: KeyScanPage): KeySc
 /**
  * How an object edit's provider text reaches the client: each sentence, and each engine code, which the client shows
  * apart from the sentences, or undefined where the code is left out. One walk of each shape below serves both readings,
- * the connection's scrub for a legacy provider (`scrubObjectEdit*`) and the record's words grant for a provider
+ * the connection's scrub (`scrubObjectEdit*`) and the record's words grant for a provider
  * package (`readObjectEdit*`).
  */
 interface EditTextReading {
@@ -362,14 +361,14 @@ interface EditTextReading {
   code(text: string): string | undefined;
 }
 
-/** The legacy reading: every sentence and code through core's scrub of the connection. */
+/** The scrub reading: every sentence and code through core's scrub of the connection. */
 function scrubReading(scrub: ProviderTextScrub): EditTextReading {
   return { sentence: (text) => scrubProviderText(scrub, text), code: (text) => scrubProviderText(scrub, text) };
 }
 
 /**
  * A provider package's reading under `words` (`providerSentence`): where the record grants the engine its own words,
- * each sentence and code through core's scrub, as a legacy provider's; otherwise each sentence is Studio's,
+ * each sentence and code through core's scrub; otherwise each sentence is Studio's,
  * `PACKAGE_SENTENCE_WITHHELD`, and each code is left out, since a code shows as a code and Studio's sentence is not
  * one, each logged once under the route through core's scrub.
  */
@@ -596,29 +595,11 @@ export function errorRecord(scrub: ProviderTextScrub, error: unknown): ErrorReco
 }
 
 /**
- * The author a fence or a notice names for a provider's own text: the engine's form label, bundled with Studio. The
- * label is read through `typeIdRow`, so a type that names no bundled engine is refused by name.
- *
- * @throws {UnknownProviderError} When `type` names no engine this build bundles.
- */
-export function providerAuthor(type: DatabaseType): string {
-  const form: ConnectionFormSpec = typeIdRow(CONNECTION_FORM, type);
-  return bundledAuthor(form.label);
-}
-
-/** The author of a provider bundled with Studio, named by its engine's label. */
-function bundledAuthor(label: string): string {
-  return `${label} provider, bundled with Studio`;
-}
-
-/**
- * The author a notice names for the text a provider of any engine the server serves relayed: a legacy engine's as
- * `providerAuthor` names it, since its record's `displayName` is its connection form's label, and a provider package's
- * engine by its declared display name and the package's name and version, which serve it.
+ * The author a fence or a notice names for the text a provider of any engine the server serves relayed: the engine by
+ * its declared display name and the package's name and version, which serve it.
  */
 export function engineAuthor(engine: EngineRecord): string {
-  const { name, version, package: served } = engine.source;
-  if (served === null) return bundledAuthor(engine.displayName);
+  const { name, version } = engine.source;
   return `${engine.displayName} provider, from the provider package ${name} ${version}`;
 }
 

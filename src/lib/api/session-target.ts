@@ -401,7 +401,7 @@ function composedStatement(entry: TargetEntry, session: ConsoleSession, run: Sta
  * pumps the first result within that row count and the page's 32 MiB, and the first result's columns are kept from the
  * answer the pump reads, since the page record of a request without `readOnly` carries none. The statement is sent as
  * the caller wrote it. The body is `packagePageBody`'s (src/lib/api/editor-query.ts): the page's rows as records keyed
- * by their column names, each cell in a legacy provider's row form (`packageRows` in ./package-rows), a non-finite
+ * by their column names, each cell in Studio's row form (`packageRows` in ./package-rows), a non-finite
  * number written as its word, the columns' declared types and vector shapes, a next page offered only where the session honours `offset` and answered that it applied
  * the page, and the warnings by how the entry's engine record grants the package its own words.
  */
@@ -491,9 +491,9 @@ const READ_ONLY_OVER_PAGE_SENTENCE = `The statement's result is more than the ${
 
 /**
  * The result of the page `record` holds on a provider package's session, under `columns`, the first result's columns
- * the package answered: the page's rows as records keyed by their column names, each cell in a legacy provider's row
- * form (`packageRows` in ./package-rows), a non-finite number left a number for each reader to write as a legacy
- * result's, its fields, the declared types and vector shapes of the columns that state them (`packageColumnChannels`
+ * the package answered: the page's rows as records keyed by their column names, each cell in Studio's row
+ * form (`packageRows` in ./package-rows), a non-finite number left a number for each reader to write, its fields, the
+ * declared types and vector shapes of the columns that state them (`packageColumnChannels`
  * in ./package-result-columns), the package's own row count where the page
  * holds every row and the package stated one, and the rows answered otherwise, and the package's execution time. A page
  * the host cut by bytes is `StudioByteBudgetRefusal` in `overPage`, outcome unknown, since the statement ran, naming

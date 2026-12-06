@@ -220,12 +220,12 @@ function packageErrorSentence(call: string, code: ErrorRecordCode): string {
  * How the Studio class of each kind a provider package may raise (`PROVIDER_ERROR_KINDS`) is built from a message, on
  * the package's behalf, the one place core constructs a provider's class for a package: the SDK gives a package none of
  * Studio's classes, which are outside its closure, so it raises the kind as data (docs/providers/CONTRACT.md, clause E-9)
- * and this answers it as the class a legacy provider would have raised. A switch over every kind, so a kind added to
+ * and this answers it as the class of Studio's errors that kind names. A switch over every kind, so a kind added to
  * `PROVIDER_ERROR_KINDS` fails typecheck here. `notSent` is the record's claim, which only `transaction-lost` reads, as
  * `beforeSend`: `refused-before-send` is not-sent by its class, and the SDK and `packageErrorKind` refuse the claim on
  * every other kind. `execution-profile` takes `reasonCode`, the deny code the record states (one of the SDK's
- * `PROVIDER_PROFILE_DENY_CODES`, each one of Studio's own codes, so the agent run's reason and repair sentence follow it
- * as they follow a legacy provider's), and `PROFILE_UNSUPPORTED_BY_PROVIDER`, the code Studio answers for a package
+ * `PROVIDER_PROFILE_DENY_CODES`, each one of Studio's own codes, so the agent run's reason and repair sentence follow
+ * it), and `PROFILE_UNSUPPORTED_BY_PROVIDER`, the code Studio answers for a package
  * that cannot serve a statement profile, where it states none. `authentication` takes `fixStatement`, the statement
  * `raisedKindAnswer` carries, as an `AuthenticationError`'s own. The provider is left undefined, as on every answer of
  * a package's failure.
@@ -370,7 +370,7 @@ export function studioFailureAnswer(error: unknown): unknown {
 /**
  * The failure a provider package's statement answers where Studio wrote a bound into it: `error`, the package's failure
  * of the statement `sent` that Studio wrote for the user's `written`, noted where its message points into that bound
- * (`appendedBoundNoteOf`), as the legacy bridge notes a legacy provider's (`noteAppendedBound`). The package's object is
+ * (`appendedBoundNoteOf`). The package's object is
  * never written to, a frozen one included: the noted failure is a new plain `Error` of its message and the note, with
  * the package's error as its cause and the kind it raised as data raised again under the same record (`providerError`),
  * so `packageFailureAnswer` answers it in the class and the words grant it answers the package's own. Any other value,
@@ -481,8 +481,7 @@ export function packageFailureAnswer(
 /**
  * The answer of a provider package's failure of a statement it was sent on a read-only statement session of `engine`:
  * `packageFailureAnswer`'s answer of an execute, logged once there. A value raising a kind as data keeps the class of
- * that kind that answer built, as a legacy provider's statement failure keeps its class (`mapDatabaseError` in
- * src/lib/db/map-database-error.ts). Any other is a statement failure, a `QueryError`, so the agent's repair loop and
+ * that kind that answer built. Any other is a statement failure, a `QueryError`, so the agent's repair loop and
  * MCP's statement answers read one class, in the words the record grants (clause C-112): Studio's sentence naming its
  * code, the package-defect words, or the error's own message through core's scrub, and Studio's sentence naming its
  * code for a value that is no `Error` and has no words; its outcome is unknown, since the statement may have run.

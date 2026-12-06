@@ -3,7 +3,6 @@ import { describe, test, expect } from "bun:test";
 import { rowActions, type TreeRowActionHandlers } from "@/components/object-tree/row-actions";
 import type { TreeRowModel } from "@/components/object-tree/flatten";
 import type { DatabaseObject, DialectOffers, ProviderCapabilities, ProviderLabels } from "@/lib/db/types";
-import { QUERY_DIALECTS } from "@/lib/db/query-dialects";
 import { Wrench } from "lucide-react";
 import { SYNTHETIC_ENTITY_CAPABILITIES } from "../../fixtures/maintenance-entity-operations";
 import { TEST_CREATE_TABLE_SPEC } from "../../helpers/mock-provider";
@@ -50,18 +49,15 @@ function capabilitiesOf(model: Model): ProviderCapabilities {
 }
 
 /**
- * The dialect row the engine these capabilities describe states in its catalog entry: Studio's bundled row of the
- * dialect they name, `GENERATING_ROW` for `GENERATING_DIALECT`, or none. Every other fixture handed here describes a
- * bundled engine, whose entry states exactly that row; the planted dialect engine's cases hand `rowActions` its own row.
+ * The dialect row the engine these capabilities describe states in its catalog entry: `GENERATING_ROW` for
+ * `GENERATING_DIALECT`, or none where they name no dialect. Studio bundles no dialect row, so any other dialect is a
+ * fixture defect, refused by name; the planted dialect engine's cases hand `rowActions` its own row.
  */
 function rowOf(capabilities: ProviderCapabilities): DialectOffers | null {
   const dialect = capabilities.queryDialect;
   if (dialect === undefined) return null;
   if (dialect === GENERATING_DIALECT) return GENERATING_ROW;
-  if (!Object.hasOwn(QUERY_DIALECTS, dialect)) {
-    throw new Error(`the fixture names the dialect ${dialect}, which no bundled engine's row states`);
-  }
-  return QUERY_DIALECTS[dialect as keyof typeof QUERY_DIALECTS];
+  throw new Error(`the fixture names the dialect ${dialect}, which no fixture row states`);
 }
 
 const table = { id: "table", role: "relation", label: "Table", labelPlural: "Tables", acceptsRowWrites: true } as const;

@@ -13,7 +13,7 @@ export interface ProviderMetadata {
   capabilities: ProviderCapabilities;
   /**
    * Optional because two producers do not supply it. `/api/db/provider-meta`
-   * answers a legacy engine's capabilities and labels, but a provider package's
+   * answers a provider package's
    * engine with its capabilities and object model, and labels only where its
    * presentation declares them (docs/providers/CONTRACT.md, clauses C-107 and
    * C-119). The embedded shell has no such
@@ -31,7 +31,7 @@ export interface ProviderMetadata {
    * `capabilities.supportsExplain` and `capabilities.explainFormat` are, as `/api/db/provider-meta` states it for a
    * provider package's engine: `"session"` where they are the run controls of the connection's open editor session,
    * its cancel offer, its blocking claim and the plan its open stated, `"declared"` where no such session was open and
-   * they are its declared calls' and its record's plan. Absent for a legacy engine, whose provider answers both before any open, and in the embedded shell, whose
+   * they are its declared calls' and its record's plan. Absent in the embedded shell, whose
    * host declares them. `readRunControls` asks again only while it is `"declared"`.
    */
   runControls?: "declared" | "session";

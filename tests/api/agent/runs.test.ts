@@ -27,7 +27,6 @@ import { AgentRunStoreError, AgentRunUnavailableError } from "@/lib/agent/run-st
 import { agentPosture, noAdapterSentence } from "@/lib/agent/posture";
 import { bundledClientCatalog } from "../../helpers/engine-catalog";
 import { AGENT_WORKFLOW_SENDS_STATEMENTS, type AgentRunWorkflowType } from "@/lib/agent/types";
-import type { DatabaseType } from "@/lib/types";
 import { craftedCatalog } from "../../helpers/package-catalog";
 import { servingCommittedPackages, withCatalogInPlaceOf } from "../../helpers/committed-package-catalog";
 import { servedResolveOver } from "../../helpers/served-resolve";
@@ -80,16 +79,6 @@ const mockResolveConnection = mock(
     database: "sales",
   }),
 );
-
-/**
- * The real connect budgets, with `connectBudgetFor` answering `budgetOverride` while a case sets one, so the case that
- * needs an open's deadline to pass sets it to a few tens of milliseconds for itself. The real functions are taken
- * before the module is replaced, since a replaced module's namespace answers the replacement.
- */
-const realConnectBudget = await import("@/lib/db/connect-budget");
-const realConnectBudgetFor = realConnectBudget.connectBudgetFor;
-const realOpenDeadlineSentence = realConnectBudget.openDeadlineSentence;
-let budgetOverride: number | undefined;
 
 const mockForCatalog = mock(async (_catalog: string) => ({}));
 // The provider stands for the connection it is handed, which `catalogChoice` reads (M-57).
@@ -237,10 +226,6 @@ function installMocks(): void {
     ...realSeed,
     resolveServedConnection: servedResolveOver(mockResolveConnection),
   }));
-  mock.module("@/lib/db/connect-budget", () => ({
-    openDeadlineSentence: realOpenDeadlineSentence,
-    connectBudgetFor: (type: DatabaseType) => budgetOverride ?? realConnectBudgetFor(type),
-  }));
   mock.module("@/lib/agent/agent-manifest", () => ({
     ...realManifest,
     workflowAvailability: mockWorkflowAvailability,
@@ -279,7 +264,6 @@ const VALID_BODY = { mode: "agent", objective: "why is checkout slow", connectio
 
 beforeEach(() => {
   installMocks();
-  budgetOverride = undefined;
   clearRateLimitState();
   runs = new Map([["arun_1", fakeRun()]]);
   mockGetSession.mockResolvedValue({ role: "user", username: "ada" });

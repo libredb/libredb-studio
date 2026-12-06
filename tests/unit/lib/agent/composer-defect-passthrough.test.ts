@@ -4,7 +4,7 @@ import type { AgentToolContext } from "@/lib/agent/tools";
 import type { ProviderCapabilities } from "@/lib/db/types";
 import type { DatabaseConnection, DatabaseType } from "@/lib/types";
 import { TABLE_LABELS } from "../../../fixtures/provider-labels";
-import { LEGACY_RUN_SESSIONS } from "../../../helpers/agent-engine-sessions";
+import { REFUSED_RUN_SESSIONS } from "../../../helpers/agent-engine-sessions";
 import { servingCommittedPackages } from "../../../helpers/committed-package-catalog";
 import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
 
@@ -88,7 +88,7 @@ function contextFor(type: DatabaseType): { context: AgentToolContext; queryReadO
         frozenClock,
       ),
       repairs: new AgentRepairLedger(),
-      sessions: LEGACY_RUN_SESSIONS,
+      sessions: REFUSED_RUN_SESSIONS,
       clock: frozenClock,
     },
   };

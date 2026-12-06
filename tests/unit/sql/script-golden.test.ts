@@ -1,15 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import { readsSqlText, resolveSqlGrammar } from "@/lib/sql/grammar";
+import { resolveSqlGrammar } from "@/lib/sql/grammar";
 import { hasUnterminatedSpan } from "@/lib/sql/spans";
 import { isMultiStatement, splitStatements } from "@/lib/sql/statement-splitter";
-import type { DatabaseType } from "@/lib/types";
-import { censusOf } from "../../helpers/engine-census";
-import { legacyEngineIds } from "../../helpers/shipped-engines";
 
 // How every row that reads SQL text splits, counts and bounds one fixed corpus of scripts. The rows fall into a few
 // classes, each written out below with its own expected table, so a change to one row's grammar shows up as that row
-// leaving its class and every other row staying where it is. The class of a row is written down, in its engine's
-// census module, never derived from the grammar, which would make the test agree with whatever the grammar says.
+// leaving its class and every other row staying where it is. The class of a row is written down, never derived from
+// the grammar, which would make the test agree with whatever the grammar says.
 const CORPUS: readonly string[] = [
   "BEGIN;\nSELECT 1;\nCOMMIT;",
   "BEGIN TRANSACTION;\nSELECT 1;\nCOMMIT;",
@@ -51,19 +48,10 @@ interface Reading {
 //   backslash closes it.
 // - plain-backslash: as every-code-semicolon, and a backslash is an ordinary character inside both `'...'` and `"..."`,
 //   so the quote after it closes the literal or the name.
-// Each legacy engine's census module states its row's class (`scriptReadingClass`, tests/helpers/engine-census/), and
-// null for an engine whose statements are not SQL text; the row with no dialect is this file's own.
+// The row with no dialect is this file's own: no engine's grammar is a row of Studio's since LibreDB, the last legacy
+// engine, moved into its provider package (#3182).
 const NO_DIALECT = "(no dialect)";
-const LEGACY_TYPES = legacyEngineIds();
-const ROW_CLASS: Readonly<Record<string, string>> = Object.freeze(
-  Object.fromEntries([
-    [NO_DIALECT, "every-code-semicolon"],
-    ...LEGACY_TYPES.flatMap((type) => {
-      const name = censusOf(type).scriptReadingClass;
-      return name === null ? [] : [[type, name] as const];
-    }),
-  ]),
-);
+const ROW_CLASS: Readonly<Record<string, string>> = Object.freeze({ [NO_DIALECT]: "every-code-semicolon" });
 
 const EXPECTED: Readonly<Record<string, readonly Reading[]>> = {
   "every-code-semicolon": [
@@ -1425,10 +1413,8 @@ const EXPECTED: Readonly<Record<string, readonly Reading[]>> = {
   ],
 };
 
-const SQL_TYPES = LEGACY_TYPES.filter((type) => readsSqlText(type));
-
-function read(text: string, type: DatabaseType | undefined): Reading {
-  const grammar = resolveSqlGrammar(type);
+function read(text: string): Reading {
+  const grammar = resolveSqlGrammar(undefined);
   return {
     statements: splitStatements(text, grammar).map(({ sql, start, end, startLine }) => ({
       sql,
@@ -1442,19 +1428,14 @@ function read(text: string, type: DatabaseType | undefined): Reading {
 }
 
 describe("script golden readings", () => {
-  test("every legacy row that reads SQL text has a class, and every class a table for every text", () => {
-    expect(Object.keys(ROW_CLASS).sort()).toEqual([NO_DIALECT, ...SQL_TYPES].sort());
+  test("the row with no dialect has a class, and its class a table for every text", () => {
+    expect(Object.keys(ROW_CLASS)).toEqual([NO_DIALECT]);
     for (const name of new Set(Object.values(ROW_CLASS))) expect(EXPECTED[name]).toHaveLength(CORPUS.length);
   });
 
-  // "some legacy engines read SQL text, so the classes are read on that side" held a floor over the legacy rows: none is
-  // left since LibreDB, the last legacy engine, moved into its provider package (#3182), so the no-dialect row alone is read
-  // below; the legacy rows go with the legacy machinery in M18a (backlog PP398).
-
-  describe.each(Object.entries(ROW_CLASS))("%s (%s)", (row, name) => {
-    const type = row === NO_DIALECT ? undefined : (row as DatabaseType);
+  describe.each(Object.entries(ROW_CLASS))("%s (%s)", (_row, name) => {
     test.each(CORPUS.map((text, index) => [index, text] as const))("text %d: %j", (index, text) => {
-      expect(read(text, type)).toEqual(EXPECTED[name][index]);
+      expect(read(text)).toEqual(EXPECTED[name][index]);
     });
   });
 });

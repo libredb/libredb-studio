@@ -113,8 +113,7 @@
  * that no other module of Studio's source loads the register, that none but the claim projection and the listed
  * readers of an engine record's grant reads a member named `agentReadings`, that none but the claim projection and the
  * catalog generator reads a member named `commandShaped` and none but this module and the catalog read's admission one
- * named `catalogReadCommandShaped`, and
- * tests/unit/db/engine-declaration-readers.test.ts that no other module reads a request.
+ * named `catalogReadCommandShaped`.
  *
  * A built provider's own declaration of its write reach, its file-access posture, a single-writer file, its agent
  * credential form, its masking exemption or its catalog sessions reaches no gate (clause M-57): each gate reads the
@@ -219,7 +218,7 @@ interface ClaimGrants<K extends string> {
 
 /**
  * The grant register Studio reads, once, when this module loads. Its committed rows are keyed by a package, and it is
- * read with no engine served by a legacy adapter, so the register's reader refuses a committed legacy row
+ * read with no engine served outside a package, so the register's reader refuses a committed legacy row
  * (`legacy-engine-not-served`). Boot admission (src/lib/provider-host/boot.ts) adds each operator package's lock grants
  * and each bundled package's manifest grants to it as package rows and hands that register to the server catalog's
  * composer, which looks up each admitted package engine's row in it, so no other module of Studio's source loads the

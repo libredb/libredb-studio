@@ -9,7 +9,7 @@ import {
   filterByRoles,
   filterUnavailableByRoles,
   mergeDefaults,
-  projectSeedConnection,
+  projectSeedFileConnection,
   projectUnavailableSeed,
   rolesMatch,
 } from "@/lib/seed/connection-filter";
@@ -29,7 +29,6 @@ import {
   withSaslMechanismField,
   withApiKeyPair,
 } from "../../helpers/package-catalog";
-import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 
 /** A planted package engine whose manifest declares a SASL mechanism field of its own, as Kafka's does. */
 const SASL_ENGINE = "acmefiltersasl";
@@ -235,7 +234,7 @@ describe("filterByRoles: engine-specific fields", () => {
     const apiKeySecret = randomUUID();
     const [managed] = await withCatalog(catalog, () =>
       filterByRoles(
-        [{ ...baseConn, type: "acmekeypair" as BundledEngineId, port: 9200, apiKeyId, apiKeySecret }],
+        [{ ...baseConn, type: "acmekeypair", port: 9200, apiKeyId, apiKeySecret } as unknown as SeedConnection],
         ["user"],
       ),
     );
@@ -565,7 +564,7 @@ describe("filterByRoles: the agent credential", () => {
   it.each([{ agentUser: "agent_reader" }, { agentPassword: "${AGENT_PASSWORD}" }])(
     "refuses an unmanaged seed built in memory carrying %o, naming the seed",
     (fields) => {
-      expect(() => projectSeedConnection({ ...baseConn, ...fields, managed: false }, ["admin"])).toThrow(
+      expect(() => projectSeedFileConnection({ ...baseConn, ...fields, managed: false }, ["admin"])).toThrow(
         'Seed connection "test" carries an agent credential with managed: false.',
       );
     },
@@ -576,13 +575,13 @@ describe("filterByRoles: the agent credential", () => {
  * The projection's superseding gate reads the agent credential grant of the engine record the connection's type names
  * (`servedEngineRecord` in src/lib/db/server-catalog.ts). A catalog a case installs is forgotten in `finally`.
  */
-describe("projectSeedConnection: the agent credential grant it reads", () => {
+describe("projectSeedFileConnection: the agent credential grant it reads", () => {
   const pair = { agentUser: "agent_reader", agentPassword: "${AGENT_PASSWORD}" };
 
   it("the projection reads the superseding fields from the engine record its type names", () => {
     const postgres = { ...baseConn, type: "postgres" as never, password: randomUUID(), ...pair };
     // The grant of PostgreSQL's record, served from its provider package since #3177: it names no superseding field.
-    expect(withPostgresPackage(() => projectSeedConnection(postgres, ["admin"]).agentUser)).toBe("agent_reader");
+    expect(withPostgresPackage(() => projectSeedFileConnection(postgres, ["admin"]).agentUser)).toBe("agent_reader");
 
     const catalog = withEngineRecord(servingCommittedPackages("provider-postgres"), "postgres", (engine) => ({
       ...engine,
@@ -593,7 +592,7 @@ describe("projectSeedConnection: the agent credential grant it reads", () => {
     }));
     installServerCatalog(catalog);
     try {
-      expect(() => projectSeedConnection(postgres, ["admin"])).toThrow(
+      expect(() => projectSeedFileConnection(postgres, ["admin"])).toThrow(
         'Seed connection "test" carries an agent credential beside password, which the postgres provider signs in with in preference to a user and password.',
       );
     } finally {
@@ -603,18 +602,19 @@ describe("projectSeedConnection: the agent credential grant it reads", () => {
   });
 
   it.each(["nope", "constructor"])(
-    "an agent credential on a type that names no engine is refused by the type-id sentence, and the connection without one is projected (%s)",
+    "a type that names no engine is refused by the type-id sentence, with an agent credential or without one (%s)",
     (type) => {
-      const stranger = { ...baseConn, type: type as BundledEngineId };
-      let refusal: unknown;
-      try {
-        projectSeedConnection({ ...stranger, ...pair }, ["admin"]);
-      } catch (error) {
-        refusal = error;
+      const stranger = { ...baseConn, type } as unknown as SeedConnection;
+      for (const connection of [{ ...stranger, ...pair }, stranger]) {
+        let refusal: unknown;
+        try {
+          projectSeedFileConnection(connection, ["admin"]);
+        } catch (error) {
+          refusal = error;
+        }
+        expect(refusal).toBeInstanceOf(UnknownProviderError);
+        expect((refusal as Error).message).toBe(unknownTypeSentence(type));
       }
-      expect(refusal).toBeInstanceOf(UnknownProviderError);
-      expect((refusal as Error).message).toBe(unknownTypeSentence(type));
-      expect(projectSeedConnection(stranger, ["admin"]).type).toBe(type as BundledEngineId);
     },
   );
 });
@@ -657,37 +657,24 @@ describe("the reserved role", () => {
   });
 });
 
-describe("projectSeedConnection", () => {
-  // The equality of `projectSeedConnection`, the bundled engines' projection, and `filterByRoles` left with LibreDB's
-  // move into its provider package (#3182): `filterByRoles` projects a package engine's seed by its record
-  // (`projectPackageSeedConnection`), and no engine is bundled. The bundled projection goes with the legacy machinery
-  // (backlog PP398).
+describe("projectSeedFileConnection", () => {
+  servingLibreDB();
 
   it("projects a row the roles do not select, sending only the roles the caller holds", () => {
-    const projected = projectSeedConnection({ ...baseConn, roles: ["admin", "team-dev"] }, ["user"]);
+    const projected = projectSeedFileConnection({ ...baseConn, roles: ["admin", "team-dev"] }, ["user"]);
     expect(projected.seedId).toBe("test");
     expect(projected.roles).toEqual([]);
   });
 
-  it("keeps both of the mapper's refusals", () => {
-    expect(() => projectSeedConnection({ ...baseConn, readOnly: true, managed: false }, ["admin"])).toThrow(
+  it("keeps the mapper's read-only refusal", () => {
+    expect(() => projectSeedFileConnection({ ...baseConn, readOnly: true, managed: false }, ["admin"])).toThrow(
       'Seed connection "test" sets readOnly: true with managed: false.',
     );
-    const pkg = admittedFor("acmekeypair-pkg", admittedManifest("acmekeypair", withApiKeyPair));
-    installServerCatalog(
-      composeServerCatalog([pkg], [], STUDIO_GRANT_REGISTER.withPackageRows([packageRow(pkg, "acmekeypair")])),
-    );
-    try {
-      expect(() => projectSeedConnection({ ...baseConn, apiKeyId: `key-id-${randomUUID()}` }, ["admin"])).toThrow(
-        'Seed connection "test" of type "libredb" carries an Acme Key API key pair.',
-      );
-    } finally {
-      forgetServerCatalog();
-    }
   });
 });
 
-describe("projectSeedConnection: whom the operator offers a seed to", () => {
+describe("projectSeedFileConnection: whom the operator offers a seed to", () => {
+  servingLibreDB();
   // The file-access posture is decided from this marker (src/lib/api/execution-context.ts), because the roles on a
   // caller's copy are narrowed to the roles that caller holds.
   it.each([
@@ -698,18 +685,18 @@ describe("projectSeedConnection: whom the operator offers a seed to", () => {
   ])(
     "marks a seed offered to %p as shared with a role other than admin, for a caller holding %p",
     (roles, callerRoles) => {
-      expect(projectSeedConnection({ ...baseConn, roles }, callerRoles).sharedWithNonAdminRoles).toBe(true);
+      expect(projectSeedFileConnection({ ...baseConn, roles }, callerRoles).sharedWithNonAdminRoles).toBe(true);
     },
   );
 
   it("marks a row set apart for the Kubernetes access review as shared", () => {
-    expect(projectSeedConnection({ ...baseConn, roles: [KUBERNETES_REVIEWED_ROLE] }, []).sharedWithNonAdminRoles).toBe(
-      true,
-    );
+    expect(
+      projectSeedFileConnection({ ...baseConn, roles: [KUBERNETES_REVIEWED_ROLE] }, []).sharedWithNonAdminRoles,
+    ).toBe(true);
   });
 
   it("leaves a seed offered to admins only unmarked rather than marked false", () => {
-    expect("sharedWithNonAdminRoles" in projectSeedConnection({ ...baseConn, roles: ["admin"] }, ["admin"])).toBe(
+    expect("sharedWithNonAdminRoles" in projectSeedFileConnection({ ...baseConn, roles: ["admin"] }, ["admin"])).toBe(
       false,
     );
   });

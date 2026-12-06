@@ -8,8 +8,7 @@
  * bridge answers for a connected provider (clause C-50).
  *
  * A provider is built from the connection's fields and from the marks core sets beside them under symbol keys: the
- * tunnel's far end and route, the literal seed-file mark (`ProviderConnection` in src/lib/db/provider-connection.ts),
- * and the files core admitted (`admittedFileConnection` and `admittedHostPathConnection` in
+ * tunnel's far end and the literal seed-file mark (`WithTunnelFarEnd` and `WithLiteralSeedFile` in src/lib/types.ts), and the files core admitted (`admittedFileConnection` and `admittedHostPathConnection` in
  * src/lib/db/provider-files.ts). The connection census covers the fields and the mark census covers the marks.
  *
  * The census is exhaustive by type. Each record below is a `Record` over the keys of a Studio type, so a new key fails
@@ -115,7 +114,6 @@ import type {
   TlsMode,
 } from "@libredb/provider-sdk/manifest";
 import type { MonitoringPanel } from "@/lib/db/engine-facets/types";
-import type { ProviderConnection } from "@/lib/db/provider-connection";
 import type { QueryCancelProvider } from "@/lib/db/query-cancel";
 import type {
   ActiveSession,
@@ -197,11 +195,13 @@ import type {
   TunnelFarEnd,
   WithAdmittedFile,
   WithAdmittedHostPaths,
+  WithLiteralSeedFile,
+  WithTunnelFarEnd,
 } from "@/lib/types";
 import type { getAppVersion } from "@/lib/app-version";
-import { ADMITTED_FILE, ADMITTED_HOST_PATHS, LITERAL_SEED_FILE, TUNNEL_FAR_END, TUNNEL_ROUTE } from "@/lib/types";
-import { committedPackageEngineDeclaration } from "../../helpers/committed-package-catalog";
-import { entriesOf } from "../../helpers/shipped-engines";
+import { ADMITTED_FILE, ADMITTED_HOST_PATHS, LITERAL_SEED_FILE, TUNNEL_FAR_END } from "@/lib/types";
+import { nonEmptySubjects } from "../../helpers/served-subjects";
+import { shippedEngines } from "../../helpers/shipped-engines";
 
 const ROOT = path.resolve(import.meta.dir, "../../..");
 const SCHEMA = JSON.parse(
@@ -393,13 +393,12 @@ const CONNECTION_CENSUS = {
 
 /** The marks core sets on the connection a provider is built from, beside its fields: its symbol keys. */
 type ConnectionMark = Exclude<
-  keyof (ProviderConnection & WithAdmittedFile & WithAdmittedHostPaths),
+  keyof (DatabaseConnection & WithTunnelFarEnd & WithLiteralSeedFile & WithAdmittedFile & WithAdmittedHostPaths),
   keyof DatabaseConnection
 >;
 
 const MARK_CENSUS = {
   [TUNNEL_FAR_END]: { where: "open-context", member: "tunnelFarEnd" },
-  [TUNNEL_ROUTE]: { where: "open-context", member: "tunnelRoute" },
   [LITERAL_SEED_FILE]: { where: "policy", member: "literalSeedFile" },
   [ADMITTED_FILE]: { where: "open-context", member: "admittedFile" },
   [ADMITTED_HOST_PATHS]: { where: "open-context", member: "admittedHostPaths" },
@@ -843,24 +842,14 @@ const MONITORING_DATA_CENSUS = {
   },
 } as const satisfies { readonly [K in keyof Required<MonitoringData>]: MonitoringPlacement };
 
-/** The committed engine declarations, each the declaration of one shipped type-id. */
-const DECLARATIONS_DIRECTORY = path.join(ROOT, "src/lib/db/engine-declarations");
-
-function engineDeclarations(): EngineDeclaration[] {
-  return entriesOf(DECLARATIONS_DIRECTORY)
-    .filter((name) => name.endsWith(".json"))
-    .sort()
-    .map((name) => JSON.parse(readFileSync(path.join(DECLARATIONS_DIRECTORY, name), "utf8")) as EngineDeclaration);
-}
-
 /**
- * The declarations whose maintenance specs the census walks: the legacy ones, and DuckDB's as its provider package's
- * manifest states it, since no legacy declaration states a spec after PostgreSQL's and DuckDB's moves (#3177).
+ * The declarations whose maintenance specs the census walks: every shipped provider package engine's, as its manifest
+ * states it (tests/helpers/shipped-engines.ts).
  */
-const SPEC_DECLARATIONS: readonly EngineDeclaration[] = [
-  ...engineDeclarations(),
-  committedPackageEngineDeclaration("provider-duckdb", "duckdb") as unknown as EngineDeclaration,
-];
+const SPEC_DECLARATIONS: readonly EngineDeclaration[] = nonEmptySubjects(
+  "the shipped package engines' declarations",
+  shippedEngines().map(({ declaration }) => declaration),
+);
 
 /** A declaration's spec in Studio's form, each member the declaration writes as null or false left out. */
 function studioSpec(spec: MaintenanceSpec): MaintenanceOperationSpec {
@@ -1002,12 +991,11 @@ describe("the call surface census", () => {
     expect(Object.keys(OPTIONS_CENSUS)).toEqual(["pool", "queryTimeout", "ssl", "timezone"]);
     expect(Reflect.ownKeys(MARK_CENSUS)).toEqual([
       TUNNEL_FAR_END,
-      TUNNEL_ROUTE,
       LITERAL_SEED_FILE,
       ADMITTED_FILE,
       ADMITTED_HOST_PATHS,
     ]);
-    expect(placements().filter(([census]) => census === "connection marks")).toHaveLength(5);
+    expect(placements().filter(([census]) => census === "connection marks")).toHaveLength(4);
   });
 
   test("every member of today's console answer and request has a place in the console calls", () => {
@@ -1724,8 +1712,8 @@ describe("the call surface census", () => {
     expect(vacuity.runs).toBe((specs + SPEC_DECLARATIONS.length) * PLACEMENT_ANSWERS.length);
     expect(vacuity.withdrawsOperation).toBeGreaterThan(0);
     expect(vacuity.withdrawsPlacement).toBeGreaterThan(0);
-    // No shipped spec names the kill operation since PostgreSQL's move into its provider package (#3177).
-    expect(vacuity.namesKill).toBe(0);
+    // Some shipped package's maintenance names the kill operation, so the walk reads it too.
+    expect(vacuity.namesKill).toBeGreaterThan(0);
   });
 
   test("the context's shared shapes are Studio's own", () => {

@@ -21,7 +21,7 @@ import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
 import type { DatabaseType, QueryResult } from "@/lib/types";
 import { TABLE_LABELS } from "../../../fixtures/provider-labels";
-import { LEGACY_RUN_SESSIONS } from "../../../helpers/agent-engine-sessions";
+import { REFUSED_RUN_SESSIONS } from "../../../helpers/agent-engine-sessions";
 import { PACKAGE_STAND_IN } from "../../../helpers/fake-package-provider";
 import { craftedCatalog } from "../../../helpers/package-catalog";
 import { publishedServerCatalog } from "../../../helpers/planted-client-catalog";
@@ -170,7 +170,7 @@ function readingHarness(engine: DatabaseType | undefined, type: DatabaseType) {
     artifacts: new ExecutionArtifactStore<QueryResult>({ ttlMs: 60_000, maxArtifacts: 16 }),
     deadline: new AgentRunDeadline(AGENT_WORKFLOW_BUDGETS.operations.policy.budgets.maxTotalRunMs * 2, () => 1_000),
     repairs,
-    sessions: LEGACY_RUN_SESSIONS,
+    sessions: REFUSED_RUN_SESSIONS,
     clock: () => 1_000,
   };
   return { context, tracker, repairs };

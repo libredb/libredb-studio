@@ -37,7 +37,6 @@ import { servedClientPacks } from "@/lib/agent/languages/server";
 import { canonicalText, DATA_ANALYSIS_REPORT_RULE, OPERATIONS_TOOL_RULE } from "@/lib/agent/languages/shared";
 import { AGENT_ANSWER_CONTRACT } from "@/lib/agent/tool-contracts";
 import { OPERATIONS_VARIANT } from "@/lib/agent/workflow-tool-sets";
-import { BUNDLED_STATEMENT_LANGUAGE_DATA } from "@/lib/db/engine-catalog/statement-language.generated";
 import { admitDeclaredRequest, declaredRequestIdentity } from "@libredb/provider-sdk/manifest";
 import {
   acmecheckData,
@@ -49,12 +48,9 @@ import {
   acmereadReadingData,
   acmereadText,
 } from "../../../helpers/declared-agent-language";
-import { shippedStatementLanguages } from "../../../helpers/declared-language-census";
-import { AGENT_LANGUAGE_COPY, DECLARED_AGENT_LANGUAGES } from "../../../helpers/bundled-agent-registry";
+import { AGENT_LANGUAGE_COPY } from "../../../helpers/bundled-agent-registry";
 import { mcpPackageLanguageCatalog } from "../../../helpers/agent-package-catalog";
 import { withCatalog } from "../../../helpers/package-catalog";
-import { shippedEngines } from "../../../helpers/shipped-engines";
-import { legacyRows } from "../../../helpers/legacy-rows";
 
 const BOUNDS = Object.freeze({ maxResultRows: 7, statementTimeoutMs: 2500 });
 const NOUN = Object.freeze({ singular: "topic", plural: "topics" });
@@ -895,30 +891,6 @@ describe("the composer of a data-declared language", () => {
       const facet = agentLanguageMcpFacets()[data.name as AgentDeclaredLanguageId];
       expect(facet === null || facet === undefined ? facet : servedShape(facet)).toEqual(servedShape(composed));
     });
-  });
-
-  test("the declared statement languages are the projection's data, equal to the committed declarations'", () => {
-    const projected = Object.values(legacyRows(BUNDLED_STATEMENT_LANGUAGE_DATA)).filter((data) => data !== null);
-    // The projection is built from the committed declarations alone, so a provider package's language is not in it.
-    expect(projected).toEqual(
-      shippedStatementLanguages()
-        .filter(({ source }) => source === "declaration")
-        .map(({ data }) => data),
-    );
-    // The languages every shipped engine's declaration or manifest states as data: the projection holds exactly the
-    // legacy engines' part of them.
-    const stated = shippedEngines().flatMap(({ layout, declaration }) =>
-      declaration.statementLanguageData === null ? [] : [{ layout, name: declaration.statementLanguageData.name }],
-    );
-    expect(stated.length).toBeGreaterThan(0);
-    expect(projected.map(({ name }) => name)).toEqual(
-      stated.filter(({ layout }) => layout === "legacy").map(({ name }) => name),
-    );
-    // The bundled registry composes exactly the projection's languages that state an agent part, in its order.
-    expect<readonly string[]>(DECLARED_AGENT_LANGUAGES.map(({ id }) => id)).toEqual(
-      projected.filter((data) => data.agent !== null).map(({ name }) => name),
-    );
-    expect(Object.isFrozen(BUNDLED_STATEMENT_LANGUAGE_DATA)).toBe(true);
   });
 });
 

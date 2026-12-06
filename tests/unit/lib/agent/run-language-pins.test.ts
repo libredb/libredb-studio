@@ -21,7 +21,7 @@ import type { ProviderCapabilities } from "@/lib/db/types";
 import type { DatabaseConnection, QueryResult } from "@/lib/types";
 import { TABLE_LABELS } from "../../../fixtures/provider-labels";
 import { answersProse, modelOver, scriptedModel } from "../../../isolated/fixtures/agent-scripted-model";
-import { LEGACY_RUN_SESSIONS } from "../../../helpers/agent-engine-sessions";
+import { REFUSED_RUN_SESSIONS } from "../../../helpers/agent-engine-sessions";
 import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
 import { servingCommittedPackages } from "../../../helpers/committed-package-catalog";
 
@@ -143,7 +143,7 @@ async function firstError(
         artifacts,
         deadline: new AgentRunDeadline(AGENT_WORKFLOW_BUDGETS[workflowType].runDeadlineMs, () => 10_000),
         repairs: new AgentRepairLedger(),
-        sessions: LEGACY_RUN_SESSIONS,
+        sessions: REFUSED_RUN_SESSIONS,
       },
     });
   } catch (error) {
@@ -188,7 +188,7 @@ function sqlContext(modelId: string): AgentToolContext {
     artifacts: new ExecutionArtifactStore<QueryResult>({ ttlMs: 60_000, maxArtifacts: 16 }),
     deadline: new AgentRunDeadline(AGENT_WORKFLOW_BUDGETS["query-optimization"].runDeadlineMs, () => 10_000),
     repairs: new AgentRepairLedger(),
-    sessions: LEGACY_RUN_SESSIONS,
+    sessions: REFUSED_RUN_SESSIONS,
   };
 }
 

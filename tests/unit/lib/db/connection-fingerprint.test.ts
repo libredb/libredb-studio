@@ -2,8 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { connectionFingerprint } from "@/lib/db/connection-fingerprint";
-import { TUNNEL_FAR_END, TUNNEL_ROUTE } from "@/lib/types";
-import type { DatabaseConnection, SSHTunnelConfig, WithTunnelFarEnd, WithTunnelRoute } from "@/lib/types";
+import { TUNNEL_FAR_END } from "@/lib/types";
+import type { DatabaseConnection, SSHTunnelConfig, WithTunnelFarEnd } from "@/lib/types";
 
 /**
  * The base connection every case below varies by exactly one field.
@@ -401,51 +401,6 @@ describe("the seal answers the digest main answered for a tunnel that is on, off
     );
   });
 
-  test("an opened tunnel's provider connection answers the record's digest", async () => {
-    // The copy a provider is built from (FND-2 slice 5b): the local endpoint, the far end, and the route under core's
-    // marker in place of `sshTunnel`.
-    const opened: DatabaseConnection & WithTunnelFarEnd & WithTunnelRoute = {
-      ...GOLDEN_BASE,
-      host: "127.0.0.1",
-      port: 40000,
-      [TUNNEL_FAR_END]: { host: "db.internal", port: 5432 },
-      [TUNNEL_ROUTE]: "4:true15:bastion.example2:224:jump",
-    };
-    expect(Object.hasOwn(opened, "sshTunnel")).toBe(false);
-    expect(await connectionFingerprint(opened, [])).toBe(
-      "c38eb156db750aba03eef3f457eb93bb2be1d68e8341c43eeedde4ee66a46194",
-    );
-  });
-
-  test("a connection carrying core's route marker and no sshTunnel answers the digest main answered, on and off", async () => {
-    const on: DatabaseConnection & WithTunnelRoute = {
-      ...GOLDEN_BASE,
-      [TUNNEL_ROUTE]: "4:true15:bastion.example2:224:jump",
-    };
-    const off: DatabaseConnection & WithTunnelRoute = {
-      ...GOLDEN_BASE,
-      [TUNNEL_ROUTE]: "5:false15:bastion.example2:224:jump",
-    };
-    expect(await connectionFingerprint(on, [])).toBe(
-      "c38eb156db750aba03eef3f457eb93bb2be1d68e8341c43eeedde4ee66a46194",
-    );
-    expect(await connectionFingerprint(off, [])).toBe(
-      "a56aedd6841c87b1e66be46ce88ab71dff6ad77f0901dd01ff69d6011bc190a2",
-    );
-  });
-
   // The digest the connection a provider is built from answered, pinned for a PostgreSQL record main sealed, left with
-  // PostgreSQL's move into its provider package (#3177): a package engine's session is handed its declared fields, not
-  // the legacy projection, and the seal of the projection on the legacy stand-in is held in
-  // tests/unit/lib/db/provider-connection.test.ts.
-
-  test("a route marker naming another bastion is another digest", async () => {
-    const elsewhere: DatabaseConnection & WithTunnelRoute = {
-      ...GOLDEN_BASE,
-      [TUNNEL_ROUTE]: "4:true16:bastion.internal2:224:jump",
-    };
-    const digest = await connectionFingerprint(elsewhere, []);
-    expect(digest).not.toBe("c38eb156db750aba03eef3f457eb93bb2be1d68e8341c43eeedde4ee66a46194");
-    expect(digest).not.toBe("0a6ad0c796153f04028d037f3008e2192fc193c18225f1ff4bd3d82ecb754568");
-  });
+  // PostgreSQL's move into its provider package (#3177): a package engine's session is handed its declared fields.
 });

@@ -101,8 +101,8 @@ export async function POST(req: Request) {
     // The connection is optional, so a caller that sends none is classified in SQL's terms as before. A supplied
     // one is resolved under the caller's own session through the served resolve, the way the run route resolves it,
     // so the language comes from a connection this caller may open and never from a type the body claims: the
-    // statement language its engine record grants (`grantedAgentStatementLanguage`), a legacy engine's or a provider
-    // package's, read with the workflows it opens from the server's registry composed from the installed catalog
+    // statement language its engine record grants (`grantedAgentStatementLanguage`), its provider package's, read
+    // with the workflows it opens from the server's registry composed from the installed catalog
     // (`servedClientPacks`, `servedAvailabilityTables`), so a package engine granted its own declared language is
     // classified in it.
     const { connectionId } = body;

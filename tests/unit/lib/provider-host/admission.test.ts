@@ -29,7 +29,6 @@ import {
   type ManifestValidator,
   ManifestSchemaDigestError,
 } from "@libredb/provider-sdk/manifest";
-import { BUNDLED_QUERY_DIALECTS } from "@/lib/db/engine-catalog/query-editor.generated";
 import { STUDIO_HELD_NAMES } from "@/lib/db/studio-held-names";
 import {
   admitPackage,
@@ -1003,18 +1002,15 @@ describe("before the import", () => {
     expect(Object.isFrozen(admittedEngine?.editor.dialect?.generators?.table.members)).toBe(true);
   });
 
-  test("admission admits every such name a legacy declaration states", async () => {
+  test("admission admits every such name Studio holds", async () => {
     const held = STUDIO_HELD_NAMES;
-    const dialects = Object.keys(BUNDLED_QUERY_DIALECTS);
-    const longest = Math.max(dialects.length, ...Object.values(held).map((list) => list.length));
+    const longest = Math.max(...Object.values(held).map((list) => list.length));
     const at = (list: readonly string[], index: number): string => list[index % list.length] as string;
     for (let index = 0; index < longest; index += 1) {
       const own = names();
       const manifest = manifestFor(own.id);
       const engine = engineOf(manifest);
       engine.editor.explainFormat = at(held.explainFormats, index);
-      // No legacy declaration states a dialect since LibreDB's, the last, moved into its provider package (#3182).
-      if (dialects.length > 0) engine.editor.dialect = dialectRow(at(dialects, index));
       engine.editor.language.queryLanguage = at(held.queryLanguages, index);
       engine.editor.language.monacoId = at(held.monacoLanguages, index);
       engine.sqlText.grammar.formatterLanguage = at(held.formatterLanguages, index);

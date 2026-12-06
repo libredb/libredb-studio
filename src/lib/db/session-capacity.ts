@@ -7,8 +7,8 @@
  * it. A connection serves one session where the `servesOneSession` grant of its engine record (`servedEngineRecord` in
  * `./server-catalog`) names a reason, the reason its row of the grant register names from Studio's census, and where its
  * database is in memory, one database per handle, as the file admission reads the name (`namesInMemoryDatabase` in
- * `./provider-files`), which is read for a connection of any record that grants `opensLocalFile`, a legacy provider's
- * or a provider package's. It serves several otherwise.
+ * `./provider-files`), which is read for a connection of any record that grants `opensLocalFile`. It serves several
+ * otherwise.
  *
  * The class decides sharing only and authorizes nothing: the provider factory reads it to choose which session a tree,
  * monitoring or health read, or a kill, runs on (`getOrCreateMetadataProvider` and `getOrCreateMetadataSession` in
@@ -24,7 +24,7 @@ export type SessionCapacity = "one" | "several";
 /**
  * The session capacity class of `connection`: `one` where Studio's record names a reason for its engine or its
  * database is in memory, `several` otherwise. `provider` is the provider a refusal of the name names: the connection's
- * type where a legacy provider's entry point asks, none where a provider package's does.
+ * type where the caller names one, none where a provider package's open asks.
  *
  * @throws {UnknownProviderError} When the connection's type is absent, not text, or names no engine the server knows.
  * @throws {ProviderUnavailableError} When every package naming the engine was refused at boot.

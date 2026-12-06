@@ -198,9 +198,8 @@ function codeFilesNamingUpdateGolden(): string[] {
   return trackedFilesNaming("UPDATE_GOLDEN").filter((name) => /\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$/.test(name));
 }
 
-const SIX_GOLDENS = [
+const FIVE_GOLDENS = [
   "tests/unit/db/connection-form/golden.test.tsx",
-  "tests/unit/db/connection-string/golden.test.ts",
   "tests/unit/db/execution-ui/golden.test.tsx",
   "tests/unit/db/migration-ddl/golden.test.ts",
   "tests/unit/db/sql-grammar/golden.test.ts",
@@ -321,14 +320,14 @@ describe("golden files are never rewritten silently or under CI", () => {
     expect(goldenWriteViolations(source, "planted.test.tsx")).toEqual([]);
   });
 
-  test("every file that reads UPDATE_GOLDEN throws in its writing branch, the six golden tests among them", () => {
+  test("every file that reads UPDATE_GOLDEN throws in its writing branch, the five golden tests among them", () => {
     const sources = codeFilesNamingUpdateGolden().map((name) => ({
       name,
       source: readFileSync(path.join(REPOSITORY_ROOT, name), "utf8"),
     }));
-    // A superset, not an exact list: a seventh golden is held to the same rule.
+    // A superset, not an exact list: a sixth golden is held to the same rule.
     const readers = sources.filter(({ name, source }) => updateGoldenReads(parse(source, name)).length > 0);
-    expect(readers.map(({ name }) => name)).toEqual(expect.arrayContaining(SIX_GOLDENS));
+    expect(readers.map(({ name }) => name)).toEqual(expect.arrayContaining(FIVE_GOLDENS));
     expect(sources.flatMap(({ name, source }) => goldenWriteViolations(source, name))).toEqual([]);
   });
 

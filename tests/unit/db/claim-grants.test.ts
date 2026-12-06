@@ -30,15 +30,11 @@ import {
   UNGRANTED_STATE_DIRECTORY_SENTENCE,
 } from "@/lib/db/claim-grants";
 import * as claimGrants from "@/lib/db/claim-grants";
-import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
-import { BUNDLED_SQL_TEXT } from "@/lib/db/engine-catalog/sql-text.generated";
 import { CURATED_OPERATION_KINDS, type CuratedOperationKind } from "@/lib/db/operations/descriptors";
 import { type EngineRecord, forgetServerCatalog, installServerCatalog, serverEngine } from "@/lib/db/server-catalog";
 import { composeServerCatalog, declaredSqlTextRequest } from "@/lib/db/server-catalog-compose";
 import { projectClaimRequests } from "@/lib/db/engine-catalog/projection";
-import { typeIdRow } from "@/lib/db/type-id";
 import type { AgentClaims, ClaimRequestEntry, ConnectionClaims, FacetClaims } from "@/lib/db/engine-catalog/projection";
-import { CLAIM_GRANTS, CORE_GRANT_RECORDS } from "../../helpers/core-grant-records";
 import {
   admittedFor,
   admittedManifest,
@@ -46,18 +42,11 @@ import {
   PLANTED_HOST_PATH_FIELDS,
   withLoosestClaims,
 } from "../../helpers/package-catalog";
-import { type Input, moduleOf, valueInputs } from "../../helpers/value-inputs";
+import { type Input, valueInputs } from "../../helpers/value-inputs";
 import { shippedEngineIds } from "../../helpers/shipped-engines";
 import { publishedPackagesAdmitted } from "../../helpers/planted-client-catalog";
 import { nonEmptySubjects } from "../../helpers/served-subjects";
 import { PLANTED_MASKING_EXEMPTION } from "../../helpers/package-engine-capabilities";
-import {
-  claim,
-  ENGINE_TABLE_INVENTORY,
-  type InventoryEntry,
-  REVIEW_RECORD_PHRASE,
-} from "./engine-declarations/inventory";
-import { type LegacyRowOf } from "../../helpers/legacy-rows";
 
 /** An id no shipped engine uses, for a request no register row covers. */
 const UNRECORDED = "acmefoo";
@@ -113,25 +102,16 @@ function request(
 }
 
 /**
- * The SQL text request of `engine` as the grant reader makes a legacy engine's: its bundled readsSqlText and exempt
- * forms, and its legacy row's redaction and grammar digest.
+ * The SQL text request of `engine`, one of the file's engines: LibreDB's, as its package's engine declares it.
  *
- * @throws {Error} Naming the id, for an id with no legacy row: a mistyped or removed engine id fails its test rather
+ * @throws {Error} Naming the id, for an id with no row here: a mistyped or removed engine id fails its test rather
  * than reading another engine's request.
  */
 function legacySqlText(engine: string): SqlTextRequest {
   if (!Object.hasOwn(LEGACY_ROWS, engine)) {
     throw new Error(`legacySqlText: ${engine} has no legacy row, so it has no legacy SQL text request`);
   }
-  if (engine === "libredb") return declaredSqlTextRequest(LIBREDB_ENGINE);
-  const { grants } = legacyRow(engine);
-  const declared = typeIdRow(BUNDLED_SQL_TEXT, engine) as LegacyRowOf<typeof BUNDLED_SQL_TEXT>;
-  return {
-    readsSqlText: declared.readsSqlText,
-    confirmExemptForms: declared.grammar.confirmExemptForms,
-    redaction: grants.redaction,
-    grammarSha256: grants.grammarSha256,
-  };
+  return declaredSqlTextRequest(LIBREDB_ENGINE);
 }
 
 /**
@@ -1238,7 +1218,7 @@ describe("Studio's grant of each SQL text claim", () => {
       grants: { ...legacyRow("libredb").grants, statementLanguage: "sql", redaction, grammarSha256: reviewed },
     });
     const rowOf = (redaction: RegisterGrants["redaction"]) =>
-      parseGrantRegister([packageRow(redaction)], SHIPPED_DATABASE_TYPES).rowFor({ package: pkg, engine: UNRECORDED });
+      parseGrantRegister([packageRow(redaction)], []).rowFor({ package: pkg, engine: UNRECORDED });
     const redactionOf = (requested: StatementRedaction, row: RegisterRow | null, grammar = reviewed) =>
       grantEngineClaims(
         UNRECORDED,
@@ -1531,7 +1511,7 @@ describe("Studio's grant of the agent overlay's command-shaped catalog read", ()
         packageRow(asking, "acmeasking", { catalogReadCommandShaped: true }),
         packageRow(silent, "acmesilent", { catalogReadCommandShaped: true }),
       ],
-      SHIPPED_DATABASE_TYPES,
+      [],
     );
     const catalog = composeServerCatalog([asking, silent, bare], [], register);
     expect(
@@ -1652,17 +1632,6 @@ describe("the grant reader's inputs", () => {
     return inputs.map(({ input }) => input).filter((input) => !Object.hasOwn(GRANT_READER_INPUTS, input));
   }
 
-  /** Each input from a module holding a claim table of `inventory`, the engine table inventory, with the table's name. */
-  function claimTableInputs(
-    inputs: readonly Input[],
-    inventory: readonly InventoryEntry[] = ENGINE_TABLE_INVENTORY,
-  ): readonly string[] {
-    const tables = inventory.filter((entry) => entry.destination.includes(REVIEW_RECORD_PHRASE));
-    return inputs.flatMap(({ input, module }) =>
-      tables.filter((table) => moduleOf(table.module) === module).map((table) => `${input}: ${table.name}`),
-    );
-  }
-
   const readerText = () => readFileSync(path.join(import.meta.dir, "../../..", GRANT_READER), "utf8");
 
   test("the grant reader's only inputs are the request and the register: it imports no module that exports an engine-keyed record", () => {
@@ -1670,24 +1639,17 @@ describe("the grant reader's inputs", () => {
 
     expect(unlisted(inputs)).toEqual([]);
     expect(inputs.map(({ input }) => input).sort()).toEqual(Object.keys(GRANT_READER_INPUTS).sort());
-    expect(claimTableInputs(inputs)).toEqual([]);
   });
 
   test("the inputs scan finds a value import, a re-export and a dynamic import by name, and passes over a type-only import", () => {
     const planted = (line: string) => valueInputs(GRANT_READER, `${line}\n${readerText()}`);
-    // No claim table is left in the inventory, so the scan reads one planted in an inventory of its own.
-    const table = { module: "src/lib/db/planted-claims.ts", name: "PLANTED_REDACTION", destination: claim("policy") };
-    const inventory = [...ENGINE_TABLE_INVENTORY, table];
     const input = "PLANTED_REDACTION from ./planted-claims";
 
     const imported = planted('import { PLANTED_REDACTION } from "./planted-claims";');
     expect(unlisted(imported)).toEqual([input]);
-    expect(claimTableInputs(imported, inventory)).toEqual([`${input}: PLANTED_REDACTION`]);
-    expect(claimTableInputs(imported)).toEqual([]);
 
     const reexported = planted('export { PLANTED_REDACTION } from "./planted-claims";');
     expect(unlisted(reexported)).toEqual([input]);
-    expect(claimTableInputs(reexported, inventory)).toEqual([`${input}: PLANTED_REDACTION`]);
 
     expect(unlisted(planted('import type { PlantedRedaction } from "./planted-claims";'))).toEqual([]);
     expect(unlisted(planted('const r = await import("./confirmation-claim-review");'))).toEqual([
@@ -1727,10 +1689,8 @@ function engineKeyedExports(exports: Readonly<Record<string, unknown>>): string[
 }
 
 describe("the grant reader's engine-keyed exports", () => {
-  test("claim-grants exports no engine-keyed projection, and the exit list names none of its exports", () => {
-    // No value the module exports is keyed by engine, and no reader by id is left on the exit list.
+  test("claim-grants exports no engine-keyed projection", () => {
     expect(engineKeyedExports(claimGrants)).toEqual([]);
-    expect(CORE_GRANT_RECORDS.filter((entry) => entry.module === CLAIM_GRANTS)).toEqual([]);
     // Vacuity: the shape passes over a vocabulary that holds no engine id.
     expect(engineKeyed(claimGrants.AGENT_READING_NAMES)).toBe(false);
     // The shape is read whether or not the value is frozen, and a value keyed by some engines is keyed by engine too:

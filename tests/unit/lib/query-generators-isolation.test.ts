@@ -13,7 +13,6 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import ts from "typescript";
 import { DIALECT_GENERATORS, LANGUAGE_GENERATORS, sqlFormsOf } from "@/lib/db/query-generators";
-import { type DialectSpec, QUERY_DIALECTS } from "@/lib/db/query-dialects";
 
 import { bundledGeneratorCatalog } from "../../helpers/generator-engine";
 import { shippedEngines } from "../../helpers/shipped-engines";
@@ -37,7 +36,6 @@ function importsOf(file: string, { valuesOnly = false }: { valuesOnly?: boolean 
 /** The words an engine's own text would carry: its type id, its dialect, its language, or a product name. */
 const ENGINE_WORDS: readonly string[] = [
   ...publishedEngineIds(),
-  ...Object.keys(QUERY_DIALECTS),
   ...Object.keys(LANGUAGE_GENERATORS),
   "couchbase",
   "druid",
@@ -105,43 +103,18 @@ describe("the query generators' dispatcher", () => {
 });
 
 describe("the generator registry", () => {
-  test("holds one dialect row per member of the dialect registry, each its row's request templates or declared beside its provider", () => {
-    expect(Object.keys(DIALECT_GENERATORS).sort()).toEqual(Object.keys(QUERY_DIALECTS).sort());
+  test("holds no dialect row, since every dialect is a package's, and one row per language Studio writes itself", () => {
+    expect(DIALECT_GENERATORS).toEqual({});
     expect(Object.isFrozen(DIALECT_GENERATORS)).toBe(true);
-    // The value imports that are not a row: the generated query dialect rows, the template writer the dialect rows
-    // stating request templates are composed through, and the function table helpers the SQL engine rows are composed
-    // through from an engine's catalog entry. No generated SQL generator forms and no type-id reader: an engine's
-    // forms are read from its entry.
+    // The value imports that are not a row: the template writer a package dialect's request templates are composed
+    // through, and the function table helpers the SQL engine rows are composed through from an engine's catalog entry.
     const imports = importsOf(REGISTRY, { valuesOnly: true });
-    const core = [
-      "@/lib/db/engine-catalog/query-editor.generated",
-      "@/lib/db/function-table",
-      "@/lib/db/query-generators/request-template",
-    ];
+    const core = ["@/lib/db/function-table", "@/lib/db/query-generators/request-template"];
     expect(imports.filter((specifier) => core.includes(specifier)).sort()).toEqual(core);
     const rows = imports.filter((specifier) => !core.includes(specifier));
-    const templated = Object.values(QUERY_DIALECTS as Readonly<Record<string, DialectSpec>>).filter(
-      (spec) => spec.generators !== null,
-    ).length;
-    // One module per dialect row Studio writes with its own functions and per language row; no legacy SQL engine's
-    // generator function module is left since MySQL's and Oracle's moved into their packages.
-    // The dialect rows stating request templates are the legacy part of the dialects every shipped engine's declaration
-    // or manifest states templates for; the count below holds the rule for each of them.
-    const stating = shippedEngines().flatMap(({ layout, declaration }) =>
-      declaration.editor.dialect?.generators ? [{ layout, dialect: declaration.editor.dialect.name }] : [],
-    );
-    expect(stating.length).toBeGreaterThan(0);
-    expect(templated).toBe(
-      new Set(stating.filter(({ layout }) => layout === "legacy").map(({ dialect }) => dialect)).size,
-    );
-    expect(rows.length).toBe(
-      Object.keys(DIALECT_GENERATORS).length - templated + Object.keys(LANGUAGE_GENERATORS).length,
-    );
-    // Every row is declared beside its provider or its language family, but the JSON language's naming, which is the
-    // language's own and no engine's.
-    expect(rows.filter((specifier) => !/^@\/lib\/db\/(providers|graph)\//.test(specifier))).toEqual([
-      "@/lib/db/query-generators/json-naming",
-    ]);
+    expect(rows.length).toBe(Object.keys(LANGUAGE_GENERATORS).length);
+    // The JSON language's naming is the language's own and no engine's.
+    expect(rows).toEqual(["@/lib/db/query-generators/json-naming"]);
   });
 
   test("holds a row for each query language an engine writes its own text in, and no other", () => {

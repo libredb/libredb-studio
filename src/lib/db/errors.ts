@@ -327,9 +327,8 @@ export class OffsetUnsupportedError extends QueryError {
 }
 
 /**
- * Studio's refusal of a non-zero offset it will not send: one a legacy provider's `prepareQuery()` did not apply to a
- * read-only statement, raised by the legacy bridge's read-only statement session before the provider's read path is
- * called; one a provider package's session does not honour, raised by the accessor; and one asked of a statement the
+ * Studio's refusal of a non-zero offset it will not send: one a provider package's session does not honour, raised by
+ * the accessor; and one asked of a statement the
  * host's page writer did not bound (`unwrittenOffsetRefusal` in ./host-paging), raised before the statement is sent. So
  * the first rows are never answered as the page the offset names (docs/providers/CONTRACT.md, clause C-85). An
  * `OffsetUnsupportedError`, so a reader of an offset refusal sees it whoever raised it; its own class, so its error
@@ -517,7 +516,7 @@ export const NO_TRANSACTION_OPENED =
 /**
  * What `POST /api/db/transaction` raises under governance for a caller who owns no transaction there
  * (docs/GOVERNANCE.md#query-events), in the words every transaction provider package's session raises for a statement,
- * COMMIT or ROLLBACK sent while it holds no transaction: no legacy provider holds a transaction since the transaction
+ * COMMIT or ROLLBACK sent while it holds no transaction: the transaction
  * engines moved into their provider packages, each raising its own copy of these words (`NO_ACTIVE_TRANSACTION` in
  * the errors module of packages/provider-db2, provider-mssql, provider-mysql, provider-oracle and provider-postgres).
  * Raised as a `QueryError`, so the route answers 400 QUERY_ERROR with this sentence, and the editor's
@@ -694,7 +693,7 @@ export class StudioProfileRefusal extends ExecutionProfileError {
  * (src/lib/db/operations/provider-text.ts).
  */
 export class ProviderTextWithheldError extends DatabaseError {
-  /** `provider` names the connection's engine when its record offers a legacy provider, and is absent otherwise. */
+  /** `provider` names the connection's engine where the caller's scrub names one, and is absent otherwise. */
   constructor(message: string, provider?: DatabaseType) {
     super(message, provider);
     this.name = "ProviderTextWithheldError";

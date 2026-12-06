@@ -2,8 +2,8 @@
  * The one ordered open check (issue #2537): what core refuses before a session of any engine opens, read from the
  * engine's record (`EngineRecord` in ./server-catalog), its grants, its connection tables and its offers, and never from
  * a table keyed by type or from who serves the engine. Every engine opens through the one open function (`openEngine`
- * in src/lib/provider-host/open-engine.ts), which runs `assertOpenable` before the record's open, a legacy engine's
- * provider and a package engine's session alike, so one connection is refused by one sentence whichever source serves
+ * in src/lib/provider-host/open-engine.ts), which runs `assertOpenable` before the record's open of a package engine's
+ * session, so one connection is refused by one sentence whichever package serves
  * its engine. Every cached session of a package's record (`openPackageEntry` in ./factory) also runs it before its cache
  * key and before its SSH tunnel opens, on the context it then opens with, as `assertOpenableBeforeTunnel`, which takes a
  * tunnel that is on and not yet opened, since the caller opens it next. Test Connection's one-shot open
@@ -25,12 +25,12 @@
  * 8. the SSH tunnel: for a record whose `offers.sshTunnel` is true, core's decision with the record's `grants.sshTunnel`
  *    (`assertProviderTunnel` in ./tunnel-decision), a tunnel that is on required to have been opened to connect, and
  *    its far end, before it is opened, held to the host form rule and to the egress policy's always-on link-local
- *    refusal, on a legacy record as on a package's; for a record that offers none, a tunnel that is on is refused with
+ *    refusal; for a record that offers none, a tunnel that is on is refused with
  *    the sentence its `grants.sshTunnel` holds (the declaration's refusal, its grant row's, or
  *    `UNGRANTED_SSH_TUNNEL_SENTENCE` in ./claim-grants), and one that is off must hold its `host` and `username` as
  *    text, which the cache key's route frames;
  * 9. host files: for a record whose `offers.hostFiles` is false, a field `grants.hostPathFields` names, set; a record
- *    that offers host files, every legacy record and a package record whose register row names every host path field
+ *    that offers host files, a package record whose register row names every host path field
  *    its grant holds, refuses nothing here, since its open admits each file by name after the check;
  * 10. the process's egress decision (./egress-decision), an invalid setting refused;
  * 11. Studio's storage location (`storageLocation` in @/lib/data-dir), taken so the first open of a process with no
@@ -65,10 +65,10 @@
  * admits the file the connection names, refusing by name one of Studio's own storage
  * files, a path in a providers directory, a path in a state directory a served engine record declares and a path it
  * cannot check (`admittedFile` in ./provider-files), and hands the package the admitted file, and, where the record
- * offers host files, admits each file its host path fields name exactly as a legacy build does, by the same refusals
+ * offers host files, admits each file its host path fields name, by the file admission's refusals
  * but the state directory's (`admittedHostPaths` in ./provider-files), and hands the package the admitted paths
- * (src/lib/provider-host/open-context.ts). A legacy build is also handed the root of the state directory its record
- * declares, a relative variable refused by name (`stateDirectoryRoot` in ./provider-files), and so is a package's open,
+ * (src/lib/provider-host/open-context.ts). A package's open is handed the root of the state directory its record
+ * declares, a relative variable refused by name (`stateDirectoryRoot` in ./provider-files),
  * where its record declares one, a default root that is one of Studio's own storage files or lies in a providers
  * directory refused by name too (`packageStateDirectory` in ./provider-files).
  */
@@ -123,8 +123,7 @@ export function assertProviderEnabled(engine: EngineRecord): void {
  * the value.
  *
  * It reads the record rather than `getCapabilities()` because it runs before a provider exists, and
- * `tests/unit/db/read-only-enforced-capability.test.ts` holds each legacy engine's grant equal to the summary of its
- * provider's `writeReach`.
+ * the grant is the register row's summary of the provider's write reach.
  *
  * WHERE IT RUNS. In `assertOpenable`, and in the factory's entry points right after the type check, ahead of their
  * cache lookup and of `createSSHTunnel`: those open the tunnel before they build, so a refusal raised only inside the
@@ -189,7 +188,7 @@ function assertFileAccessPostureHonoured(engine: EngineRecord, execution: Provid
  * `requireOpened` whether a tunnel that is on must have been opened.
  *
  * @throws {Error} A host defect, for a record that offers no tunnel while its grant takes one: the composer offers a
- *   package's engine a tunnel exactly where its grant takes one, and every legacy record offers one, so no sentence is
+ *   package's engine a tunnel exactly where its grant takes one, so no sentence is
  *   answered for it.
  */
 function assertTunnelOffered(engine: EngineRecord, connection: EngineConnection, requireOpened: boolean): void {
@@ -268,7 +267,7 @@ function assertHostAndPort(engine: EngineRecord, connection: EngineConnection): 
   }
 }
 
-/** Whether an open may connect (`"connect"`), or only reads a legacy provider's declarations (`"declarations"`). */
+/** Whether an open may connect (`"connect"`), or only reads what an engine declares (`"declarations"`). */
 export type OpenPurpose = "connect" | "declarations";
 
 /**

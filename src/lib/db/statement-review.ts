@@ -22,7 +22,7 @@ import { servedEngineRecord } from "./server-catalog";
 
 /**
  * Refuses, by name, an engine whose record does not grant agent execution, before any statement is sent on it. `type`
- * is an engine id, a legacy engine's or a provider package's, read through the engine's record.
+ * is an engine id, read through the engine's record.
  *
  * @throws {UnknownProviderError} When `type` is absent, not text, or names no engine the server knows, before any grant
  * is read.

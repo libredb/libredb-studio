@@ -3,7 +3,7 @@ import { QueryError } from "../errors";
 import type { DatabaseType } from "@/lib/types";
 
 /**
- * Key each row a legacy provider's driver read positionally by the result's column names: the SDK's
+ * Key each row a driver read positionally by the result's column names: the SDK's
  * `keyRowsByPosition` (`@libredb/provider-sdk/rows`), whose refusal of a row whose value count is not the column
  * count is raised here as a `QueryError` naming the provider and the statement.
  *

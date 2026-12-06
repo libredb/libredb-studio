@@ -8,14 +8,13 @@
  * names no engine the bundled catalog serves, and the test helper `generatorEngine` refuses it by name.
  */
 import { setSystemTime } from "bun:test";
-import { EXTERNAL_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { generateMigrationSQL } from "../../../helpers/bundled-migration";
 import type { SchemaDiff } from "@/lib/schema-diff/types";
 import type { DatabaseType } from "@/lib/types";
 
 export const FROZEN_NOW = "2026-10-19T12:00:00.000Z";
 
-export const GOLDEN_KEYS: readonly string[] = [...[...EXTERNAL_DATABASE_TYPES].sort(), "no-connection"];
+export const GOLDEN_KEYS: readonly string[] = ["no-connection"];
 
 export const FULL_DIFF: SchemaDiff = {
   hasChanges: true,

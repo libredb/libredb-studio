@@ -39,7 +39,7 @@ const { clearRateLimitState } = await import("@/lib/api/rate-limit");
 const { logger } = await import("@/lib/logger");
 const { assertAgentCredentialWhereRequired } = await import("@/lib/mcp/context");
 const { getManagedConnections, resetCache } = await import("@/lib/seed");
-const { projectSeedConnection } = await import("@/lib/seed/connection-filter");
+const { projectSeedFileConnection } = await import("@/lib/seed/connection-filter");
 const { resetPlaintextWarnings } = await import("@/lib/seed/credential-resolver");
 const { SeedConfigSchema } = await import("@/lib/seed/types");
 const { pinMcpTestEnvironment, resetMcpTestState, writeSeedFile } = await import("../helpers/mcp-fixtures");
@@ -313,8 +313,8 @@ describe("a seed's agent secret", () => {
   test("is in no open refusal of MCP", async () => {
     await installStoppedPostgres();
     // A provider package engine's entry: its type is not one of Studio's own type ids.
-    const projected = projectSeedConnection(
-      { name: "warehouse", roles: ["admin"], ...AGENT_SEED } as Parameters<typeof projectSeedConnection>[0],
+    const projected = projectSeedFileConnection(
+      { name: "warehouse", roles: ["admin"], ...AGENT_SEED } as Parameters<typeof projectSeedFileConnection>[0],
       ["admin"],
     );
     await refusalOf(() =>

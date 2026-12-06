@@ -15,10 +15,10 @@ import { TypedConfirmField } from "@/components/typed-confirm";
 import { useReturnFocus } from "@/hooks/use-return-focus";
 import { QUERY_SAFETY_ANALYSIS_TIMEOUT_MS } from "@/lib/llm/query-safety";
 import { cn } from "@/lib/utils";
-import { vocabularySendsToModel, vocabularyTypedConfirmation } from "@/lib/db/destructive-commands";
+import { vocabularySendsToModel } from "@/lib/db/destructive-commands";
 import { engineOf, engineRefusal } from "@/lib/catalog/client-catalog";
 import { useEngineCatalog } from "@/hooks/use-client-catalog";
-import { type TypedConfirmation, typedConfirmationExpected } from "@/lib/editor/statement-analysis";
+import type { TypedConfirmation } from "@/lib/editor/statement-analysis";
 import { hasUnreadableRun } from "@/lib/sql/dangerous-query";
 import { unavailableConnectionNotice } from "@/lib/connection-availability";
 
@@ -53,16 +53,14 @@ interface QuerySafetyDialogProps {
    */
   databaseType?: string;
   /**
-   * The name of the connection the statement is about to run on, which a typed confirmation of the connection asks
-   * for (#1089, section 5.5). Optional because this dialog is published: a caller that passes none, or an empty one,
-   * gets a refusal in place of the typed field and a disabled Proceed button, never a throw.
+   * The name of the connection the statement is about to run on, which names it in the notice of a refused type.
    */
   connectionName?: string;
   /**
    * What the person types before the statement runs, as a caller already read it: the server's 428 answer, or the
    * verdict on a connection whose environment the caller knows (FND-5 slice 6c). Given, the field and its targets are
-   * drawn from it and the dialog reads no typed ask of its own; `null` draws no field. Omitted, the dialog reads the
-   * ask itself from the vocabulary row, as before.
+   * drawn from it; `null` or omitted draws no field. The dialog reads no typed ask of its own: the browser's row of an
+   * engine states none, since only a package's own confirmation reader, which runs on the server, states one.
    */
   typedConfirmation?: TypedConfirmation | null;
   onClose: () => void;
@@ -91,13 +89,6 @@ function parseSafetyResponse(text: string): SafetyAnalysis | null {
     return null;
   }
 }
-
-/**
- * Said in place of the typed field when the vocabulary asks for the connection's name and the caller gave none, or
- * an empty one (#1089, section 5.5).
- */
-const MISSING_CONNECTION_NAME =
-  "This statement is confirmed by typing the connection's name, which this editor did not provide, so it cannot run from here.";
 
 /**
  * Said where the vocabulary keeps the statement from the AI analysis, beside the dialog's own local sentence
@@ -224,31 +215,20 @@ export function QuerySafetyDialog({
     [query, engine, typeRefusal],
   );
 
-  // What this engine's vocabulary asks the person to type before the statement runs, read from the table the gate
-  // that opened this dialog read, so the two cannot disagree about a statement (#1089, section 5.5).
-  // A caller that already read the ask hands it over, and the dialog then reads none of its own. `expected` is
-  // undefined where the ask is the connection's name and there is none to type, answered with MISSING_CONNECTION_NAME.
-  const typedAsk = useMemo((): { readonly targets?: readonly string[]; readonly expected?: string } | undefined => {
-    if (typedConfirmation !== undefined) {
-      if (typedConfirmation === null) return undefined;
-      const { expected } = typedConfirmation;
-      return typedConfirmation.type === "connection-name"
-        ? { targets: typedConfirmation.targets, expected }
-        : { expected };
-    }
-    if (typeRefusal !== null) return undefined;
-    const ask = vocabularyTypedConfirmation(engine, query);
-    if (ask === undefined) return undefined;
-    const expected = typedConfirmationExpected(ask, connectionName);
-    return ask.type === "connection-name" ? { targets: ask.targets, expected } : { expected };
-  }, [query, engine, typeRefusal, typedConfirmation, connectionName]);
+  // What the caller asks the person to type before the statement runs (#1089, section 5.5), as it read the ask.
+  const typedAsk = useMemo((): { readonly targets?: readonly string[]; readonly expected: string } | undefined => {
+    if (typedConfirmation === undefined || typedConfirmation === null) return undefined;
+    const { expected } = typedConfirmation;
+    return typedConfirmation.type === "connection-name"
+      ? { targets: typedConfirmation.targets, expected }
+      : { expected };
+  }, [typedConfirmation]);
   const typedExpected = typedAsk?.expected;
   // Proceed waits for the analysis and for an exact match, and a refusal in place of the field is never a match,
   // whatever was typed before it replaced the field. The wait for the analysis is bounded: Skip ends it at once and
   // QUERY_SAFETY_ANALYSIS_TIMEOUT_MS ends it anyway, so a slow or hung model can no longer hold every write back.
   // A refused type never proceeds.
-  const proceedBlocked =
-    typeRefusal !== null || isAnalyzing || (typedAsk !== undefined && (typedExpected === undefined || !typedMatches));
+  const proceedBlocked = typeRefusal !== null || isAnalyzing || (typedAsk !== undefined && !typedMatches);
   // False keeps the statement on this device (#1089, E10), and a refused type sends nothing either.
   const sendsToModel = typeRefusal === null && vocabularySendsToModel(engine);
 
@@ -581,16 +561,12 @@ export function QuerySafetyDialog({
                 </ul>
               </div>
             )}
-            {typedExpected === undefined ? (
-              <p className="text-xs text-danger">{MISSING_CONNECTION_NAME}</p>
-            ) : (
-              <TypedConfirmField
-                key={`${opening.count}:${typedExpected}`}
-                expected={typedExpected}
-                match="exact"
-                onMatchChange={setTypedMatches}
-              />
-            )}
+            <TypedConfirmField
+              key={`${opening.count}:${typedAsk.expected}`}
+              expected={typedAsk.expected}
+              match="exact"
+              onMatchChange={setTypedMatches}
+            />
           </div>
         )}
 
@@ -612,9 +588,7 @@ export function QuerySafetyDialog({
             <span>Cancel</span>
           </AlertDialogCancel>
           <button
-            onClick={() =>
-              typedAsk !== undefined && typedExpected !== undefined ? onProceed(typedExpected) : onProceed()
-            }
+            onClick={() => (typedExpected !== undefined ? onProceed(typedExpected) : onProceed())}
             disabled={proceedBlocked}
             className={cn(
               "px-4 py-2 rounded-lg text-white text-xs font-medium transition-colors flex items-center gap-1.5",

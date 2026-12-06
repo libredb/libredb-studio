@@ -12,7 +12,6 @@ import {
 import { parse as parseYaml } from "yaml";
 import { z } from "zod";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
-import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { type CredentialWarning } from "@/lib/db/credential-warnings";
 import { PROVIDER_TEXT_WITHHELD } from "@/lib/db/operations/provider-text";
 import { readRootsShapeRefusal } from "@/lib/db/read-roots";
@@ -259,14 +258,14 @@ describe("SeedConnectionSchema", () => {
     expect(result.success).toBe(false);
   });
 
-  // The bundled schema's type census and its refusal of a type outside the union left with LibreDB's move into its
-  // provider package (#3182): `SHIPPED_DATABASE_TYPES` is empty, and an entry of a type no provider serves is carried
-  // apart (the FND-1 describe below). The bundled schema goes with the legacy machinery (backlog PP398).
-
-  it("takes its type options from SHIPPED_DATABASE_TYPES, the one list", () => {
-    expect([...(SeedConnectionSchema.shape.type as z.ZodEnum).options].sort()).toEqual(
-      [...SHIPPED_DATABASE_TYPES].sort(),
-    );
+  // An entry of a type no provider serves is carried apart (the FND-1 describe below), and a provider package's
+  // engine's entry is read by its own schema.
+  it("takes no type value, since Studio bundles no engine of its own, and says what a type id is", () => {
+    const parsed = SeedConnectionSchema.shape.type.safeParse("postgres");
+    expect(parsed.success).toBe(false);
+    expect(parsed.error?.issues.map(({ message }) => message)).toEqual([
+      'type is not the type id of an installed engine and cannot name one: a type id is text of 1 to 64 ASCII letters, digits, ".", "_", "-" and spaces.',
+    ]);
   });
 });
 

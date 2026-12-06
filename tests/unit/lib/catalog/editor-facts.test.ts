@@ -24,16 +24,12 @@ const FACT_READERS: readonly string[] = [
   "src/lib/history-mask.ts",
 ];
 
-/** The modules that hold the editor facts as generated records, keyed by type or by tab type. */
-const EDITOR_RECORDS: readonly string[] = ["src/lib/db/query-dialects.ts", "src/lib/db/execution-ui/index.ts"];
-
 describe("the editor's entry readers", () => {
   test("the entry readers load no generated module", () => {
     const closure = valueImportClosure("src/lib/catalog/editor-facts.ts");
     expect(closure.unresolved).toEqual([]);
     expect(closure.modules.filter((path) => path.endsWith(".generated.ts"))).toEqual([]);
     for (const forbidden of [
-      ...EDITOR_RECORDS,
       "src/lib/db/editor-language/index.ts",
       "src/lib/db/type-id.ts",
       "src/lib/db/compatibility.ts",
@@ -42,10 +38,10 @@ describe("the editor's entry readers", () => {
     }
   });
 
-  test("the editor's fact readers import none of the editor records", () => {
+  test("the editor's fact readers import no generated module", () => {
     for (const reader of FACT_READERS) {
       const imported = valueImportsOf(reader);
-      expect([reader, imported.filter((path) => EDITOR_RECORDS.includes(path))]).toEqual([reader, []]);
+      expect([reader, imported.filter((path) => path.endsWith(".generated.ts"))]).toEqual([reader, []]);
     }
     // The answer card reads its accent from the entry, not from the editor language registry.
     expect(valueImportsOf("src/components/agent/AnswerCard.tsx")).not.toContain("src/lib/db/editor-language/index.ts");

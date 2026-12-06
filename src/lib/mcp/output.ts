@@ -193,8 +193,8 @@ export function engineError(prefix: string, error: unknown, scrub: ProviderTextS
 /**
  * The client's answer to a provider package's failure that its record already answered (`answered`, the answer of
  * `packageFailureAnswer` or `packageStatementFailure` in src/lib/api/package-errors.ts, logged once there): behind the
- * notice naming the package, `author`, where its register row grants the package its own words, as a legacy
- * provider's engine error is; and otherwise as Studio's sentence through the connection's `scrub`, with its error
+ * notice naming the package, `author`, where its register row grants the package its own words; and otherwise as
+ * Studio's sentence through the connection's `scrub`, with its error
  * record and no notice, since no package wrote it (`studioFailure`; docs/providers/CONTRACT.md, clause C-112). A
  * failure that is not the package's is never answered here: its caller answers it as Studio's own.
  */

@@ -1,18 +1,13 @@
 import type { LucideIcon } from "lucide-react";
 import type { HostUriScheme } from "@/lib/connection-host-uri";
-import type { ConnectionField } from "@/lib/db/connection-fields";
-import { CONNECTION_FORM, type ConnectionFormSpec, connectionFormOf } from "@/lib/db/connection-form";
+import { type ConnectionFormSpec, connectionFormOf } from "@/lib/db/connection-form";
 import { type ClientCatalog, servedEngine } from "@/lib/catalog/client-catalog";
-import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
-import { assertDatabaseType } from "@/lib/db/type-id";
-import type { DatabaseType } from "@/lib/types";
 
 export {
   connectionFieldHint,
   connectionFieldLabel,
   connectionFieldPlaceholder,
   connectionFieldPlacement,
-  offersSslPanel,
   READ_ONLY_FIXED_HINT,
   READ_ONLY_TOGGLE_HINT,
   sslPanelOffered,
@@ -23,47 +18,12 @@ export { connectionFieldRefusal, connectionFieldShown } from "@/lib/db/connectio
 // DB brand icons share the same interface as LucideIcon (className + SVG props)
 export type DBIcon = LucideIcon | React.FC<React.SVGAttributes<SVGSVGElement> & { className?: string }>;
 
-/** The connection dialog's entry for one engine: its form data (src/lib/db/connection-form.ts), its icon and its colour. */
-export interface DatabaseUIConfig extends ConnectionFormSpec {
-  icon: DBIcon;
-  color: string;
-}
-
 export type { ConnectionField } from "@/lib/db/connection-fields";
-
-/**
- * One engine's form entry with its icon and colour in front of it. Every property of the form entry is copied by its
- * descriptor, so the `credentialWarnings` getter stays a getter, and the key order is `icon`, `color`, then the form's.
- */
-function branded<F extends object>(form: F, icon: DBIcon, color: string): F & { icon: DBIcon; color: string } {
-  return Object.defineProperties({ icon, color }, Object.getOwnPropertyDescriptors(form)) as F & {
-    icon: DBIcon;
-    color: string;
-  };
-}
-
-export const DB_UI_CONFIG: Readonly<Record<BundledEngineId, DatabaseUIConfig>> = {};
-
-/**
- * The one read of an entry by the lookups below, which the agent rail's readers reach. A
- * stored or listed connection may carry any value in `type`, so an id outside the bundled ids is refused with
- * `UnknownProviderError` (FND-1) rather than answered with a TypeError, `undefined`, or the prototype's own member for a
- * key such as `"constructor"`. A surface that lists connections reads no lookup here: it decides availability with the
- * catalog's `engineRefusal` and draws the served engine through `enginePresentation` (src/lib/engine-presentation.ts).
- */
-function entryOf(type: DatabaseType): DatabaseUIConfig {
-  assertDatabaseType(type);
-  return DB_UI_CONFIG[type];
-}
-
-export function getDBConfig(type: DatabaseType): DatabaseUIConfig {
-  return entryOf(type);
-}
 
 /**
  * The connection form of the served engine `type` names in `catalog`, composed from its catalog entry
  * (`connectionFormOf` in src/lib/db/connection-form.ts): the one read of an engine's form the connection dialog and its
- * form hook make, for a bundled engine and a provider package's engine alike. A value the catalog does not serve is
+ * form hook make. A value the catalog does not serve is
  * refused as the server refuses it (`servedEngine`).
  *
  * @throws {UnknownProviderError} For an absent, malformed or unknown value, with the FND-1 sentence.
@@ -80,21 +40,6 @@ export function engineConnectionForm(catalog: ClientCatalog, type: string): Conn
 export function isFileBased(config: Pick<ConnectionFormSpec, "connectionFields">): boolean {
   const fields = config.connectionFields;
   return fields.length === 1 && fields[0] === "database";
-}
-
-/**
- * Whether this engine takes a given addressing field at all.
- *
- * One list, two readers: `buildConnection` writes a field only when the engine's list names it, and the
- * connection dialog draws a box only for a field that list names (src/lib/db/connection-field-layout.ts). They used
- * to disagree -
- * the modal drew Username and Database for every networked engine while the write list
- * discarded them - so libSQL asked for a user name it has none of, and Druid and the two
- * search engines asked for a database they do not take. A box whose value is thrown away is
- * the UI equivalent of reporting an absence as a measurement.
- */
-export function takesConnectionField(type: DatabaseType, field: ConnectionField): boolean {
-  return entryOf(type).connectionFields.includes(field);
 }
 
 const NO_HOST_URI_SCHEMES: readonly HostUriScheme[] = Object.freeze([]);

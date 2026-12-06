@@ -5,7 +5,6 @@ import { mockRouterPush } from "../helpers/mock-navigation";
 import { describe, test, expect, afterEach, beforeEach, mock } from "bun:test";
 import { cleanup, act, fireEvent, waitFor, within } from "@testing-library/react";
 import { renderWithEngineCatalog as render } from "../helpers/engine-catalog";
-import { expectNoBundledRows } from "../helpers/bundled-rows";
 import { plantedEditorEngine } from "../helpers/planted-editor-engine";
 import { plantedClientCatalog, publishedPlantedClientCatalog } from "../helpers/planted-client-catalog";
 import { plantedEngineId } from "../helpers/generator-engine";
@@ -3100,7 +3099,6 @@ describe("Studio", () => {
     // declared capabilities say: the SQL capabilities of this file's metadata stub stay as they are.
     const planted = plantedEditorEngine();
     // The engine has no row in any table of bundled rows: Studio and its editor draw it from its entry alone.
-    expectNoBundledRows(planted.engine.id);
     const { tabType } = planted.engine.client.editor;
     connMgrOverride = { activeConnection: { ...pgConn, id: "p1", type: planted.engine.id } };
     tabMgrOverride = {

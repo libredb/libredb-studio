@@ -1,5 +1,4 @@
 import type { ClientEngine } from "@/lib/catalog/client-catalog";
-import { vocabularyTypedConfirmation } from "@/lib/db/destructive-commands";
 import { rowRefusal, rowTextByteLimit, rowTypedAsk } from "@/lib/db/statement-language-row";
 import type { ProviderCapabilities, TypedConfirmationAsk } from "@/lib/db/types";
 import type { EditorLanguage } from "@/lib/editor/tab-language";
@@ -15,8 +14,8 @@ import type { ConnectionEnvironment } from "@/lib/types";
  *
  * The web editor calls the parts one by one, over the connection's engine as the browser's catalog serves it:
  * `QueryEditor.tsx` picks the target,
- * `use-query-execution.ts` asks the refusal, the confirmation gate and `runsAsScript`, and `QuerySafetyDialog` reads
- * `typedConfirmationExpected` and `hasUnreadableRun`. `analyzeStatement` composes the same parts, in the same order,
+ * `use-query-execution.ts` asks the refusal, the confirmation gate, `runsAsScript` and `typedConfirmationFor`, and
+ * `QuerySafetyDialog` reads `hasUnreadableRun`. `analyzeStatement` composes the same parts, in the same order,
  * into one answer, over the reading of the connection's engine it is handed (`StatementReading`), which
  * `POST /api/db/statement/analyze` takes from the engine's record and never from the type, with the editor language
  * the route reads from the engine's record and the served catalog.
@@ -166,9 +165,8 @@ export function noGrammarDefect(id: string): string {
  * The text a typed confirmation is compared with (#1089, section 5.5): the ask's own text, or the connection's name, or
  * undefined where the ask is the name and there is none to type.
  *
- * An empty name is no name: an exact comparison would let an empty field confirm it. The safety dialog answers
- * undefined with a refusal in place of the typed field and a Proceed button that stays disabled, and
- * `analyzeStatement` with TYPED_NAME_MISSING_REFUSAL.
+ * An empty name is no name: an exact comparison would let an empty field confirm it. `analyzeStatement` answers
+ * undefined with TYPED_NAME_MISSING_REFUSAL.
  */
 export function typedConfirmationExpected(
   ask: TypedConfirmationAsk,
@@ -188,8 +186,7 @@ export function typedConfirmationExpected(
  * 3. The reading's row refusal, before anything else is asked of the statement.
  * 4. The route, and whether the confirmation gate asks; a statement it does not ask about runs.
  * 5. What the person types, and whether part of the statement could not be read. A name to type on a connection with
- *    no name is refused here, where the web's safety dialog says so in place of the typed field and keeps Proceed
- *    disabled: neither sends the statement, and only the answer's shape differs.
+ *    no name is refused here; the web editor's safety dialog draws no typed field for it.
  *
  * The gate reads the statement that is sent, not the whole text, as the web gate reads the query it is about to run.
  * Nothing here opens a connection or depends on anything but its input. What the web editor also decides from its own
@@ -315,21 +312,18 @@ export function resolvedTypedConfirmation(
 }
 
 /**
- * The typed confirmation of a statement the gate asks about on a connection of `engine`, a served engine of the
- * browser's catalog: the ask of its row (`vocabularyTypedConfirmation`), escalated for the connection's environment
- * (`escalatedAsk`) and resolved against its name, as `confirmationVerdict` resolves it over the entry's reading. Null
- * where nothing is typed, and undefined where the name is asked and the connection has none, which
+ * The typed confirmation of a statement the gate asks about on a connection in the browser: the connection's
+ * environment's ask (`escalatedAsk` of no row ask, since the browser's row of an engine states none: only a package's
+ * own confirmation reader states one, on the server) resolved against its name, as `confirmationVerdict` resolves it.
+ * Null where nothing is typed, and undefined where the name is asked and the connection has none, which
  * `confirmationVerdict` refuses.
  *
  * The web editor's local gate reads it for the statement its dialog asks about, so the dialog asks what the server's
  * verdict asks.
  */
 export function typedConfirmationFor(
-  statement: string,
-  engine: ClientEngine,
   connectionName: string | undefined,
   connectionEnvironment: ConnectionEnvironment | undefined,
 ): TypedConfirmation | null | undefined {
-  const ask = escalatedAsk(vocabularyTypedConfirmation(engine, statement), connectionEnvironment);
-  return resolvedTypedConfirmation(ask, connectionName);
+  return resolvedTypedConfirmation(escalatedAsk(undefined, connectionEnvironment), connectionName);
 }

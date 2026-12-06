@@ -1,6 +1,6 @@
 // The engine catalogue engines/list answers (part 2, "Where each per-engine fact comes from"): each external engine
 // of the catalog the backend serves (`servedEngines()`, src/lib/db/server-catalog.ts), with the form facts its record's
-// client facts hold, a legacy engine's and an admitted package's alike. It reads only a record's id, its `client` and
+// client facts hold. It reads only a record's id, its `client` and
 // the classes its grants give the fields the engine declares for itself, constructs no provider and imports no engine
 // table: the connection dialog's field vocabulary is the one Studio table it reads, to refuse a field that is neither
 // one of Studio's own nor declared by the engine.
@@ -32,7 +32,7 @@ function isPlaceable(field: string): field is PlaceableField {
  * @throws {Error} Naming the engine and the field, for a field the dialog does not draw, neither one of Studio's own nor
  * declared by the engine: a name the engine does not declare, such as a member of the connection record, which the SDK's
  * validator refuses in an engine's `connection.fields` (`field-not-declared`), so only a record no admission composed
- * reaches this refusal; no legacy engine does. Naming the engine and the field too, for a declared field the record's grants give no class, which the
+ * reaches this refusal. Naming the engine and the field too, for a declared field the record's grants give no class, which the
  * grant composition gives every declared field, and for a declared select its form lists no choices for, which the SDK's
  * validator refuses (`options-missing`).
  */

@@ -14,8 +14,8 @@
  * src/workspace/library-catalog.ts), and every reader decides with the values below:
  * - `readClientCatalog` reads the route's body, refusing by name a body that is not a client catalog;
  * - `engineOf` answers the served engine a value names;
- * - `engineRefusal` is the one client type gate on the served engines: null for an engine the catalog serves, legacy or
- *   package alike; otherwise the refusal and its sentence, the FND-1 sentences of ./type-id for an absent, malformed or
+ * - `engineRefusal` is the one client type gate on the served engines: null for an engine the catalog serves;
+ *   otherwise the refusal and its sentence, the FND-1 sentences of ./type-id for an absent, malformed or
  *   unknown value, and the server's own sentence for an engine only refused packages name, which names no package;
  * - `servedEngine` answers the served engine a value names, raising any other value as the server raises it for the
  *   same value;
@@ -188,8 +188,7 @@ export interface ClientEngine {
   readonly relatives: EngineRecord["relatives"];
   /**
    * How the engine's package declares Studio draws it, as its record holds it (declared data, docs/providers/CONTRACT.md,
-   * clause C-116): its labels, its icon's shapes and its identity colour. Null where it declares none and for a bundled
-   * engine, whose icon and colour are its `DB_UI_CONFIG` row (src/lib/db-ui-config.ts) until it moves into its package.
+   * clause C-116): its labels, its icon's shapes and its identity colour. Null where it declares none.
    */
   readonly presentation: EngineRecord["presentation"];
   /**

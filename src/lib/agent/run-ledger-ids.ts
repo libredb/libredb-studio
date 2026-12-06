@@ -26,15 +26,15 @@
  *    offer agent mode at least one reading, since its reading tool would otherwise have nothing to offer, so that pair
  *    is refused the way a workflow with no variant on its language is.
  *
- * An engine is live while the installed server catalog serves its record, a legacy engine's or a provider package's
- * (`serverEngine`), and is read with nothing installed as the legacy engines. One the catalog no longer serves, a
+ * An engine is live while the installed server catalog serves its record, a provider package's
+ * (`serverEngine`); with nothing installed no engine is live. One the catalog no longer serves, a
  * package removed since the run started or a package refused at boot, is refused by name as unknown: its run stays in
  * its ledger as it was, history, and this build opens no new step of it. No engine is retired, so an engine is only
  * ever live or unknown.
  *
  * A statement language is live while the installed server catalog composes it (`servedClientPacks` in
  * `languages/server.ts`): a module language always, a language declared as data while a served record's grant names
- * its data, and with nothing installed the legacy records' languages. One the catalog no longer composes, its package
+ * its data, and with nothing installed the module languages alone. One the catalog no longer composes, its package
  * removed or its row no longer granting it under its data's digest, is refused by name as unknown, its run kept as
  * history; Studio's own retired languages are refused as retired. The variant of an agent-mode run's workflow is read
  * from the same registry.
@@ -105,7 +105,7 @@ export interface AgentRunHeaderVocabulary {
    */
   readonly namesDeclaredRule: (verifier: string, language: string | undefined, workflow: string) => boolean;
   readonly retiredVerifiers: ReadonlySet<string>;
-  /** Whether the installed server catalog serves the engine's record, a legacy engine's or a provider package's. */
+  /** Whether the installed server catalog serves the engine's record, a provider package's. */
   readonly isEngine: (id: string) => boolean;
   /**
    * Whether the engine offers agent mode at least one curated reading; asked only of an id `isEngine` holds. Read from

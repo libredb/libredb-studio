@@ -1,5 +1,5 @@
 // The Connections tree's icons (part 3, "Icons"): each engine's logo from media/engines/index.json, which
-// scripts/engine-icons.tsx writes at build time from the bundled engines and the icons the bundled packages declare,
+// scripts/engine-icons.tsx writes at build time from the icons the bundled packages declare,
 // its label from the backend's served engine list or that index, the neutral codicon of a type that index does not
 // hold, and the codicon of every other node. The engine lookup is membership in that generated file, never a branch on a type id.
 import * as vscode from "vscode";
@@ -40,9 +40,8 @@ export const NEUTRAL_ENGINE_ICON = "database";
 
 /**
  * An engine's logo by membership in the generated index, and its label by the current backend's served engine list
- * first, never a branch on a type id. A bundled engine always has an index entry, since the build fails unless
- * DB_UI_CONFIG and SHIPPED_DATABASE_TYPES hold the same set (scripts/engine-icons.tsx), and so does each engine of a
- * bundled package that declares an icon, so only another type (an engine whose package declares no icon or is not
+ * first, never a branch on a type id. Each engine of a bundled package that declares an icon has an index entry
+ * (scripts/engine-icons.tsx), so only another type (an engine whose package declares no icon or is not
  * bundled, an unknown or a mistyped id) is drawn with NEUTRAL_ENGINE_ICON. readEngineIndex still refuses an index of the
  * wrong shape.
  */

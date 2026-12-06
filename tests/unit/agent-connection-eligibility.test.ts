@@ -37,9 +37,6 @@ import {
   plantSecondDeclaredSample,
   SECOND_SAMPLE_PATH,
 } from "../helpers/planted-declared-sample";
-import { bundledClientCatalog } from "../helpers/bundled-client-catalog";
-import { censusOf } from "../helpers/engine-census";
-import { legacyEngineIds } from "../helpers/shipped-engines";
 import { DECLARED_FIELD_NAMES, DECLARING_ENGINE, declaredFieldsCatalog } from "../helpers/planted-declared-fields";
 
 /** A seed descriptor as `GET /api/connections/managed` serializes it. */
@@ -536,20 +533,7 @@ describe("a field an engine declares for itself decides where a connection reach
     });
   });
 
-  test("every shipped engine's connection keeps its resolution key", () => {
-    const bundled = bundledClientCatalog();
-    // An engine that declares fields of its own, the ones the dialog draws as each legacy engine's census states them,
-    // has its key read them as a fourth group; every other shipped engine declares none.
-    const legacy = new Set<string>(legacyEngineIds());
-    const ownFields = (id: string) =>
-      legacy.has(id)
-        ? censusOf(id)
-            .declaredFields.filter(({ control }) => control !== null)
-            .map(({ field }) => field)
-        : [];
-    for (const engine of bundled.engines) {
-      expect([engine.id, declaredFieldNames(bundled, engine.id)]).toEqual([engine.id, ownFields(engine.id)]);
-    }
+  test("a connection with no declared field keys on core's three groups, and a type the page does not serve names none", () => {
     // With no declared field the key is core's three groups, as it was before any engine could declare one.
     const postgres = { ...declaring, type: "postgres", database: "sales" } as DatabaseConnection;
     expect(JSON.parse(connectionResolutionKey(postgres, []))).toHaveLength(3);

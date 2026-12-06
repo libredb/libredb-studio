@@ -1,15 +1,16 @@
 /**
- * The registry of client facets of the bundled statement languages, for tests: the module languages and every language
- * the bundled records state as data and grant by its own name, composed by `clientPacksOf`
- * (src/lib/agent/languages/declared-registry.ts), the composer the server's registry reads, with the selection the
- * server's `servedLanguageData` makes over its served records.
+ * The registry of client facets Studio composes with no engine installed, for tests: the module languages alone,
+ * composed by `clientPacksOf` (src/lib/agent/languages/declared-registry.ts), the composer the server's registry reads,
+ * over no declared language, since Studio holds no engine record of its own and every declared language arrives with
+ * a provider package's record. The `BUNDLED_` names and the file name are the ones these tests have read since Studio
+ * held engine records of its own; they name this default registry.
  *
  * Why a helper: the browser holds no registry of declared languages (a declared language's words reach it in its
  * engine's catalog entry, composed by the server), while tests of the server's readers, of the language drives and of
- * the manifest read the bundled set by name. So the names those tests read of the browser's former composition are
- * restated here over the bundled registry: `DECLARED_AGENT_LANGUAGES`, `BUNDLED_CLIENT_PACKS`, `languageClientPack`,
+ * the manifest read the default set by name. So the names those tests read of the browser's former composition are
+ * restated here over the default registry: `DECLARED_AGENT_LANGUAGES`, `BUNDLED_CLIENT_PACKS`, `languageClientPack`,
  * `projectClientPacks`, the manifest's three projections, and `workflowAvailability` and `openWorkflows` with the
- * bundled tables as their default, so a test changes its import line only. Studio's own readers take their tables
+ * default tables as their default, so a test changes its import line only. Studio's own readers take their tables
  * with no default.
  *
  * `registryOf` composes the registry of any set of engine records with the same selection, and `agentRailOfRecords`
@@ -79,26 +80,26 @@ export function agentRailOfRecords(
 }
 
 /**
- * The languages the bundled records state agent data for and grant, each name branded: none, since every engine is
- * served from its provider package and Studio bundles no engine record.
+ * The declared languages of the default registry, each name branded: none, since every engine is served from its
+ * provider package and Studio holds no engine record of its own.
  */
 export const DECLARED_AGENT_LANGUAGES: readonly DeclaredAgentLanguage[] = composeDeclaredLanguages([]);
 
-/** The bundled registry: the module languages and `DECLARED_AGENT_LANGUAGES`. */
+/** The default registry: the module languages and `DECLARED_AGENT_LANGUAGES`. */
 export const BUNDLED_CLIENT_PACKS: AgentClientPacks = clientPacksOf(DECLARED_AGENT_LANGUAGES);
 
-/** The availability tables over the bundled registry and the listed requirements. */
+/** The availability tables over the default registry and the listed requirements. */
 export const BUNDLED_AVAILABILITY_TABLES: AgentAvailabilityTables = Object.freeze({
   packs: BUNDLED_CLIENT_PACKS,
   requirementEngines: AGENT_REQUIREMENT_ENGINES,
 });
 
-/** The client facet of `language` in the bundled registry, a module language's or a bundled declared one's. */
+/** The client facet of `language` in the default registry, a module language's. */
 export function languageClientPack(language: AgentStatementLanguageId): AgentLanguageClientPack {
   return BUNDLED_CLIENT_PACKS[language];
 }
 
-/** One member of every client facet of the bundled registry, keyed by language in its order, frozen. */
+/** One member of every client facet of the default registry, keyed by language in its order, frozen. */
 export function projectClientPacks<Value>(
   pick: (pack: AgentLanguageClientPack) => Value,
 ): Readonly<Record<AgentStatementLanguageId, Value>> {
@@ -110,21 +111,21 @@ export function projectClientPacks<Value>(
   );
 }
 
-/** Each bundled language's copy. */
+/** Each default language's copy. */
 export const AGENT_LANGUAGE_COPY: Readonly<Record<AgentStatementLanguageId, AgentLanguageCopy>> = projectClientPacks(
   (pack) => pack.copy,
 );
 
-/** Each bundled language's plan-estimate operation, null for every declared one. */
+/** Each default language's plan-estimate operation. */
 export const AGENT_PLAN_ESTIMATE_OPERATION: Readonly<Record<AgentStatementLanguageId, AgentOperationId | null>> =
   projectClientPacks((pack) => pack.planEstimateOperation);
 
-/** Each bundled language's workflow variants. */
+/** Each default language's workflow variants. */
 export const AGENT_WORKFLOW_VARIANTS: Readonly<
   Record<AgentStatementLanguageId, Readonly<Partial<Record<AgentRunWorkflowType, AgentWorkflowVariant>>>>
 > = projectClientPacks((pack) => pack.variants);
 
-/** The manifest's `workflowAvailability`, over the bundled tables unless the test names others. */
+/** The manifest's `workflowAvailability`, over the default tables unless the test names others. */
 export function workflowAvailability(
   mode: AgentRunMode,
   workflow: AgentRunWorkflowType,
@@ -134,7 +135,7 @@ export function workflowAvailability(
   return manifestWorkflowAvailability(mode, workflow, engine, tables);
 }
 
-/** The manifest's `openWorkflows`, over the bundled tables unless the test names others. */
+/** The manifest's `openWorkflows`, over the default tables unless the test names others. */
 export function openWorkflows(
   mode: AgentRunMode,
   engine: AgentEngine,

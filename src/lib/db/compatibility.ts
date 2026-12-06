@@ -18,101 +18,12 @@
  *
  * Two consumers read this: the connection dialog (so a Citus user knows to pick
  * PostgreSQL) and the compatibility table in `docs/providers/README.md`. Neither may
- * hold its own copy of the data. These rows are a bundled engine's relatives only: a
+ * hold its own copy of the data. These rows are Studio's own relatives only: a
  * provider package's engine's relatives are the ones its manifest's `compatibility`
  * declares, which the dialog and the login line read from its record
  * (`EngineRecord.relatives` in ./server-catalog), never from here.
  */
 import type { DatabaseType } from "@/lib/types";
-import { BUNDLED_CATALOG, type BundledEngineId } from "./engine-catalog/catalog.generated";
-import type { CatalogEntry } from "./engine-catalog/projection";
-import {
-  BUNDLED_CONNECTION_STRING_ACCEPTED,
-  BUNDLED_DIALOG_OFFERS_URI,
-  BUNDLED_READS_TRUST_MATERIAL,
-} from "./engine-catalog/connection-flags.generated";
-
-/**
- * The drivers we ship, i.e. the engines that have a provider, a doc page and an integration test of their own: the
- * engine catalog's ids, in its order, ascending by id (docs/providers/CONTRACT.md, clause M-70). Kept here beside the
- * registry because the published count is "shipped drivers + verified relatives" and both halves must come from the
- * same module or they drift.
- *
- * The catalog is projected from the engine declarations (`./engine-catalog/catalog.generated.ts`, written by
- * scripts/generate-engine-catalog.ts), each engine's `id` authored in its declaration, so the count follows the
- * declarations: an engine is counted exactly when it is bundled, and a hand-written array had no guard at all. Its ids
- * are `BundledEngineId`, the generated record's keys, which the cast below states.
- */
-export const SHIPPED_DATABASE_TYPES: readonly BundledEngineId[] = Object.freeze(
-  Object.keys(BUNDLED_CATALOG) as BundledEngineId[],
-);
-
-/**
- * The location `type`'s declaration authors, read as the catalog entry's type states it: the generated record is
- * narrowed to the values the bundled declarations author, which may be one location alone.
- */
-function locationOf(type: BundledEngineId): CatalogEntry["location"] {
-  const entry: CatalogEntry = BUNDLED_CATALOG[type];
-  return entry.location;
-}
-
-/**
- * The shipped ids that are databases a user already runs, in the catalog's order: every engine whose declaration
- * authors `location` as `external`.
- *
- * `libredb` is the embedded store this app carries with it, the one engine whose location is `embedded`, stated by its
- * provider package's manifest, so no bundled declaration says it any more; every other id is an external engine you
- * point the product at. SQLite and DuckDB are files rather than servers and are
- * still external: each is the user's file, opened from a path they give us. Everything published as a database count
- * means the external set - README.md's "<N> drivers reach <M> named engines", the login hero's engine claim - so the
- * split needs a definition somewhere, and it belongs beside `SHIPPED_DATABASE_TYPES` rather than in the UI that prints
- * it. Filtering `libredb` out by name at each call site is how the two halves of a published count drift apart.
- */
-export const EXTERNAL_DATABASE_TYPES: readonly BundledEngineId[] = Object.freeze(
-  SHIPPED_DATABASE_TYPES.filter((type) => locationOf(type) === "external"),
-);
-
-/** Whether `type` is one of the catalog's own keys, an engine this build bundles. */
-function isBundledInCatalog(type: string): type is BundledEngineId {
-  return Object.hasOwn(BUNDLED_CATALOG, type);
-}
-
-/** True for every shipped id except the embedded store, and false for a value the catalog does not hold. */
-export function isExternalDatabaseType(type: DatabaseType): boolean {
-  return isBundledInCatalog(type) && locationOf(type) === "external";
-}
-
-/**
- * Which shipped engines are handed core's trust material, the CA certificates of the file `NODE_EXTRA_CA_CERTS` names
- * (`TrustMaterial` in `./types`, read once per process by `./trust-material`): true for an engine whose provider's TLS
- * library does not read Node.js's trust store, so the variable never reaches it on its own.
- *
- * `createDatabaseProvider` reads this row, through `typeIdRow`, to set `ProviderBuildContext.trust`: core's material
- * where it is true, `undefined` everywhere else. Node.js adds the variable's certificates to every TLS connection it
- * opens without a `ca` of its own, so a provider on `node:tls`, `node:https`, `fetch` or a driver built on them needs
- * nothing, and is handed nothing.
- *
- * Measured on 2026-11-22 for every type-id whose provider opens TLS, in Verify (system trust) against a server whose
- * certificate only a private CA in `NODE_EXTRA_CA_CERTS` signs: every one reached it but Db2, whose driver, db2-node,
- * verifies with rustls against the operating system's store and never reads the variable. The engines with a
- * configurable host were built through the provider factory on Node.js 26.13.1 in the runner image, Node.js 24.22.1
- * and Bun 1.4.4; RabbitMQ's AMQPS leg was dialled through its `dialAmqp`, not built by the factory, on Node.js 26.13.1
- * in the runner image and Bun 1.4.4;
- * Snowflake, BigQuery and Firestore, whose hosts are fixed on port 443, only on Node.js 26.13.1 in the runner image.
- * Oracle's provider package connects in node-oracledb's Thin mode unless the operator names an Oracle Instant Client
- * (ORACLE_CLIENT_LIB_DIR), whose own TLS then reads the operator's wallet and Oracle Net configuration, never this
- * material. A new provider sets its declaration's
- * `connection.readsTrustMaterial` to true only when its TLS library is not Node's, such as a native addon with a TLS
- * stack of its own, and then hands `requireTrustMaterial(context.trust)` from `./utils/require-trust-material` to its
- * TLS wherever a connection verifies against the system trust store.
- *
- * Each row is the engine's `connection.readsTrustMaterial`, authored in its declaration and projected into
- * `./engine-catalog/connection-flags.generated.ts` (docs/providers/CONTRACT.md, clause M-71): an exhaustive frozen
- * Record over the bundled ids, so a declaration cannot be bundled without answering, and
- * `tests/security/provider-trust-material.test.ts` holds every entry against the material that engine's provider
- * holds when the factory builds it.
- */
-export const READS_TRUST_MATERIAL: Readonly<Record<BundledEngineId, boolean>> = BUNDLED_READS_TRUST_MATERIAL;
 
 /**
  * The refusal of an agent-mode Start whose workflow sends statements, on a connection of an engine granted
@@ -122,35 +33,6 @@ export const READS_TRUST_MATERIAL: Readonly<Record<BundledEngineId, boolean>> = 
  */
 export const READ_ROOTS_REQUIRED_SENTENCE =
   "This connection declares no read roots: agent mode reads its engine only beneath read roots an operator declares on its seed entry (agentReadRoots). Nothing was sent.";
-
-/**
- * Which shipped engines' connection form offers a URI mode (Spec A section 7): the answer
- * `DB_UI_CONFIG[type].showConnectionStringToggle` gives in `src/lib/db-ui-config.ts`. Kept here because the seed
- * layer must not load `db-ui-config.ts`: it value-imports the React icon components, the reason
- * `src/lib/db/credential-warnings.ts` exists. No seed module reads it yet; the environment-URL source of PR A2
- * will, to keep a pasted URI verbatim only where this answers true, as the form's paste keeps it.
- *
- * Each row is the engine's `connection.connectionString.dialogOffersUri`, authored in its declaration and projected
- * into `./engine-catalog/connection-flags.generated.ts` (docs/providers/CONTRACT.md, clause M-71): an exhaustive
- * frozen Record over the bundled ids, so a declaration cannot be bundled without answering, held equal to the form's own
- * answer for every type by `tests/unit/db/connection-string-records.test.ts`.
- */
-export const CONNECTION_FORM_URI_MODE: Readonly<Record<BundledEngineId, boolean>> = BUNDLED_DIALOG_OFFERS_URI;
-
-/**
- * The types whose provider reads `connectionString` (Spec A section 7):
- * getCapabilities().supportsConnectionString. Static because the seed schema
- * decides at load, before any provider exists, and refuses a
- * `connectionString` where this answers false, naming the connection and the type, because a provider that
- * ignores the string would list a connection that opens somewhere else than the file says.
- *
- * Each row is the engine's `connection.connectionString.accepted`, authored in its declaration and projected into
- * `./engine-catalog/connection-flags.generated.ts` (docs/providers/CONTRACT.md, clause M-71): an exhaustive frozen
- * Record over the bundled ids, held equal to every other shipped provider's declaration by the census in
- * `tests/unit/db/connection-string-records.test.ts`.
- */
-export const CONNECTION_STRING_ACCEPTED: Readonly<Record<BundledEngineId, boolean>> =
-  BUNDLED_CONNECTION_STRING_ACCEPTED;
 
 /**
  * How much of the product works against a wire-compatible engine.
@@ -232,8 +114,8 @@ interface CountedRecord {
  * engines plus the relatives an actual probe verified, and nothing else.
  *
  * Renamed from `verifiedEngineCount`, and the rename is the fix rather than a
- * tidy-up. That function counted `SHIPPED_DATABASE_TYPES`, which includes the
- * embedded store, so it answered 33 while README.md published 32 for the same
+ * tidy-up. That function counted every shipped engine, the embedded store
+ * included, so it answered 33 while README.md published 32 for the same
  * claim. Both numbers were defensible and neither said which set it was counting,
  * which is precisely the failure a single definition exists to prevent: a count is
  * wrong when its denominator is unstated, not when its digit is stale.

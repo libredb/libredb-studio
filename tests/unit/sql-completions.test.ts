@@ -1,7 +1,6 @@
 import "../setup";
 import { describe, test, expect } from "bun:test";
 import type * as Monaco from "monaco-editor";
-import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import type { DatabaseType } from "@/lib/types";
 import { sqlGrammarFor, sqlTextOf } from "@/lib/db/sql-grammar";
 import type { SqlGrammarSpec } from "@/lib/db/sql-grammar/types";
@@ -1418,12 +1417,10 @@ describe("dialect completion words", () => {
     expect(items.filter((item) => item.label === "COUNT")).toHaveLength(1);
   });
 
-  test("no bundled dialect is offered the stated words", () => {
-    for (const type of [...SHIPPED_DATABASE_TYPES, undefined]) {
-      const offered = labels("SELECT ", sqlGrammarFor(type));
-      expect(offered, String(type)).not.toContain("QUALIFY");
-      expect(offered, String(type)).not.toContain("PARSE_JSON");
-      expect(offered.length, String(type)).toBe(labels("SELECT ").length);
-    }
+  test("the no-connection grammar is offered none of the stated words", () => {
+    const offered = labels("SELECT ", sqlGrammarFor(undefined));
+    expect(offered).not.toContain("QUALIFY");
+    expect(offered).not.toContain("PARSE_JSON");
+    expect(offered.length).toBe(labels("SELECT ").length);
   });
 });

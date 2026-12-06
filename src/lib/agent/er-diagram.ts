@@ -281,8 +281,8 @@ function groupByPair(relations: readonly Relation[]): readonly (readonly Relatio
  * construct to decline: any sentence about what this schema does or does not declare is
  * wrong there, and the reader is invited to wonder about a schema decision nobody made.
  *
- * `engineDeclaresForeignKeys` is the run's `declaresForeignKeys` (`AgentEngineCapabilities`: a legacy
- * provider's `ProviderCapabilities.declaresForeignKeys`, and for a provider package's engine its object model's
+ * `engineDeclaresForeignKeys` is the run's `declaresForeignKeys` (`AgentEngineCapabilities`: for a provider package's
+ * engine its object model's
  * claim, absent where the model states none), and it is a capability rather than an engine check for the rule `CLAUDE.md` states: engine
  * behaviour is declared by the provider that has it, and `=== 'mongodb'` outside a
  * provider class is how six of these would have been listed here and the seventh

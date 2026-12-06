@@ -570,12 +570,7 @@ export function useQueryExecution({
         // server, the server's 428 rules: it is answered inside the run below.
         openSafetyCheck({
           query: queryToExecute,
-          typedConfirmation: typedConfirmationFor(
-            queryToExecute,
-            engine,
-            activeConnection.name,
-            activeConnection.environment,
-          ),
+          typedConfirmation: typedConfirmationFor(activeConnection.name, activeConnection.environment),
         });
         return false;
       }
