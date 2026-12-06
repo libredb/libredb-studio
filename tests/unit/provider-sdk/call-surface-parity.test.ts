@@ -182,7 +182,6 @@ import type {
   TrustMaterial,
 } from "@/lib/db/types";
 import { narrowMaintenance } from "@/lib/db/types";
-import { bridgedMaintenance } from "@/lib/provider-host/legacy-bridge";
 import type { VectorColumn } from "@/lib/db/vector/types";
 import type {
   ColumnSchema,
@@ -415,8 +414,7 @@ const OPTIONS_CENSUS = {
   },
   ssl: {
     where: "host",
-    reason:
-      "Studio sets no such option; a connection's TLS reaches a package only as its SSL settings, and the legacy bridge keeps passing an embedder's option to a legacy provider.",
+    reason: "Studio sets no such option; a connection's TLS reaches a package only as its SSL settings.",
   },
   timezone: { where: "open-context", member: "timezone" },
 } as const satisfies { readonly [K in keyof Required<ProviderOptions>]: InputPlacement };
@@ -718,8 +716,7 @@ type MonitoringProvider = Pick<
 /**
  * The pool statistics the pool-stats route reads by presence: no `DatabaseProvider` member declares it, and no legacy
  * provider implements it since PostgreSQL's, the last, moved into its provider package (#3177), so its census is typed
- * over the shape the legacy bridge reads by presence (`PoolStatsReader` in src/lib/provider-host/legacy-bridge.ts),
- * the SDK's answer.
+ * over the shape the legacy bridge read by presence, the SDK's answer.
  */
 type PoolStatsReader = { getPoolStats(): SdkPoolStats };
 
@@ -1695,61 +1692,6 @@ describe("the call surface census", () => {
       if (session.maintenance.length < declared.maintenance.length) vacuity.withdrawsOperation += 1;
       const placementWithdrawn = session.maintenanceSpecs.some((spec) => {
         const before = declared.maintenanceSpecs.find((item) => item.operation === spec.operation);
-        return before !== undefined && (before.perEntity !== spec.perEntity || before.global !== spec.global);
-      });
-      if (placementWithdrawn) vacuity.withdrawsPlacement += 1;
-      if (items.some((item) => item.operation === "kill")) vacuity.namesKill += 1;
-    };
-
-    for (const declaration of SPEC_DECLARATIONS) {
-      for (const answer of PLACEMENT_ANSWERS) {
-        const placed = `${answer.perEntity ? "row" : "no row"} and ${answer.global ? "whole database" : "no whole database"}`;
-        for (const spec of declaration.facets.maintenanceSpecs) {
-          compare(declaration, [{ operation: spec.operation, ...answer }], `${spec.operation} ${placed}`);
-        }
-        compare(
-          declaration,
-          declaration.facets.maintenance.map((operation) => ({
-            operation,
-            perEntity: answer.perEntity,
-            global: answer.global,
-          })),
-          `every operation ${placed}`,
-        );
-      }
-    }
-
-    expect(differing).toEqual([]);
-    // Every placement of every spec, and every operation at once per placement, of every declaration: counted from the
-    // declarations, so the floor moves with the fleet, and at least one spec is walked.
-    const specs = SPEC_DECLARATIONS.reduce((sum, declaration) => sum + declaration.facets.maintenanceSpecs.length, 0);
-    expect(specs).toBeGreaterThan(0);
-    expect(vacuity.runs).toBe((specs + SPEC_DECLARATIONS.length) * PLACEMENT_ANSWERS.length);
-    expect(vacuity.withdrawsOperation).toBeGreaterThan(0);
-    expect(vacuity.withdrawsPlacement).toBeGreaterThan(0);
-    // No shipped spec names the kill operation since PostgreSQL's move into its provider package (#3177).
-    expect(vacuity.namesKill).toBe(0);
-  });
-
-  test("a bridged session's maintenance is narrowMaintenance's answer for every shipped spec and every placement a connected server accepts", () => {
-    const differing: string[] = [];
-    const vacuity = { runs: 0, withdrawsOperation: 0, withdrawsPlacement: 0, namesKill: 0 };
-    const compare = (declaration: EngineDeclaration, items: readonly MaintenanceAccepted[], label: string): void => {
-      vacuity.runs += 1;
-      const declared = studioMaintenance(declaration.facets);
-      const measured = Object.fromEntries(
-        items.map((item) => [item.operation, { perEntity: item.perEntity, global: item.global }]),
-      );
-      const connected = narrowMaintenance(declared, measured);
-      const provider = {
-        getCapabilities: () => ({ supportsMaintenance: true, ...connected }),
-      } as unknown as DatabaseProvider;
-      const studio = declarationMaintenance(connected);
-      const bridged = bridgedMaintenance(provider, declared);
-      if (JSON.stringify(bridged) !== JSON.stringify(studio)) differing.push(`${declaration.id} ${label}`);
-      if (bridged.maintenance.length < declared.maintenanceOperations.length) vacuity.withdrawsOperation += 1;
-      const placementWithdrawn = bridged.maintenanceSpecs.some((spec) => {
-        const before = declaration.facets.maintenanceSpecs.find((item) => item.operation === spec.operation);
         return before !== undefined && (before.perEntity !== spec.perEntity || before.global !== spec.global);
       });
       if (placementWithdrawn) vacuity.withdrawsPlacement += 1;

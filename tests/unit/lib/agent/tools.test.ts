@@ -99,7 +99,7 @@ import { secretForms } from "@/lib/db/utils/server-text";
 import { mapDatabaseError } from "@/lib/db/map-database-error";
 import { byteBudgetSentence, measureRowBytes, rowBudgetSentence, TIME_BUDGET_PREFIX } from "@/lib/db/read-only-budget";
 import { typeIdRefusal, unknownTypeSentence } from "@/lib/db/type-id";
-import type { DatabaseProvider, ProviderCapabilities } from "@/lib/db/types";
+import type { ProviderCapabilities } from "@/lib/db/types";
 import { TABLE_LABELS } from "../../../fixtures/provider-labels";
 import type { DatabaseConnection, QueryResult } from "@/lib/types";
 import {
@@ -199,7 +199,6 @@ function queryResult(overrides: Partial<QueryResult> = {}): QueryResult {
 interface Harness {
   readonly context: AgentToolContext;
   readonly queryReadOnly: ReturnType<typeof mock>;
-  readonly acquireProvider: ReturnType<typeof mock>;
   /** How many times each session of the run's package engine was asked for. */
   readonly opened: PlantedRun["opened"];
   readonly tracker: ExecutionBudgetTracker;
@@ -234,8 +233,6 @@ function harness(
   result: () => Promise<QueryResult> = async () => queryResult(),
 ): Harness {
   const queryReadOnly = mock(result);
-  const provider = { queryReadOnly } as unknown as DatabaseProvider;
-  const acquireProvider = mock(async () => provider);
   const tracker = new ExecutionBudgetTracker();
   const artifacts = new ExecutionArtifactStore<QueryResult>({ ttlMs: 60_000, maxArtifacts: 16 });
   const deadline = new AgentRunDeadline(
@@ -275,12 +272,11 @@ function harness(
     deadline,
     repairs,
     sessions: run.context.sessions,
-    acquireProvider,
     clock: stubClock(1_000, 1_012),
     ...overrides,
   };
 
-  return { context, queryReadOnly, acquireProvider, opened: run.opened, tracker, artifacts, deadline, repairs };
+  return { context, queryReadOnly, opened: run.opened, tracker, artifacts, deadline, repairs };
 }
 
 /**
@@ -2667,7 +2663,6 @@ describe("runReadQueryTool — the allowed path", () => {
     expect(outcome.kind).toBe("completed");
     // A package engine's statement is sent on the session its run opens under the read-only policy that sends the
     // model's statements, and no provider is acquired.
-    expect(h.acquireProvider).not.toHaveBeenCalled();
     expect(h.opened.readOnlyStatements).toBe(1);
     expect(h.queryReadOnly).toHaveBeenCalledTimes(1);
     expect(h.queryReadOnly.mock.calls[0][0]).toBe("SELECT id, name FROM orders");
@@ -2881,7 +2876,6 @@ describe("runReadQueryTool — a policy denial is not a syntax error", () => {
     if (outcome.kind !== "refused") throw new Error(`expected refused, got ${outcome.kind}`);
     expect(outcome.refusal).toEqual({ class: "policy-denied", reasonCode: "INPUT_VALIDATION_FAILED" });
     expect(h.queryReadOnly).not.toHaveBeenCalled();
-    expect(h.acquireProvider).not.toHaveBeenCalled();
   });
 
   test("the refusal carries no field a caller could read engine text from", async () => {
@@ -2964,7 +2958,6 @@ describe("runReadQueryTool — a policy denial is not a syntax error", () => {
 
     if (outcome.kind !== "refused") throw new Error("expected refused");
     expect(outcome.refusal).toEqual({ class: "policy-denied", reasonCode: "TARGET_OUT_OF_SCOPE" });
-    expect(h.acquireProvider).not.toHaveBeenCalled();
   });
 
   test("a run over its statement budget is denied without reaching the provider", async () => {
@@ -2979,7 +2972,6 @@ describe("runReadQueryTool — a policy denial is not a syntax error", () => {
     if (outcome.kind !== "refused") throw new Error("expected refused");
     expect(outcome.refusal).toEqual({ class: "policy-denied", reasonCode: "STATEMENT_BUDGET_EXCEEDED" });
     expect(h.queryReadOnly).not.toHaveBeenCalled();
-    expect(h.acquireProvider).not.toHaveBeenCalled();
   });
 
   /**
@@ -3046,7 +3038,6 @@ describe("executeAgentOperation — the approval gate", () => {
     if (outcome.kind !== "refused") throw new Error(`expected refused, got ${outcome.kind}`);
     expect(outcome.refusal).toEqual({ class: "approval-required", operationId: "sql.explain.analyze" });
     expect(h.queryReadOnly).not.toHaveBeenCalled();
-    expect(h.acquireProvider).not.toHaveBeenCalled();
   });
 
   test("an approval requirement does not consume a repair attempt either", async () => {
@@ -3081,7 +3072,6 @@ describe("executeAgentOperation — planning mode is toolless at the execution s
 
     if (outcome.kind !== "unavailable") throw new Error(`expected unavailable, got ${outcome.kind}`);
     expect(outcome.reasonCode).toBe("MODE_HAS_NO_TOOLS");
-    expect(h.acquireProvider).not.toHaveBeenCalled();
     expect(h.tracker.usage("run-1").executedStatements).toBe(0);
   });
 
@@ -3097,7 +3087,6 @@ describe("executeAgentOperation — planning mode is toolless at the execution s
     for (const outcome of outcomes) {
       expect(outcome.kind).toBe("unavailable");
     }
-    expect(h.acquireProvider).not.toHaveBeenCalled();
   });
 });
 
@@ -3573,14 +3562,12 @@ describe("runReadQueryTool — a database error is repairable, bounded, and neve
     // The ACQUISITION is what touches the connection pool, so it is the half that
     // carries "a refusal leaves the pool untouched"; asserting only queryReadOnly let a
     // pool open on a ledger refusal.
-    h.acquireProvider.mockClear();
 
     const retry = await runReadQueryTool(h.context, { sql: "select   ordr_id\nfrom orders;" });
 
     if (retry.kind !== "unavailable") throw new Error(`expected unavailable, got ${retry.kind}`);
     expect(retry.reasonCode).toBe("STATEMENT_ALREADY_FAILED");
     expect(h.queryReadOnly).not.toHaveBeenCalled();
-    expect(h.acquireProvider).not.toHaveBeenCalled();
     expect(retry.modelText).toMatch(/different/i);
   });
 
@@ -3619,14 +3606,12 @@ describe("runReadQueryTool — a database error is repairable, bounded, and neve
     // The ACQUISITION is what touches the connection pool, so it is the half that
     // carries "a refusal leaves the pool untouched"; asserting only queryReadOnly let a
     // pool open on a ledger refusal.
-    h.acquireProvider.mockClear();
 
     const fourth = await runReadQueryTool(h.context, { sql: "SELECT x FROM [orders]" });
 
     if (fourth.kind !== "unavailable") throw new Error(`expected unavailable, got ${fourth.kind}`);
     expect(fourth.reasonCode).toBe("REPAIR_BUDGET_EXHAUSTED");
     expect(h.queryReadOnly).not.toHaveBeenCalled();
-    expect(h.acquireProvider).not.toHaveBeenCalled();
   });
 
   test("the repair budget stops the loop after three failed statements", async () => {
@@ -3641,14 +3626,12 @@ describe("runReadQueryTool — a database error is repairable, bounded, and neve
     // The ACQUISITION is what touches the connection pool, so it is the half that
     // carries "a refusal leaves the pool untouched"; asserting only queryReadOnly let a
     // pool open on a ledger refusal.
-    h.acquireProvider.mockClear();
 
     const fourth = await runReadQueryTool(h.context, { sql: "SELECT 4" });
 
     if (fourth.kind !== "unavailable") throw new Error(`expected unavailable, got ${fourth.kind}`);
     expect(fourth.reasonCode).toBe("REPAIR_BUDGET_EXHAUSTED");
     expect(h.queryReadOnly).not.toHaveBeenCalled();
-    expect(h.acquireProvider).not.toHaveBeenCalled();
   });
 
   /**
@@ -3957,7 +3940,6 @@ describe("runReadQueryTool — a database error is repairable, bounded, and neve
       });
     }
     expect(h.queryReadOnly).toHaveBeenCalledTimes(2);
-    expect(h.acquireProvider).not.toHaveBeenCalled();
   });
 
   // The case "an acquired provider without a read-only path is refused by the host at the session's open, and the run
@@ -3978,7 +3960,6 @@ describe("the run deadline gates every call", () => {
 
     if (outcome.kind !== "unavailable") throw new Error(`expected unavailable, got ${outcome.kind}`);
     expect(outcome.reasonCode).toBe("RUN_DEADLINE_EXCEEDED");
-    expect(h.acquireProvider).not.toHaveBeenCalled();
   });
 
   test("a call that no longer fits its minimum is refused as insufficient time", async () => {
@@ -3991,7 +3972,6 @@ describe("the run deadline gates every call", () => {
     if (outcome.kind !== "unavailable") throw new Error(`expected unavailable, got ${outcome.kind}`);
     expect(outcome.reasonCode).toBe("INSUFFICIENT_TIME_REMAINING");
     expect(h.queryReadOnly).not.toHaveBeenCalled();
-    expect(h.acquireProvider).not.toHaveBeenCalled();
   });
 
   test("a deadline refusal does not consume a repair attempt or record the statement", async () => {
@@ -4074,7 +4054,6 @@ describe("inspectSchemaTool — the server composes the catalog statement", () =
 
     if (outcome.kind !== "unavailable") throw new Error(`expected unavailable, got ${outcome.kind}`);
     expect(outcome.reasonCode).toBe("INVALID_TOOL_INPUT");
-    expect(h.acquireProvider).not.toHaveBeenCalled();
   });
 
   test("a dialect with no verified catalog composition is reported the same way", async () => {
@@ -4115,7 +4094,6 @@ describe("inspectSchemaTool — the server composes the catalog statement", () =
 
     if (refused.kind !== "refused") throw new Error(`expected refused, got ${refused.kind}`);
     expect(refused.refusal).toEqual({ class: "policy-denied", reasonCode: "TARGET_OUT_OF_SCOPE" });
-    expect(denied.acquireProvider).not.toHaveBeenCalled();
   });
 
   /*
@@ -4162,7 +4140,6 @@ describe("inspectSchemaTool — the server composes the catalog statement", () =
       if (outcome.kind !== "unavailable") throw new Error(`expected unavailable, got ${outcome.kind}`);
       expect(outcome.reasonCode).toBe("INVALID_TOOL_INPUT");
     }
-    expect(h.acquireProvider).not.toHaveBeenCalled();
   });
 
   test("a rationale the model supplied is accepted and does not become part of the statement", async () => {
@@ -4213,7 +4190,6 @@ describe("the grounding seam — the server's own read, outside agent mode", () 
 
     if (outcome.kind !== "unavailable") throw new Error(`expected unavailable, got ${outcome.kind}`);
     expect(outcome.reasonCode).toBe("MODE_HAS_NO_TOOLS");
-    expect(h.acquireProvider).not.toHaveBeenCalled();
   });
 
   test("the statistics inventory is composable by the server and is not a kind the model may ask for", async () => {
@@ -4229,7 +4205,6 @@ describe("the grounding seam — the server's own read, outside agent mode", () 
     // own tool schema does not offer, so it never becomes a statement.
     if (askedOutcome.kind !== "unavailable") throw new Error(`expected unavailable, got ${askedOutcome.kind}`);
     expect(askedOutcome.reasonCode).toBe("INVALID_TOOL_INPUT");
-    expect(asked.acquireProvider).not.toHaveBeenCalled();
   });
 
   test("a grounding statement the server composed runs in planning mode too", async () => {
@@ -4328,7 +4303,6 @@ describe("inspectPlanTool — the estimating variant only", () => {
 
     if (outcome.kind !== "refused") throw new Error("expected refused");
     expect(outcome.refusal).toEqual({ class: "policy-denied", reasonCode: "INPUT_VALIDATION_FAILED" });
-    expect(h.acquireProvider).not.toHaveBeenCalled();
   });
 
   test("the ledger keys on the composed statement, so a failing plan request is not re-run", async () => {
@@ -4380,7 +4354,6 @@ describe("composeReportTool — a claim must cite something the run actually pro
     });
 
     expect(h.queryReadOnly).not.toHaveBeenCalled();
-    expect(h.acquireProvider).not.toHaveBeenCalled();
   });
 
   test("composes a report whose claims carry verified evidence references", () => {
@@ -4582,7 +4555,6 @@ describe("comparePlansTool — the server reads the plans, the model only points
     comparePlansTool(h.context, run, { before: "corr-before", after: "corr-after" });
 
     expect(h.queryReadOnly).not.toHaveBeenCalled();
-    expect(h.acquireProvider).not.toHaveBeenCalled();
   });
 
   test("derives each side's summary from the stored plan, and its statement from the ledger", () => {
@@ -4702,7 +4674,6 @@ describe("recommendChangeTool — a change the run proposes and does not make", 
     });
 
     expect(h.queryReadOnly).not.toHaveBeenCalled();
-    expect(h.acquireProvider).not.toHaveBeenCalled();
   });
 
   test("records the change with the evidence it verified", () => {
@@ -5951,9 +5922,6 @@ function curatedHarness(
       },
     },
   });
-  const acquireProvider = mock(async () => {
-    throw new Error("a package engine's reading acquires no provider: a test defect");
-  });
   const tracker = new ExecutionBudgetTracker();
   const artifacts = new ExecutionArtifactStore<QueryResult>({ ttlMs: 60_000, maxArtifacts: 16 });
   const deadline = new AgentRunDeadline(
@@ -5981,7 +5949,6 @@ function curatedHarness(
     deadline,
     repairs,
     sessions: run.context.sessions,
-    acquireProvider,
     clock: () => {
       tick += 3;
       return tick;
@@ -5993,7 +5960,6 @@ function curatedHarness(
     context,
     curated,
     queryReadOnly: mock(async () => queryResult()),
-    acquireProvider,
     opened: run.opened,
     tracker,
     artifacts,
@@ -6064,7 +6030,6 @@ describe("inspectOperationsTool — what the engine says about ITSELF", () => {
     expect(h.curated.getTableStats).toHaveBeenCalledWith({ schema: "public" });
     expect(h.curated.getIndexStats).toHaveBeenCalledWith({ schema: undefined });
     // Each reading opens the run's read-only metadata session, never a provider.
-    expect(h.acquireProvider).not.toHaveBeenCalled();
     expect(h.opened.monitoring).toBe(selectors.length);
   });
 
@@ -6372,7 +6337,6 @@ describe("inspectOperationsTool — what the engine says about ITSELF", () => {
       if (outcome.kind !== "unavailable") throw new Error("expected unavailable");
       expect(outcome.reasonCode).toBe("INVALID_TOOL_INPUT");
     }
-    expect(h.acquireProvider).not.toHaveBeenCalled();
   });
 
   test("a provider that does not serve a kind is REFUSED, not crashed", async () => {
@@ -6745,7 +6709,6 @@ describe("inspectOperationsTool — what the engine says about ITSELF", () => {
 
     if (outcome.kind !== "unavailable") throw new Error("expected unavailable");
     expect(outcome.reasonCode).toBe("MODE_HAS_NO_TOOLS");
-    expect(h.acquireProvider).not.toHaveBeenCalled();
   });
 
   test("two readings that differ only in argument ORDER are one call to the repair ledger", async () => {
@@ -8466,7 +8429,6 @@ describe("a statement path on a provider package's engine", () => {
       expect(await inspectPlanTool(h.context, { sql: "SELECT 1" })).toMatchObject(unsupported);
       expect(await inspectSchemaTool(h.context, { kind: "columns" })).toMatchObject(unsupported);
       await expect(readStatisticsForGrounding(h.context, "estimates")).rejects.toBeInstanceOf(AgentComposedSqlError);
-      expect(h.acquireProvider).not.toHaveBeenCalled();
     });
   });
 });

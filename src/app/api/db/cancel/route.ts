@@ -2,7 +2,6 @@ import { NextRequest, NextResponse } from "next/server";
 import { INVALID_REQUEST_BODY, readJsonObject } from "@/lib/api/json-object-body";
 import { createErrorResponse } from "@/lib/api/errors";
 import { connectionTextScrub, type ProviderTextScrub } from "@/lib/db/operations/provider-text";
-import { legacyProviderType } from "@/lib/db/server-catalog";
 import { resolveServedConnection } from "@/lib/seed/resolve-connection";
 import { guardRoute } from "@/lib/api/require-session";
 import { editorConsoleTarget } from "@/lib/api/editor-provider";
@@ -41,7 +40,7 @@ export async function POST(req: NextRequest) {
     const { queryId } = body;
 
     const { connection, engine } = await resolveServedConnection(body, guard.session);
-    scrub = connectionTextScrub(connection, legacyProviderType(engine), "any");
+    scrub = connectionTextScrub(connection, undefined, "any");
     answers = packageAnswers(engine, scrub, ROUTE);
     const answering = answers;
 

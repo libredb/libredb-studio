@@ -5,11 +5,11 @@ import * as path from "path";
 /**
  * The SSH tunnel boundary, made mechanical (#457).
  *
- * `createDatabaseProvider` is a provider switch and nothing more: it does NOT open the
- * connection's SSH tunnel. Only the two caching entry points do that -
- * `getOrCreateProvider` and `acquireExecutionProfileProvider` - so anything that builds a
- * provider directly and then CONNECTS it must go through `withOneShotTunnel`, or
- * `withEngineOneShotTunnel`, the same scope over an engine's record, or it silently dials the raw database host.
+ * The factory's one-shot open of any record (`openEngineOnce`) does NOT open the connection's SSH tunnel, and it
+ * connects: a provider package's open signs in. Only the factory's cached session openers open the tunnel themselves,
+ * so anything that opens a session through the one-shot open must run it inside `withEngineOneShotTunnel`, or
+ * `withOneShotTunnel`, or it silently dials the raw database host. The rule read the provider factory's
+ * `createDatabaseProvider` and a `connect()` of what it built until the legacy entry points went in M18a (#3204).
  *
  * That is not a hypothetical. Two routes followed this pattern and both were written
  * without the tunnel: `/api/db/test-connection` (reported as #457) and
@@ -23,11 +23,8 @@ import * as path from "path";
  * need the same awareness the author was missing. This rule needs none: the violation is
  * the shape of the file.
  *
- * The factory's one-shot open of any record (`openEngineOnce`) builds a legacy provider the
- * same way, so a file that imports either and connects what it got is held to the same rule.
- *
- * Its limit, stated so nobody over-trusts it: it reads text. A provider obtained through
- * a helper, or a `connect()` reached by indirection, passes. It catches the careless
+ * Its limit, stated so nobody over-trusts it: it reads text. A session opened through
+ * a helper that imports the one-shot open passes wherever that helper is held to the rule. It catches the careless
  * repeat, which is the case that actually happened, not a determined one.
  */
 
@@ -43,7 +40,7 @@ const SRC = path.join(ROOT, "src");
 const repoRelative = (full: string): string => path.relative(ROOT, full).split(path.sep).join("/");
 
 /** Import specifiers that resolve to the factory. */
-const FACTORY_SPECIFIERS = ["@/lib/db/factory", "@/lib/db"] as const;
+const FACTORY_SPECIFIERS = ["@/lib/db/factory"] as const;
 
 /**
  * Files exempt from the rule, each with the reason it cannot apply. An entry here is a
@@ -52,10 +49,14 @@ const FACTORY_SPECIFIERS = ["@/lib/db/factory", "@/lib/db"] as const;
  */
 const EXEMPT: Readonly<Record<string, string>> = {
   // Defines both sides of the rule.
-  "src/lib/db/factory.ts": "the factory itself - it defines createDatabaseProvider and withOneShotTunnel",
+  "src/lib/db/factory.ts": "the factory itself - it defines openEngineOnce and withEngineOneShotTunnel",
   // Re-export surfaces: they name the symbols, they call nothing.
-  "src/lib/db/index.ts": "re-export barrel, no call sites",
   "src/exports/providers.ts": "published package surface, no call sites",
+  // The library's uncached provider: the published createDatabaseProvider answers it, and the
+  // published withOneShotTunnel is the scope a library host connects it in, as the legacy
+  // provider's build was (src/lib/provider-host/library-admission.ts).
+  "src/lib/provider-host/session-backed-provider.ts":
+    "the library's uncached provider, connected inside the host's own withOneShotTunnel scope",
 };
 
 interface Violation {
@@ -71,24 +72,16 @@ function analyseTunnelDiscipline(relPath: string, source: string): Violation | n
   if (EXEMPT[relPath]) return null;
 
   const importsFactory = FACTORY_SPECIFIERS.some((specifier) =>
-    new RegExp(
-      `import\\s+\\{[^}]*\\b(?:createDatabaseProvider|openEngineOnce)\\b[^}]*\\}\\s+from\\s+["']${specifier}["']`,
-      "s",
-    ).test(source),
+    new RegExp(`import\\s+\\{[^}]*\\bopenEngineOnce\\b[^}]*\\}\\s+from\\s+["']${specifier}["']`, "s").test(source),
   );
   if (!importsFactory) return null;
-
-  // A provider that is never connected has no transport to tunnel: `provider-meta` and
-  // the agent runtime read type-driven capabilities off a constructed provider and stop
-  // there. Those are correct as they stand, and the rule must not force a tunnel on them.
-  if (!/\.connect\s*\(\s*\)/.test(source)) return null;
 
   if (/\bwith(?:Engine)?OneShotTunnel\b/.test(source)) return null;
 
   return {
     file: relPath,
     reason:
-      "builds a provider with createDatabaseProvider or openEngineOnce and connects it, without withOneShotTunnel or withEngineOneShotTunnel - " +
+      "opens a session with openEngineOnce, which connects, without withOneShotTunnel or withEngineOneShotTunnel - " +
       "so a connection with an SSH tunnel would dial the raw database host (#457)",
   };
 }
@@ -110,78 +103,45 @@ describe("SSH tunnel discipline (#457)", () => {
   // Without these, the tree scan below is a negative assertion that would keep
   // passing even if the rule stopped detecting anything at all.
 
-  test("flags a file that builds a provider and connects it without the scope", () => {
-    const offender = `
-      import { createDatabaseProvider } from "@/lib/db/factory";
-      export async function POST() {
-        const provider = await createDatabaseProvider(connection);
-        await provider.connect();
-      }
-    `;
-    expect(analyseTunnelDiscipline("src/app/api/db/new-route/route.ts", offender)).not.toBeNull();
-  });
-
-  test("flags it through the barrel specifier too", () => {
-    const offender = `
-      import { createDatabaseProvider } from "@/lib/db";
-      const p = await createDatabaseProvider(c);
-      await p.connect();
-    `;
-    expect(analyseTunnelDiscipline("src/app/api/db/other/route.ts", offender)).not.toBeNull();
-  });
-
-  test("flags a file that opens a provider through the one-shot open and connects it without the scope", () => {
+  test("flags a file that opens a session through the one-shot open without the scope", () => {
     const offender = `
       import { openEngineOnce } from "@/lib/db/factory";
-      const opened = await openEngineOnce(connection, engine, execution, within, {});
-      await opened.provider.connect();
+      const held = await openEngineOnce(connection, engine, execution, within, 60_000);
     `;
     expect(analyseTunnelDiscipline("src/app/api/db/once/route.ts", offender)).not.toBeNull();
   });
 
-  test("accepts a file that wraps the provider in the scope", () => {
+  test("accepts a file that wraps the open in the scope", () => {
     const compliant = `
-      import { createDatabaseProvider, withOneShotTunnel } from "@/lib/db/factory";
+      import { openEngineOnce, withEngineOneShotTunnel } from "@/lib/db/factory";
       export async function POST() {
-        return await withOneShotTunnel(connection, async (effective) => {
-          const provider = await createDatabaseProvider(effective);
-          await provider.connect();
+        return await withEngineOneShotTunnel(connection, engine, scrub, async (effective) => {
+          await openEngineOnce(effective, engine, execution, within, 60_000);
         });
       }
     `;
     expect(analyseTunnelDiscipline("src/app/api/db/wrapped/route.ts", compliant)).toBeNull();
   });
 
-  test("ignores a file that builds a provider but never connects it", () => {
-    // The provider-meta and agent-runtime shape: type-driven reads, no socket.
-    const metadataOnly = `
-      import { createDatabaseProvider } from "@/lib/db";
-      const provider = await createDatabaseProvider(connection);
-      return { capabilities: provider.getCapabilities(), labels: provider.getLabels() };
-    `;
-    expect(analyseTunnelDiscipline("src/app/api/db/meta/route.ts", metadataOnly)).toBeNull();
-  });
-
-  test("ignores a file that connects a provider it did not build with the factory", () => {
+  test("ignores a file that opens a session through a cached opener, which opens the tunnel itself", () => {
     const pooled = `
-      import { getOrCreateProvider } from "@/lib/db";
-      const provider = await getOrCreateProvider(connection);
-      await provider.connect();
+      import { getOrCreateEditorSession } from "@/lib/db/factory";
+      const entry = await getOrCreateEditorSession(connection, engine, execution);
     `;
     expect(analyseTunnelDiscipline("src/app/api/db/pooled/route.ts", pooled)).toBeNull();
   });
 
   test("respects the exemption list", () => {
-    const barrel = `
-      import { createDatabaseProvider } from "@/lib/db/factory";
-      await x.connect();
+    const factory = `
+      import { openEngineOnce } from "@/lib/db/factory";
+      await openEngineOnce(connection, engine, execution, within, 60_000);
     `;
-    expect(analyseTunnelDiscipline("src/lib/db/index.ts", barrel)).toBeNull();
+    expect(analyseTunnelDiscipline("src/lib/db/factory.ts", factory)).toBeNull();
   });
 
   // ── The tree ──────────────────────────────────────────────────────────────
 
-  test("every connecting caller of createDatabaseProvider or openEngineOnce tunnels", () => {
+  test("every caller of openEngineOnce tunnels", () => {
     const violations = walk(SRC)
       .map((full) => {
         const relPath = repoRelative(full);
@@ -199,7 +159,7 @@ describe("SSH tunnel discipline (#457)", () => {
     // ONE route, where there were two: `/api/db/schema-snapshot` built its own provider
     // outside both caches and so had to open its own tunnel, and it is deleted with the
     // flat schema reading it read (#789). Its consumer reads `/api/db/objects/inventory`,
-    // which goes through `getOrCreateProvider` and is tunnelled by the factory.
+    // which opens the cached metadata session, tunnelled by the factory.
     //
     // The remaining one builds through `testConnection` (`src/lib/api/test-connection.ts`), which
     // `/api/db/test-connection` and the VS Code extension's `connection/test` share, so the scan

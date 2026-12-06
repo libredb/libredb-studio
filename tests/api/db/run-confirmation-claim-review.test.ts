@@ -28,7 +28,6 @@ import type { RegisterPackageRow } from "@libredb/grant-register";
 import { grammarSha256 } from "@/lib/db/grammar-digest";
 import { forgetServerCatalog, installServerCatalog, servedEngineRecord } from "@/lib/db/server-catalog";
 import { type AdmittedForCatalog, composeServerCatalog } from "@/lib/db/server-catalog-compose";
-import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
 import { admittedFor, admittedManifest, generatedDigest, packageRow } from "../../helpers/package-catalog";
 import { plantedEngineId } from "../../helpers/generator-engine";
 
@@ -73,7 +72,7 @@ const catalog = composeServerCatalog(
   [],
   parseGrantRegister(
     PLANTED.map(({ row }) => row),
-    LEGACY_ENGINE_IDS,
+    [],
   ),
 );
 beforeAll(() => installServerCatalog(catalog));
@@ -86,9 +85,6 @@ const mockGetOrCreateProvider = mock(async () => {
 /** The query route's open of the editor's session of any record; a request the gate answers reaches no open. */
 const mockGetOrCreateEditorSession = mock(async () => {
   throw new Error("A request the gate answers opens nothing.");
-});
-const mockReadProviderDeclarations = mock(async () => {
-  throw new Error("A request the gate answers reads no legacy provider's declarations.");
 });
 
 /** A run confirmation is bound to the session's issue time, so the session carries one. */
@@ -107,13 +103,6 @@ mock.module("@/lib/seed/resolve-connection", () => ({
     connection: body.connection,
     engine: servedEngineRecord(body.connection.type),
   })),
-}));
-
-const realDb = { ...(await import("@/lib/db")) };
-mock.module("@/lib/db", () => ({
-  ...realDb,
-  getOrCreateProvider: mockGetOrCreateProvider,
-  readProviderDeclarations: mockReadProviderDeclarations,
 }));
 
 const realFactory = { ...(await import("@/lib/db/factory")) };
@@ -152,7 +141,6 @@ beforeEach(() => {
   forgetUsedRunConfirmations();
   mockGetOrCreateProvider.mockClear();
   mockGetOrCreateEditorSession.mockClear();
-  mockReadProviderDeclarations.mockClear();
 });
 
 afterEach(() => {
@@ -175,7 +163,6 @@ describe.each(ROUTES)("POST %s", (path, post, extra) => {
     });
     expect(mockGetOrCreateProvider).not.toHaveBeenCalled();
     expect(mockGetOrCreateEditorSession).not.toHaveBeenCalled();
-    expect(mockReadProviderDeclarations).not.toHaveBeenCalled();
   }
 
   test("an exempt form the record does not list is answered 428 when asked, before any provider", async () => {

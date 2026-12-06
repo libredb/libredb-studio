@@ -4,7 +4,7 @@
  *
  * `PROVIDER_ERROR_KINDS` and `CORE_ERROR_KINDS` in `@libredb/provider-sdk/errors` partition the record's kinds. Every
  * error class `src/lib/db/errors.ts` exports takes a kind of one of them, so a class of a core kind is one only core
- * constructs. Provider code, `src/lib/db/providers/` and every `packages/provider-*\/src/`, constructs and extends none
+ * constructs. Provider code, every `packages/provider-*\/src/`, constructs and extends none
  * of those classes, through an import alias or a namespace import included, and assigns no property named `outcome`:
  * a provider claims not-sent only by raising `refused-before-send`, whose constructor writes it, or by taking its
  * connection or session through `checkoutPhase` in src/lib/db/errors.ts, which writes it on what the checkout raised.
@@ -59,7 +59,8 @@ function tsFiles(directory: string): string[] {
 }
 
 /**
- * Provider code: the legacy provider tree and the source of every provider package, in name order. A directory
+ * Provider code: the source of every provider package, in name order (the legacy provider tree's last files went in
+ * M18a, #3204). A directory
  * listing comes in no stated order (on macOS, APFS listed provider-modbus before provider-firestore),
  * and a test below compares its findings in order.
  */
@@ -68,7 +69,7 @@ function providerFiles(): string[] {
     .filter((entry) => entry.isDirectory() && entry.name.startsWith("provider-"))
     .map((entry) => `packages/${entry.name}/src`)
     .sort();
-  return [path.join("src", "lib", "db", "providers"), ...packages].flatMap(tsFiles);
+  return packages.flatMap(tsFiles);
 }
 
 /** The provider files whose text holds any of `words`, read once each. */

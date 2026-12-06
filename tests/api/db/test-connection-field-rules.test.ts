@@ -8,11 +8,10 @@
  * the tunnel and the build once with that connection.
  *
  * The session and seed resolution are stood in for (a pass-through answering the server catalog's record of the type),
- * and so is the factory: its tunnel scope and its one-shot open count their calls and answer a mock provider, so
+ * and so is the factory: its tunnel scope and its one-shot open count their calls, and the open refuses by name, so
  * nothing is dialled. The rules, the form table, the engine records and the route are real.
  *
- * The route passes core's scrub of the connection (`connectionTextScrub`, which for a legacy record is
- * `providerTextScrub(connection, "any")`), which withholds any text
+ * The route passes core's scrub of the connection (`connectionTextScrub`), which withholds any text
  * holding a form of the connection's own secret, a refusal sentence included; the dialog never sends such a payload,
  * and the expected answer here is the dialog's sentence passed through the same scrub.
  */
@@ -26,7 +25,6 @@ import { providerTextScrub, withheldProviderError } from "@/lib/db/operations/pr
 import type { DatabaseConnection, DatabaseType } from "@/lib/types";
 import { censusOf } from "../../helpers/engine-census";
 import { fieldRuleCorpus } from "../../helpers/field-rule-corpus";
-import { createMockProvider } from "../../helpers/mock-provider";
 import { createMockRequest, parseResponseJSON } from "../../helpers/mock-next";
 import { servedEngineRecord } from "@/lib/db/server-catalog";
 import { legacyEngineIds } from "../../helpers/shipped-engines";
@@ -61,9 +59,8 @@ mock.module("@/lib/seed/resolve-connection", () => {
 
 /** The connections the tunnel scope was entered with, one per call. */
 let tunnelled: unknown[] = [];
-/** The connections a provider was built from, one per call. */
+/** The connections the one-shot open was called with, one per call. */
 let built: unknown[] = [];
-const provider = createMockProvider();
 
 mock.module("@/lib/db/factory", () => ({
   withEngineOneShotTunnel: async (
@@ -75,16 +72,17 @@ mock.module("@/lib/db/factory", () => ({
     tunnelled.push(connection);
     return await run(connection);
   },
-  findOpenSingleWriterProvider: () => null,
   isSingleWriterFileOpen: () => false,
-  getOrCreateProvider: mock(async () => provider),
   removeProvider: mock(async () => {}),
   clearProviderCache: mock(async () => {}),
   getProviderCacheStats: mock(() => ({ size: 0, connections: [] })),
-  // Test Connection opens every engine through it; a legacy record's open answers its provider built.
+  // Test Connection opens every engine through it. The corpus is empty since every engine is a provider package's,
+  // so no walk below reaches it; one that did is refused by name rather than answered a session nothing opened.
   openEngineOnce: async (connection: DatabaseConnection) => {
     built.push(connection);
-    return { form: "provider", provider };
+    throw new Error(
+      "The field rule corpus reached Test Connection's open, which this file stands in for without a session.",
+    );
   },
 }));
 

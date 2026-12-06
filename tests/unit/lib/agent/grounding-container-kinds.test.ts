@@ -104,9 +104,6 @@ function agentContext(provider: DatabaseProvider): AgentToolContext {
     deadline: new AgentRunDeadline(AGENT_WORKFLOW_BUDGETS.investigation.policy.budgets.maxTotalRunMs * 2, clock),
     repairs: new AgentRepairLedger(),
     sessions,
-    acquireProvider: async () => {
-      throw new Error("a package engine's run acquires no provider: a test defect");
-    },
     clock,
   };
 }

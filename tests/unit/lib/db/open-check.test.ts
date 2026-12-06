@@ -41,7 +41,6 @@ import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import * as typeId from "@/lib/db/type-id";
 import { TUNNEL_FAR_END } from "@/lib/types";
 import { parseGrantRegister } from "@libredb/grant-register";
-import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
 import {
   admittedFor,
   admittedManifest,
@@ -76,7 +75,7 @@ const LIBREDB = committedPackageEngine("provider-libredb", "libredb").record;
 const LEGACY = Object.freeze({
   ...LIBREDB,
   grants: Object.freeze({ ...LIBREDB.grants, sshTunnel: null }),
-  offers: Object.freeze({ ...LIBREDB.offers, legacyProvider: true, sshTunnel: true, hostFiles: true }),
+  offers: Object.freeze({ ...LIBREDB.offers, sshTunnel: true, hostFiles: true }),
 }) as EngineRecord;
 
 /** The catalog serving the package record below, composed in memory, beside LibreDB's committed package. */
@@ -174,12 +173,15 @@ function openRefusal(
   return answerOf(thrownBy(() => assertOpenable(engine, connection, execution, purpose)));
 }
 
-/** The answer a refusal of `engine` with `message` gives: the legacy record's type as its provider, none for a package. */
+/**
+ * The answer a refusal of an open of `engine` with `message` gives, naming no provider: every record is a package's, and
+ * the legacy record's type it named went with the legacy machinery in M18a (#3204).
+ */
 function refusal(engine: EngineRecord, message: string): ReturnType<typeof answerOf> {
   return {
     kind: "DatabaseConfigError",
     message,
-    provider: engine.offers.legacyProvider ? engine.id : undefined,
+    provider: undefined,
     outcome: "not-sent",
   };
 }
@@ -228,9 +230,7 @@ describe("the one ordered open check", () => {
       expect(openRefusal(engine, connectionOf(engine, { readOnly: true }))).toEqual(
         refusal(
           engine,
-          source === "legacy"
-            ? `readOnly: true is refused for ${id}: its provider does not enforce a read-only mode, so the connection would open able to write. Remove readOnly from the connection, or connect with a database role that cannot write.`
-            : `readOnly: true is refused for ${id}: its provider package's engine does not enforce a read-only mode in this LibreDB Studio, so the connection would open able to write. Remove readOnly from the connection, or connect with a database role that cannot write.`,
+          `readOnly: true is refused for ${id}: its provider package's engine does not enforce a read-only mode in this LibreDB Studio, so the connection would open able to write. Remove readOnly from the connection, or connect with a database role that cannot write.`,
         ),
       );
       expect(() =>
@@ -259,7 +259,7 @@ describe("the one ordered open check", () => {
       expect(openRefusal(engine, connectionOf(engine), { owner: "o" })).toEqual(
         refusal(
           engine,
-          `ownerPoolMax must be a whole number from 1 when an owner is given: it is the most connections the owner's ${source === "legacy" ? "provider" : "session"} may open.`,
+          `ownerPoolMax must be a whole number from 1 when an owner is given: it is the most connections the owner's session may open.`,
         ),
       );
 
@@ -802,7 +802,7 @@ describe("a package engine's host path fields", () => {
         // A row that names both, granting each no class other than secret: the path would be stored sealed.
         packageRow(sealed, "acmehostsealed", { hostPathFields: [...PLANTED_HOST_PATH_FIELDS] }),
       ],
-      LEGACY_ENGINE_IDS,
+      [],
     ),
   );
   const record = (id: string) => catalog.engines.get(id) as EngineRecord;

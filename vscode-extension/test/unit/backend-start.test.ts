@@ -10,7 +10,6 @@ import { enabledProviderTypes } from "@/lib/db/factory";
 import { forgetServerCatalog, servedEngines } from "@/lib/db/server-catalog";
 import { forgetHostCore, HostCoreBootOrderError, hostCore } from "@/lib/provider-host/instance";
 import { forgetProvidersDirectory } from "@/lib/provider-host/providers-dir";
-import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import { admitChannelEngines, channelEnabledEngines } from "../../src/backend/channel";
 import type { BackendFactory } from "../../src/backend/handlers";
 import {
@@ -54,8 +53,6 @@ function fakeFactory(clearProviderCache: () => Promise<void>) {
   const factory: BackendFactory = {
     getOrCreateEditorSession: () => Promise.reject(new Error("not called")),
     getOrCreateMetadataSession: () => Promise.reject(new Error("not called")),
-    getOrCreateProvider: () => Promise.reject(new Error("not called")),
-    getOrCreateMetadataProvider: () => Promise.reject(new Error("not called")),
     removeProvider: () => Promise.reject(new Error("not called")),
     clearProviderCache: () => {
       clears += 1;
@@ -329,16 +326,15 @@ describe("the backend's admission", () => {
     connection.dispose();
   });
 
-  // PostgreSQL, the last external legacy engine the channel enabled, moved into its provider package (#3177): the
-  // legacy catalog holds no engine the channel enables, so a backend with no bundled directory refuses its empty enabled
-  // set by name rather than start with no engine to open.
-  it("with no bundled directory set, the backend serves the legacy catalog, enables none of its engines, and says so", async () => {
-    assert.deepEqual(channelEnabledEngines(LEGACY_ENGINES), []);
+  // A backend with no bundled directory serves no engine, so it refuses its empty enabled set by name rather than start
+  // with no engine to open.
+  it("with no bundled directory set, the backend serves no engine, enables none, and says so", async () => {
+    assert.deepEqual(channelEnabledEngines(servedEngines()), []);
     await assert.rejects(
       admitChannelEngines(),
       new Error("The enabled providers set in process lists no engine, so no connection could open."),
     );
-    assert.deepEqual([...servedEngines().keys()], [...LEGACY_ENGINES.keys()]);
+    assert.equal(servedEngines().size, 0);
   });
 
   it("an admission that throws exits 1 with a line naming the failure, and answers nothing before it", async () => {

@@ -38,9 +38,8 @@ export class DatabaseError extends Error {
    * constructor of `RefusedBeforeSendError`, so every refusal before send carries it; the constructor of
    * `TransactionLostError`, when the provider raising it says it found the held session ended before sending;
    * `connectPhase`, on what a provider's connect raised, the `ConnectionError` of an open a removal or a cache close overtook included (the
-   * factory raises it inside the connect it runs there); `buildPhase`, which the factory's `createDatabaseProvider`,
-   * `readProviderDeclarations` and `openEngineOnce` run around the one open function
-   * (src/lib/provider-host/open-engine.ts), on what building a provider or opening Test Connection's one session raised; `withheldProviderError` in ./operations/provider-text, which copies `not-sent` onto the
+   * factory raises it inside the connect it runs there); `buildPhase`, which the factory's `openEngineOnce` runs around the one open function
+   * (src/lib/provider-host/open-engine.ts), on what opening Test Connection's one session raised; `withheldProviderError` in ./operations/provider-text, which copies `not-sent` onto the
    * error it answers in place of one; and the provider host's accessor (src/lib/provider-host/access.ts), through
    * `markNotSent`, on the class it builds for a console call the host refused before making it; and `checkoutPhase`,
    * which a provider's execute runs around taking a connection or session from its pool or client before it sends, on
@@ -151,10 +150,8 @@ export class ProviderUnavailableError extends DatabaseConfigError {
 }
 
 /**
- * A legacy provider asked for an engine an admitted provider package serves, by one of the provider factory's legacy
- * entry points, its open of a session among them (`legacyProviderEngine` in ./server-catalog); or a member of the
- * published library's session-backed provider that the package's declaration does not back, `getLabels` of an engine
- * that declares no labels (src/lib/provider-host/session-backed-provider.ts). Every request of this Studio serves such
+ * A member of the published library's session-backed provider that the package's declaration does not back,
+ * `getLabels` of an engine that declares no labels (src/lib/provider-host/session-backed-provider.ts). Every request of this Studio serves such
  * an engine or refuses it by its record's offer (docs/providers/CONTRACT.md, clause C-107), so no request answers it.
  * Answered 501 `PACKAGE_ENGINE_UNSUPPORTED` with its sentence. A `DatabaseError` and not a `DatabaseConfigError`: no
  * setting of the connection is wrong, as `FacetNotOfferedError` reasons.

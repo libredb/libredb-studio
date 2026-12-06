@@ -43,25 +43,15 @@ import {
   renderStatementLanguageData,
 } from "../../../scripts/generate-engine-catalog";
 import {
-  agentLanguageFiles,
-  LEGACY_CLIENT_OVERLAYS_MODULE,
   LEGACY_ENGINE_FACETS_MODULE,
   LEGACY_MIGRATION_DDL_MODULE,
-  LEGACY_PROVIDERS_MODULE,
-  LEGACY_SERVER_OVERLAYS_MODULE,
-  projectLegacyAgentOverlays,
   projectLegacyModules,
-  projectLegacyProviders,
   providerFiles,
-  renderLegacyClientOverlays,
   renderLegacyEngineFacets,
   renderLegacyMigrationDdl,
-  renderLegacyProviders,
-  renderLegacyServerOverlays,
 } from "../../../scripts/legacy-module-index";
 import { defaultConnection, savedConnectionNotice, shownConnection } from "@/lib/connection-availability";
-import { readGrantRegister } from "@libredb/grant-register";
-import { grantEngineClaims, legacyGrantRows, UNGRANTED_DENIED_FILE_ACCESS_SENTENCE } from "@/lib/db/claim-grants";
+import { grantEngineClaims, UNGRANTED_DENIED_FILE_ACCESS_SENTENCE } from "@/lib/db/claim-grants";
 import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { CONNECTION_FORM_FUNCTIONS, composeConnectionForm } from "@/lib/db/connection-form";
 import { CONNECTION_STRING_FUNCTIONS, composeConnectionString } from "@/lib/db/connection-string";
@@ -486,62 +476,6 @@ describe("each projection of the admitted declarations, built with and without a
     }
   });
 
-  test("the legacy provider index built with the fixture engine holds its entry module, and with it removed is exactly a fresh build from the remaining set and the committed module", () => {
-    const files = providerFiles(ROOT);
-    // The fixture's entry module, planted in the file listing only: the index reads paths, never a file's text.
-    const entry = "src/lib/db/providers/sql/acmefoo.ts";
-    const shipped = projectLegacyProviders(ADMITTED, files);
-    const withFixture = projectLegacyProviders([...ADMITTED, FIXTURE], [...files, entry]);
-
-    expect(withFixture.find(({ id }) => id === "acmefoo")).toEqual({
-      id: "acmefoo",
-      path: entry,
-      specifier: "@/lib/db/providers/sql/acmefoo",
-      exportName: "ACMEFOO_LEGACY_PROVIDER",
-    });
-    expect(withFixture).toHaveLength(ADMITTED.length + 1);
-    expect(renderLegacyProviders(withFixture)).toContain(
-      '  acmefoo: () => import("@/lib/db/providers/sql/acmefoo").then((loaded) => loaded.ACMEFOO_LEGACY_PROVIDER),',
-    );
-
-    const removed = projectLegacyProviders(
-      [...ADMITTED, FIXTURE].filter((d) => d.id !== FIXTURE.id),
-      [...files, entry].filter((file) => file !== entry),
-    );
-    expect(removed).toEqual(shipped);
-    expect(renderLegacyProviders(removed)).toBe(readFileSync(path.join(ROOT, LEGACY_PROVIDERS_MODULE), "utf8"));
-  });
-
-  test("the legacy provider index is the same whatever order the declarations and the provider files are given in", () => {
-    const files = providerFiles(ROOT);
-    const built = projectLegacyProviders(ADMITTED, files);
-
-    for (const [declarations, listing] of [
-      [[...ADMITTED].reverse(), [...files].reverse()],
-      [shuffled(ADMITTED), shuffled(files)],
-    ] as const) {
-      const rows = projectLegacyProviders(declarations, listing);
-      expect(rows).toEqual(built);
-      expect(renderLegacyProviders(rows)).toBe(renderLegacyProviders(built));
-    }
-  });
-
-  test("the legacy agent overlay index is the same whatever order the declarations and the agent files are given in", () => {
-    const files = agentLanguageFiles(ROOT);
-    const built = projectLegacyAgentOverlays(ADMITTED, files);
-
-    for (const [declarations, listing] of [
-      [[...ADMITTED].reverse(), [...files].reverse()],
-      [shuffled(ADMITTED), shuffled(files)],
-    ] as const) {
-      const index = projectLegacyAgentOverlays(declarations, listing);
-      expect(index).toEqual(built);
-      expect(JSON.stringify(index)).toBe(JSON.stringify(built));
-      expect(renderLegacyServerOverlays(index)).toBe(renderLegacyServerOverlays(built));
-      expect(renderLegacyClientOverlays(index)).toBe(renderLegacyClientOverlays(built));
-    }
-  });
-
   test("the SQL generator forms built with the fixture engine hold its entry, and with it removed are exactly a fresh build from the remaining set and the committed module", () => {
     const shipped = projectSqlGenerators(ADMITTED);
     const withFixture = projectSqlGenerators([...ADMITTED, FIXTURE]);
@@ -650,9 +584,8 @@ describe("each projection of the admitted declarations, built with and without a
   });
 
   test("the grants built with the fixture engine read each of its claims at the restrictive value, and with it removed are exactly a fresh build from the remaining set", () => {
-    // Each engine is granted against its legacy row of the grant register, or none for the fixture, with the SQL text
-    // and language data requests its declaration states, as the server catalog's composer makes a package's.
-    const legacyRows = legacyGrantRows(readGrantRegister(SHIPPED_DATABASE_TYPES), SHIPPED_DATABASE_TYPES);
+    // Each engine is granted against no register row, with the SQL text and language data requests its declaration
+    // states, as the server catalog's composer makes a package's.
     const grantsOf = (set: readonly BundledDeclaration[]) => {
       const requests = projectClaimRequests(set);
       const declared = new Map(set.map((declaration) => [declaration.id, declaration]));
@@ -665,7 +598,7 @@ describe("each projection of the admitted declarations, built with and without a
             declaredSqlTextRequest(declared.get(id) as BundledDeclaration),
             declaredLanguageDataRequest(declared.get(id) as BundledDeclaration),
             { declaredFields: [] },
-            Object.hasOwn(legacyRows, id) ? legacyRows[id] : null,
+            null,
             { stated: false, shipped: true },
             false,
           ),

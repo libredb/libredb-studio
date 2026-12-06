@@ -22,7 +22,6 @@ import {
 import { AGENT_WORKFLOW_PRESENTS_ANSWER, type AgentRunMode, type AgentRunWorkflowType } from "@/lib/agent/types";
 import { forgetServerCatalog, installServerCatalog, serverCatalogInstalled } from "@/lib/db/server-catalog";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
-import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
 import { acmereadData, acmereadReadingData } from "../../../helpers/declared-agent-language";
 import { mcpPackageLanguageCatalog } from "../../../helpers/agent-package-catalog";
 import { publishedPackageAgentLanguages, publishedPackageGoalVerifiers } from "../../../helpers/published-engines";
@@ -604,7 +603,7 @@ describe("the engine a run header names, read against the installed catalog", ()
     const bare = admittedFor("acme-bare", admittedManifest("acmebare"));
     const register = parseGrantRegister(
       [packageRow(rowed, "acmerowed", { agentReadings: Object.freeze(["sessions"] as const) })],
-      LEGACY_ENGINE_IDS,
+      [],
     );
     const operations = { mode: "agent", workflowType: "operations" } as const;
 
@@ -661,7 +660,7 @@ describe("the engine a run header names, read against the installed catalog", ()
           agentExecution: true,
         }),
       ],
-      LEGACY_ENGINE_IDS,
+      [],
     );
     const header = { statementLanguage: data.name, workflowType: "investigation", engine: "acmespoken" } as const;
     const unknownLanguage: AgentRunHeaderRefusal = {
@@ -688,7 +687,7 @@ describe("the engine a run header names, read against the installed catalog", ()
 
     // The catalog no longer composes the language: nothing installed, or the same package with no row granting it.
     expect(runHeaderRefusal({ mode: "planning", ...header })).toEqual(unknownLanguage);
-    await withCatalog(composeServerCatalog([spoken], [], parseGrantRegister([], LEGACY_ENGINE_IDS)), () => {
+    await withCatalog(composeServerCatalog([spoken], [], parseGrantRegister([], [])), () => {
       expect(runHeaderRefusal({ mode: "planning", ...header })).toEqual(unknownLanguage);
       expect(runHeaderRefusal({ mode: "agent", ...header })).toEqual(unknownLanguage);
     });

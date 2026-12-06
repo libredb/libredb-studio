@@ -30,17 +30,7 @@ import {
   type AgentThreadHeader,
 } from "@/lib/agent/types";
 import { createErrorResponse } from "@/lib/api/errors";
-import { getOrCreateProvider, readProviderDeclarations } from "@/lib/db";
-import { catalogChoice, catalogChoiceBound, catalogSessionConnection } from "@/lib/db/catalog-scope";
-import {
-  type EngineConnection,
-  type EngineRecord,
-  legacyConnection,
-  legacyProviderType,
-} from "@/lib/db/server-catalog";
 import { READ_ROOTS_REQUIRED_SENTENCE } from "@/lib/db/compatibility";
-import { editorProvider } from "@/lib/api/editor-provider";
-import { openWithinCall } from "@/lib/api/editor-query";
 import { resolveConfig } from "@/lib/llm/utils/config";
 import { guardRoute } from "@/lib/api/require-session";
 import { logger } from "@/lib/logger";
@@ -206,23 +196,6 @@ export async function GET(req: Request) {
   }
 }
 
-/**
- * Whether Studio honours a caller's choice of database on the connection (#1530): none where the engine's record offers
- * no catalog session (a provider package's engine), before any declaration is read; otherwise `catalogChoice` (M-57)
- * over the capabilities read through `readProviderDeclarations` without connecting and without opening the connection's
- * tunnel (FND-2 slice 5). A record that cannot be built declares nothing; `catalogChoice` runs outside that catch, so
- * its own refusal of a type that names no provider is never read as a declaration.
- */
-async function catalogChoiceOn(connection: EngineConnection, engine: EngineRecord) {
-  if (!engine.offers.catalog) return "not-declared";
-  const legacy = legacyConnection(engine, connection);
-  const capabilities = await readProviderDeclarations(legacy).then(
-    (declarations) => declarations.capabilities,
-    () => null,
-  );
-  return capabilities === null ? "not-declared" : catalogChoice(legacy, capabilities);
-}
-
 export async function POST(req: Request) {
   const guard = await guardRoute({ route: ROUTE, bucket: "ai", request: req });
   if ("response" in guard) return guard.response;
@@ -234,10 +207,10 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "The agent runtime is not enabled on this server" }, { status: 404 });
   }
 
-  // Set once the connection resolves: from then on a provider may be built (the database the run reads, through
-  // `editorProvider`, on the connection's own credential), so a failure answered below passes core's scrub of every
-  // provider of that connection ("any") to `createErrorResponse`, which keeps the failure's own status, code, kind and
-  // outcome when its text is withheld.
+  // Set once the connection resolves: from then on a session may open (the database the run reads, on the
+  // connection's own credential), so a failure answered below passes core's scrub of every provider of that
+  // connection ("any") to `createErrorResponse`, which keeps the failure's own status, code, kind and outcome when its
+  // text is withheld.
   let scrub: ProviderTextScrub | undefined;
   try {
     let body: Record<string, unknown>;
@@ -334,7 +307,7 @@ export async function POST(req: Request) {
     }
 
     const { connection, engine } = await resolveServedConnection({ connectionId }, guard.session);
-    scrub = connectionTextScrub(connection, legacyProviderType(engine), "any");
+    scrub = connectionTextScrub(connection, undefined, "any");
 
     /*
       An engine whose provider implements no read-only statement path,
@@ -377,8 +350,7 @@ export async function POST(req: Request) {
          so an engine with neither keeps the no-adapter sentence below.
        - **The READ-ONLY STATEMENT SESSION**, the engine record's `offers.readOnlyStatements`. An
          engine whose record grants agent execution and whose provider package takes no read-only
-         execute is answered with `noStatementSessionSentence`, naming it. Every legacy record offers
-         one.
+         execute is answered with `noStatementSessionSentence`, naming it.
        - **The VARIANT and what it requires.** A language may have no variant of the
          workflow, or a variant whose tools need a reading this engine does not serve;
          either is refused with the manifest's own sentence.
@@ -445,38 +417,14 @@ export async function POST(req: Request) {
     }
 
     /*
-      ON A SERVER-LEVEL CONNECTION A RUN READS ONE DATABASE (#1530), named in `catalog` and
-      decided here, once: the connection itself names none, and a run that walked every
-      database on the server to ground itself would open a session in each. Required exactly
-      where Studio honours the provider's catalog sessions (`catalogChoice`, M-57), read without
-      connecting the way provider-meta reads it, and refused elsewhere, saying why when the
-      provider declares sessions Studio does not honour. A database the role cannot open is
-      refused before the run exists rather than after its first drive fails to connect.
+      A RUN READS THE CONNECTION'S OWN DATABASE (#1530): `catalog` names a database only on a
+      connection that reaches a whole server, through a catalog session, and no provider
+      package's engine offers one, so a run that names a database is refused before it exists.
     */
-    const choice = await catalogChoiceOn(connection, engine);
-    const serverLevel = choice === "honoured";
-    if (serverLevel !== (catalog !== undefined)) {
-      if (serverLevel) {
-        return badRequest(
-          "This connection reaches every database on its server: name the database the run reads in catalog",
-        );
-      }
-      if (choice === "not-declared") {
-        return badRequest(
-          "catalog names a database only on a connection that reaches a whole server, and this one names its own",
-        );
-      }
-      const bound = catalogChoiceBound(choice, connection.type);
-      return badRequest(
-        `catalog names a database only on a connection that reaches a whole server, and Studio does not read this one as one: ${bound}`,
-      );
-    }
     if (catalog !== undefined) {
-      // The request waits for the open within its engine's connect budget and its own signal: a client that leaves is
-      // answered 499 at once and an open past the budget 504, both not-sent, and no run is opened. Only a legacy
-      // record honours a catalog (`catalogChoiceOn`), so the connection is its legacy provider's.
-      const legacy = legacyConnection(engine, connection);
-      await openWithinCall(req.signal, legacy.type, (wait) => editorProvider(guard.session, legacy, catalog, wait));
+      return badRequest(
+        "catalog names a database only on a connection that reaches a whole server, and this one names its own",
+      );
     }
 
     /*
@@ -487,10 +435,7 @@ export async function POST(req: Request) {
       read below for exactly that. The password is excluded by `connectionIdentity`
       itself, which is why this is that function and not a hash of the record.
     */
-    const connectionIdentityOfRun = connectionIdentity(
-      catalog === undefined ? connection : catalogSessionConnection(legacyConnection(engine, connection), catalog),
-      engine.connection.agentIdentityFields,
-    );
+    const connectionIdentityOfRun = connectionIdentity(connection, engine.connection.agentIdentityFields);
 
     /*
       Before a run exists, not after one has failed. A model that cannot call tools
@@ -632,7 +577,6 @@ export async function POST(req: Request) {
       // predecessor's instead would keep declining, which is what the rail's copy used
       // to promise and the code never did (#512).
       connectionIdentity: connectionIdentityOfRun,
-      ...(catalog === undefined ? {} : { catalog }),
       objective,
     });
 

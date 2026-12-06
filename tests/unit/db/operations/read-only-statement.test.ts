@@ -22,7 +22,6 @@ import { PROVIDER_TEXT_WITHHELD, type ProviderTextScrub, providerTextScrub } fro
 import { runReadOnlyReading } from "@/lib/db/operations/read-only-statement";
 import type { DatabaseProvider, ReadOnlyStatementBudget } from "@/lib/db/types";
 import type { DatabaseType, QueryResult } from "@/lib/types";
-import { legacyRegisterEngines } from "../../../helpers/legacy-register";
 import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
 import { servingCommittedPackages } from "../../../helpers/committed-package-catalog";
 
@@ -30,9 +29,6 @@ import { servingCommittedPackages } from "../../../helpers/committed-package-cat
 // package's committed manifest.
 beforeAll(() => installServerCatalog(servingCommittedPackages("provider-postgres")));
 afterAll(forgetServerCatalog);
-
-/** The engines whose legacy row of the grant register grants agent execution, in catalog order. */
-const AGENT_EXECUTION = legacyRegisterEngines("agentExecution");
 
 /**
  * The one core call of a budgeted provider read (`runReadOnlyReading`) and its row and byte hold: core holds the
@@ -762,22 +758,5 @@ describe("the review record", () => {
     expect((error as ExecutionProfileError).reasonCode).toBe("PROFILE_ENGINE_NOT_REVIEWED");
     expect((error as ExecutionProfileError).message).toBe(notReviewed("libredb"));
     expect(read).not.toHaveBeenCalled();
-  });
-
-  test("reads every engine on the review record", async () => {
-    const served = answer([{ id: 1 }]);
-    const { provider } = providerAnswering(async () => served);
-    const answers = await Promise.all(
-      AGENT_EXECUTION.map((type) =>
-        readStatement(provider, {
-          type,
-          scrub: noForms(type),
-          statement: "SELECT 1",
-          budget,
-        }),
-      ),
-    );
-    expect(answers.every((answered) => answered === served)).toBe(true);
-    expect(answers).toHaveLength(AGENT_EXECUTION.length);
   });
 });

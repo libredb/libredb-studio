@@ -97,10 +97,6 @@ const PROVIDER_ROUTES = DB_ROUTES.filter(([key]) => !(key in ROUTES_THAT_BUILD_N
 const PROVIDER_ROUTES_OUTSIDE_DB: Record<string, string> = {
   "admin/fleet-health":
     "resolves every item through resolveServedConnection before the factory sees it; the fleet health case below sends it a caller's connection",
-  "agent/runs/[runId]/handover":
-    "opens only the run's recorded connectionId, resolved as a seed id under the run's own actor; the request carries no connection (tests/api/agent/handover.test.ts)",
-  "agent/runs":
-    "reads the declaration of the connectionId it resolved through resolveServedConnection, and opens it only to admit the run's catalog (#1530); an inline connection is refused before that (tests/api/agent/runs.test.ts)",
 };
 
 /**
@@ -108,14 +104,8 @@ const PROVIDER_ROUTES_OUTSIDE_DB: Record<string, string> = {
  * its connection comes from. Paths are relative to src/lib.
  */
 const PROVIDER_MODULES_IN_LIB: Record<string, string> = {
-  "agent/runtime.ts":
-    "drives an agent run on the seed its recorded connectionId resolves to through resolveServedConnection",
   "api/editor-provider.ts":
     "editorProvider, editorTarget, metadataTreeTarget, metadataMonitoringTarget, editorMonitoringTarget, editorConsoleTarget, editorSourceTarget, editorMaintenanceOpening and metadataMaintenanceOpening build for the connection their caller hands them, and every caller is a route this census reaches or the maintenance route helper, handleMaintenanceRequest, which every maintenance route reaches, each having resolved it through resolveServedConnection first",
-  "api/object-route.ts":
-    "handleObjectRequest resolves through resolveServedConnection before it builds; every db/objects route and db/keys/scan reach it, and the census sends each of them a caller's connection",
-  "mcp/context.ts":
-    "opens only seeds that opted in with mcp: true, read from getManagedConnections, through acquireExecutionProfileProvider, a provider package's readOnlyMetadataSession or its readOnlyStatementSession",
   "api/test-connection.ts":
     "testConnection opens the connection its caller hands it, and its one caller in src is POST /api/db/test-connection (pinned by the caller test below), which resolved it through resolveServedConnection first",
   "provider-host/session-backed-provider.ts":

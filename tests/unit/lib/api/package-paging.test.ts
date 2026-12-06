@@ -114,7 +114,7 @@ function fakeEngine(
     },
   };
   const entry = {
-    opened: { form: "session", session, env: envReader([], () => undefined) },
+    opened: { session, env: envReader([], () => undefined) },
     engine,
     running: 0,
     lastUsed: 0,
@@ -315,7 +315,7 @@ describe("the editor's page on a package engine that states no paging", () => {
         },
       };
       const entry = {
-        opened: { form: "session", session, env: envReader([], () => undefined) },
+        opened: { session, env: envReader([], () => undefined) },
         engine: unpaged,
         running: 0,
         lastUsed: 0,

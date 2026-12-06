@@ -36,19 +36,8 @@
  * src/lib/db/engine-catalog/legacy-engine-facets.generated.ts, each legacy engine's facets row imported from the module
  * beside its provider, which only src/lib/db/engine-facets/index.ts reads, and
  * src/lib/db/engine-catalog/legacy-migration-ddl.generated.ts, each legacy engine's own migration DDL functions, which
- * only src/lib/db/migration-ddl/index.ts reads. It writes the legacy agent overlay index beside them, which
- * `projectLegacyAgentOverlays` projects from the declarations and the file paths of src/lib/agent/languages:
- * src/lib/agent/languages/engines/legacy-server-overlays.generated.ts, each legacy engine's server overlay imported
- * from its agent leg, which only src/lib/agent/languages/engines/server.ts reads, and
- * src/lib/agent/languages/engines/legacy-client-overlays.generated.ts, each one's family and client dialect as data,
- * which only src/lib/agent/languages/engines/client.ts reads. It writes the legacy provider index beside them, which
- * `projectLegacyProviders` projects from the declarations and the same provider file paths:
- * src/lib/db/engine-catalog/legacy-providers.generated.ts, a thunk per legacy engine that loads the build its entry
- * module exports, which only `openLegacyEngine` (src/lib/provider-host/legacy-adapter/open.ts) reads. It writes the
- * legacy language index beside them, which `projectLegacyLanguages` projects from the declarations' module languages
- * and the file paths of src/lib/agent/languages: five modules under src/lib/agent/languages/engines/, each module
- * language's family types, client, server, MCP and execution facets, which the agent language registries read. The
- * facets, migration DDL, server overlay and language facet modules import modules by value, and the provider index
+ * only src/lib/db/migration-ddl/index.ts reads. The
+ * facets and migration DDL modules import modules by value, and the provider index
  * imports them on demand, so unlike every other module here they are not literals and type imports only; each mode
  * writes or checks them as it does the rest.
  *
@@ -91,9 +80,7 @@
  * `bun run engines:generate` runs `--write` before scripts/generate-engine-declarations.ts, `--write` again after it,
  * and `--check` last. The declaration generator builds every provider through the factory, which builds only an engine
  * the catalog holds, so the projections come first; they read only the members a declaration authors, which the
- * declaration generator writes back unchanged but for `agent.overlay`, which it writes from Studio's agent overlay
- * registry and whose command flag the claim requests project, so the second `--write` projects the overlay it wrote
- * and one run is exact; and `--check` then admits the whole written set, so the run exits 1 with the
+ * declaration generator writes back unchanged, so one run is exact; and `--check` then admits the whole written set, so the run exits 1 with the
  * validator's refusal sentences when the authored members leave the declaration inconsistent, such as a placeable field
  * with no placement in the authored dialog, or when they and Studio's tables still disagree, such as a host path field
  * Studio's record lists that the authored seed-only fields no longer hold. A function name Studio holds no function for
@@ -141,32 +128,12 @@ import {
   projectStatementLanguageData,
 } from "../src/lib/db/engine-catalog/projection";
 import {
-  agentLanguageFiles,
-  LEGACY_CLIENT_OVERLAYS_MODULE,
   LEGACY_ENGINE_FACETS_MODULE,
-  LEGACY_LANGUAGE_CLIENT_PACKS_MODULE,
-  LEGACY_LANGUAGE_EXECUTIONS_MODULE,
-  LEGACY_LANGUAGE_FAMILIES_MODULE,
-  LEGACY_LANGUAGE_MCP_FACETS_MODULE,
-  LEGACY_LANGUAGE_SERVER_PACKS_MODULE,
   LEGACY_MIGRATION_DDL_MODULE,
-  LEGACY_PROVIDERS_MODULE,
-  LEGACY_SERVER_OVERLAYS_MODULE,
-  projectLegacyAgentOverlays,
-  projectLegacyLanguages,
   projectLegacyModules,
-  projectLegacyProviders,
   providerFiles,
-  renderLegacyClientOverlays,
   renderLegacyEngineFacets,
-  renderLegacyLanguageClientPacks,
-  renderLegacyLanguageExecutions,
-  renderLegacyLanguageFamilies,
-  renderLegacyLanguageMcpFacets,
-  renderLegacyLanguageServerPacks,
   renderLegacyMigrationDdl,
-  renderLegacyProviders,
-  renderLegacyServerOverlays,
 } from "./legacy-module-index";
 
 /** The declarations' directory in the repository. */
@@ -998,7 +965,7 @@ export function renderSqlGenerators(forms: SqlGeneratorForms): string {
  * read only by src/lib/db/claim-grants.ts, which grants each request against Studio's review of its claim for the
  * engine, which src/lib/db/claim-grants.ts states (clause M-54).
  * The record is checked against the entry type with `satisfies` rather than annotated with it, so each request keeps
- * its literal type, which the agent packs read through claim-grants.ts's `StatementLanguageRequest`.
+ * its literal type.
  */
 export function renderClaimRequests(requests: ClaimRequests): string {
   return renderedEntryModule(
@@ -1064,10 +1031,6 @@ function main(argv: readonly string[]): number {
   const tables = projectConnectionTables(declarations);
   const files = providerFiles(REPO_ROOT);
   const legacyModules = projectLegacyModules(declarations, files);
-  const legacyProviders = projectLegacyProviders(declarations, files);
-  const agentFiles = agentLanguageFiles(REPO_ROOT);
-  const agentOverlays = projectLegacyAgentOverlays(declarations, agentFiles);
-  const languages = projectLegacyLanguages(declarations, agentFiles);
   const modules = [
     { file: fileOf(ENGINE_CATALOG_MODULE), text: renderCatalog(projectCatalog(declarations)) },
     { file: fileOf(ENGINE_CONNECTION_MODULE), text: renderConnectionTables(tables) },
@@ -1093,14 +1056,6 @@ function main(argv: readonly string[]): number {
     },
     { file: fileOf(LEGACY_ENGINE_FACETS_MODULE), text: renderLegacyEngineFacets(legacyModules) },
     { file: fileOf(LEGACY_MIGRATION_DDL_MODULE), text: renderLegacyMigrationDdl(legacyModules) },
-    { file: fileOf(LEGACY_PROVIDERS_MODULE), text: renderLegacyProviders(legacyProviders) },
-    { file: fileOf(LEGACY_SERVER_OVERLAYS_MODULE), text: renderLegacyServerOverlays(agentOverlays) },
-    { file: fileOf(LEGACY_CLIENT_OVERLAYS_MODULE), text: renderLegacyClientOverlays(agentOverlays) },
-    { file: fileOf(LEGACY_LANGUAGE_FAMILIES_MODULE), text: renderLegacyLanguageFamilies(languages) },
-    { file: fileOf(LEGACY_LANGUAGE_CLIENT_PACKS_MODULE), text: renderLegacyLanguageClientPacks(languages) },
-    { file: fileOf(LEGACY_LANGUAGE_SERVER_PACKS_MODULE), text: renderLegacyLanguageServerPacks(languages) },
-    { file: fileOf(LEGACY_LANGUAGE_MCP_FACETS_MODULE), text: renderLegacyLanguageMcpFacets(languages) },
-    { file: fileOf(LEGACY_LANGUAGE_EXECUTIONS_MODULE), text: renderLegacyLanguageExecutions(languages) },
   ];
 
   if (mode === "--check") {

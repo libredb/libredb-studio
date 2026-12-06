@@ -1,14 +1,14 @@
 /**
  * The sessions of an admitted provider package's engine in the provider factory's editor cache (src/lib/db/factory.ts;
  * docs/providers/CONTRACT.md, clauses C-109 and C-111): opened through the package's own `open` with the context core
- * builds, never through a legacy provider class, once per key, swept, removed and closed with every other entry, torn
+ * builds, once per key, swept, removed and closed with every other entry, torn
  * down under the teardown's deadlines, and refused before the open by every check core holds for what it cannot hand a
  * package.
  *
  * Fixture packages are written into a scratch providers directory and admitted by Studio's boot admission
  * (tests/helpers/package-session-fixture.ts); each function of a package calls the hook the case sets. The generated
  * legacy provider index holds no row since LibreDB, the last legacy engine, moved into its provider package (#3182), so
- * no legacy provider build is left for a case to watch for an import of (M18a deletes the legacy adapter, PP398).
+ * no legacy provider build is left for a case to watch for an import of.
  * Nothing awaits a timer: every
  * wait settles on a promise a case resolves, the deadline cases run on a record whose budget is 50 ms, and the cut of a
  * close is read under fake timers here and in a bounded child. The names a close reports not closed are read from the
@@ -27,6 +27,7 @@ import {
   type SocketEgress,
 } from "@libredb/provider-sdk/calls";
 import type { ObjectModel } from "@libredb/provider-sdk/manifest";
+import type { DatabaseConnection } from "@/lib/types";
 import { boundedChild } from "../helpers/bounded-node-child";
 import { setEgressFlag } from "../helpers/egress-flag";
 import { admitSessionPackages, hooksKey, type SessionHooks, setHooks } from "../helpers/package-session-fixture";
@@ -37,16 +38,11 @@ const REPOSITORY_ROOT = path.resolve(import.meta.dir, "..", "..");
 
 const factory = await import("@/lib/db/factory");
 const { IDLE_TIMEOUT_MS } = await import("@/lib/db/idle-sweep");
-const { openedSession } = await import("@/lib/provider-host/open-engine");
 const { closeProviderCaches, resetShutdownHooks } = await import("@/lib/shutdown");
 const { assertOpenable } = await import("@/lib/db/open-check");
-const {
-  DatabaseConfigError,
-  ConnectionError,
-  FacetNotOfferedError,
-  PackageEngineUnsupportedError,
-  StudioTimeoutRefusal,
-} = await import("@/lib/db/errors");
+const { DatabaseConfigError, ConnectionError, FacetNotOfferedError, StudioTimeoutRefusal } = await import(
+  "@/lib/db/errors"
+);
 const { errorKind, errorOutcome } = await import("@/lib/db/error-record");
 const { openDeadlineSentence } = await import("@/lib/db/connect-budget");
 const { LINK_LOCAL_HOST } = await import("@/lib/db/http/egress-policy");
@@ -239,28 +235,15 @@ async function rejection(work: Promise<unknown>): Promise<unknown> {
 }
 
 describe("the sessions of a provider package's engine", () => {
-  test("an engine an admitted package serves opens through the package's open with core's context, and no legacy class is built", async () => {
+  test("an engine an admitted package serves opens through the package's open with core's context", async () => {
     const connection = connectionOf(MAIN, {
       user: "writer",
       sshTunnel: { enabled: false, host: "bastion", port: 22, username: "u", authMethod: "password" },
     });
-    const asLegacy = connection as never;
-    const entries: (() => Promise<unknown>)[] = [
-      () => factory.createDatabaseProvider(asLegacy),
-      () => factory.readProviderDeclarations(asLegacy),
-      () => factory.getOrCreateProvider(asLegacy),
-      () => factory.getOrCreateMetadataProvider(asLegacy),
-      () => factory.acquireExecutionProfileProvider(asLegacy, "agent-read-only"),
-    ];
-    for (const entry of entries) {
-      const error = await rejection(entry());
-      expect(error).toBeInstanceOf(PackageEngineUnsupportedError);
-      expect((error as Error).message).toBe(
-        "LibreDB Studio's provider factory builds no provider for an engine of a provider package; that engine's session opens through its package, and this caller does not serve one.",
-      );
-    }
+    // The provider factory's legacy entry points refused a package's engine by name until they went in M18a (#3204).
     // The one-shot tunnel scope serves any record: a connection whose tunnel is off is handed to its callback as it is.
-    expect(await factory.withOneShotTunnel(asLegacy, async (effective) => effective)).toBe(asLegacy);
+    const plain = connection as DatabaseConnection;
+    expect(await factory.withOneShotTunnel(plain, async (effective) => effective)).toBe(plain);
 
     const hooks = record(MAIN);
     const start = Date.now();
@@ -377,7 +360,7 @@ describe("the sessions of a provider package's engine", () => {
       const cached = await factory.getOrCreateEditorSession(connection, engineOf(BARE), ADMIN);
       const [openCtx] = argsOf(hooks, "open") as [OpenContext];
       const service = openCtx.socketEgress as SocketEgress;
-      expect(openedSession(cached.opened).socketEgress).toBe(service);
+      expect(cached.opened.socketEgress).toBe(service);
 
       await runEditorQuery(entryConsoleTarget(cached, connection), {
         statement: "list",
@@ -489,9 +472,7 @@ describe("the sessions of a provider package's engine", () => {
 
   test("a call the package does not offer is refused before the call", async () => {
     const hooks = record(BARE);
-    const { session } = openedSession(
-      (await factory.getOrCreateEditorSession(connectionOf(BARE), engineOf(BARE), ADMIN)).opened,
-    );
+    const { session } = (await factory.getOrCreateEditorSession(connectionOf(BARE), engineOf(BARE), ADMIN)).opened;
     const core = createHostCore();
     const ports = { late: () => undefined, cancelFailed: () => undefined };
     const ctx = () => ({ deadline: Date.now() + 60_000, signal: new AbortController().signal, env: hooksEnv() });
@@ -531,9 +512,7 @@ describe("the sessions of a provider package's engine", () => {
         return Promise.resolve(answered);
       },
     });
-    const { session } = openedSession(
-      (await factory.getOrCreateEditorSession(connectionOf(TREE), engineOf(TREE), ADMIN)).opened,
-    );
+    const { session } = (await factory.getOrCreateEditorSession(connectionOf(TREE), engineOf(TREE), ADMIN)).opened;
     const core = createHostCore();
     const ports = { late: () => undefined };
     const ctx = () => ({ deadline: Date.now() + 60_000, signal: new AbortController().signal, env: hooksEnv() });
@@ -836,18 +815,15 @@ describe("the sessions of a provider package's engine", () => {
     expect(errorKind(error)).toBe("internal");
 
     record(MAIN);
-    const once = openedSession(
-      await factory.openEngineOnce(
-        connectionOf(MAIN),
-        engineOf(MAIN),
-        ADMIN,
-        {
-          deadline: Date.now() + 1_000,
-          signal: new AbortController().signal,
-        },
-        {},
-        60_000,
-      ),
+    const once = await factory.openEngineOnce(
+      connectionOf(MAIN),
+      engineOf(MAIN),
+      ADMIN,
+      {
+        deadline: Date.now() + 1_000,
+        signal: new AbortController().signal,
+      },
+      60_000,
     );
     expect(typeof once.session.health).toBe("function");
     expect(factory.getProviderCacheStats().size).toBe(0);
@@ -870,7 +846,6 @@ describe("the sessions of a provider package's engine", () => {
         engineOf(MAIN),
         ADMIN,
         { deadline: Date.now() + 1_000, signal: new AbortController().signal },
-        {},
         60_000,
       );
       expect(open).toHaveBeenCalledTimes(2);

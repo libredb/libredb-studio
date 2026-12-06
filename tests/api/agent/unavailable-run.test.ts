@@ -8,7 +8,7 @@
  * four seams a route would reach a database or a model through, each a recorder that must never be called.
  *
  * What is pinned: the run's owner is answered 409 `AGENT_RUN_UNAVAILABLE` with the refusal's sentence on every route,
- * anyone else exactly as for a run that does not exist, nothing is resolved, built, acquired or appended, and a run
+ * anyone else exactly as for a run that does not exist, nothing is resolved, built, opened or appended, and a run
  * with no persisted language still opens.
  */
 
@@ -30,7 +30,6 @@ import { withCatalog } from "../../helpers/package-catalog";
 import type { AgentRunEvent } from "@/lib/agent/types";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
 import * as realAuth from "@/lib/auth";
-import * as realDb from "@/lib/db";
 import * as realFactory from "@/lib/db/factory";
 import { logger } from "@/lib/logger";
 import * as realResolveConnection from "@/lib/seed/resolve-connection";
@@ -63,10 +62,9 @@ mock.module("@/lib/seed/resolve-connection", () => ({
   ...realResolveConnection,
   resolveServedConnection: recorder("resolveServedConnection"),
 }));
-mock.module("@/lib/db", () => ({ ...realDb, createDatabaseProvider: recorder("createDatabaseProvider") }));
 mock.module("@/lib/db/factory", () => ({
   ...realFactory,
-  acquireExecutionProfileProvider: recorder("acquireExecutionProfileProvider"),
+  getOrCreateReadOnlyStatementSession: recorder("getOrCreateReadOnlyStatementSession"),
 }));
 mock.module("@/lib/agent/model-adapter", () => ({
   ...realModelAdapter,

@@ -9,7 +9,7 @@ import {
   readObjectRouteBody,
   requireString,
 } from "@/lib/api/object-route";
-import { isObjectEditOutcomeShape, isObjectEditPlanShape } from "@/lib/api/object-edit-wire";
+import { isObjectEditPlanShape } from "@/lib/api/object-edit-wire";
 import { digestPreimage, verifyPlanToken } from "@/lib/api/object-edit-plan-token";
 import {
   APPLY_NOT_SENT_REFUSAL,
@@ -27,11 +27,8 @@ import {
   auditReadingFor,
   planExecutableLength,
 } from "@/lib/db/object-edit";
-import { connectionFingerprint } from "@/lib/db/connection-fingerprint";
 import { errorOutcome } from "@/lib/db/error-record";
 import { StudioTimeoutRefusal } from "@/lib/db/errors";
-import { providerConnection } from "@/lib/db/provider-connection";
-import { servedEngineRecord } from "@/lib/db/server-catalog";
 import { requireEditableKind } from "@/lib/db/object-kinds";
 import { emitAuditEvent } from "@/lib/audit";
 import { logger } from "@/lib/logger";
@@ -39,7 +36,6 @@ import {
   type ProviderWords,
   readObjectEditOutcome,
   recordedProviderCode,
-  scrubObjectEditOutcome,
   withholdProviderError,
 } from "@/lib/db/operations/provider-text";
 import { clientAddress } from "@/lib/api/client-address";
@@ -105,107 +101,16 @@ const ROUTE = "api/db/objects/edit-apply";
  * than to a false success. There is NO `retryable` on this route at any status: a client that
  * retries an apply whose disposition is unknown applies twice.
  *
- * TWO ARMS, by the engine's record (`handleObjectRequest`): a legacy provider applies the plan it
- * built and compares the object itself, below; a provider package's engine whose package offers
- * `objects.edit` applies only after Studio's own checks, its preimage compare included
- * (`packageApply` below). The seal, the bound, the acknowledgement, the admission gate, the two
- * audit events, the query event and the `interrupted` answer are this file's functions, shared by
- * both arms.
+ * A provider package's engine whose package offers `objects.edit` applies only after Studio's own
+ * checks, its preimage compare included (`packageApply` below). The seal, the bound, the
+ * acknowledgement, the admission gate, the two audit events, the query event and the `interrupted`
+ * answer are this file's functions.
  */
 export async function POST(req: NextRequest) {
-  return handleObjectRequest(
-    req,
-    ROUTE,
-    async (provider, body, context) => {
-      // 1. THE SHAPE, BEFORE THE SEAL. The seal's own refusal emits an audit event that reads
-      //    `plan.kind`, `plan.path` and `plan.planId`, and a body that is not a plan has none of
-      //    them, so checking the seal first would write `undefined:undefined:undefined` into an
-      //    operator's log. It is also design 7.9's second seam: a `command` unit carrying `steps`
-      //    compiles, and only this predicate stops it.
-      const plan: unknown = body.plan;
-      if (!isObjectEditPlanShape(plan)) {
-        throw new ObjectRouteError('"plan" must be an object edit plan this server can read', 400);
-      }
-      const planToken = requireString(body, "planToken");
-      const audit = auditFields(plan, context);
-
-      // 2. THE SEAL, against the fingerprint of the connection THIS request resolved. The
-      //    fingerprint is recomputed here and never taken from the plan, which is the whole of the
-      //    different-server check: a plan is bound to a SERVER and never to `connection.id`, and
-      //    MEASURED, `resolveServedConnection` returns an inline connection object verbatim, id included,
-      //    so an id check is satisfied by a caller typing the id it wants. Framed on `providerConnection`
-      //    of it, the copy the provider was built from, so the plan's seal and this one digest the same
-      //    fields (FND-2 slice 6), with the fields its engine declares for the fingerprint.
-      await assertSealed(planToken, plan, audit, {
-        fingerprint: await connectionFingerprint(
-          providerConnection(context.connection),
-          servedEngineRecord(context.connection.type).connection.fingerprintFields,
-        ),
-        session: context.session,
-        preimage: "none",
-      });
-
-      // 3. THE EXECUTABLE BOUND, re-checked here (`assertExecutableBound`).
-      assertExecutableBound(plan);
-
-      // 4. THE ACKNOWLEDGEMENT, enforced by the SERVER (`assertAcknowledged`).
-      assertAcknowledged(plan, body);
-
-      // 5. EDITABILITY, re-resolved on the CONNECTED provider (D57). `requireEditableKind` throws a
-      //    `QueryError`, which `createErrorResponse` already answers 400 with the refusal's own
-      //    sentence, so it is not re-wrapped: two mappings of one refusal is how two sentences
-      //    drift apart.
-      requireEditableKind(provider.getCapabilities(), plan.kind, {
-        displayName: provider.type,
-        type: provider.type,
-      });
-      // BOUND to the provider: read off the instance as a value, a method reaching its own pool
-      // through `this` would be called with no receiver. The absence is refused BEFORE the
-      // decision event, so an apply that could never run leaves no record claiming it was about to.
-      const applyEdit = provider.applyObjectEdit;
-      if (applyEdit === undefined) {
-        throw new ObjectRouteError(`${provider.type} declares no edit applier for kind "${plan.kind}"`, 400);
-      }
-
-      // 6. THE ADMISSION GATE (`admitApply`), before the decision event.
-      const recordEditEvent = admitApply(plan, context, req);
-
-      // 7. THE DECISION EVENT, NOT WRAPPED, so an unauditable apply never happens.
-      emitAuditEvent({ ...audit, action: "PLAN", result: "success" });
-
-      // 8. THE APPLY. Everything below answers 200.
-      const started = Date.now();
-      let outcome: ObjectEditOutcome;
-      try {
-        outcome = await applyEdit.call(provider, plan);
-      } catch (error) {
-        logger.error("Object edit apply threw", withholdProviderError(context.scrub, error), { route: ROUTE });
-        outcome = interrupted(Date.now() - started);
-      }
-      if (!isObjectEditOutcomeShape(outcome)) {
-        // The engine has already acted, so the honest answer is that the disposition is unknown. A
-        // 400 would say the CALLER made a mistake, and a success would be the lie this arm exists
-        // to prevent.
-        logger.error("Object edit apply answered an outcome this server cannot read", undefined, { route: ROUTE });
-        outcome = interrupted(Date.now() - started);
-      }
-
-      // The outcome the caller reads, its sentences and engine codes through the connection's scrub. The events
-      // below read the outcome's classes, never its text.
-      const answered = scrubObjectEditOutcome(context.scrub, outcome);
-
-      // 9 and 10. THE QUERY EVENT and THE OUTCOME EVENT (`recordOutcome`), with the engine's code of a refusal that gave
-      //    one, and no code when that code holds a credential of the connection.
-      recordOutcome(plan, outcome, audit, recordEditEvent, (code) => recordedProviderCode(context.scrub, code));
-
-      return answered;
-    },
-    {
-      request: "editApply",
-      sessionRun: (open, body, context) => packageApply(open, body, context, req),
-      readBody: (request) => readObjectRouteBody(request, EDIT_BODY_BYTE_LIMIT),
-    },
-  );
+  return handleObjectRequest(req, ROUTE, (open, body, context) => packageApply(open, body, context, req), {
+    request: "editApply",
+    readBody: (request) => readObjectRouteBody(request, EDIT_BODY_BYTE_LIMIT),
+  });
 }
 
 /**
@@ -219,7 +124,8 @@ export async function POST(req: NextRequest) {
  *    Studio's refusal (`READ_ONLY_EDIT_REFUSAL`) and duration 0, after ONE audit event (`object_edit_refused`) and no
  *    decision event or query event, since nothing was admitted or sent. It answers before the open's own check of the
  *    mode (`assertReadOnlyHonoured` in src/lib/db/open-check.ts), whatever the engine's write reach.
- * 3. THE EXECUTABLE BOUND and THE ACKNOWLEDGEMENT, as the legacy arm holds them.
+ * 3. THE EXECUTABLE BOUND (`assertExecutableBound`) and THE ACKNOWLEDGEMENT, enforced by the server
+ *    (`assertAcknowledged`).
  * 4. THE OPEN, then EDITABILITY on the opened session's object model (`requireEditableKind`).
  * 5. THE ADMISSION GATE and THE DECISION EVENT, unwrapped, so an unauditable apply never happens.
  * 6. THE PREIMAGE COMPARE: Studio reads what the part holds now (`action: "current"`) and compares its digest with the
@@ -331,8 +237,8 @@ async function comparedApply(
 }
 
 /**
- * The engine code of a provider package's refusal for the query event's code column: as a legacy provider's is
- * recorded (`recordedProviderCode`) where the record grants the package its words, and none where it does not, since
+ * The engine code of a provider package's refusal for the query event's code column: recorded
+ * (`recordedProviderCode`) where the record grants the package its words, and none where it does not, since
  * the code is the package's word.
  */
 function grantedCode(words: ProviderWords, code: string | undefined): string | undefined {
@@ -573,8 +479,8 @@ function objectEditEvent(
 }
 
 /**
- * The connection fields a query event reads: its id, name and engine, a legacy engine's type or a provider package's
- * engine id, and, under governance, the level of the credential a governed record carries.
+ * The connection fields a query event reads: its id, name and engine, a provider package's engine id,
+ * and, under governance, the level of the credential a governed record carries.
  */
 interface EventConnection {
   readonly id: string;

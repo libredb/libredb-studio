@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { inPickerOrder } from "@/lib/catalog/engine-order";
 import { pasteFormatsText } from "@/lib/connection-paste-formats";
-import { CONNECTION_FORM_URI_MODE, EXTERNAL_DATABASE_TYPES } from "@/lib/db/compatibility";
 import {
   CONNECTION_FIELDS,
   type ConnectionField,
@@ -18,7 +17,6 @@ import {
 } from "@/lib/db/connection-form";
 import { CONNECTION_STRING } from "@/lib/db/connection-string";
 import type { EngineRecord } from "@/lib/db/server-catalog";
-import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 import { BUNDLED_DECLARED_FIELDS } from "@/lib/db/engine-catalog/connection.generated";
 import type { DatabaseType } from "@/lib/types";
@@ -55,13 +53,6 @@ const plain = (name: string) => ({
 });
 const ADDRESS = ["host", "port", "user", "password", "database"].map(plain);
 
-/** The legacy record of `id`, which every case below reads from the bundled records. */
-function legacy(id: DatabaseType): EngineRecord {
-  const record = LEGACY_ENGINES.get(id);
-  if (record === undefined) throw new Error(`no legacy record of ${id}`);
-  return record;
-}
-
 /** The served record of `id` in `SERVED`, the record of a v0 engine its package serves. */
 function served(id: string): EngineRecord {
   const record = SERVED.get(id);
@@ -71,57 +62,6 @@ function served(id: string): EngineRecord {
 
 /** An empty or absent text as null, as the wire carries it. */
 const declared = (text: string | undefined): string | null => (text === undefined || text === "" ? null : text);
-
-/**
- * How the flow asks a field `type` declares for itself, projected from Studio's bundled declaration of it and its bundled
- * form: the class the declaration states, a select as a pick of the form's choices in order, None first where its control
- * offers None, a text box as text and a text area as none; null for one of Studio's own connection fields.
- */
-function ownField(type: BundledEngineId, name: string): EngineField["declared"] {
-  const entry = legacyRows(BUNDLED_DECLARED_FIELDS)[type].find((field) => field.name === name);
-  if (entry === undefined || entry.dialog === null) return null;
-  const { control } = entry.dialog;
-  if (control.kind !== "select") return { class: entry.class, input: control.kind === "textarea" ? "none" : "text" };
-  const choices = (
-    legacyRows(CONNECTION_FORM)[type].fieldOptions as Record<string, readonly DeclaredFieldChoice[]> | undefined
-  )?.[name];
-  if (choices === undefined)
-    throw new Error(`${type} declares ${name} as a select its bundled form lists no choices for`);
-  return {
-    class: entry.class,
-    input: "select",
-    choices: choices.map(({ value, label }) => ({ value, label })),
-    offerNone: control.offerNone,
-  };
-}
-
-/**
- * The form engines/list carried for `type` before it read the served records: projected here from Studio's bundled
- * tables, the oracle the record's client facts must equal for every legacy engine.
- */
-function bundledForm(type: BundledEngineId): EngineForm {
-  const spec = legacyRows(CONNECTION_FORM)[type];
-  const placeable = new Set<ConnectionField>(PLACEABLE_FIELDS);
-  return {
-    type,
-    label: spec.label,
-    defaultHost: spec.defaultHost ?? null,
-    defaultPort: spec.defaultPort,
-    pasteScheme: legacyRows(CONNECTION_STRING)[type].scheme,
-    keepsPastedString: legacyRows(CONNECTION_FORM_URI_MODE)[type],
-    offersSsl: offersSslPanel(type),
-    fields: legacyRows(CONNECTION_FIELDS)[type].map((name) => ({
-      name,
-      label: declared(connectionFieldLabel(spec, name, "")),
-      hint: declared(connectionFieldHint(spec, name)),
-      placeholder: declared(connectionFieldPlaceholder(spec, name, "")),
-      placement: (placeable as ReadonlySet<string>).has(name)
-        ? connectionFieldPlacement(spec, name as PlaceableField)
-        : "open",
-      declared: ownField(type, name),
-    })),
-  };
-}
 
 describe("engines/list's projection", () => {
   it("engines/list lists the backend's served engines from their records", () => {
@@ -139,14 +79,6 @@ describe("engines/list's projection", () => {
     for (const form of engines) {
       assert.deepEqual(form, engineForm(published.get(form.type) as EngineRecord), form.type);
       assert.deepEqual(JSON.parse(JSON.stringify(form)), form, form.type);
-    }
-  });
-
-  it("each bundled engine's form is its bundled connection row", () => {
-    for (const type of EXTERNAL_DATABASE_TYPES) {
-      const form = engineForm(legacy(type));
-      assert.deepEqual(form, bundledForm(type), type);
-      assert.deepEqual(JSON.parse(JSON.stringify(form)), form, type);
     }
   });
 

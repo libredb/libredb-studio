@@ -7,19 +7,11 @@ import { providerError } from "@libredb/provider-sdk/errors";
 import {
   QueryError,
   DatabaseError,
-  DatabaseConfigError,
   ConnectionError,
   TimeoutError,
-  AuthenticationError,
   PoolExhaustedError,
   PermissionDeniedError,
-  isDatabaseError,
-  isConnectionError,
-  isQueryError,
-  isTimeoutError,
-  isAuthenticationError,
 } from "@/lib/db/errors";
-import { mapDatabaseError } from "@/lib/db/map-database-error";
 import type { DatabaseProvider, DatabaseType, MonitoringOptions } from "@/lib/db/types";
 import { PROVIDER_TEXT_WITHHELD, withheldErrorMessage } from "@/lib/db/operations/provider-text";
 import { logger } from "@/lib/logger";
@@ -143,30 +135,6 @@ mock.module("@/lib/seed/resolve-connection", () => {
 const mockEmitAuditEvent = mock((_event: Record<string, unknown>) => {});
 mock.module("@/lib/audit", () => ({
   emitAuditEvent: mockEmitAuditEvent,
-}));
-
-// ─── Mock dependencies BEFORE importing route ───────────────────────────────
-mock.module("@/lib/db", () => ({
-  getOrCreateProvider: mockGetOrCreateProvider,
-  // The maintenance openings read a legacy provider's declarations through the barrel; no request here opens one.
-  readProviderDeclarations: () => Promise.reject(new Error("no request of this suite reads a provider's declarations")),
-  createDatabaseProvider: mock(async () => mockProvider),
-  removeProvider: mock(async () => {}),
-  clearProviderCache: mock(async () => {}),
-  getProviderCacheStats: mock(() => ({ size: 0, connections: [] })),
-  QueryError,
-  DatabaseError,
-  DatabaseConfigError,
-  ConnectionError,
-  TimeoutError,
-  AuthenticationError,
-  PoolExhaustedError,
-  isDatabaseError,
-  isConnectionError,
-  isQueryError,
-  isTimeoutError,
-  isAuthenticationError,
-  mapDatabaseError,
 }));
 
 // ─── Mock @/lib/db/factory BEFORE importing the route ───────────────────────

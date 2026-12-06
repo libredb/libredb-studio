@@ -15,7 +15,7 @@ import type { SSHTunnelConfig, WithTunnelFarEnd, WithTunnelRoute } from "@/lib/t
  * credential changes who may reach the machine and never which machine it is, and so is
  * `hostKeyFingerprint`, which records what this connection TRUSTS rather than where it goes.
  *
- * `enabled` is in because the tunnel branch in `getOrCreateProvider`
+ * `enabled` is in because the tunnel branch in `openPackageEntry`
  * (`src/lib/db/factory.ts`) opens a tunnel only when core's `decideTunnel` reads that flag as true: a switched-off
  * tunnel is not a route at all, and an absent `sshTunnel` frames to the empty string, which no present tunnel can
  * produce.
@@ -92,9 +92,9 @@ export function tunnelRoute(tunnel: SSHTunnelConfig | undefined): string {
  * - `serviceName` is Oracle's connect-string tail, `connectString()` in
  *   `packages/provider-oracle/src/connection.ts` building `host:port/serviceName`, so it selects WHICH
  *   DATABASE on that listener.
- * - `sshTunnel` is the ROUTE and not a credential. `getOrCreateProvider`
+ * - `sshTunnel` is the ROUTE and not a credential. `openPackageEntry`
  *   (`src/lib/db/factory.ts`) REWRITES `host` and `port` to the tunnel's local endpoint
- *   before the provider is constructed, so with a tunnel enabled the bastion, and not the record's
+ *   before the session is opened, so with a tunnel enabled the bastion, and not the record's
  *   own `host`, decides which machine the sealed statement reaches. Only the four route values are
  *   framed, by `tunnelRoute` above. Live under the day-one editable set: any of the three engines
  *   can carry one. The provider side frames the same route from `TUNNEL_ROUTE`, which `providerConnection`

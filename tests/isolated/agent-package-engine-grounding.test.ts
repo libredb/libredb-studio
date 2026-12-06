@@ -20,7 +20,7 @@
  * a scratch directory and the model a scripted transport (tests/isolated/fixtures/agent-scripted-model.ts). Paths are
  * built with `path.join`, no file mode, link or line ending is read, and no case awaits a timer.
  */
-import { afterAll, afterEach, beforeAll, describe, expect, mock, spyOn, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
@@ -333,12 +333,7 @@ async function openRun(
       objective: "Which collections hold the orders?",
     });
   }
-  const { capabilities, labels } = await agentEngineDeclarations(engine, connection, {});
-  const acquireProvider = mock(async () => {
-    throw new Error(
-      "the run's acquirer opens a legacy provider only, and this run is a package engine's: a test defect",
-    );
-  });
+  const { capabilities, labels } = agentEngineDeclarations(engine);
   const resources: AgentToolResources = {
     connection,
     capabilities,
@@ -355,9 +350,8 @@ async function openRun(
       readOnlyStatements: () => readOnlyStatementSession({ role: "user" }, connection, engine),
       composedStatements: async () => (await readOnlyMetadataSession({ role: "user" }, connection, engine)).composed,
     },
-    acquireProvider,
   };
-  return { store, service, runId: started.runId, resources, acquireProvider };
+  return { store, service, runId: started.runId, resources };
 }
 
 async function eventsOf(store: AgentRunStore, runId: string): Promise<readonly AgentRunEvent[]> {
@@ -405,7 +399,6 @@ describe("an agent run's grounding on a provider package's engine", () => {
     // One open, through the package, on the read-only metadata session; the acquirer is never asked.
     expect(seen.filter((call) => call === "open")).toEqual(["open"]);
     expect(policies).toEqual([expect.objectContaining({ readOnly: true, sendsStatements: false })]);
-    expect(run.acquireProvider).not.toHaveBeenCalled();
     // The run's prose names the rows by the package's own noun.
     expect(promptText(run.turns[0] as never)).toContain("2 collection(s)");
     // The closing statement is drafted for the engine by its id.
@@ -590,7 +583,6 @@ describe("an agent run's grounding on a provider package's engine", () => {
     expect(policies).toEqual([expect.objectContaining({ readOnly: true, sendsStatements: false })]);
     expect(handed.map(({ user, password }) => [user, password])).toEqual([[agent.agentUser, agent.agentPassword]]);
     expect(JSON.stringify(handed)).not.toContain(String(connection.password));
-    expect(run.acquireProvider).not.toHaveBeenCalled();
   });
 
   test("an agent credential a package engine's grant does not take leaves a plan run ungrounded, told why", async () => {
@@ -599,7 +591,6 @@ describe("an agent run's grounding on a provider package's engine", () => {
     const connection = connectionOf(TREE, { agentUser: `agent-${randomUUID()}`, agentPassword: randomUUID() });
     const run = await planRun(connection);
     expect(seen).toEqual([]);
-    expect(run.acquireProvider).not.toHaveBeenCalled();
     const unavailable = run.events.find((event) => event.kind === "context-unavailable");
     expect(unavailable).toMatchObject({
       reasonCode: "CATALOG_READ_REFUSED",
@@ -631,7 +622,6 @@ describe("an agent run's grounding on a provider package's engine", () => {
       `The provider package of ${servedEngineRecord(TREE).displayName} takes no read-only execute (it does not list readOnly among the request fields it honours), so Studio opens no read-only statement session on it.`,
     );
     expect(seen).toEqual([]);
-    expect(run.acquireProvider).not.toHaveBeenCalled();
     // Ended before its first model turn.
     expect(script.turns).toEqual([]);
     expect(await eventsOf(run.store, run.runId)).toContainEqual(

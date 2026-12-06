@@ -282,8 +282,8 @@ export const AGENT_WORKFLOW_PRESENTS_ANSWER: Readonly<Record<AgentRunWorkflowTyp
  * `operations` is the false one, and it is the whole reason this record exists rather
  * than a blanket rule about agent mode. Its tools are the curated provider readings
  * the run's engine offers (Studio's grant of its agent readings, its engine record's `grants.agentReadings`),
- * served under `AGENT_OPERATIONS_PROFILE`, whose acquisition does not require `queryReadOnly`
- * (`PROFILE_ACQUISITION` in `src/lib/db/factory.ts`). A refusal that ignored this axis
+ * served on the engine's read-only metadata session, which does not require read-only statements
+ * (`getOrCreateReadOnlyMetadataSession` in `src/lib/db/factory.ts`). A refusal that ignored this axis
  * would withhold from MySQL, Oracle, SQL Server, MongoDB, Redis and the rest a workflow
  * that runs on them today (#411). Where it does not open is decided by the other axis,
  * the `agent-readings` requirement in `agent-manifest.ts`: an engine that offers no
@@ -413,7 +413,7 @@ export type AgentRunFailureReason =
    * workflow's own reads go through the curated provider methods its engine offers to
    * agent mode (Studio's grant of its agent readings, its engine record's `grants.agentReadings`; an engine granted none is
    * refused the workflow by the `agent-readings` requirement, not by this reason),
-   * under `AGENT_OPERATIONS_PROFILE`, so it never asks for a read-only
+   * on the read-only metadata session, so it never asks for a read-only
    * STATEMENT path; and since #411 it takes a server-side catalog capture before its
    * first turn, which does acquire a profile. WHICH profile depends on the reading, and
    * that is what keeps this reason out of an operations run (#414): the composed catalog

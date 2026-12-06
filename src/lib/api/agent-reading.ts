@@ -123,7 +123,7 @@ export async function runAgentReading(
   };
   const packageAnswer = (error: unknown) => {
     const answer = packageStatementFailure(engine, error, scrub, call.route);
-    if (isPackageFailure(engine, error)) call.packageAnswered?.(answer);
+    if (isPackageFailure(error)) call.packageAnswered?.(answer);
     return answer;
   };
   const started = Date.now();

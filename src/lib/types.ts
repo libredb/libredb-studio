@@ -59,8 +59,8 @@ export type DatabaseType =
   | "opensearch"
   // Apache Cassandra (issue #424 Phase 4). A wide-column store whose CQL is
   // SQL-SHAPED but not SQL: no JOIN, no OFFSET, no EXPLAIN and no subquery are in
-  // the grammar at all (each measured on 5.0.9). It is still a `SQLBaseProvider`
-  // dialect, because what the editor sends IS the statement text and the shared
+  // the grammar at all (each measured on 5.0.9). It was a dialect of Studio's
+  // former SQL base provider, because what the editor sends IS the statement text and the shared
   // limiter's `LIMIT n` is correct CQL. The connection's `database` field pins one
   // KEYSPACE, and `localDataCenter` is a field only this engine has - the driver
   // refuses to connect without it.

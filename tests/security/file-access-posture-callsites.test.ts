@@ -27,15 +27,16 @@ import { platformTimeoutMs } from "../helpers/platform-timeout";
 const SRC_DIR = join(import.meta.dir, "..", "..", "src");
 
 /**
- * The factory functions that build a provider under an execution context (src/lib/db/factory.ts), each with the
- * number of arguments a call passes once it passes the context: the third for the three that hand out a provider, the
- * second for `readProviderDeclarations`, which builds one to read its declarations (FND-2 slice 5).
+ * The factory functions that open a provider package's session under an execution context (src/lib/db/factory.ts),
+ * each with the number of arguments a call passes once it passes the context: the third for every one of them. They
+ * replaced the provider factory's legacy entry points, which went in M18a (#3204).
  */
 const FACTORY_CONTEXT_ARGUMENT = {
-  getOrCreateProvider: 3,
-  getOrCreateMetadataProvider: 3,
-  createDatabaseProvider: 3,
-  readProviderDeclarations: 2,
+  getOrCreateEditorSession: 3,
+  getOrCreateMetadataSession: 3,
+  getOrCreateReadOnlyStatementSession: 3,
+  getOrCreateReadOnlyMetadataSession: 3,
+  openEngineOnce: 3,
 } as const;
 const FACTORIES = Object.keys(FACTORY_CONTEXT_ARGUMENT) as (keyof typeof FACTORY_CONTEXT_ARGUMENT)[];
 
@@ -64,10 +65,10 @@ interface FactoryCall {
 /**
  * Every call of a factory in `source`, read by the TypeScript parser rather than by text: a comment
  * or a string is not code to the parser, so a doc example (`* const provider = await
- * getOrCreateProvider(...)` in a JSDoc block) or a quoted name is never counted, and a `//` or `/*`
+ * getOrCreateEditorSession(...)` in a JSDoc block) or a quoted name is never counted, and a `//` or `/*`
  * inside a string (a URL) cannot hide a real call after it on the same line. The definition is a
  * function declaration, not a call, and a longer name that ends in a factory's is another identifier.
- * A call through a module object (`factory.getOrCreateProvider(...)`) is counted like a bare one.
+ * A call through a module object (`factory.getOrCreateEditorSession(...)`) is counted like a bare one.
  */
 function factoryCalls(file: string, source: string): FactoryCall[] {
   // By extension: a `.ts` file parsed as TSX would misread an angle-bracket cast (`<T>value`).
@@ -110,13 +111,7 @@ function findUnposturedCalls(rootDir: string): UnposturedCall[] {
  * calls the file may have. Each is a capability-only read that never calls `connect()`, so no handle is
  * opened and no posture applies; anything else is a bug (pass `editorExecutionContext`).
  */
-const UNPOSTURED_ALLOWLIST: Record<string, { calls: number; reason: string }> = {
-  "app/api/agent/runs/route.ts": {
-    calls: 1,
-    reason:
-      "a capability-only read for the run's catalog field (#1530): readProviderDeclarations builds the provider to read its catalogSessions declaration before the run exists, and never connects, so no handle opens",
-  },
-};
+const UNPOSTURED_ALLOWLIST: Record<string, { calls: number; reason: string }> = {};
 
 const UNPOSTURED = findUnposturedCalls(SRC_DIR);
 
@@ -126,13 +121,13 @@ describe("every provider factory call opens under the server-derived file-access
   test(
     "the scan found the real call sites, so it is not vacuously green",
     () => {
-      // A path or parse bug that found nothing would pass every assertion below. The routes do call
-      // the factories, so the total number of calls (postured and not) must be well above zero.
+      // A path or parse bug that found nothing would pass every assertion below. The routes and the API cores call
+      // the session openers, so the total number of calls (postured and not) must be above zero.
       const total = listSources(SRC_DIR).reduce(
         (sum, file) => sum + factoryCalls(file, readFileSync(join(SRC_DIR, file), "utf8")).length,
         0,
       );
-      expect(total).toBeGreaterThan(10);
+      expect(total).toBeGreaterThan(0);
     },
     platformTimeoutMs(40_000),
   );
@@ -167,21 +162,21 @@ describe("the census detector, proven in both directions on scratch sources", ()
   }
 
   test.each([
-    ["a bare call", "const p = await getOrCreateProvider(connection);"],
+    ["a bare call", "const p = await getOrCreateEditorSession(connection);"],
+    ["a call with two arguments over several lines", "const p = await openEngineOnce(\n  connection,\n  {},\n);"],
+    ["a call through a module object", "const p = await factory.getOrCreateEditorSession(connection, {});"],
     [
-      "a call with two arguments over several lines",
-      "const p = await createDatabaseProvider(\n  connection,\n  {},\n);",
+      "a read-only statement session open without the context",
+      "const s = await getOrCreateReadOnlyStatementSession(connection, engine);",
     ],
-    ["a call through a module object", "const p = await factory.getOrCreateProvider(connection, {});"],
-    ["a declarations read with no context", "const d = await readProviderDeclarations(connection);"],
-    ["a metadata session open without the context", "const p = await getOrCreateMetadataProvider(connection, {});"],
+    ["a metadata session open without the context", "const p = await getOrCreateMetadataSession(connection, {});"],
     [
       "a call after a URL string on the same line",
-      'const docs = "https://example.test/x"; const p = await getOrCreateProvider(connection);',
+      'const docs = "https://example.test/x"; const p = await getOrCreateEditorSession(connection);',
     ],
     [
       "a call between strings that hold a block-comment opener and closer",
-      'const open = "src/*"; getOrCreateProvider(connection); const close = "*/";',
+      'const open = "src/*"; getOrCreateEditorSession(connection); const close = "*/";',
     ],
   ])("%s is found", (_label, source) => {
     expect(detect(source)).toHaveLength(1);
@@ -190,15 +185,18 @@ describe("the census detector, proven in both directions on scratch sources", ()
   test.each([
     [
       "a call with the posture",
-      "const p = await getOrCreateProvider(connection, {}, editorExecutionContext(s, connection));",
+      "const p = await getOrCreateEditorSession(connection, {}, editorExecutionContext(s, connection));",
     ],
-    ["a declarations read with the posture", "const d = await readProviderDeclarations(connection, execution);"],
-    ["a call in a line comment", "// const p = await getOrCreateProvider(connection);"],
-    ["a call in a doc comment", "/**\n * const p = await getOrCreateProvider(connection);\n */"],
-    ["a call named inside a string", 'const hint = "getOrCreateProvider(connection)";'],
-    ["a call named inside a template literal", "const hint = `use getOrCreateProvider(connection)`;"],
-    ["the definition", "export async function getOrCreateProvider(connection: unknown) { return connection; }"],
-    ["a longer name that ends in the factory's", "const p = await myGetOrCreateProvider(connection);"],
+    [
+      "a read-only statement session open with the posture",
+      "const s = await getOrCreateReadOnlyStatementSession(connection, engine, execution);",
+    ],
+    ["a call in a line comment", "// const p = await getOrCreateEditorSession(connection);"],
+    ["a call in a doc comment", "/**\n * const p = await getOrCreateEditorSession(connection);\n */"],
+    ["a call named inside a string", 'const hint = "getOrCreateEditorSession(connection)";'],
+    ["a call named inside a template literal", "const hint = `use getOrCreateEditorSession(connection)`;"],
+    ["the definition", "export async function getOrCreateEditorSession(connection: unknown) { return connection; }"],
+    ["a longer name that ends in the factory's", "const p = await myGetOrCreateEditorSession(connection);"],
   ])("%s is not found", (_label, source) => {
     expect(detect(source)).toEqual([]);
   });

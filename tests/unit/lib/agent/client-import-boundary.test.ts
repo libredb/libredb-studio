@@ -51,8 +51,7 @@ const SERVER = [
   /src\/lib\/agent\/(tool-contracts)\.ts$/,
   /src\/lib\/agent\/languages\/(server|index|verifiers)\.ts$/,
   /src\/lib\/agent\/languages\/[^/]+\/(adapter|definitions|verifiers|server|tools|index|inventory-check)\.ts$/,
-  /languages\/[^/]+\/engines\/(?!client\.ts$)[^/]+\.ts$/,
-  /src\/lib\/agent\/(composed-sql|composed-sql-primitives|table-profile|schema-stats|context-snapshot|catalog-rows)\.ts$/,
+  /src\/lib\/agent\/(composed-sql|package-dialect|composed-sql-primitives|table-profile|schema-stats|context-snapshot|catalog-rows)\.ts$/,
   /src\/lib\/db\/factory\.ts$/,
   // A package's bound request reader and the binding of it to a granted language: server code only.
   /src\/lib\/provider-host\/package-functions\.ts$/,
@@ -144,18 +143,12 @@ describe("client modules reach no server module", () => {
     expect(reached.filter((specifier) => DRIVERS.includes(specifier)).length).toBeGreaterThan(0);
   });
 
-  test("an engine's server overlay is a server module and its client overlay is not, the control", () => {
+  test("a package engine's dialect composer is a server module, the control", () => {
+    // Every engine's dialect is its package's, composed through the package's functions, reached from a server module.
     const reached = walk("src/lib/agent/table-profile.ts");
-    // The engines' server overlay table, reached from a server module. LibreDB's overlay module was the engine overlay
-    // reached here until its move into its provider package (#3182) left no engine overlay module in Studio; an engine
-    // overlay module's path is still classed as server code, read on a planted path.
-    expect(reached).toContain("src/lib/agent/languages/engines/server.ts");
+    expect(reached).toContain("src/lib/agent/package-dialect.ts");
     const server = (file: string) => SERVER.some((pattern) => pattern.test(file));
-    expect(server("src/lib/agent/languages/sql/engines/acme.ts")).toBe(true);
-    expect(server("src/lib/agent/languages/engines/server.ts")).toBe(true);
-    expect(server("src/lib/agent/languages/engines/index.ts")).toBe(true);
-    expect(server("src/lib/agent/languages/engines/legacy-client-overlays.generated.ts")).toBe(false);
-    expect(server("src/lib/agent/languages/engines/client.ts")).toBe(false);
+    expect(server("src/lib/agent/package-dialect.ts")).toBe(true);
   });
 
   test("no client module reaches a bound request reader", () => {

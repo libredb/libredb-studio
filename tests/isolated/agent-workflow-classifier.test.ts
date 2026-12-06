@@ -17,13 +17,11 @@ import { logger } from "@/lib/logger";
 import { LLMConfigError, LLMStreamError } from "@/lib/llm/types";
 import type { AgentModel } from "@/lib/agent/model-adapter";
 import { AgentManifestError } from "@/lib/agent/agent-manifest";
-import { legacyAgentEngine } from "../helpers/legacy-agent-engine";
 import { parseGrantRegister } from "@libredb/grant-register";
 import type { StatementLanguageData } from "@libredb/provider-sdk/manifest";
+import { servedEngineRecord } from "@/lib/db/server-catalog";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
-import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
 import { acmeanalysisData, acmereadData } from "../helpers/declared-agent-language";
-import { legacyStatementLanguageTable } from "../helpers/legacy-register";
 import {
   admittedFor,
   admittedManifest,
@@ -40,8 +38,6 @@ import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated"
 const WITHOUT_READINGS = shippedEngines()
   .filter(({ layout, grants }) => layout === "legacy" && grants.agentReadings.length === 0)
   .map(({ id }) => id as BundledEngineId);
-
-const statementLanguage = legacyStatementLanguageTable();
 
 interface GenerateTextCall {
   readonly model: unknown;
@@ -219,7 +215,7 @@ describe("classifying an objective into a workflow", () => {
       languageSha256: declaredLanguageSha256(manifest),
       agentExecution: true,
     });
-    return composeServerCatalog([pkg], [], parseGrantRegister([row], LEGACY_ENGINE_IDS));
+    return composeServerCatalog([pkg], [], parseGrantRegister([row], []));
   };
 
   /**
@@ -253,8 +249,8 @@ describe("classifying an objective into a workflow", () => {
     replies("operations");
 
     const classification = await classifyAgentWorkflow("why is the broker slow right now", {
-      statementLanguage: statementLanguage[type] ?? undefined,
-      workflows: openWorkflows("agent", legacyAgentEngine(type)),
+      statementLanguage: undefined,
+      workflows: openWorkflows("agent", servedEngineRecord(type)),
     });
 
     expect(classification).toEqual({ workflowType: "investigation", outcome: "unclassified" });
@@ -268,8 +264,8 @@ describe("classifying an objective into a workflow", () => {
       replies("operations");
 
       const classification = await classifyAgentWorkflow("why is the broker slow right now", {
-        statementLanguage: statementLanguage[type] ?? undefined,
-        workflows: openWorkflows("planning", legacyAgentEngine(type)),
+        statementLanguage: undefined,
+        workflows: openWorkflows("planning", servedEngineRecord(type)),
       });
 
       expect(classification).toEqual({ workflowType: "operations", outcome: "classified" });
@@ -331,7 +327,7 @@ describe("classifying an objective into a workflow", () => {
       languageSha256: declaredLanguageSha256(manifest),
       agentExecution: true,
     });
-    const catalog = composeServerCatalog([pkg], [], parseGrantRegister([row], LEGACY_ENGINE_IDS));
+    const catalog = composeServerCatalog([pkg], [], parseGrantRegister([row], []));
     const all = ["investigation", "query-optimization", "database-assessment", "operations", "data-analysis"] as const;
     replies("data-analysis");
 

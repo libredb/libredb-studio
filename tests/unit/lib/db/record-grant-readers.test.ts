@@ -1,7 +1,6 @@
 /**
  * The db and open readers of a grant read the grant of the connection's engine record (`servedEngineRecord` in
- * src/lib/db/server-catalog.ts), never a table of Studio's keyed by the connection's type: the choice of database
- * (`catalogChoice`), the masking exemption a client is handed (`clientCapabilities`), the provider cache key's posture
+ * src/lib/db/server-catalog.ts), never a table of Studio's keyed by the connection's type: the masking exemption a client is handed (`clientCapabilities`), the provider cache key's posture
  * segment and owner (`providerCacheKey`, `providerOwner`), the fields a provider receives (`providerFields`), the file
  * and host path admissions (`admittedFileConnection`, `namesInMemoryDatabase`, `admittedHostPathConnection`) and the
  * session capacity class (`sessionCapacity`). So a package engine's grant reaches each of them through its register row
@@ -14,8 +13,7 @@ import { describe, expect, test } from "bun:test";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { parseGrantRegister, type RegisterRow } from "@libredb/grant-register";
-import { catalogChoice } from "@/lib/db/catalog-scope";
-import { type EngineGrants, legacyEngineGrants, STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
+import { type EngineGrants, STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { clientCapabilities } from "@/lib/db/client-capabilities";
 import { ProviderUnavailableError, UnknownProviderError } from "@/lib/db/errors";
 import { providerCacheKey, providerOwner } from "@/lib/db/provider-cache-key";
@@ -31,7 +29,6 @@ import { type AdmittedForCatalog, composeServerCatalog } from "@/lib/db/server-c
 import { sessionCapacity } from "@/lib/db/session-capacity";
 import { unknownTypeSentence } from "@/lib/db/type-id";
 import type { ProviderCapabilities } from "@/lib/db/types";
-import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
 import {
   ADMITTED_FILE,
   ADMITTED_HOST_PATHS,
@@ -109,7 +106,6 @@ describe("the db and open readers of a grant", () => {
     );
     const gone = connectionOf("acmegone", { database: ":memory:" });
     const reads: Readonly<Record<string, () => unknown>> = {
-      catalogChoice: () => catalogChoice(gone, DECLARING),
       clientCapabilities: () => clientCapabilities("acmegone" as DatabaseType, DECLARING),
       providerCacheKey: () => providerCacheKey(gone, true, "owner"),
       providerOwner: () => providerOwner(gone, "owner"),
@@ -145,14 +141,13 @@ describe("the db and open readers of a grant", () => {
       opensLocalFile: false,
       servesOneSession: "The engine serves its object tree from the editor's session in this test.",
     });
-    const register = parseGrantRegister([row], LEGACY_ENGINE_IDS);
+    const register = parseGrantRegister([row], []);
     const catalog = composeServerCatalog([rowed, bare] as readonly AdmittedForCatalog[], [], register);
     const withRow = connectionOf("acmerowed", { host: "db.internal", port: 5432 });
     const withoutRow = connectionOf("acmebare", { host: "db.internal", port: 5432 });
 
     await withCatalog(catalog, async () => {
       // The register row's grant.
-      expect(catalogChoice(withRow, DECLARING)).toBe("honoured");
       expect(clientCapabilities("acmerowed" as DatabaseType, DECLARING).maskingExemptColumns).toEqual(exemption);
       expect(providerOwner(withRow, "owner")).toBeUndefined();
       expect(await keySplitsOnDeny(withRow)).toBe(false);
@@ -162,7 +157,6 @@ describe("the db and open readers of a grant", () => {
       expect(sessionCapacity(withRow, undefined)).toBe("one");
 
       // No row: each claim's restrictive value.
-      expect(catalogChoice(withoutRow, DECLARING)).toBe("engine-not-recorded");
       expect(Object.hasOwn(clientCapabilities("acmebare" as DatabaseType, DECLARING), "maskingExemptColumns")).toBe(
         false,
       );

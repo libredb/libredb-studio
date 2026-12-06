@@ -10,9 +10,7 @@ import {
   clearProviderCache,
   enabledProviderTypes,
   getOrCreateEditorSession,
-  getOrCreateMetadataProvider,
   getOrCreateMetadataSession,
-  getOrCreateProvider,
   removeProvider,
 } from "@/lib/db/factory";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
@@ -27,8 +25,6 @@ startBackend(
   {
     getOrCreateEditorSession,
     getOrCreateMetadataSession,
-    getOrCreateProvider,
-    getOrCreateMetadataProvider,
     removeProvider,
     clearProviderCache,
     enabledProviderTypes,

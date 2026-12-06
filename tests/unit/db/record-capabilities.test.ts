@@ -28,7 +28,7 @@ import {
 } from "@/lib/db/client-capabilities";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
-import { declaredSessionModel, type EngineRecord, servedEngineRecord, servedPackage } from "@/lib/db/server-catalog";
+import { declaredSessionModel, type EngineRecord, servedPackage } from "@/lib/db/server-catalog";
 import { STUDIO_HELD_NAMES } from "@/lib/db/studio-held-names";
 import {
   declaredEntityOperations,
@@ -41,10 +41,8 @@ import { HELD_EDITOR_LANGUAGES } from "@/lib/db/held-editor-languages";
 import type { DeclaredSession } from "@/lib/provider-host/core/contract-session";
 import { shouldRefreshSchema } from "@/lib/query-generators";
 import { sandboxRefusal } from "@/lib/editor/sandbox-refusal";
-import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
-import { declaredObjectModel } from "@/lib/provider-host/legacy-object-model";
-import type { DatabaseType } from "@/lib/types";
-import { readCensusCapabilities, readCensusSessionCalls } from "../../helpers/census-capabilities";
+import { declaredObjectModel } from "../../helpers/declared-object-model";
+import { readCensusCapabilities } from "../../helpers/census-capabilities";
 import {
   plantedDialect,
   PLANTED_BARE_MODEL,
@@ -77,9 +75,6 @@ import { EXPLAIN_FORMATS, getExplainStrategy } from "@/lib/explain";
 
 /** Every shipped engine's capabilities as its provider declares them before it connects. */
 const CENSUS = await readCensusCapabilities();
-
-/** Every shipped engine's bridged session calls, with the cancel surface provider-meta stamps its answer with. */
-const CENSUS_CALLS = await readCensusSessionCalls();
 
 /**
  * How the composer answers a member: from the record, from the model, from the session's declared calls, from the
@@ -275,17 +270,6 @@ const NO_CALLS = { ...NO_CONSOLE_CALLS, supportsObjectTree: false };
 /** Statements the not-offered refresh pattern is tried against, schema changes among them. */
 const STATEMENTS = ["", "SELECT 1", "CREATE TABLE t (a int)", "DROP TABLE t", "alter table t add b int", "(?!)"];
 
-/**
- * The record provider-meta reads of each legacy engine, with its census capabilities and its bridged session's calls
- * and maintenance before it connects.
- */
-function legacyEngines(): [string, EngineRecord, ProviderCapabilities, SessionDeclaration][] {
-  return [...LEGACY_ENGINES.keys()].map((id) => {
-    const { calls, maintenance } = CENSUS_CALLS[id as DatabaseType];
-    return [id, servedEngineRecord(id), CENSUS[id as DatabaseType], { calls, maintenance }];
-  });
-}
-
 /** Each planted package record with the model its session declares and its session's declared calls and maintenance. */
 function plantedEngines(): [string, EngineRecord, ObjectModel | null, SessionDeclaration][] {
   const catalog = plantedCapabilitiesCatalog();
@@ -467,16 +451,11 @@ describe("record capabilities", () => {
       "supportsTransactions",
     ]);
     expect(perConnection.filter(([, { source }]) => source === "record" || source === "model")).toEqual([]);
-    // Every answer, legacy and planted, holds each member as its classification says.
+    // Every planted answer holds each member as its classification says.
     const paged = plantedSqlEngine({ edit: withHostPaging() }).record;
     const stating = plantedSqlEngine({ edit: withSqlStatements(PLANTED_SQL_STATEMENTS) });
     const profiled = plantedSqlEngine({ edit: statingNoGeneratorForms });
     const answers: [string, ProviderCapabilities, EngineRecord][] = [
-      ...legacyEngines().map(([id, engine, caps, session]): [string, ProviderCapabilities, EngineRecord] => [
-        id,
-        recordCapabilities(engine, declaredObjectModel(caps), session),
-        engine,
-      ]),
       ...plantedEngines().map(([id, engine, declared, session]): [string, ProviderCapabilities, EngineRecord] => [
         id,
         recordCapabilities(engine, declared, session),
@@ -771,8 +750,6 @@ describe("record capabilities", () => {
     const none = plantedSqlEngine();
     expect(none.record.schemaRefreshPattern).toBeNull();
     expect(none.capabilities.schemaRefreshPattern).toBe("(?!)");
-    // Every legacy record states none: provider-meta answers a legacy engine its provider's own pattern.
-    expect([...LEGACY_ENGINES.values()].filter((engine) => engine.schemaRefreshPattern !== null)).toEqual([]);
   });
 
   test("a record whose editor states implicit commit statements answers them and their exceptions as capabilities", () => {
@@ -797,14 +774,12 @@ describe("record capabilities", () => {
     expect(refusalOf("PREPARE TRANSACTION 'x'")).toContain("SANDBOX cannot run PREPARE TRANSACTION");
     // The answer holds no undefined member: it equals its own JSON round trip.
     expect(JSON.parse(JSON.stringify(capabilities))).toStrictEqual({ ...capabilities });
-    // A record that states none answers neither member, and every legacy record states none: provider-meta answers a
-    // legacy engine its provider's own lists.
+    // A record that states none answers neither member.
     const none = plantedSqlEngine();
     expect(none.record.implicitCommit).toBeNull();
     for (const member of ["implicitCommitStatements", "implicitCommitExceptions"] as const) {
       expect([member, Object.hasOwn(none.capabilities, member)]).toEqual([member, false]);
     }
-    expect([...LEGACY_ENGINES.values()].filter((engine) => engine.implicitCommit !== null)).toEqual([]);
   });
 
   test("a record's stated SQL statement facts are composed as the quoting, the terminator, the preview window, the row bound and the count", () => {
@@ -891,8 +866,6 @@ describe("record capabilities", () => {
     ]) {
       expect([member, Object.hasOwn(none.capabilities, member)]).toEqual([member, false]);
     }
-    // Every legacy record states none: provider-meta answers a legacy engine its provider's own.
-    expect([...LEGACY_ENGINES.values()].filter((engine) => engine.sqlStatements !== null)).toEqual([]);
   });
 
   test("a package engine's foreign key claim is its declared model's, and absent where its model states none", () => {
@@ -957,7 +930,7 @@ describe("record capabilities", () => {
     expect(Object.hasOwn(json, "supportsSqlFormat")).toBe(false);
   });
 
-  test("a package record offers Load More exactly where it states the paging Studio writes, and every legacy record leaves it to its provider", () => {
+  test("a package record offers Load More exactly where it states the paging Studio writes", () => {
     const paged = plantedSqlEngine({ edit: withHostPaging() });
     const unreviewed = plantedSqlEngine({ edit: withHostPaging(), reviewed: false });
     const unpaged = plantedSqlEngine();
@@ -970,13 +943,6 @@ describe("record capabilities", () => {
       expect(planted.record.paging).toBeNull();
       expect(Object.hasOwn(planted.capabilities, "supportsResultPagination")).toBe(false);
     }
-    // A legacy record states none: provider-meta answers its provider's own, which pages by its own prepare.
-    for (const [id, engine, , session] of legacyEngines()) {
-      const composed = recordCapabilities(engine, null, session);
-      expect([id, Object.hasOwn(composed, "supportsResultPagination")]).toEqual([id, false]);
-    }
-    // Provider-meta's legacy answer held the member on one side only until LibreDB's provider, the last legacy one, moved
-    // into its provider package (#3182): no legacy provider is left to answer it (backlog PP398).
   });
 
   test("a limit clause offers no next page", () => {

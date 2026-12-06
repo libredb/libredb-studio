@@ -14,17 +14,9 @@ import {
   QueryError,
   TimeoutError,
   DatabaseError,
-  DatabaseConfigError,
   ConnectionError,
-  AuthenticationError,
-  PoolExhaustedError,
   QueryCancelledError,
   connectPhase,
-  isDatabaseError,
-  isConnectionError,
-  isQueryError,
-  isTimeoutError,
-  isAuthenticationError,
 } from "@/lib/db/errors";
 import { mapDatabaseError } from "@/lib/db/map-database-error";
 import { PROVIDER_TEXT_WITHHELD, withheldErrorMessage } from "@/lib/db/operations/provider-text";
@@ -88,19 +80,10 @@ const mockGetOrCreateEditorSession = mock<(...args: unknown[]) => Promise<Cached
 // opened with.
 beforeEach(() => realFactory.clearProviderCache());
 afterAll(() => realFactory.clearProviderCache());
-/** The legacy entry points the route's imports name and it never calls. */
-const notReached = mock(async () => {
-  throw new Error("The query route opens through getOrCreateEditorSession, not this entry point.");
-});
 /**
  * The declarations a route reads without connecting, `provider-meta`'s way (#457, FND-2 slice 5): read off the mock
  * provider, so a test that injects one `getCapabilities` answer shapes this read.
  */
-const mockReadProviderDeclarations = mock(async (_connection: unknown) => ({
-  capabilities: mockProvider.getCapabilities(),
-  labels: mockProvider.getLabels(),
-  supportsQueryCancel: false,
-}));
 const mockGetSession = mock(
   async (): Promise<{ role: string; username: string } | null> => ({ role: "admin", username: "admin" }),
 );
@@ -161,30 +144,6 @@ mock.module("@/lib/seed/resolve-connection", () => {
     SeedConnectionError,
   };
 });
-
-// ─── Mock @/lib/db BEFORE importing the route ───────────────────────────────
-mock.module("@/lib/db", () => ({
-  getOrCreateProvider: notReached,
-  readProviderDeclarations: mockReadProviderDeclarations,
-  removeProvider: mock(),
-  clearProviderCache: mock(),
-  getProviderCacheStats: mock(),
-  QueryError,
-  TimeoutError,
-  DatabaseError,
-  DatabaseConfigError,
-  ConnectionError,
-  AuthenticationError,
-  PoolExhaustedError,
-  QueryCancelledError,
-  isDatabaseError,
-  isConnectionError,
-  isQueryError,
-  isTimeoutError,
-  isAuthenticationError,
-  mapDatabaseError,
-  BaseDatabaseProvider: class {},
-}));
 
 // ─── The query event insert, faked: the sink, the builder and the admission gate stay real ──────
 const realPostgresSink = await import("@/lib/query-events/postgres-sink");
@@ -599,7 +558,6 @@ describe("POST /api/db/query", () => {
   });
 
   test("an inline read-only connection on an engine that does not enforce the mode answers 400 and runs nothing", async () => {
-    mockReadProviderDeclarations.mockClear();
     mockGetOrCreateEditorSession.mockImplementationOnce(async (...args: unknown[]) => {
       const connection = args[0] as DatabaseConnection;
       assertReadOnlyHonoured(servedEngineRecord(connection.type), connection);
@@ -619,7 +577,6 @@ describe("POST /api/db/query", () => {
       "readOnly: true is refused for postgres: its provider package's engine does not enforce a read-only mode in this LibreDB Studio, so the connection would open able to write. Remove readOnly from the connection, or connect with a database role that cannot write.",
     );
     expect(mockGetOrCreateEditorSession).toHaveBeenCalledTimes(1);
-    expect(mockReadProviderDeclarations).not.toHaveBeenCalled();
     expect(mockProvider.query).not.toHaveBeenCalled();
   });
 
@@ -1747,7 +1704,6 @@ describe("POST /api/db/query — the database a run reads", () => {
   beforeEach(() => {
     clearRateLimitState();
     mockGetOrCreateEditorSession.mockClear();
-    mockReadProviderDeclarations.mockClear();
     (mockProvider.query as ReturnType<typeof mock>).mockClear();
     (mockProvider.prepareQuery as ReturnType<typeof mock>).mockClear();
     (mockProvider.getCapabilities as ReturnType<typeof mock>).mockClear();
@@ -1783,7 +1739,6 @@ describe("POST /api/db/query — the database a run reads", () => {
     );
     // Refused before the connect: an unreachable Postgres answered 503 here while the gate ran after
     // the connect, which reported a network fault for a request that was never valid.
-    expect(mockReadProviderDeclarations).not.toHaveBeenCalled();
     expect(openedConnections()).toHaveLength(0);
   });
 
@@ -1833,7 +1788,6 @@ describe("POST /api/db/query — the database a run reads", () => {
     expect((await parseResponseJSON<{ error: string }>(res)).error).toContain(
       "does not offer the request field database",
     );
-    expect(mockReadProviderDeclarations).not.toHaveBeenCalled();
     expect(openedConnections()).toHaveLength(0);
   });
 
@@ -1848,7 +1802,6 @@ describe("POST /api/db/query — the database a run reads", () => {
     expect(res.status).toBe(200);
     // Absent is not zero: one lookup, with the connection exactly as configured, and no
     // declaration to read.
-    expect(mockReadProviderDeclarations).not.toHaveBeenCalled();
     expect(openedConnections()).toHaveLength(1);
     expect(openedConnections()[0]).toMatchObject({ database: "testdb" });
   });
@@ -2548,7 +2501,6 @@ describe("POST /api/db/query: the server's confirmation of a run", () => {
 
   function nothingRan(): void {
     expect(mockGetOrCreateEditorSession).not.toHaveBeenCalled();
-    expect(mockReadProviderDeclarations).not.toHaveBeenCalled();
     expect(mockProvider.query).not.toHaveBeenCalled();
     expect(admit).not.toHaveBeenCalled();
   }
@@ -2558,7 +2510,6 @@ describe("POST /api/db/query: the server's confirmation of a run", () => {
     clearRateLimitState();
     forgetUsedRunConfirmations();
     mockGetOrCreateEditorSession.mockClear();
-    mockReadProviderDeclarations.mockClear();
     (mockProvider.query as ReturnType<typeof mock>).mockClear();
     mockGetSession.mockImplementation(async () => session);
     warn = spyOn(logger, "warn").mockImplementation(() => {});

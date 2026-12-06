@@ -70,7 +70,6 @@ import {
 import { type BootAdmission, bootAdmission, PROVIDER_IMPORT_DEADLINE_MS } from "@/lib/provider-host/boot";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
-import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
 import type { DatabaseType } from "@/lib/types";
 import { MANIFEST_FILE_NAME } from "@/lib/provider-host/provider-artifact";
 import { readFixture } from "../../../../scripts/out-of-tree-acceptance";
@@ -151,7 +150,7 @@ function registerOf(languageDigest: string) {
         readsSqlText: false,
       }),
     ],
-    LEGACY_ENGINE_IDS,
+    [],
   );
 }
 

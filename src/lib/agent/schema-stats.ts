@@ -49,7 +49,7 @@ import { composeStatisticsAvailabilityProbe } from "./composed-sql";
 import { AgentComposedSqlError } from "./composed-sql-primitives";
 import { type AgentToolContext, readStatisticsForGrounding } from "./tools";
 import { addressableObjects } from "./inventory-objects";
-import { engineServerDialect } from "./languages/engines/server";
+import { engineServerDialect } from "./package-dialect";
 import { fenceUntrustedContent } from "./untrusted-content";
 import type { AgentInventory } from "./types";
 import { engineAuthor } from "@/lib/db/operations/provider-text";

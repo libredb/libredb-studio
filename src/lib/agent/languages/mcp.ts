@@ -8,10 +8,8 @@
  * every statement tool from this registry and names no language; neither this module nor any facet imports from
  * `src/lib/mcp/`, since the MCP module depends on the language packs and never the reverse.
  *
- * The record holds every module language (`AgentModuleLanguageId`), as the server packs in `server.ts` do: SQL's facet,
- * and every other module language's from the generated MCP facets index, whose rows `bun run engines:generate` writes
- * from the declarations and each language's own `mcp.ts`, or null where it has none. Then
- * it holds each language the installed server catalog grants a served engine as data (`servedLanguageData` in
+ * The record holds every module language (`AgentModuleLanguageId`), as the server packs in `server.ts` do: SQL's facet.
+ * Then it holds each language the installed server catalog grants a served engine as data (`servedLanguageData` in
  * src/lib/db/operations/served-language-data.ts, branded by `composeDeclaredLanguages` in `declared-registry.ts`): its facet
  * composed from its data's MCP part by `declared-mcp.ts`, or null where that part is null. The record is composed after
  * boot, on its first read, once per installed catalog (`agentLanguageMcpFacets`), and nothing declared is composed when
@@ -25,7 +23,6 @@ import type { AgentModuleLanguageId, AgentStatementLanguageId } from "../agent-m
 import type { DeclaredAgentLanguage } from "./declared-client";
 import { composeDeclaredLanguages } from "./declared-registry";
 import { declaredMcpFacets } from "./declared-mcp";
-import { LEGACY_LANGUAGE_MCP_FACETS } from "./engines/legacy-language-mcp-facets.generated";
 import { SQL_MCP_FACET } from "./sql/mcp";
 
 /** What the MCP module hands a facet's description: the served engines' names and the shared result limits. */
@@ -99,14 +96,9 @@ export type AgentLanguageMcpFacet = AgentLanguageMcpFacetBase &
     | { readonly paging: "none"; readonly fence: "language-admission"; readonly words: AgentLanguageMcpWords }
   );
 
-/**
- * Each module language's MCP facet, or null where the language has no MCP tool: SQL's, and every other module
- * language's from the generated MCP facets index, null for a language with no `mcp.ts`, so MCP read stays closed on its
- * engines until a change of its own declares a facet and opens it.
- */
+/** Each module language's MCP facet, or null where the language has no MCP tool: SQL's. */
 const MODULE_MCP_FACETS = Object.freeze({
   sql: SQL_MCP_FACET,
-  ...LEGACY_LANGUAGE_MCP_FACETS,
 } satisfies Record<AgentModuleLanguageId, AgentLanguageMcpFacet | null>);
 
 /**

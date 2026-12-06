@@ -3,36 +3,25 @@
  * the environment and, for a provider package's session, the socket egress service every call of it is given, its
  * statement timeout and the run marks of the cache entry it lives in.
  *
- * Every builder of a legacy provider's session target lives here, the object tree's (`providerTreeTarget`), the object
- * source's (`providerSourceTarget`), the monitoring and health reads' (`providerMonitoringTarget`), the maintenance
- * calls' (`providerMaintenanceTarget`) and the console's, of the cancel, the editor's statements, the transaction calls
- * and the editor's script (`providerConsoleTarget`), so this is the one module of the caller facades that builds a
- * bridged session (`bridgedConsole`, `bridgedMaintenance`, `bridgedScriptUnit`, `bridgedTransactionScriptUnit` and
- * `bridgedComposedStatements` in src/lib/provider-host/legacy-bridge.ts). The data profile's sample and a statement
- * Studio composed are built here as read forms of a legacy provider too (`providerSampleRead` and `providerComposedRead`):
- * a legacy provider's console target states the data profile's reads with them (`ConsoleTarget.composedRead`,
- * `ConsoleTarget.sampleRead`), and the statistics read's facade reads the composed one alone (`composedStatementOn` in
- * src/lib/api/composed-statement.ts). It also holds every builder of a target
- * from an entry (`TargetEntry`), a cache entry of the provider factory, the published library's cached session-backed
- * provider's among them, or the session of its own the library's other session-backed provider holds, by the entry's form, so no facade and no route forks on who serves an engine. This module value-imports no provider
- * factory module (src/lib/db/factory.ts), so the VS Code backend, which is handed the factory's functions and imports
- * none of them, builds its targets here too; the builders that open through the factory live in
+ * It holds every builder of a target from an entry (`TargetEntry`), a cache entry of the provider factory, the
+ * published library's cached session-backed provider's among them, or the session of its own the library's other
+ * session-backed provider holds, so no facade and no route forks on who serves an engine. This module value-imports no
+ * provider factory module (src/lib/db/factory.ts), so the VS Code backend, which is handed the factory's functions and
+ * imports none of them, builds its targets here too; the builders that open through the factory live in
  * src/lib/api/editor-provider.ts and call these.
- * A provider package's entry's maintenance opening is built here too (`packageMaintenanceOpening`); a legacy
- * provider's reads the factory's declarations. So is the read-only execute's target (`ReadOnlyStatementTarget`): a
- * legacy provider's (`providerReadOnlyTarget`) or a provider package's read-only statement session's
- * (`entryReadOnlyTarget`), whose page is read into a result here (`readOnlyPageResult`), and the agent reading
- * target of the same session (`entryAgentReadingTarget`), a provider package's only.
+ * A provider package's entry's maintenance opening is built here too (`packageMaintenanceOpening`), and so is the
+ * read-only execute's target (`ReadOnlyStatementTarget`), a provider package's read-only statement session's
+ * (`entryReadOnlyTarget`), whose page is read into a result here (`readOnlyPageResult`), and the agent reading target
+ * of the same session (`entryAgentReadingTarget`).
  *
  * A target's marks count a call on its cache entry while the call runs, so the factory's idle sweep keeps the entry: a
  * provider package's session is marked from `started` until the call answered, or until the call a stop answered has
- * settled, a statement and a unit of a script inside a transaction among its calls; a legacy provider's target marks
- * nothing, since its provider reports its own runs in flight (`hasRunsInFlight`), as it did before targets.
+ * settled, a statement and a unit of a script inside a transaction among its calls.
  *
  * A console target also states how a statement, a unit of a script inside a transaction, a unit of the editor's
  * script and the data profile's reads run on its session (`StatementForm`, `ScriptUnitForm`, `EditorScriptUnitForm`,
- * `TargetReadForm`), and the capabilities its session is read under: through the legacy bridge for a legacy provider,
- * on the session itself for a provider package's, a statement Studio composed sent there as composed, so
+ * `TargetReadForm`), and the capabilities its session is read under, on the session itself, a statement Studio
+ * composed sent there as composed, so
  * `runEditorQuery`, the transaction calls, the script inside a transaction, the editor's script (`openEditorScript` in
  * src/lib/api/editor-script.ts) and the data profile's reads (`openProfileReads` in src/lib/api/profile-reads.ts) run
  * on a target and none of them forks on who serves the engine.
@@ -53,7 +42,6 @@ import {
   type EngineMaintenance,
   type EnvReader,
   type ExecuteAnswer,
-  envReader,
   PAGE_MAX_BYTES,
   type PageBound,
   type PumpLimits,
@@ -62,11 +50,9 @@ import {
 import {
   type EditorQueryAnswer,
   type EditorQueryRun,
-  editorPageBody,
   packagePageBody,
   packageWarningsByGrant,
   pageBound,
-  statementTimeout,
 } from "@/lib/api/editor-query";
 import { packageRows } from "@/lib/api/package-rows";
 import { packageColumnChannels } from "@/lib/api/package-result-columns";
@@ -87,28 +73,13 @@ import type { ProviderTextScrub } from "@/lib/db/operations/provider-text";
 import { declaredSessionModel, type EngineConnection, type EngineRecord, servedPackage } from "@/lib/db/server-catalog";
 import type { RunReadAllowance } from "@/lib/db/read-allowance";
 import { connectionStatementTimeout } from "@/lib/db/statement-timeout";
-import {
-  type DatabaseProvider,
-  isTransactionProvider,
-  type MaintenanceDeclaration,
-  type ObjectReadOptions,
-  type ProviderCapabilities,
-  type QueryPrepareOptions,
-} from "@/lib/db/types";
+import type { ProviderCapabilities, QueryPrepareOptions } from "@/lib/db/types";
 import type { AgentSession } from "@/lib/provider-host/core/curated-reading";
 import type { ConsoleSession, PageRecord, StoppedRecord } from "@/lib/provider-host/core/console";
 import type { MaintenanceSession } from "@/lib/provider-host/core/maintenance";
 import type { HealthSession, MonitoringSession } from "@/lib/provider-host/core/monitoring";
 import type { ObjectsSession } from "@/lib/provider-host/core/objects";
 import { HostDefectError } from "@/lib/provider-host/access";
-import {
-  bridgedComposedStatements,
-  bridgedConsole,
-  bridgedMaintenance,
-  bridgedScriptUnit,
-  bridgedTransactionScriptUnit,
-  type TransactionScriptUnitOpen,
-} from "@/lib/provider-host/legacy-bridge";
 import type { OpenedPackageSession } from "@/lib/provider-host/open-engine";
 import type { ExecutionUnit } from "@/lib/sql/statement-splitter";
 import type { DatabaseType, QueryResult, QueryWarning } from "@/lib/types";
@@ -134,13 +105,10 @@ export type CallEnd =
 /** A session a caller facade runs its calls on, and what each call of it is given. */
 export interface SessionTarget<Session> {
   readonly session: Session;
-  /** The environment every call's context carries: none for a legacy provider, the declared one for a package's. */
+  /** The environment every call's context carries: the package's declared one. */
   readonly env: EnvReader;
-  /**
-   * The socket egress service every call's context carries, by reference: a provider package's session's, the one its
-   * open was handed; absent for a legacy provider, which dials by the decision of its own build.
-   */
-  readonly socketEgress?: SocketEgress;
+  /** The socket egress service every call's context carries, by reference: the one the session's open was handed. */
+  readonly socketEgress: SocketEgress;
   /**
    * The statement timeout a call's deadline is taken from, the connection's own or Studio's default, read when a call
    * takes its deadline from it; a facade whose caller holds a deadline of its own reads none.
@@ -155,18 +123,16 @@ export interface SessionTarget<Session> {
 /** A session target of the object tree's reads (src/lib/api/object-tree.ts). */
 export interface TreeTarget extends SessionTarget<ObjectsSession> {
   /**
-   * The legacy type of a connection that reaches every database on its server, whose provider declares catalog
-   * sessions, which a walk over every container must not read (`assertNotWholeServer` in src/lib/db/catalog-scope.ts);
-   * null for every other connection, a provider package's among them, whose record offers no catalog session. Read
-   * when asked, so only a walk over every container reads a provider's capabilities for it.
+   * The type of a connection that reaches every database on its server, which a walk over every container must not
+   * read (`assertNotWholeServer` in src/lib/db/catalog-scope.ts); null for every connection a provider package serves,
+   * whose record offers no catalog session.
    */
   wholeServer(): DatabaseType | null;
   /**
    * The agent run's read allowance, the ledger an agent run's grounding walk spends on a provider package's session:
    * each tree call on the target carries the host's service over it (`packageReadAllowance` in
    * src/lib/provider-host/package-read-allowance.ts, by `markedTreeCall` in ./object-tree.ts). Absent on every other
-   * target, an editor's or an MCP call's tree among them, and on a legacy provider's, whose bridge carries the ledger
-   * itself (`providerTreeTarget`).
+   * target, an editor's or an MCP call's tree among them.
    */
   readonly readAllowance?: RunReadAllowance;
 }
@@ -186,10 +152,8 @@ export interface MonitoringTarget extends SessionTarget<MonitoringSession & Heal
 /** A session target of the maintenance calls (src/lib/api/provider-maintenance.ts). */
 export interface MaintenanceTarget extends SessionTarget<Omit<MaintenanceSession, "maintenance">> {
   /**
-   * The session's maintenance, read when a call is made: a legacy provider's is its declaration narrowed by what the
-   * connected provider accepts (`bridgedMaintenance`), which the SDK refuses as `CallRefusalError` for a narrowing its
-   * declaration cannot have, so a run answers that refusal as not sent, after the route admitted it; a provider
-   * package's is the maintenance its open narrowed, which its open already checked.
+   * The session's maintenance, read when a call is made: the maintenance its open narrowed, which its open already
+   * checked.
    */
   maintenance(): EngineMaintenance;
   /**
@@ -203,10 +167,7 @@ export interface MaintenanceTarget extends SessionTarget<Omit<MaintenanceSession
 export interface MaintenanceOpening {
   /** The maintenance the opened session's server accepts, read when asked: the route's accepted and placement checks. */
   accepted(): AcceptedMaintenance;
-  /**
-   * The target the request's call is made on, built when asked, after those checks passed: a legacy provider's reads
-   * its declarations first, so a refused request reads none.
-   */
+  /** The target the request's call is made on, built when asked, after those checks passed. */
   target(): Promise<MaintenanceTarget>;
 }
 
@@ -251,6 +212,15 @@ export interface ScriptUnitForm {
 }
 
 /**
+ * What one unit of a script inside a transaction is opened with: the unit, and the request's page options for the last
+ * unit only.
+ */
+export interface TransactionScriptUnitOpen {
+  readonly unit: ExecutionUnit;
+  readonly lastUnitOptions?: QueryPrepareOptions;
+}
+
+/**
  * What one unit of a script of POST /api/db/multi-query runs with: the unit, the request's page options for the last
  * unit only, core's scrub of its connection and the route a provider package's warnings are logged under.
  */
@@ -278,7 +248,6 @@ export interface TargetReadForm {
   readonly pumpLimits: (answer: ExecuteAnswer) => PumpLimits;
   /**
    * @throws {StudioByteBudgetRefusal} For a provider package's page the host cut by bytes.
-   * @throws {Error} When execute has not answered, a host defect, on a legacy provider's bridged session.
    */
   readonly answered: (record: PageRecord) => QueryResult;
 }
@@ -301,15 +270,14 @@ export interface ConsoleTarget extends SessionTarget<ConsoleSession> {
    */
   scriptUnit(run: EditorScriptUnitRun): EditorScriptUnitForm;
   /**
-   * The plan the target's session supports, read when asked: whether it explains a statement, and in which format. A
-   * legacy provider's is its capabilities'; a provider package's is the format its session's open stated, or its engine's
-   * record's where it stated none.
+   * The plan the target's session supports, read when asked: whether it explains a statement, and in which format: the
+   * format its session's open stated, or its engine's record's where it stated none.
    */
   explainSupport(): Pick<ProviderCapabilities, "supportsExplain" | "explainFormat">;
   /**
    * The capabilities the target's session is read under, read when asked: the data profile's gate, its statements and
-   * its names read them. A legacy provider's are its own; a provider package's are composed from its engine's record
-   * (`recordCapabilities` in src/lib/db/client-capabilities.ts), the answer provider-meta gives for it before any open.
+   * its names read them, composed from its engine's record (`recordCapabilities` in src/lib/db/client-capabilities.ts),
+   * the answer provider-meta gives for it before any open.
    */
   capabilities(): ProviderCapabilities;
   /**
@@ -324,43 +292,6 @@ export interface ConsoleTarget extends SessionTarget<ConsoleSession> {
    */
   sampleRead(run: TargetReadRun, rows: number): TargetReadForm;
 }
-
-/**
- * How one read whose whole result its caller reads runs on a legacy provider's bridged session: its session, the
- * pump's limits, and the legacy result its execute answered, by reference.
- */
-export interface ReadForm {
-  readonly session: ConsoleSession;
-  readonly pumpLimits: (answer: ExecuteAnswer) => PumpLimits;
-  /** @throws {Error} When execute has not answered, a host defect. */
-  readonly answered: () => QueryResult;
-}
-
-/**
- * The data profile's sample read of `provider` (`ConsoleTarget.sampleRead` of `providerConsoleTarget`): one bridged
- * console session of it, built when this is called with a page of `rows`, so the provider's prepare writes its own
- * bound, one row past the page; its legacy result answered by reference.
- */
-function providerSampleRead(provider: DatabaseProvider, rows: number): ReadForm {
-  const bridged = bridgedConsole(provider, { limit: rows });
-  return { session: bridged.session, pumpLimits: bridged.pumpLimits, answered: () => bridged.answered().result };
-}
-
-/**
- * A read of `provider` of a statement Studio composed (`composedStatementOn` in src/lib/api/composed-statement.ts, and
- * `ConsoleTarget.composedRead` of `providerConsoleTarget`): one composed statement session of it
- * (`bridgedComposedStatements`), built when this is called, whose execute sends the provider's plain `query` the
- * statement alone.
- */
-export function providerComposedRead(provider: DatabaseProvider): ReadForm {
-  return bridgedComposedStatements(provider);
-}
-
-/** A legacy provider reads no declared environment, so its calls get a reader of none. */
-const NO_ENVIRONMENT = envReader([], () => undefined);
-
-/** The marks of a target that counts nothing: a legacy provider's. */
-const NO_MARKS = Object.freeze({ started: () => undefined, ended: () => undefined });
 
 /**
  * The marks of a call on `entry`: `running` counts the call from its start until it ended, or, when a stop ended it,
@@ -381,147 +312,6 @@ function entryMarks(entry: TargetEntry): Pick<SessionTarget<unknown>, "started" 
       } else {
         entry.running -= 1;
       }
-    },
-  };
-}
-
-/**
- * The target of `provider`: one bridged session of it, built when this is called, which reads the provider's
- * capabilities once for its object model, before any host core is read; no environment, no marks, and, when asked,
- * the provider's statement timeout. `objectReads` is handed to the bridge as it is.
- */
-function providerTarget(provider: DatabaseProvider, objectReads: ObjectReadOptions): SessionTarget<ObjectsSession> {
-  return { session: bridgedConsole(provider, {}, objectReads).session, ...providerFields(provider) };
-}
-
-/**
- * The tree target of `provider`: its target (`providerTarget`) and, when asked, the provider's type as `wholeServer`
- * where its capabilities declare catalog sessions.
- * `objectReads` is handed to the bridge as it is: the agent's billed-read allowance, where the walk has one.
- */
-export function providerTreeTarget(provider: DatabaseProvider, objectReads: ObjectReadOptions = {}): TreeTarget {
-  return {
-    ...providerTarget(provider, objectReads),
-    wholeServer: () => (provider.getCapabilities().catalogSessions === true ? provider.type : null),
-  };
-}
-
-/**
- * What every target of `provider` holds beside its session: no environment, the provider's statement timeout read when
- * asked, and no marks.
- */
-function providerFields(provider: DatabaseProvider): Omit<SessionTarget<unknown>, "session"> {
-  return { env: NO_ENVIRONMENT, timeout: () => statementTimeout(provider), ...NO_MARKS };
-}
-
-/**
- * The monitoring target of `provider`: one bridged session of it, built when this is called, whose panels are its
- * engine's and whose health is the provider's; no environment, no marks, and, when asked, the provider's statement
- * timeout and its capabilities as the maintenance it accepts.
- */
-export function providerMonitoringTarget(provider: DatabaseProvider): MonitoringTarget {
-  return {
-    session: bridgedConsole(provider, {}).session,
-    accepted: () => provider.getCapabilities(),
-    ...providerFields(provider),
-  };
-}
-
-/**
- * The maintenance target of `provider`: one bridged session of it, built when this is called, as
- * `providerMonitoringTarget` builds it, its maintenance read when a call reads it, `declared`, the provider's
- * maintenance before it connected, narrowed by what the connected provider accepts at that call (`bridgedMaintenance`),
- * and its engine user the provider's, read when asked.
- */
-export function providerMaintenanceTarget(
-  provider: DatabaseProvider,
-  declared: MaintenanceDeclaration,
-): MaintenanceTarget {
-  return {
-    session: bridgedConsole(provider, {}).session,
-    maintenance: () => bridgedMaintenance(provider, declared),
-    engineUser: () => provider.engineUser?.(),
-    ...providerFields(provider),
-  };
-}
-
-/**
- * The console target of `provider`: one bridged session of it, built when this is called, whose `console.cancel` is
- * offered exactly where the provider can cancel and `console.transaction` exactly where it holds a transaction session;
- * no environment, no marks, and, when asked, the provider's statement timeout and its capabilities as the plan it
- * supports.
- *
- * Each statement runs on a bridged session of its own, built with the run's page options (`bridgedConsole`): it asks
- * the page as the request bounds it, the bridge adding the probe row in its prepare, with the bridge's pump limits and
- * cancel, and its body is built from the legacy result (`editorPageBody`). Each unit of a script inside a transaction
- * runs on the bridge's transaction script unit session (`bridgedTransactionScriptUnit`, clause C-50) where the provider
- * holds a transaction session, and otherwise on its bridged console session, whose calls do not offer
- * `console.transaction`, so the host core refuses the unit's request before the call, not-sent, as it refuses that
- * request for every session that does not offer it. Each unit of the editor's script runs on the bridge's script unit
- * session (`bridgedScriptUnit`, clause C-50), the last one's last read bounded under the provider's own type, which is
- * its connection's, with the request's page options. The data profile's composed read runs on a composed statement
- * session of its own (`providerComposedRead`), every row as its page, the provider's plain `query` sent the statement
- * alone, and its sample on a bridged console session of its own asked its page (`providerSampleRead`), the provider's
- * prepare writing its bound one row past it; each answers the provider's result by reference. Its capabilities are the
- * provider's own, read when asked.
- */
-export function providerConsoleTarget(provider: DatabaseProvider): ConsoleTarget {
-  return {
-    session: bridgedConsole(provider, {}).session,
-    ...providerFields(provider),
-    statement: (run) => {
-      const bridged = bridgedConsole(provider, run.options);
-      return {
-        session: bridged.session,
-        statement: run.statement,
-        page: pageBound(run.options),
-        pumpLimits: bridged.pumpLimits,
-        cancelSent: () => bridged.run.cancelSent,
-        body: (record) => editorPageBody(record, bridged.answered, run.scrub),
-      };
-    },
-    transactionScriptUnit: (open) => {
-      const sent = { statement: open.unit.sql, page: unitPage(open) };
-      if (isTransactionProvider(provider)) return { ...bridgedTransactionScriptUnit(provider, open), ...sent };
-      const bridged = bridgedConsole(provider, {});
-      return {
-        session: bridged.session,
-        ...sent,
-        pumpLimits: bridged.pumpLimits,
-        answered: () => bridged.answered().result,
-      };
-    },
-    scriptUnit: (run) => ({
-      ...bridgedScriptUnit(
-        provider,
-        run.lastUnitOptions === undefined
-          ? { unit: run.unit }
-          : { unit: run.unit, tailBound: { dialect: provider.type, options: run.lastUnitOptions } },
-      ),
-      statement: run.unit.sql,
-      page: unitPage(run),
-    }),
-    explainSupport: () => provider.getCapabilities(),
-    capabilities: () => provider.getCapabilities(),
-    composedRead: (run) => {
-      const form = providerComposedRead(provider);
-      return {
-        session: form.session,
-        statement: run.statement,
-        page: { unlimited: true },
-        pumpLimits: form.pumpLimits,
-        answered: () => form.answered(),
-      };
-    },
-    sampleRead: (run, rows) => {
-      const form = providerSampleRead(provider, rows);
-      return {
-        session: form.session,
-        statement: run.statement,
-        page: pageBound({ limit: rows }),
-        pumpLimits: form.pumpLimits,
-        answered: () => form.answered(),
-      };
     },
   };
 }
@@ -611,7 +401,7 @@ function sessionPagedStatement(entry: TargetEntry, session: ConsoleSession, run:
  * grammar, and the statement it bounded is sent one row past the page (`probePastPage`, #1440), a statement it did not
  * bound as written. Either is sent as an every-row call, `{ unlimited: true }`, and never with an offset, so the package
  * applies no page; the pump takes one row past the page for a bound Studio wrote, and every row within the page's 32 MiB
- * otherwise, as the legacy bridge reads a statement its provider's prepare left alone. The body is `packagePageBody`'s:
+ * otherwise. The body is `packagePageBody`'s:
  * the page's rows, cut back to the page for a bound Studio wrote and every row otherwise, a next page offered only for a
  * bound Studio wrote, and the page's limit and offset as the writer read them.
  *
@@ -731,10 +521,9 @@ function packageReadForm(form: StatementForm): TargetReadForm {
  * itself, whose unit's rows exist only in its page. On an engine whose record states no paging, the unit's text is sent
  * as written, and the pump takes every row of a unit but the last, and the request's page for the last
  * (`lastUnitOptions`), no row past it, since a script's answer carries no pagination. On an engine whose record states
- * `paging`, `bounded` writes the last unit's text, its last read bounded by Studio as the legacy bridge bounds it
+ * `paging`, `bounded` writes the last unit's text, its last read bounded by Studio
  * (`hostScriptUnitText` for the editor's script, `hostTransactionUnitText` inside a transaction), every unit is sent as
- * every row and never probed, and the pump takes every row within the page's 32 MiB, as the legacy bridge answers a
- * script's unit. Its result is the page's result (`packagePageResult`), and its warnings as `warnings` answers them,
+ * every row and never probed, and the pump takes every row within the page's 32 MiB. Its result is the page's result (`packagePageResult`), and its warnings as `warnings` answers them,
  * present only where it answers at least one. A unit inside a transaction is handed no `warnings`, since the
  * transaction route's answer reads none. A page the host cut by bytes is `StudioByteBudgetRefusal` in the unit's own
  * sentence, outcome unknown, since the statement ran, naming none of its rows: never a shorter result.
@@ -770,8 +559,7 @@ function packageScriptUnit(
 }
 
 /**
- * The console target of `entry`, an entry (`TargetEntry`) for `connection`, by its form: a legacy
- * provider's through `providerConsoleTarget`; a provider package's session with its declared environment and the
+ * The console target of `entry`, an entry (`TargetEntry`) for `connection`: a provider package's session with its declared environment and the
  * socket egress service of its open, the connection's own statement timeout or Studio's default, the marks of each
  * call on the entry, its statements, the
  * units of a script inside a transaction and the units of the editor's script on the session itself
@@ -787,7 +575,6 @@ function packageScriptUnit(
  */
 export function entryConsoleTarget(entry: TargetEntry, connection: EngineConnection): ConsoleTarget {
   const { opened } = entry;
-  if (opened.form === "provider") return providerConsoleTarget(opened.provider);
   const { session } = opened;
   return {
     session,
@@ -812,27 +599,16 @@ export function entryConsoleTarget(entry: TargetEntry, connection: EngineConnect
 }
 
 /**
- * What the read-only execute (src/lib/api/read-only-execute.ts) runs a statement on, by form:
- * - `"provider"`: a legacy provider acquired under an execution profile that sends statements, over which the facade
- *   opens the legacy bridge's read-only statement session (`providerReadOnlyTarget`);
- * - `"session"`: a provider package's read-only statement session, opened through its package by the provider factory
- *   (`getOrCreateReadOnlyStatementSession` in src/lib/db/factory.ts) for an engine whose record offers
- *   `readOnlyStatements`, with its declared environment and the marks of each call on its cache entry, its engine's
- *   record and core's scrub of its connection, by which the facade answers its failures and its warnings
- *   (`entryReadOnlyTarget`).
+ * What the read-only execute (src/lib/api/read-only-execute.ts) runs a statement on: a provider package's read-only
+ * statement session, opened through its package by the provider factory (`getOrCreateReadOnlyStatementSession` in
+ * src/lib/db/factory.ts) for an engine whose record offers `readOnlyStatements`, with its declared environment and the
+ * marks of each call on its cache entry, its engine's record and core's scrub of its connection, by which the facade
+ * answers its failures and its warnings (`entryReadOnlyTarget`).
  */
-export type ReadOnlyStatementTarget =
-  | { readonly form: "provider"; readonly provider: DatabaseProvider }
-  | ({
-      readonly form: "session";
-      readonly engine: EngineRecord;
-      readonly scrub: ProviderTextScrub;
-    } & SessionTarget<ConsoleSession>);
-
-/** The read-only statement target of `provider`, a legacy provider acquired under a profile that sends statements. */
-export function providerReadOnlyTarget(provider: DatabaseProvider): ReadOnlyStatementTarget {
-  return { form: "provider", provider };
-}
+export type ReadOnlyStatementTarget = {
+  readonly engine: EngineRecord;
+  readonly scrub: ProviderTextScrub;
+} & SessionTarget<ConsoleSession>;
 
 /**
  * The read-only statement target of `entry`, a provider package's read-only statement session opened for `connection`
@@ -840,43 +616,18 @@ export function providerReadOnlyTarget(provider: DatabaseProvider): ReadOnlyStat
  * provider built as one (src/lib/provider-host/session-backed-provider.ts): the session with its declared environment,
  * the connection's own statement timeout or Studio's default, the marks of each call on the entry, the entry's engine
  * record, and `scrub`, core's scrub of the connection.
- *
- * @throws {Error} A host defect, for an entry that holds a legacy provider: only an opener of a provider package's
- *   read-only statement session answers an entry this reads.
  */
 export function entryReadOnlyTarget(
   entry: TargetEntry,
   connection: EngineConnection,
   scrub: ProviderTextScrub,
 ): ReadOnlyStatementTarget {
-  const opened = readOnlyStatementOpening(entry, "read-only statement target");
+  const { opened } = entry;
   return {
-    form: "session",
     engine: entry.engine,
     scrub,
     ...packageTarget(entry, opened.session, opened.env, opened.socketEgress, connection),
   };
-}
-
-/**
- * What `entry`, a provider package's read-only statement session's cache entry, holds open: the package's session, its
- * declared environment and its open's socket egress service, read by `target`, the builder's own words for what it
- * builds, so the read-only execute's target and the agent reading target of one entry read it alike.
- *
- * @throws {Error} A host defect naming `target`, for an entry that holds a legacy provider: only an opener of a
- *   provider package's read-only statement session answers an entry these builders read.
- */
-function readOnlyStatementOpening(
-  entry: TargetEntry,
-  target: string,
-): Extract<TargetEntry["opened"], { readonly form: "session" }> {
-  const { opened } = entry;
-  if (opened.form === "provider") {
-    throw new Error(
-      `A legacy provider's cache entry reached the ${target} of a provider package's session: a host defect.`,
-    );
-  }
-  return opened;
 }
 
 /**
@@ -897,17 +648,13 @@ export interface AgentReadingTarget extends SessionTarget<AgentSession> {
  * own statement timeout or Studio's default, the marks of each call on the entry, the entry's engine record, and
  * `scrub`, core's scrub of the connection. Its one caller is `readOnlyStatementSession` in
  * src/lib/api/editor-provider.ts, beside the read-only execute's target of the same entry.
- *
- * @throws {Error} A host defect, for an entry that holds a legacy provider (`readOnlyStatementOpening`): a legacy
- *   engine has no agent reading call, and only an opener of a provider package's read-only statement session answers
- *   an entry this reads.
  */
 export function entryAgentReadingTarget(
   entry: TargetEntry,
   connection: EngineConnection,
   scrub: ProviderTextScrub,
 ): AgentReadingTarget {
-  const opened = readOnlyStatementOpening(entry, "agent reading target");
+  const { opened } = entry;
   return {
     engine: entry.engine,
     scrub,
@@ -970,21 +717,11 @@ export async function markedCall<Record extends CallEnd>(
 }
 
 /**
- * The source target of `provider` (src/lib/api/object-source.ts): its target (`providerTarget`), whose session offers
- * `objects.source` exactly where the provider defines `readObjectSource`.
- */
-export function providerSourceTarget(provider: DatabaseProvider): SessionTarget<ObjectsSession> {
-  return providerTarget(provider, {});
-}
-
-/**
- * The tree target of `entry`, an entry (`TargetEntry`) for `connection`, by its form: a legacy
- * provider's through `providerTreeTarget`; a provider package's session with its declared environment, the
+ * The tree target of `entry`, an entry (`TargetEntry`) for `connection`: a provider package's session with its declared environment, the
  * connection's own statement timeout or Studio's default, no whole server, and the marks of each read on the entry.
  */
 export function entryTreeTarget(entry: TargetEntry, connection: EngineConnection): TreeTarget {
   const { opened } = entry;
-  if (opened.form === "provider") return providerTreeTarget(opened.provider);
   return {
     ...packageTarget(entry, opened.session, opened.env, opened.socketEgress, connection),
     wholeServer: () => null,
@@ -992,14 +729,11 @@ export function entryTreeTarget(entry: TargetEntry, connection: EngineConnection
 }
 
 /**
- * The source target of `entry`, an entry (`TargetEntry`) for `connection`, by its form: a legacy
- * provider's through `providerSourceTarget`, whose session offers `objects.source` exactly where the provider defines
- * `readObjectSource`; a provider package's session with its declared environment, the connection's own statement
+ * The source target of `entry`, an entry (`TargetEntry`) for `connection`: a provider package's session with its declared environment, the connection's own statement
  * timeout or Studio's default, and the marks of each read on the entry.
  */
 export function entrySourceTarget(entry: TargetEntry, connection: EngineConnection): SessionTarget<ObjectsSession> {
   const { opened } = entry;
-  if (opened.form === "provider") return providerSourceTarget(opened.provider);
   return packageTarget(entry, opened.session, opened.env, opened.socketEgress, connection);
 }
 
@@ -1089,14 +823,12 @@ export function recordingRaised<Target extends SessionTarget<ObjectsSession>>(
 }
 
 /**
- * The monitoring target of `entry`, an entry (`TargetEntry`) for `connection`, by its form: a legacy
- * provider's through `providerMonitoringTarget`; a provider package's session with its declared environment, the
+ * The monitoring target of `entry`, an entry (`TargetEntry`) for `connection`: a provider package's session with its declared environment, the
  * connection's own statement timeout or Studio's default, the marks of each read on the entry, and the session's
  * narrowed maintenance as the maintenance it accepts (`studioMaintenance` in src/lib/db/engine-facets/maintenance.ts).
  */
 export function entryMonitoringTarget(entry: TargetEntry, connection: EngineConnection): MonitoringTarget {
   const { opened } = entry;
-  if (opened.form === "provider") return providerMonitoringTarget(opened.provider);
   const { session } = opened;
   return {
     ...packageTarget(entry, session, opened.env, opened.socketEgress, connection),
@@ -1117,9 +849,7 @@ export function raisedByTreeRead(raised: ReadonlyMap<unknown, ObjectRead>, error
  * The maintenance opening of `entry`, an entry (`TargetEntry`) for `connection` holding `opened`, a
  * provider package's session: the maintenance it accepts is the session's narrowed maintenance (`studioMaintenance` in
  * src/lib/db/engine-facets/maintenance.ts), and its target is the session with its declared environment, the connection's own statement timeout or Studio's default,
- * the marks of each call on the entry, the session's narrowed maintenance, and the engine user its open answered. A
- * legacy provider's opening reads the factory's declarations, so it is built where the factory is imported
- * (`editorMaintenanceOpening` in src/lib/api/editor-provider.ts).
+ * the marks of each call on the entry, the session's narrowed maintenance, and the engine user its open answered.
  */
 export function packageMaintenanceOpening(
   entry: TargetEntry,

@@ -8,7 +8,7 @@ import { randomUUID } from "node:crypto";
 import { defaultClientCatalog, renderHookWithEngineCatalog as renderHook } from "../helpers/engine-catalog";
 import { craftedCatalog, engineIn, plantedEditorEngine } from "../helpers/planted-editor-engine";
 import { mockGlobalFetch, restoreGlobalFetch, type MockFetchResponse } from "../helpers/mock-fetch";
-import { installStandInVocabulary, STAND_IN_TYPE, standInCatalog } from "../helpers/stand-in-vocabulary";
+import { STAND_IN_TYPE, standInClientCatalog } from "../helpers/stand-in-vocabulary";
 import { storage } from "@/lib/storage";
 import { logger } from "@/lib/logger";
 
@@ -5751,23 +5751,20 @@ describe("useQueryExecution", () => {
 // A statement the connection type's editor refuses
 // =============================================================================
 //
-// Each engine's row declares `refuse` and `maxTextBytes` in its own unit tests, and the stand-in row drives every case
-// here, rendered in the stand-in's catalog, so each rule is pinned apart from any engine's own language, and the texts
-// are read under the stand-in's grammar. The refusal runs before
+// Each engine's row declares `refuse` and `maxTextBytes` in its own unit tests, and the stand-in's entry, whose part
+// bounds a statement at 18 bytes, drives every case here, rendered in the stand-in's catalog, so each rule is pinned
+// apart from any engine's own language, and the texts are read under the stand-in's grammar. The refusal runs before
 // the confirmation gate, which is why `isDangerousQueryMock` is never consulted, and before every condition that
 // Proceed, an explain run, a page and playground mode skip.
 describe("a statement the connection type's editor refuses", () => {
-  const REFUSAL = "The stand-in dialect refuses FORBIDDEN.";
+  const BOUND = 18;
   const REFUSED = '{"FORBIDDEN": true}';
+  const REFUSAL = consoleTextOverLimit(REFUSED, BOUND) as string;
+  const catalog = standInClientCatalog({ maxTextBytes: BOUND });
   const standInConnection: DatabaseConnection = { ...mockConnection, id: "qe-stand-in", type: STAND_IN_TYPE };
-  let remove: () => void = () => {};
   let history: ReturnType<typeof spyOn>;
 
   beforeEach(() => {
-    remove = installStandInVocabulary({
-      refuse: (text) => (text.includes("FORBIDDEN") ? REFUSAL : undefined),
-      maxTextBytes: 64,
-    });
     history = spyOn(storage, "addToHistory").mockImplementation(() => {});
     isDangerousQueryMock.mockClear();
     mockToastError.mockClear();
@@ -5775,8 +5772,6 @@ describe("a statement the connection type's editor refuses", () => {
   });
 
   afterEach(() => {
-    remove();
-    remove = () => {};
     history.mockRestore();
     restoreGlobalFetch();
   });
@@ -5808,7 +5803,7 @@ describe("a statement the connection type's editor refuses", () => {
       setTabs,
       ...overrides,
     });
-    const { result } = renderHook(() => useQueryExecution(params), { catalog: standInCatalog().client });
+    const { result } = renderHook(() => useQueryExecution(params), { catalog });
     return { result, tabs, fetchMock };
   }
 
@@ -5877,12 +5872,12 @@ describe("a statement the connection type's editor refuses", () => {
   test("a text over the declared byte bound is refused with its size", async () => {
     const { result, tabs, fetchMock } = mount();
     await act(async () => {
-      await result.current.executeQuery("é".repeat(33));
+      await result.current.executeQuery("é".repeat(10));
     });
     expectRefused(
       tabs,
       fetchMock,
-      "The statement is 66 bytes in UTF-8, over the 64-byte limit for this connection type. Shorten it to run it.",
+      "The statement is 20 bytes in UTF-8, over the 18-byte limit for this connection type. Shorten it to run it.",
     );
   });
 
@@ -5921,7 +5916,7 @@ describe("a statement the connection type's editor refuses", () => {
       currentTab: tabs[0],
       setTabs,
     });
-    const { result } = renderHook(() => useQueryExecution(params), { catalog: standInCatalog().client });
+    const { result } = renderHook(() => useQueryExecution(params), { catalog });
 
     let first: Promise<boolean> | undefined;
     act(() => {
@@ -5949,7 +5944,7 @@ describe("a statement the connection type's editor refuses", () => {
     });
     const fetchMock = mockGlobalFetch({ "/api/db/": { json: mockQueryResult } });
     const params = createDefaultParams({ activeConnection: standInConnection, tabs, currentTab: tabs[0], setTabs });
-    const { result } = renderHook(() => useQueryExecution(params), { catalog: standInCatalog().client });
+    const { result } = renderHook(() => useQueryExecution(params), { catalog });
 
     await act(async () => {
       expect(await result.current.executeQuery(REFUSED)).toBe(false);

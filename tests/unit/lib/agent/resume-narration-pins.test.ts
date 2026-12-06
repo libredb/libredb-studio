@@ -157,7 +157,7 @@ async function drive(
     }),
   });
   const { connection } = run.context;
-  const declared = await agentEngineDeclarations(engine, connection, {});
+  const declared = agentEngineDeclarations(engine);
   const store = new AgentRunStore({ world: createLocalWorld({ dataDir, recoverActiveRuns: false }) });
   const tracker = new ExecutionBudgetTracker();
   const artifacts = new ExecutionArtifactStore<QueryResult>({ ttlMs: 60_000, maxArtifacts: 16 });
@@ -195,7 +195,6 @@ async function drive(
       deadline: new AgentRunDeadline(AGENT_WORKFLOW_BUDGETS[workflowType].runDeadlineMs, () => 10_000),
       repairs: new AgentRepairLedger(),
       sessions: run.context.sessions,
-      acquireProvider: run.context.acquireProvider,
     },
   }).catch(() => undefined);
   const view = await store.read(started.runId);

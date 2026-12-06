@@ -1,14 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
-import { createDatabaseProvider } from "@/lib/db/factory";
 import { DEFAULT_MASKING_CONFIG } from "@/lib/data-masking";
-import { CENSUS_CONNECTION } from "../../helpers/census-connection";
-import { legacyRegisterTable } from "../../helpers/legacy-register";
 import { publishedPackagesAdmitted } from "../../helpers/planted-client-catalog";
-import { legacyRows } from "../../helpers/legacy-rows";
 import { nonEmptySubjects } from "../../helpers/served-subjects";
-
-const maskingExemptColumns = legacyRegisterTable("maskingExemptColumns");
 
 /**
  * `maskingExemptColumns` CANNOT BE A HOLE THE SIZE OF THE RULES IT EXEMPTS FROM.
@@ -120,14 +113,6 @@ const exemptingGrants = (): readonly [string, Exemption][] =>
 const SERVED_REACH: Readonly<Record<string, readonly string[]>> = PACKAGE_REACH;
 
 describe("the legacy rows' masking exemption against each provider's own declaration, and what each row may reach", () => {
-  test.each([...SHIPPED_DATABASE_TYPES])(
-    "%s: the legacy row's masking exemption is the one its provider declares, null where it declares none",
-    async (type) => {
-      const capabilities = (await createDatabaseProvider(legacyRows(CENSUS_CONNECTION)[type])).getCapabilities();
-      expect(legacyRows(maskingExemptColumns)[type]).toStrictEqual(capabilities.maskingExemptColumns ?? null);
-    },
-  );
-
   test("the served exemptions and their reviewed reach cannot drift apart", () => {
     // Written down separately, so this is the only thing keeping them one fact: a grant that starts exempting without
     // naming what it reaches fails here, and so does a reach entry left behind by a grant set back to null.

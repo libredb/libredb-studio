@@ -2,8 +2,7 @@
  * The one served-engine resolver: an MCP statement tool serves an engine only when its engine record grants agent
  * execution, `mcp.exposable` and `mcp.statementRead`, and its statement language is the tool's. A reader of the grants
  * is passed in as well as the engine record read, so the case no shipped engine is in yet, an agent engine whose MCP
- * read row is still false, is pinned here rather than waiting for the first joiner. The reader passed in answers the
- * register's legacy rows, so the oracle is the register, never the grant reader.
+ * read row is still false, is pinned here rather than waiting for the first joiner.
  */
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
@@ -42,11 +41,6 @@ import { plantedEngineId } from "../../helpers/generator-engine";
 import { acmereadData } from "../../helpers/declared-agent-language";
 import { RUN_READ_QUERY_TYPES } from "../../helpers/run-read-query";
 import {
-  legacyRegisterEngines,
-  legacyRegisterTable,
-  legacyStatementLanguageTable,
-} from "../../helpers/legacy-register";
-import {
   admittedFor,
   admittedManifest,
   craftedCatalog,
@@ -56,29 +50,7 @@ import {
   withLoosestClaims,
 } from "../../helpers/package-catalog";
 
-const agentExecution = legacyRegisterEngines("agentExecution");
-const exposable = legacyRegisterTable("exposable");
-const statementRead = legacyRegisterTable("statementRead");
-const statementLanguage = legacyStatementLanguageTable();
-
 type Exposed = ReturnType<McpExposure>;
-
-/** The register's legacy rows of the four claims, read as a reader of an engine record's grants. */
-const SHIPPED: McpExposure = (engine) => {
-  const type = engine.id as string as DatabaseType;
-  return {
-    agentExecution: agentExecution.includes(type),
-    exposable: exposable[type],
-    statementRead: statementRead[type],
-    statementLanguage: statementLanguage[type],
-  };
-};
-
-/** `SHIPPED` with `member` of engine `target` read as `value`, every other engine and member as it is. */
-const withRow =
-  <M extends keyof Exposed>(member: M, target: DatabaseType, value: Exposed[M]): McpExposure =>
-  (engine) =>
-    engine.id === target ? { ...SHIPPED(engine), [member]: value } : SHIPPED(engine);
 
 /** The engines `arm` serves, as text, or none where no arm is declared. */
 const typesOf = (arm: McpStatementArm | null | undefined): readonly string[] => arm?.types ?? [];
@@ -89,23 +61,6 @@ const servedIds = (language: AgentStatementLanguageId, exposure?: McpExposure): 
     ? mcpStatementEngines(language)
     : mcpStatementEngines(language, servedEngines(), exposure)
   ).map((engine) => engine.id);
-const SHIPPED_TYPES = Object.keys(statementRead) as DatabaseType[];
-const LANGUAGES = [...new Set(Object.values(statementLanguage))].filter(
-  (language): language is AgentStatementLanguageId => language !== null,
-);
-
-/** The four records, each read on its own: what the resolver must agree with. */
-const servedByRecords = (type: DatabaseType): boolean =>
-  agentExecution.includes(type) && exposable[type] && statementRead[type] && statementLanguage[type] !== null;
-
-/** A closed engine a flip of its MCP read row alone would open. */
-const opensWhenFlipped = (type: DatabaseType): boolean =>
-  !statementRead[type] && agentExecution.includes(type) && exposable[type];
-
-const symmetricDifference = (a: readonly string[], b: readonly string[]): string[] => [
-  ...a.filter((type) => !b.includes(type)),
-  ...b.filter((type) => !a.includes(type)),
-];
 
 /**
  * The PostgreSQL and LibreDB provider packages: LibreDB's, served by its package since its move (#3182), the subject a
@@ -133,48 +88,10 @@ describe("mcpStatementEngines", () => {
 
   test("RUN_READ_QUERY_TYPES is exactly the SQL engines every exposure record lets through", () => {
     expect<readonly string[]>(RUN_READ_QUERY_TYPES).toEqual(servedIds("sql"));
-    expect<readonly string[]>(RUN_READ_QUERY_TYPES).toEqual(
-      agentExecution.filter((type) => exposable[type] && statementRead[type] && statementLanguage[type] === "sql"),
-    );
-  });
-
-  // A row that opens one engine moves no other: flipping one engine's MCP statement read row, in a copy of the
-  // shipped records, changes that engine's language's served set alone, and only by that engine.
-  test.each(SHIPPED_TYPES.filter((type) => statementLanguage[type] !== null))(
-    "flipping %s's MCP read row moves only its own language's served set, and only by it",
-    (type) => {
-      const flipped = withRow("statementRead", type, !statementRead[type]);
-      const own = statementLanguage[type];
-      for (const language of LANGUAGES) {
-        const before = servedIds(language);
-        const after = servedIds(language, flipped);
-        if (language !== own) expect(after).toEqual(before);
-        else
-          expect(symmetricDifference(before, after)).toEqual(
-            servedByRecords(type) || opensWhenFlipped(type) ? [type] : [],
-          );
-      }
-    },
-  );
-
-  test("reads the engine records when no reader is passed", () => {
-    for (const language of LANGUAGES) {
-      expect(servedIds(language)).toEqual(servedIds(language, SHIPPED));
-    }
-  });
-
-  // The four records read directly, never through the resolver: an engine is served in its own language exactly when
-  // agent mode executes on it, MCP is offered it and its MCP read row opens it.
-  test("serves each engine in its own language, exactly where the four records allow it", () => {
-    for (const type of SHIPPED_TYPES) {
-      const language = statementLanguage[type];
-      if (language === null) continue;
-      expect(servedIds(language).includes(type)).toBe(servedByRecords(type));
-    }
   });
 
   // LibreDB, served by its provider package (#3182), in its own language's arm, each claim read through an exposure of
-  // its record's grants with one member changed: its legacy register row was read before its move.
+  // its record's grants with one member changed.
   /** The record's grants of the installed catalog, with `member` of LibreDB's read as `value`. */
   const grantedWith =
     <M extends keyof Exposed>(member: M, value: Exposed[M]): McpExposure =>
@@ -348,7 +265,7 @@ describe("mcpStatementEngines", () => {
     // record that holds read query forms through its read-only statement session, so the record withdraws both.
     const catalog = withEngineRecord(craftedCatalog({}, {}, SERVING_POSTGRES), "libredb", (engine) => ({
       ...engine,
-      offers: Object.freeze({ ...engine.offers, executionProfiles: false, readOnlyStatements: false }),
+      offers: Object.freeze({ ...engine.offers, readOnlyStatements: false }),
     }));
     await withCatalog(catalog, () => {
       // LibreDB's package record, withdrawing both offers: a legacy record stood here before its move (#3182).
@@ -399,10 +316,9 @@ describe("mcpStatementEngines", () => {
         statementRead: true,
         statementLanguage: "sql",
       });
-      expect(engine?.offers.executionProfiles).toBe(false);
       expect(engine?.offers.readOnlyStatements).toBe(honours.includes("readOnly"));
       expect(engine?.readQueryForms).toBeNull();
-      for (const language of LANGUAGES) expect(servedIds(language)).not.toContain("acmeserved");
+      expect(servedIds("sql")).not.toContain("acmeserved");
       for (const arm of Object.values(mcpStatementSurface().arms)) expect(typesOf(arm)).not.toContain("acmeserved");
       expect(mcpStatementToolFor("acmeserved" as DatabaseType)).toBeNull();
       // Vacuity: the installed catalog's PostgreSQL package's engine is served.
@@ -469,7 +385,7 @@ describe("mcpStatementEngines", () => {
     await withCatalog(mcpPackageLanguageCatalog(plant), () => {
       const engine = servedEngines().get(plant.id);
       // The premise: a package's record, which offers no execution profile, and takes a read-only execute.
-      expect(engine?.offers).toMatchObject({ executionProfiles: false, readOnlyStatements: true });
+      expect(engine?.offers).toMatchObject({ readOnlyStatements: true });
       expect(servedIds(language)).toEqual([plant.id]);
       expect(mcpStatementEngines(language)[0]).toBe(engine as EngineRecord);
       const surface = mcpStatementSurface();

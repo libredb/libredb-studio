@@ -2,21 +2,7 @@ import { afterAll, beforeAll, describe, test, expect, mock, beforeEach, afterEac
 import { createMockRequest, parseResponseJSON } from "../../helpers/mock-next";
 import { createMockProvider } from "../../helpers/mock-provider";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
-import {
-  QueryError,
-  TimeoutError,
-  DatabaseError,
-  DatabaseConfigError,
-  ConnectionError,
-  AuthenticationError,
-  PoolExhaustedError,
-  isDatabaseError,
-  isConnectionError,
-  isQueryError,
-  isTimeoutError,
-  isAuthenticationError,
-} from "@/lib/db/errors";
-import { mapDatabaseError } from "@/lib/db/map-database-error";
+import { QueryError } from "@/lib/db/errors";
 import { withheldErrorMessage } from "@/lib/db/operations/provider-text";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
@@ -97,9 +83,9 @@ mock.module("@/lib/seed/resolve-connection", () => {
   };
 });
 
-// The cancel opens the editor's session of any record (`getOrCreateEditorSession`); for these legacy connections it
-// answers the provider-form entry of the provider `mockGetOrCreateProvider` hands out, with the same arguments after
-// the record, so each case reads the open's execution context and wait where it always did.
+// The cancel opens the editor's session of any record (`getOrCreateEditorSession`); here it answers the package entry
+// over the provider double `mockGetOrCreateProvider` hands out, with the same arguments after the record, so each case
+// reads the open's execution context and wait where it always did.
 const realFactory = { ...(await import("@/lib/db/factory")) };
 mock.module("@/lib/db/factory", () => ({
   ...realFactory,
@@ -111,35 +97,11 @@ mock.module("@/lib/db/factory", () => ({
     ),
 }));
 
-// ─── Mock dependencies BEFORE importing route ───────────────────────────────
-mock.module("@/lib/db", () => ({
-  getOrCreateProvider: mockGetOrCreateProvider,
-  // The maintenance openings read a legacy provider's declarations through the barrel; no request here opens one.
-  readProviderDeclarations: () => Promise.reject(new Error("no request of this suite reads a provider's declarations")),
-  createDatabaseProvider: mock(async () => mockCancelProvider),
-  removeProvider: mock(async () => {}),
-  clearProviderCache: mock(async () => {}),
-  getProviderCacheStats: mock(() => ({ size: 0, connections: [] })),
-  QueryError,
-  TimeoutError,
-  DatabaseError,
-  DatabaseConfigError,
-  ConnectionError,
-  AuthenticationError,
-  PoolExhaustedError,
-  isDatabaseError,
-  isConnectionError,
-  isQueryError,
-  isTimeoutError,
-  isAuthenticationError,
-  mapDatabaseError,
-  BaseDatabaseProvider: class {},
-}));
-
 // ─── Import route handler AFTER mocking ─────────────────────────────────────
 const { POST } = await import("@/app/api/db/cancel/route");
-// The provider an editor request runs on, as `POST /api/db/query` opens it: the governance test starts a statement there.
-const { editorProvider } = await import("@/lib/api/editor-provider");
+// The editor session an editor request runs on, as `POST /api/db/query` opens it: the governance test starts a
+// statement on the provider double under it.
+const { editorTarget } = await import("@/lib/api/editor-provider");
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
 const validConnection = {
@@ -437,7 +399,9 @@ describe("POST /api/db/cancel under governance", () => {
   test("governance: user B cannot cancel user A's query id", async () => {
     const providers = providerPerOwner();
     // A's statement runs on the provider A's editor requests open, under the id A's editor minted for it.
-    const aliceProvider = await editorProvider(ALICE, ORDERS as never, undefined);
+    await editorTarget(ALICE, ORDERS as never, servedEngineRecord(ORDERS.type), undefined);
+    const aliceProvider = providers.of("alice-subject");
+    if (aliceProvider === undefined) throw new Error("A's editor request opened no session under A's owner.");
     const aliceRun = aliceProvider.query("SELECT pg_sleep(60)", undefined, "alice-query");
 
     const bob = await cancelAs(BOB, "alice-query");

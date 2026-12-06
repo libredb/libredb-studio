@@ -24,8 +24,7 @@
  *    the catalog does not serve by name), the agent manifest, the module languages' client facets
  *    (`languageClientPack` in `languages/client.ts`, where each module language's reads, widened and hand-over words
  *    live; a language declared as data has its reads words, and its plan words where it states them, in the engine's
- *    catalog entry, `agentRail`, which the server composes with `agentRailOf` below), the engines' client
- *    facets (`languages/engines/client.ts`), `getDBConfig` and the policy constants. A provider module here would drag its database driver toward a bundle
+ *    catalog entry, `agentRail`, which the server composes with `agentRailOf` below) and the policy constants. A provider module here would drag its database driver toward a bundle
  *    that must not have them, which is the rule the review record's docblock in `src/lib/db/claim-grants.ts` records.
  *  - **Every engine name and every number is DERIVED.** Not one is typed as a literal, and
  *    not one is a count. The point of #425 is that "7+" was written when the answer was 7
@@ -61,10 +60,8 @@ import {
   languageClientPack,
   MODULE_CLIENT_PACKS,
 } from "@/lib/agent/languages/client";
-import { enginesSupporting } from "@/lib/agent/languages/engines/client";
 import type { AgentPostureCopy } from "@/lib/agent/languages/pack";
 import type { AgentRunMode, AgentRunWorkflowType } from "@/lib/agent/types";
-import { getDBConfig } from "@/lib/db-ui-config";
 import type { DatabaseType } from "@/lib/types";
 
 /**
@@ -93,21 +90,6 @@ export interface AgentPosture {
 function rendered(tone: AgentPostureTone, headline: string, copy: AgentPostureCopy): AgentPosture {
   return { tone, headline, qualifier: copy.qualifier, title: copy.title, body: copy.body };
 }
-
-/**
- * The bundled dialects whose grounding capture is a COMPOSED CATALOG READ rather than a request
- * that the provider describe its own schema: the engines whose server `catalogCapture` is supplied.
- *
- * Read from the engines' client dialects rather than the server one, and for the reason this
- * module exists at all: the server dialect reaches the composed reads and the tool layer, so
- * importing it would put the agent's server tree behind a browser bundle. Each client row is
- * generated from the dialect the engine's declaration states, which the declaration generator
- * writes from its server overlay, so the two cannot disagree, and
- * `tests/unit/lib/agent/posture.test.ts` reads the server dialect to hold the copy to it. A
- * provider package's engine is no row here: its catalog entry states whether it declares a
- * capture (`ClientEngine.declaredCatalogCapture`), read by `catalogCaptureNames` on every call.
- */
-const CATALOG_CAPTURE_ENGINES: readonly DatabaseType[] = enginesSupporting("catalogCapture");
 
 /**
  * The per-statement bounds agent mode runs under, taken from one policy row.
@@ -272,8 +254,8 @@ export function agentRailOf(
 }
 
 /**
- * The engines whose grounding is a composed catalog read, as the product names them: the bundled ones by their labels,
- * then each engine of `catalog` whose entry declares a catalog capture by its display name, in the catalog's order.
+ * The engines whose grounding is a composed catalog read, as the product names them: each engine of `catalog` whose
+ * entry declares a catalog capture (`ClientEngine.declaredCatalogCapture`) by its display name, in the catalog's order.
  * The join is `namedList` and not `join(" and ")`: with three engines a local join printed "PostgreSQL and SQLite and
  * DuckDB" here and on the login hero, which had a copy of the same line. One helper serves both.
  */
@@ -281,13 +263,13 @@ function catalogCaptureNames(catalog: ClientCatalog): string {
   const declared = catalog.engines
     .filter((engine) => engine.declaredCatalogCapture)
     .map((engine) => engine.client.displayName);
-  return namedList([...CATALOG_CAPTURE_ENGINES.map((type) => getDBConfig(type).label), ...declared]);
+  return namedList(declared);
 }
 
 /**
  * The sentence of the plan words that says how the schema capture reaches each engine of `catalog`: the capturing
- * engines named, then every other engine; or, where `catalog` names none (the bundled catalog alone, or a deployment
- * that serves no capturing package), every engine describing its own schema, so no empty list is printed.
+ * engines named, then every other engine; or, where `catalog` names none (a deployment that serves no capturing package),
+ * every engine describing its own schema, so no empty list is printed.
  */
 function captureSentence(catalog: ClientCatalog): string {
   const names = catalogCaptureNames(catalog);

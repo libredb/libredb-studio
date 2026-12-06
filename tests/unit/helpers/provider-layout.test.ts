@@ -86,14 +86,13 @@ describe("the package layout", () => {
       type: "snowflake",
       code: path.join(directory, "src"),
       integrationTest: path.join(directory, "tests", "integration", "snowflake-provider.test.ts"),
-      agent: null,
     });
   });
 
   test("a provider package with no doc resolves", () => {
     const made = root(providerPackage("snowflake"));
 
-    expect(Object.keys(providerTriad(made, "snowflake")).sort()).toEqual(["agent", "code", "integrationTest", "type"]);
+    expect(Object.keys(providerTriad(made, "snowflake")).sort()).toEqual(["code", "integrationTest", "type"]);
   });
 
   test("a type-id no provider package declares is refused", () => {
@@ -149,13 +148,11 @@ describe("a package serves each type-id its manifest declares", () => {
         type: "alpha",
         code: path.join(directory, "src"),
         integrationTest: path.join(directory, "tests", "integration", "alpha-provider.test.ts"),
-        agent: null,
       },
       {
         type: "beta",
         code: path.join(directory, "src"),
         integrationTest: path.join(directory, "tests", "integration", "beta-provider.test.ts"),
-        agent: null,
       },
     ]);
   });
@@ -193,16 +190,6 @@ describe("a package serves each type-id its manifest declares", () => {
 
     expect(refusal(made, "beta")).toBe(
       "packages/provider-delta is named for delta, but packages/provider-delta/libredb-provider.json declares no engine delta: a provider package's directory names one of the type-ids its manifest declares.",
-    );
-  });
-
-  test("the second type-id's language stated as data keeps no agent leg", () => {
-    const planted = providerPackageServing("alpha", { alpha: null, beta: { name: "sql" } });
-    const leg = "src/lib/agent/languages/sql/engines/beta.ts";
-
-    expect(providerTriad(root(planted), "beta").agent).toBeNull();
-    expect(refusal(root({ ...planted, [leg]: CODE }), "beta")).toBe(
-      `beta declares sql as data in ${ALPHA}/libredb-provider.json, so ${leg} has no place: the change that writes a language as data deletes its agent leg.`,
     );
   });
 
@@ -256,29 +243,6 @@ describe("a package serves each type-id its manifest declares", () => {
     });
 
     expect(providerTriadViolations(made, ["libredb"])).toEqual([]);
-  });
-});
-
-describe("the agent leg of a statement language a provider package declares as data", () => {
-  // A planted type-id and language: the rule is the manifest's, read apart from any register row.
-  const type = "acmelegdata";
-  const language = "acmelegdatalang";
-  const legs = [`src/lib/agent/languages/${language}/engines/${type}.ts`];
-
-  test("a provider package whose manifest states its language as data resolves with no agent leg, its overlay being its manifest's", () => {
-    const made = root(providerPackage(type, { name: language }));
-
-    expect(providerTriad(made, type)).toMatchObject({ type, agent: null });
-  });
-
-  test("a provider package refuses a leg file left for the language its manifest declares as data", () => {
-    for (const leg of legs) {
-      const message = refusal(root({ ...providerPackage(type, { name: language }), [leg]: CODE }), type);
-
-      expect(message).toBe(
-        `${type} declares ${language} as data in packages/provider-${type}/libredb-provider.json, so ${leg} has no place: the change that writes a language as data deletes its agent leg.`,
-      );
-    }
   });
 });
 

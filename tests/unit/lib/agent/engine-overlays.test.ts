@@ -1,30 +1,13 @@
-import { legacyAgentEngine } from "../../../helpers/legacy-agent-engine";
-import { CLOSED_ENGINE, closedAgentEngine } from "../../../helpers/closed-agent-engine";
 import { describe, expect, test } from "bun:test";
 import { parseGrantRegister } from "@libredb/grant-register";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
-import path from "node:path";
-import { pathToFileURL } from "node:url";
-import { composeEstimatingExplain } from "@/lib/agent/composed-sql";
-import { engineClientPack, engineFamily, enginesSupporting } from "@/lib/agent/languages/engines/client";
-import { agentEnginePack } from "@/lib/agent/languages/engines/index";
-import { engineServerDialect, engineServerOverlay, runServerPack } from "@/lib/agent/languages/engines/server";
 import { agentLanguagePack } from "@/lib/agent/languages/index";
-import { defineOverlay, ENGINE_OVERRIDABLE_SERVER_MEMBERS } from "@/lib/agent/languages/overlay";
-import type { AgentEngineClientDialect, AgentEngineServerDialect } from "@/lib/agent/languages/pack";
-import { languageServerPack } from "@/lib/agent/languages/server";
-import { SQL_PACK } from "@/lib/agent/languages/sql/index";
+import type { AgentEngineServerDialect } from "@/lib/agent/languages/pack";
+import { runServerPack } from "@/lib/agent/languages/server";
+import { engineServerDialect } from "@/lib/agent/package-dialect";
 import { ProviderUnavailableError, UnknownProviderError } from "@/lib/db/errors";
-import { createDatabaseProvider, executionContextFor } from "@/lib/db/factory";
 import { serverCatalogInstalled } from "@/lib/db/server-catalog";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { typeIdRefusal } from "@/lib/db/type-id";
-import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
-import { getExplainStrategy } from "@/lib/explain";
-import type { DatabaseType } from "@/lib/types";
-import { censusConnection } from "../../../helpers/census-connection";
-import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
-import { legacyStatementLanguageTable } from "../../../helpers/legacy-register";
 import {
   admittedFor,
   admittedManifest,
@@ -32,45 +15,15 @@ import {
   withCatalog,
   withLoosestClaims,
 } from "../../../helpers/package-catalog";
-import { plantedSqlEngine } from "../../../helpers/planted-sql-engine";
 import { plantedSqlOverlay } from "../../../helpers/planted-sql-overlay";
-import { shippedDeclaredLanguage } from "../../../helpers/shipped-declared-language";
-import { type AgentDialectCensus, censusOf } from "../../../helpers/engine-census";
-import { legacyEngineIds, shippedEngines } from "../../../helpers/shipped-engines";
-import {
-  BUNDLED_CLIENT_PACKS,
-  DECLARED_AGENT_LANGUAGES,
-  languageClientPack,
-} from "../../../helpers/bundled-agent-registry";
-import { DEFAULT_SQL_GRAMMAR } from "@libredb/provider-sdk/sql";
-
-/** The grammar handed to every format's strategy here: the statements these cases explain read the same under any grammar. */
-const HANDED_GRAMMAR = DEFAULT_SQL_GRAMMAR;
-
-const statementLanguage = legacyStatementLanguageTable();
 
 /**
- * The engine overlays (#1821): one engine's pack is its family's pack with the engine's dialect laid on, and nothing
- * else. Held member for member against the family pack, so a reader moved from `agentLanguagePack` onto
- * `agentEnginePack` reads what it read before.
+ * A provider package engine's overlay (clause M-67): the dialect its record states, composed by `engineServerDialect`
+ * (src/lib/agent/package-dialect.ts), and the server facet one run reads, `runServerPack`
+ * (src/lib/agent/languages/server.ts), its family's pack with the planning the overlay states as data. Studio holds no
+ * overlay of its own, so every engine's overlay is its package's.
  */
 
-const ALL_TYPES = SHIPPED_DATABASE_TYPES;
-const ENGINES = ALL_TYPES.filter((type) => statementLanguage[type] !== null);
-const SQL_ENGINES = ENGINES.filter((type) => statementLanguage[type] === "sql");
-
-/** The agent dialect `type`'s census module states (tests/helpers/engine-census/); only called for a SQL engine. */
-const censusDialect = (type: string): AgentDialectCensus => {
-  const dialect = censusOf(type).agentDialect;
-  if (dialect === null) throw new Error(`${type}'s census module states no agent dialect`);
-  return dialect;
-};
-
-/** The SQL engines whose census dialect satisfies `holds`, in `SQL_ENGINES` order. */
-const censusStating = (holds: (dialect: AgentDialectCensus) => boolean): (typeof SQL_ENGINES)[number][] =>
-  SQL_ENGINES.filter((type) => holds(censusDialect(type)));
-
-/** The merged view's members: every dialect-bound member of every family. */
 const SERVER_DIALECT_MEMBERS: readonly (keyof AgentEngineServerDialect)[] = [
   "catalogRead",
   "planEstimate",
@@ -79,229 +32,55 @@ const SERVER_DIALECT_MEMBERS: readonly (keyof AgentEngineServerDialect)[] = [
   "catalogCapture",
 ];
 
-/** The client view's members: the server members a browser asks about, each only as present or not. */
-const CLIENT_DIALECT_MEMBERS: readonly (keyof AgentEngineClientDialect)[] = [
-  "catalogRead",
-  "planEstimate",
-  "catalogCapture",
-];
+/** What `read` throws, or null where it answers. */
+const refusedBy = (read: () => unknown): unknown => {
+  try {
+    read();
+    return null;
+  } catch (error) {
+    return error;
+  }
+};
 
-/** Studio's statement language modules, each with its engine overlay modules under its `engines/` directory. */
-const LANGUAGES = path.resolve(import.meta.dir, "../../../../src/lib/agent/languages");
-
-/** An overlay module's source exports a server overlay by name; a helper beside it (a DDL reader) does not. */
-const EXPORTS_AN_OVERLAY = /^export const \w+_SERVER_OVERLAY\b/m;
-
-/**
- * Every engine overlay module the tree holds, keyed `<language>/engines/<module>`: each module under
- * src/lib/agent/languages/<language>/engines/ whose source exports an overlay, read from the directory and imported
- * when this file loads, so a module that leaves the tree with its engine leaves this map with it.
- */
-const ENGINE_MODULES: Readonly<Record<string, Readonly<Record<string, unknown>>>> = Object.fromEntries(
-  await Promise.all(
-    readdirSync(LANGUAGES, { withFileTypes: true })
-      .filter((entry) => entry.isDirectory() && existsSync(path.join(LANGUAGES, entry.name, "engines")))
-      .flatMap(({ name: language }) =>
-        readdirSync(path.join(LANGUAGES, language, "engines"))
-          .filter((file) => file.endsWith(".ts"))
-          .filter((file) =>
-            EXPORTS_AN_OVERLAY.test(readFileSync(path.join(LANGUAGES, language, "engines", file), "utf8")),
-          )
-          .map((file) => `${language}/engines/${file.slice(0, -".ts".length)}`),
-      )
-      .map(async (module) => [module, await import(pathToFileURL(path.join(LANGUAGES, `${module}.ts`)).href)] as const),
-  ),
-);
-
-/** Every overlay an engine module exports, named `<module>#<export>`. */
-const exportedOverlays = (): readonly (readonly [string, object])[] =>
-  Object.entries(ENGINE_MODULES)
-    .flatMap(([module, exports]) =>
-      Object.entries(exports).map(([name, overlay]) => [`${module}#${name}`, overlay as object] as const),
-    )
-    .filter(([name]) => /_SERVER_OVERLAY$/.test(name));
-
-const without = (facet: object, key: string): Record<string, unknown> =>
-  Object.fromEntries(Object.entries(facet).filter(([name]) => name !== key));
-
-describe("the engine registry", () => {
-  test("holds the engines that speak a statement language, in catalog order", () => {
-    // Vacuity over every shipped engine's grants: some speak a language and some none, and some speak SQL.
-    const speaking = shippedEngines().filter(({ grants }) => grants.statementLanguage !== null);
-    expect(speaking.length).toBeGreaterThan(0);
-    expect(speaking.length).toBeLessThan(shippedEngines().length);
-    expect(speaking.filter(({ grants }) => grants.statementLanguage === "sql").length).toBeGreaterThan(0);
-    const legacy = speaking.filter(({ layout }) => layout === "legacy");
-    expect<readonly string[]>(ENGINES).toEqual(legacy.map(({ id }) => id));
-    expect<readonly string[]>(SQL_ENGINES).toEqual(
-      legacy.filter(({ grants }) => grants.statementLanguage === "sql").map(({ id }) => id),
-    );
-  });
-
-  test.each(ALL_TYPES)("%s has a client pack exactly when it speaks a language, over that language's facet", (type) => {
-    const language = statementLanguage[type];
-    if (language === null) {
-      expect(() => engineClientPack(legacyAgentEngine(type), BUNDLED_CLIENT_PACKS)).toThrow(
-        new Error(`no engine pack for ${type}`),
-      );
-    } else if (language === "sql") {
-      // A SQL engine's client overlay holds its client dialect, laid over SQL's own facet member for member.
-      const pack = engineClientPack(legacyAgentEngine(type), BUNDLED_CLIENT_PACKS);
-      const client = languageClientPack(language);
-      expect(Object.keys(without(pack, "dialect"))).toEqual(Object.keys(client));
-      for (const [member, value] of Object.entries(without(pack, "dialect"))) {
-        expect(value).toBe((client as unknown as Record<string, unknown>)[member]);
-      }
-      expect(pack.dialect).toBeDefined();
-    } else {
-      // A family with no client dialect gives its engines an empty overlay, so the facet is the family's own object.
-      expect(engineClientPack(legacyAgentEngine(type), BUNDLED_CLIENT_PACKS)).toBe(languageClientPack(language));
-    }
-  });
-
-  test("a name that is no engine has no pack, inherited names included", () => {
-    expect(() =>
-      engineClientPack({ id: "toString", grants: { statementLanguage: null } }, BUNDLED_CLIENT_PACKS),
-    ).toThrow(new Error("no engine pack for toString"));
-    // The resolver reads the engine's record first: a name the server catalog serves no record of is refused by it.
-    expect(() => agentEnginePack("toString")).toThrow(UnknownProviderError);
-  });
-
-  // Every engine module's server overlay had LibreDB's as its last subject: no engine module is left since its move
-  // into its provider package (#3182), and the registry goes with the legacy machinery (backlog PP398).
-
-  test("no bundled engine's overlay overrides a Shared member, since the last that did, Apache Cassandra's grounding, moved into its provider package", () => {
-    for (const [name, overlay] of exportedOverlays()) {
-      expect({ name, shared: Object.keys(overlay).filter((key) => key !== "dialect") }).toEqual({ name, shared: [] });
-    }
-    for (const type of ENGINES) {
-      const shared = Object.keys(engineServerOverlay(type)).filter((key) => key !== "dialect");
-      expect({ type, shared }).toEqual({ type, shared: [] });
-    }
-  });
-});
-
-describe("the engine packs", () => {
-  test("an engine whose language is declared as data holds no overlay row, and its engine pack is its declared family's pack itself", () => {
-    // Its granted language is the one its declaration states as data, composed by the registries, not a module's.
-    const declaredEngines = ENGINES.filter((type) =>
-      DECLARED_AGENT_LANGUAGES.some(({ id }) => id === statementLanguage[type]),
-    );
-    // The engines whose declaration or manifest states its language as data, over every shipped engine: the legacy ones
-    // granted such a language are exactly the union's legacy part, and the loop holds the rule for each of them.
-    const stating = shippedEngines().filter(({ declaration }) => declaration.statementLanguageData !== null);
-    expect(stating.length).toBeGreaterThan(0);
-    expect<readonly string[]>(declaredEngines).toEqual(
-      stating.filter(({ layout }) => layout === "legacy").map(({ id }) => id),
-    );
-    for (const type of declaredEngines) {
-      const declared = shippedDeclaredLanguage(statementLanguage[type] as string);
-      expect(existsSync(path.join(import.meta.dir, "../../../../src/lib/agent/languages", declared))).toBe(false);
-      // No overlay row: the family is its grant, the client facet and the pack are the family's own objects, and the
-      // server overlay is empty, so the server facet one run reads is the family's own.
-      expect(engineFamily(legacyAgentEngine(type), BUNDLED_CLIENT_PACKS)).toBe(declared);
-      expect(engineClientPack(legacyAgentEngine(type), BUNDLED_CLIENT_PACKS)).toBe(languageClientPack(declared));
-      expect(agentEnginePack(type)).toBe(agentLanguagePack(declared));
-      expect(Object.keys(engineServerOverlay(type))).toEqual([]);
-      expect(runServerPack(declared, type)).toBe(languageServerPack(declared));
-      expect(enginesSupporting("catalogRead")).not.toContain(type);
-    }
-    // A name that is no own key holds no row, and a type with no language has no pack.
-    expect(engineFamily({ id: "toString", grants: { statementLanguage: null } }, BUNDLED_CLIENT_PACKS)).toBeNull();
-    expect(engineFamily(closedAgentEngine(), BUNDLED_CLIENT_PACKS)).toBeNull();
-    expect(() => engineClientPack(closedAgentEngine(), BUNDLED_CLIENT_PACKS)).toThrow(
-      new Error(`no engine pack for ${CLOSED_ENGINE}`),
-    );
-    // No legacy record grants no language since Snowflake's move, so the server resolver's refusal of one has no
-    // installed subject here (backlog PP392).
-  });
-
-  // A legacy engine whose overlays are empty, its family's pack itself, had LibreDB as its last subject: every legacy
-  // engine states an overlay since its move into its provider package (#3182).
-
-  test.each(SQL_ENGINES)("%s is the SQL pack member for member, with its own dialect on the server facet", (type) => {
-    const pack = agentEnginePack(type);
-    const server = languageServerPack("sql");
-    const overridden = Object.keys(engineServerOverlay(type)).filter((key) => key !== "dialect");
-    expect(pack.id).toBe("sql");
-    expect(pack.execution).toBe(SQL_PACK.execution);
-    expect(Object.keys(without(pack.server, "dialect"))).toEqual(Object.keys(server));
-    for (const [member, value] of Object.entries(without(pack.server, "dialect"))) {
-      // A member the engine's overlay overrides is its own, held by the test above; every other is the family's.
-      if (overridden.includes(member)) continue;
-      expect(value).toBe((server as unknown as Record<string, unknown>)[member]);
-    }
-    const client = languageClientPack(statementLanguage[type] as "sql");
-    expect(Object.keys(without(pack.client, "dialect"))).toEqual(Object.keys(client));
-    for (const [member, value] of Object.entries(without(pack.client, "dialect"))) {
-      expect(value).toBe((client as unknown as Record<string, unknown>)[member]);
-    }
-    expect(pack.server.dialect).toBe(engineServerDialect(type));
-    expect(pack.client.dialect).toBe(engineClientPack(legacyAgentEngine(type), BUNDLED_CLIENT_PACKS).dialect);
-    expect(Object.isFrozen(pack)).toBe(true);
-    expect(Object.isFrozen(pack.server)).toBe(true);
-    expect(Object.isFrozen(pack.client)).toBe(true);
-  });
-});
-
-describe("engineServerDialect", () => {
-  // A connection whose type names no provider (FND-1) has no overlay to answer with, not an empty one: an unknown name,
+describe("engineServerDialect and runServerPack", () => {
+  // A connection whose type names no provider (FND-1) has no dialect to answer with, not an empty one: an unknown name,
   // an inherited key such as `toString`, a missing type and one that is not text are each refused by name.
-  test("engineServerOverlay and engineServerDialect refuse a name that is no type id, inherited names included", () => {
+  test("refuse a name that is no type id, inherited names included", () => {
     for (const type of ["acmefoo", "toString", "constructor", undefined, 5] as unknown[]) {
       const refusal = typeIdRefusal(type);
-      for (const read of [engineServerOverlay, engineServerDialect]) {
-        let thrown: unknown;
-        try {
-          read(type as DatabaseType);
-        } catch (error) {
-          thrown = error;
-        }
+      for (const read of [() => engineServerDialect(type as string), () => runServerPack(undefined, type as string)]) {
+        const thrown = refusedBy(read);
         expect(thrown).toBeInstanceOf(UnknownProviderError);
         expect((thrown as UnknownProviderError).message).toBe(refusal?.sentence as string);
       }
     }
   });
 
-  test("the server overlay registry answers a package's engine its family pack and refuses an engine the server catalog serves no record of by the catalog's refusal", async () => {
+  test("a package's engine reads its family pack and the dialect its record states, and an engine the server catalog serves no record of is refused by the catalog's refusal", async () => {
     const rowed = admittedFor("acme-rowed", admittedManifest("acmerowed", withLoosestClaims));
     const bare = admittedFor("acme-bare", admittedManifest("acmebare"));
-    const register = parseGrantRegister(
-      [packageRow(rowed, "acmerowed", { statementLanguage: "sql" })],
-      LEGACY_ENGINE_IDS,
-    );
+    const register = parseGrantRegister([packageRow(rowed, "acmerowed", { statementLanguage: "sql" })], []);
     const sql = agentLanguagePack("sql");
-    const refusedBy = (read: () => unknown): unknown => {
-      try {
-        read();
-        return null;
-      } catch (error) {
-        return error;
-      }
-    };
 
     await withCatalog(composeServerCatalog([rowed, bare], [], register), () => {
-      // Studio holds no code overlay of a package's engine: its facet is its family's own, its dialect the one composed
-      // from its record where its row grants the SQL language (clause M-67), and none otherwise.
-      expect(engineServerOverlay("acmerowed")).toEqual({});
-      expect(engineServerDialect("acmerowed").planEstimate).toEqual(
+      // Its dialect is the one composed from its record where its row grants the SQL language (clause M-67), frozen with
+      // every member, and every member unsupported otherwise.
+      const rowedDialect = engineServerDialect("acmerowed");
+      expect(Object.isFrozen(rowedDialect)).toBe(true);
+      expect(Object.keys(rowedDialect).sort()).toEqual([...SERVER_DIALECT_MEMBERS].sort());
+      expect(rowedDialect.planEstimate).toEqual(
         rowed.manifest.engines[0]?.agent.overlay?.dialect?.planEstimate ?? "unsupported",
       );
-      expect(engineServerDialect("acmerowed").catalogRead).not.toBe("unsupported");
-      expect(engineServerDialect("acmebare").catalogRead).toBe("unsupported");
-      expect(engineServerDialect("acmebare").planEstimate).toBe("unsupported");
+      expect(rowedDialect.catalogRead).not.toBe("unsupported");
+      const bareDialect = engineServerDialect("acmebare");
+      expect(Object.isFrozen(bareDialect)).toBe(true);
+      for (const member of SERVER_DIALECT_MEMBERS) expect(bareDialect[member]).toBe("unsupported");
       expect(runServerPack(undefined, "acmerowed")).toBe(sql.server);
       expect(runServerPack(undefined, "acmebare")).toBe(sql.server);
-      // A legacy SQL engine reading its own overlay with a catalog installed was held on PostgreSQL until it moved into
-      // its provider package (#3177); no SQL engine left on the legacy path is free to stand in.
     });
     const refused = [{ name: "acme-rowed", version: "1.0.0", engines: ["acmerowed"], code: "PROVIDER_LOAD_FAILED" }];
     await withCatalog(composeServerCatalog([bare], refused, register), () => {
-      for (const read of [
-        () => engineServerOverlay("acmerowed"),
-        () => engineServerDialect("acmerowed"),
-        () => runServerPack(undefined, "acmerowed"),
-      ]) {
+      for (const read of [() => engineServerDialect("acmerowed"), () => runServerPack(undefined, "acmerowed")]) {
         expect(refusedBy(read)).toBeInstanceOf(ProviderUnavailableError);
       }
     });
@@ -310,116 +89,6 @@ describe("engineServerDialect", () => {
     expect(serverCatalogInstalled()).toBe(false);
   });
 
-  test.each(ALL_TYPES)("%s answers a frozen dialect with every member", (type) => {
-    const dialect = engineServerDialect(type);
-    expect(Object.isFrozen(dialect)).toBe(true);
-    // The overlay holding it is frozen too, so no caller can swap an engine's dialect for the whole process.
-    expect(Object.isFrozen(engineServerOverlay(type))).toBe(true);
-    expect(Object.keys(dialect).sort()).toEqual([...SERVER_DIALECT_MEMBERS].sort());
-    if (!SQL_ENGINES.includes(type)) {
-      for (const member of SERVER_DIALECT_MEMBERS) expect(dialect[member]).toBe("unsupported");
-    }
-  });
-
-  // A bundled type with no overlay had LibreDB's legacy engine as its last subject (#3182); the by-type overlays go
-  // with the legacy machinery (backlog PP398).
-
-  test("a legacy engine's census states an agent dialect exactly when the engine speaks SQL", () => {
-    expect(legacyEngineIds().filter((type) => censusOf(type).agentDialect !== null)).toEqual([...SQL_ENGINES]);
-    // No legacy engine speaks SQL since PostgreSQL's and DuckDB's moves into their provider packages (#3177), whose overlays state their own (backlog PP398).
-    expect(SQL_ENGINES).toEqual([]);
-  });
-
-  test("profileComposition is supplied on exactly the engines whose census states it, with an uncountable type where it says so", () => {
-    const supplied = SQL_ENGINES.filter((type) => engineServerDialect(type).profileComposition !== "unsupported");
-    expect(supplied).toEqual(censusStating(({ profileComposition }) => profileComposition !== "unsupported"));
-    // No legacy engine supplies one since PostgreSQL's, the last, moved into its provider package (#3177), whose
-    // overlay states its own; the uncountable type below is read where one is supplied.
-    expect(supplied).toEqual([]);
-    const counted = supplied.filter((type) => {
-      const composition = engineServerDialect(type).profileComposition;
-      return composition !== "unsupported" && composition.uncountableType !== undefined;
-    });
-    expect(counted).toEqual(
-      censusStating(({ profileComposition }) => profileComposition === "supplied, with an uncountable type"),
-    );
-    for (const type of supplied) {
-      const composition = engineServerDialect(type).profileComposition;
-      expect(Object.isFrozen(composition)).toBe(true);
-      if (composition !== "unsupported") expect(Object.isFrozen(composition.shapeTests)).toBe(true);
-    }
-  });
-
-  test("planEstimate is the estimate each SQL engine's census states, frozen where supplied", () => {
-    expect(Object.fromEntries(SQL_ENGINES.map((type) => [type, engineServerDialect(type).planEstimate]))).toEqual(
-      Object.fromEntries(SQL_ENGINES.map((type) => [type, censusDialect(type).planEstimate])),
-    );
-    // A prefix and its absence are stated, so the comparison reads each shape. No engine Studio bundles states a
-    // session mode since SQL Server moved into its provider package; tests/unit/lib/agent/composed-sql.test.ts holds
-    // that shape on a planted package engine.
-    // No legacy SQL engine states its estimate unsupported since Db2's move into its provider package (backlog PP397),
-    // nor a prefix since PostgreSQL's and DuckDB's moves into their provider packages (#3177), whose overlays state their own (backlog PP398).
-    expect(
-      censusStating(({ planEstimate }) => planEstimate !== "unsupported" && planEstimate.kind === "prefix"),
-    ).toEqual([]);
-    for (const type of SQL_ENGINES) {
-      const planEstimate = engineServerDialect(type).planEstimate;
-      if (planEstimate !== "unsupported") expect(Object.isFrozen(planEstimate)).toBe(true);
-    }
-  });
-
-  test("catalogRead is supplied on every SQL engine, its relation read its object read exactly where the census says so", () => {
-    const composers = (type: DatabaseType) => {
-      const catalogRead = engineServerDialect(type).catalogRead;
-      if (catalogRead === "unsupported") throw new Error(`${type} has no catalog read`);
-      return catalogRead.compose;
-    };
-    for (const type of SQL_ENGINES) {
-      const compose = composers(type);
-      expect(Object.keys(compose).sort()).toEqual(["columns", "indexes", "relations", "statistics"]);
-      expect(Object.isFrozen(engineServerDialect(type).catalogRead)).toBe(true);
-      expect(Object.isFrozen(compose)).toBe(true);
-      expect([type, compose.relations === compose.columns]).toEqual([
-        type,
-        censusDialect(type).relationReadIsColumnRead,
-      ]);
-    }
-    // Only the false variant is bounded here: the per-engine equality above holds the true one for each engine whose
-    // census states it, and no shared set of engines need state it.
-    // No legacy census states either variant since PostgreSQL's and DuckDB's moves into their provider packages (#3177), whose overlays state their own (backlog PP398).
-    expect(censusStating(({ relationReadIsColumnRead }) => !relationReadIsColumnRead)).toEqual([]);
-  });
-
-  test("each SQL engine supplies exactly the optional catalog read members its census states, and a declared schema reads MAIN as its census states", () => {
-    const supplied = (member: "declaredSchema" | "retry" | "mapRows" | "commandShaped") =>
-      SQL_ENGINES.filter((type) => {
-        const catalogRead = engineServerDialect(type).catalogRead;
-        return catalogRead !== "unsupported" && catalogRead[member] !== undefined;
-      });
-    for (const member of ["declaredSchema", "retry", "mapRows", "commandShaped"] as const) {
-      const stating = censusStating(({ catalogReadMembers }) => catalogReadMembers.includes(member));
-      expect([member, supplied(member)]).toEqual([member, stating]);
-    }
-    // A declared schema is bounded on the package arm instead, by "a package dialect supplies declaredSchema exactly
-    // where its manifest names the function, and folds MAIN as that function answers", below; a legacy one is held by
-    // the per-engine equalities here, for each engine whose census states it. No legacy census states a row mapper or
-    // a command-shaped read since Elasticsearch and OpenSearch, the engines that did, moved into their provider
-    // package: a package's row mapper is held by "a package engine's stated row mapper maps its catalog read's rows
-    // through the package's function" in tests/unit/lib/agent/package-sql-overlay.test.ts. A command-shaped read and a
-    // row mapper were driven through the run loop by a crafted legacy SQL overlay until PostgreSQL's and DuckDB's moves
-    // into their provider packages left no legacy SQL engine to craft (backlog PP398). No legacy census
-    // states a retry since PostgreSQL, the one that did, moved into its provider package (#3177), so the equality above
-    // holds it at none; a package's retry is held by "a package's catalog retry sends the rewritten statement once,
-    // through the fence" in tests/unit/lib/agent/package-sql-overlay.test.ts.
-    for (const type of SQL_ENGINES) {
-      const catalogRead = engineServerDialect(type).catalogRead;
-      if (catalogRead === "unsupported") throw new Error("catalog read missing");
-      expect([type, catalogRead.declaredSchema?.("MAIN") ?? null]).toEqual([
-        type,
-        censusDialect(type).declaredSchemaOfMain,
-      ]);
-    }
-  });
   test("a package dialect supplies declaredSchema exactly where its manifest names the function, and folds MAIN as that function answers", async () => {
     const named = plantedSqlOverlay({
       functions: { declaredSchema: (schema: string) => `${schema.toLowerCase()}_folded` },
@@ -443,221 +112,13 @@ describe("engineServerDialect", () => {
       expect(catalogRead).not.toHaveProperty("declaredSchema");
     });
   });
-
-  test("statistics is supplied on exactly the engines whose census states it, each with the probe and limit note it states and a builder of its own", () => {
-    const supplied = SQL_ENGINES.filter((type) => engineServerDialect(type).statistics !== "unsupported");
-    expect(supplied).toEqual(censusStating(({ statistics }) => statistics !== "unsupported"));
-    // No legacy census states statistics since PostgreSQL, the last engine that did, moved into its provider package
-    // (#3177): a package's statistics build is held by the planted overlay's cases in
-    // tests/unit/lib/agent/package-sql-overlay.test.ts and tests/unit/lib/agent/schema-stats.test.ts.
-    expect(supplied).toEqual([]);
-    const reading = (type: DatabaseType) => {
-      const statistics = engineServerDialect(type).statistics;
-      if (statistics === "unsupported") throw new Error(`${type} has no statistics`);
-      return statistics;
-    };
-    for (const type of supplied) {
-      expect<object>({ type, probe: reading(type).probe, notesLimit: reading(type).limitNote !== undefined }).toEqual({
-        type,
-        ...(censusDialect(type).statistics as object),
-      });
-      expect(Object.isFrozen(reading(type))).toBe(true);
-      expect(typeof reading(type).build).toBe("function");
-    }
-    expect(new Set(supplied.map((type) => reading(type).build)).size).toBe(supplied.length);
-  });
-
-  test("an engine that reads statistics also reads its catalog, since the statistics read is a catalog kind", () => {
-    for (const type of ALL_TYPES) {
-      const dialect = engineServerDialect(type);
-      if (dialect.statistics !== "unsupported") expect(dialect.catalogRead).not.toBe("unsupported");
-    }
-  });
-
-  test("catalogCapture is supplied on exactly the engines whose census states it, each with the kinds and kind words it states and a builder of its own", () => {
-    const supplied = SQL_ENGINES.filter((type) => engineServerDialect(type).catalogCapture !== "unsupported");
-    expect(supplied).toEqual(censusStating(({ catalogCapture }) => catalogCapture !== "unsupported"));
-    // No legacy census states a catalog capture since PostgreSQL, the last engine that did, moved into its provider
-    // package (#3177): a package's capture is held by "a package's declared capture reads its kinds in order and builds
-    // its tables through the package's function, ..." in tests/unit/lib/agent/package-sql-overlay.test.ts.
-    expect(supplied).toEqual([]);
-    const capture = (type: DatabaseType) => {
-      const catalogCapture = engineServerDialect(type).catalogCapture;
-      if (catalogCapture === "unsupported") throw new Error(`${type} has no catalog capture`);
-      return catalogCapture;
-    };
-    for (const type of supplied) {
-      const { kinds, kindWords } = capture(type);
-      expect<object>({ type, kinds, kindWords }).toEqual({ type, ...(censusDialect(type).catalogCapture as object) });
-      expect(Object.isFrozen(capture(type))).toBe(true);
-      expect(Object.isFrozen(capture(type).kinds)).toBe(true);
-      expect(Object.isFrozen(capture(type).kindWords)).toBe(true);
-      expect(typeof capture(type).build).toBe("function");
-    }
-    expect(new Set(supplied.map((type) => capture(type).build)).size).toBe(supplied.length);
-  });
-
-  test("an engine that captures its catalog also composes every kind it captures", () => {
-    for (const type of ALL_TYPES) {
-      const dialect = engineServerDialect(type);
-      if (dialect.catalogCapture === "unsupported") continue;
-      if (dialect.catalogRead === "unsupported") throw new Error(`${type} captures a catalog it cannot read`);
-      for (const kind of dialect.catalogCapture.kinds) expect(Object.keys(dialect.catalogRead.compose)).toContain(kind);
-    }
-  });
-});
-
-describe("the client dialect", () => {
-  const clientDialect = (type: DatabaseType): AgentEngineClientDialect => {
-    const dialect = engineClientPack(legacyAgentEngine(type), BUNDLED_CLIENT_PACKS).dialect;
-    if (dialect === undefined) throw new Error(`${type} has no client dialect`);
-    return dialect;
-  };
-
-  test("each SQL engine says which of its server members it supplies, and nothing it does not", () => {
-    const presence = (value: unknown) => (value === "unsupported" ? "unsupported" : "supported");
-    expect<object>(Object.fromEntries(SQL_ENGINES.map((type) => [type, clientDialect(type)]))).toEqual(
-      Object.fromEntries(
-        SQL_ENGINES.map((type) => {
-          const { planEstimate, catalogCapture } = censusDialect(type);
-          const stated = {
-            catalogRead: "supported",
-            planEstimate: presence(planEstimate),
-            catalogCapture: presence(catalogCapture),
-          };
-          return [type, stated];
-        }),
-      ),
-    );
-    for (const type of SQL_ENGINES) expect(Object.isFrozen(clientDialect(type))).toBe(true);
-  });
-
-  test.each(ENGINES)("%s holds each client member exactly when its server dialect supplies it", (type) => {
-    const server = engineServerDialect(type);
-    const presence = Object.fromEntries(
-      CLIENT_DIALECT_MEMBERS.map((member) => [member, server[member] === "unsupported" ? "unsupported" : "supported"]),
-    );
-    const client = engineClientPack(legacyAgentEngine(type), BUNDLED_CLIENT_PACKS).dialect;
-    if (client === undefined) {
-      // An engine with no client dialect supplies no server member a client asks about.
-      expect(Object.values(presence).every((value) => value === "unsupported")).toBe(true);
-    } else {
-      expect({ ...client } as Record<string, string>).toEqual(presence);
-    }
-  });
-
-  test("enginesSupporting answers frozen, in ascending id order, the engines supplying every member asked", () => {
-    const stating = (holds: (dialect: AgentDialectCensus) => boolean) => censusStating(holds).sort();
-    const catalog = enginesSupporting("catalogRead");
-    expect(catalog).toEqual([...catalog].sort());
-    expect([...catalog].sort()).toEqual(stating(() => true));
-    const composers = enginesSupporting("catalogRead", "planEstimate");
-    expect(composers).toEqual([...composers].sort());
-    expect([...composers].sort()).toEqual(stating(({ planEstimate }) => planEstimate !== "unsupported"));
-    expect(composers).toEqual(catalog.filter((type) => composers.includes(type)));
-    expect(Object.isFrozen(composers)).toBe(true);
-    const capture = enginesSupporting("catalogCapture");
-    expect(capture).toEqual([...capture].sort());
-    expect([...capture].sort()).toEqual(stating(({ catalogCapture }) => catalogCapture !== "unsupported"));
-    expect(Object.isFrozen(capture)).toBe(true);
-    expect(enginesSupporting("catalogRead", "catalogCapture")).toEqual(capture);
-  });
-});
-
-/**
- * The estimating EXPLAIN prefix is restated in the agent rather than read from the provider (#1821 ruling 4): MySQL
- * measures its format on the agent connection too, so the format is not known until connect. What is known before
- * connect is the format each provider declares, and the editor's strategy for that format must build the same
- * estimating statement the agent composes. SQL Server was the one exception, its plan a session mode and its provider
- * declaring no EXPLAIN at all, until it moved into its provider package.
- */
-describe("the estimating EXPLAIN agrees with the editor's strategy", () => {
-  test.each(SQL_ENGINES.filter((type) => censusDialect(type).planEstimate !== "unsupported"))(
-    "%s composes what the strategy of its declared format builds exactly where its census says so",
-    async (type) => {
-      // A granted posture, since the factory refuses SQLite under a denied one; a declaration does not depend on it.
-      const provider = await createDatabaseProvider(
-        censusConnection(type),
-        {},
-        executionContextFor("agent-read-only", { allowExternalFileAccess: true }),
-      );
-      const strategy = getExplainStrategy(provider.getCapabilities().explainFormat);
-      const built = strategy === null ? null : strategy.buildSql("SELECT 1", "estimate", HANDED_GRAMMAR);
-      expect(composeEstimatingExplain(type, "SELECT 1").sql === built).toBe(
-        censusDialect(type).planEstimateIsEditorStrategy,
-      );
-    },
-  );
-
-  test("every SQL engine whose estimate is the editor's strategy is an estimating engine", () => {
-    const estimating = censusStating(({ planEstimate }) => planEstimate !== "unsupported");
-    const editor = censusStating(({ planEstimateIsEditorStrategy }) => planEstimateIsEditorStrategy);
-    // No legacy census states an estimate since PostgreSQL's and DuckDB's moves into their provider packages (#3177), whose overlays state their own (backlog PP398).
-    expect(editor).toEqual([]);
-    for (const type of editor) expect(estimating).toContain(type);
-  });
-});
-
-describe("defineOverlay", () => {
-  interface Fixture {
-    readonly copy: string;
-    readonly grounding: { readonly omissionAdvice: string; readonly relations?: boolean };
-    readonly count: number;
-  }
-  const base: Fixture = Object.freeze({
-    copy: "base copy",
-    grounding: Object.freeze({ omissionAdvice: "base advice", relations: true }),
-    count: 2,
-  });
-
-  test("a value replaces the member, and every member left alone keeps its reference", () => {
-    const overlaid = defineOverlay(base, { copy: "engine copy" });
-    expect(overlaid.copy).toBe("engine copy");
-    expect(overlaid.grounding).toBe(base.grounding);
-    expect(overlaid.count).toBe(2);
-    expect(Object.isFrozen(overlaid)).toBe(true);
-  });
-
-  test("a function receives the base value and its result becomes the member", () => {
-    const seen: number[] = [];
-    const overlaid = defineOverlay(base, {
-      count: (count: number) => {
-        seen.push(count);
-        return count + 1;
-      },
-    });
-    expect(seen).toEqual([2]);
-    expect(overlaid.count).toBe(3);
-  });
-
-  test("a record replaces the member whole: there is no deep merge", () => {
-    const overlaid = defineOverlay(base, { grounding: { omissionAdvice: "x" } });
-    expect(overlaid.grounding).toEqual({ omissionAdvice: "x" });
-    expect("relations" in overlaid.grounding).toBe(false);
-  });
-
-  test("a member the base lacks appears on the result", () => {
-    const dialect = Object.freeze({ profileComposition: "unsupported" as const });
-    const overlaid = defineOverlay(base, { dialect });
-    expect(overlaid.dialect).toBe(dialect);
-    expect(Object.keys(overlaid)).toEqual(["copy", "grounding", "count", "dialect"]);
-  });
-
-  test("an empty or absent overlay returns the base itself", () => {
-    expect(defineOverlay(base)).toBe(base);
-    expect(defineOverlay(base, undefined)).toBe(base);
-    expect(defineOverlay(base, {})).toBe(base);
-  });
 });
 
 describe("the resolvers and their readers load alone", () => {
-  // A module the overlays reach at load, through a runtime cycle, would read a binding in its temporal dead zone here.
+  // A module the resolvers reach at load, through a runtime cycle, would read a binding in its temporal dead zone here.
   test.each([
-    "src/lib/agent/languages/engines/client.ts",
-    "src/lib/agent/languages/engines/server.ts",
-    "src/lib/agent/languages/engines/legacy-client-overlays.generated.ts",
-    "src/lib/agent/languages/engines/legacy-server-overlays.generated.ts",
-    "src/lib/agent/languages/engines/index.ts",
+    "src/lib/agent/package-dialect.ts",
+    "src/lib/agent/languages/server.ts",
     "src/lib/agent/composed-sql.ts",
     "src/lib/agent/table-profile.ts",
     "src/lib/agent/context-snapshot.ts",

@@ -11,9 +11,8 @@
  * and its `endOpenQueryTransaction`) is deleted in M18a (backlog PP398), and its cases left this file when PostgreSQL
  * moved into its package.
  *
- * The execution-unit and procedural-unit cases, and the control of the console text bound, read DuckDB's legacy
- * record (its statement grammar planted where a case says), which the factory's editor open stands in for with this
- * file's legacy provider double; every other case runs on PostgreSQL's package.
+ * The barrel's provider entries answer this file's provider double, which no case reaches: a case that refuses a
+ * request before anything opens reads that the double was never asked for.
  */
 import { afterAll, beforeAll, describe, test, expect, mock, beforeEach, afterEach, spyOn } from "bun:test";
 import {
@@ -37,30 +36,8 @@ import { createMockProvider } from "../../helpers/mock-provider";
 import { craftedCatalog } from "../../helpers/package-catalog";
 import { servingCommittedPackageOver } from "../../helpers/committed-package-catalog";
 import { batchScriptGrammar, proceduralScriptGrammar } from "../../helpers/planted-sql-grammar";
-import { editorEntryOf } from "../../helpers/editor-session-entry";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
-import {
-  QueryError,
-  QueryCancelledError,
-  TimeoutError,
-  DatabaseError,
-  DatabaseConfigError,
-  ConnectionError,
-  AuthenticationError,
-  PoolExhaustedError,
-  isDatabaseError,
-  isConnectionError,
-  isQueryError,
-  isTimeoutError,
-  isAuthenticationError,
-} from "@/lib/db/errors";
-import { mapDatabaseError } from "@/lib/db/map-database-error";
-import {
-  forgetServerCatalog,
-  installServerCatalog,
-  legacyProviderType,
-  servedEngineRecord,
-} from "@/lib/db/server-catalog";
+import { forgetServerCatalog, installServerCatalog, servedEngineRecord } from "@/lib/db/server-catalog";
 import { PROVIDER_TEXT_WITHHELD } from "@/lib/db/operations/provider-text";
 import type { QueryEventRow } from "@/lib/query-events/types";
 import type { QueryEventBatchWrite, QueryEventWriteFailure } from "@/lib/query-events/postgres-sink";
@@ -187,7 +164,7 @@ function inPlaceOfFileCatalog(catalog: () => ReturnType<typeof craftedCatalog>):
   });
 }
 
-// ─── The legacy provider double, for DuckDB's legacy record ─────────────────
+// ─── The provider double the barrel answers, which no case reaches ──────────
 const mockProvider = createMockProvider();
 /** The stand-in the factory hands out: the file's own provider, typed as the engine of the connection it opens. */
 const standInFor = async (connection: DatabaseConnection) => ({ ...mockProvider, type: connection.type }) as never;
@@ -244,38 +221,12 @@ mock.module("@/lib/seed/resolve-connection", () => {
   };
 });
 
-// ─── Mock dependencies BEFORE importing route ───────────────────────────────
-mock.module("@/lib/db", () => ({
-  getOrCreateProvider: mockGetOrCreateProvider,
-  // The maintenance openings read a legacy provider's declarations through the barrel; no request here opens one.
-  readProviderDeclarations: () => Promise.reject(new Error("no request of this suite reads a provider's declarations")),
-  createDatabaseProvider: mock(async () => mockProvider),
-  removeProvider: mock(async () => {}),
-  clearProviderCache: mock(async () => {}),
-  getProviderCacheStats: mock(() => ({ size: 0, connections: [] })),
-  QueryError,
-  QueryCancelledError,
-  TimeoutError,
-  DatabaseError,
-  DatabaseConfigError,
-  ConnectionError,
-  AuthenticationError,
-  PoolExhaustedError,
-  isDatabaseError,
-  isConnectionError,
-  isQueryError,
-  isTimeoutError,
-  isAuthenticationError,
-  mapDatabaseError,
-}));
-
 // ─── The editor's session, as the route opens it ────────────────────────────
 //
 // The route opens the editor's session of the connection's record (`editorTarget`). PostgreSQL's record opens through
-// the real factory, its package's open the implementation above, and each open is counted; a legacy record's entry
-// holds the provider this file's `mockGetOrCreateProvider` answers, handed the factory's arguments, so `args[2]` is the
-// execution context and `args[3]` the request's wait. The real function is held before its module is mocked: a mocked
-// module's namespace object answers the mock, so a delegate read through it would call itself.
+// the real factory, its package's open the implementation above, and each open is counted. The real function is held
+// before its module is mocked: a mocked module's namespace object answers the mock, so a delegate read through it would
+// call itself.
 let editorOpens = 0;
 const realFactory = { ...(await import("@/lib/db/factory")) };
 const openEditorSession = realFactory.getOrCreateEditorSession;
@@ -288,9 +239,7 @@ mock.module("@/lib/db/factory", () => ({
     wait?: OpenWait,
   ) => {
     editorOpens += 1;
-    return legacyProviderType(engine) === undefined
-      ? openEditorSession(connection as never, engine, execution, wait)
-      : editorEntryOf(await mockGetOrCreateProvider(connection, {}, execution, wait));
+    return openEditorSession(connection as never, engine, execution, wait);
   },
 }));
 
@@ -349,7 +298,7 @@ describe("POST /api/db/multi-query", () => {
     mockGetSession.mockImplementation(
       async (): Promise<{ role: string; username: string } | null> => ({ role: "admin", username: "admin" }),
     );
-    // The legacy double the execution-unit and procedural-unit cases read on DuckDB's record, its bound a marker.
+    // The double no case reaches, its bound a marker.
     mockGetOrCreateProvider.mockClear();
     mockGetOrCreateProvider.mockImplementation(standInFor);
     (mockProvider.query as ReturnType<typeof mock>).mockClear();

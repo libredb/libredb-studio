@@ -42,7 +42,6 @@ import { sparseRowsSource } from "@libredb/provider-sdk/calls";
 import { openEngineOnce } from "@/lib/db/factory";
 import { type EngineRecord, type ServerCatalog, servedEngineRecord } from "@/lib/db/server-catalog";
 import { teardownContractSession } from "@/lib/provider-host/core/contract-session";
-import { openedSession } from "@/lib/provider-host/open-engine";
 import type { ProviderExecutionContext } from "@/lib/db/types";
 import type { DatabaseConnection, DatabaseType, QueryResult } from "@/lib/types";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
@@ -302,9 +301,7 @@ export async function openedOrRefused(
   const before = FakePackageProvider.opened.length;
   const within = { deadline: Date.now() + 60_000, signal: new AbortController().signal };
   try {
-    const opened = openedSession(
-      await openEngineOnce(connection, servedEngineRecord(connection.type), execution, within, {}, 60_000),
-    );
+    const opened = await openEngineOnce(connection, servedEngineRecord(connection.type), execution, within, 60_000);
     await teardownContractSession(opened.session, opened.env, opened.socketEgress, undefined);
   } catch (error) {
     return { refused: error };

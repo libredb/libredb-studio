@@ -17,7 +17,7 @@ import { ExecutionArtifactStore } from "@/lib/db/operations/artifacts";
 import { ExecutionBudgetTracker } from "@/lib/db/operations/budgets";
 import { createCanonicalOperationRegistry } from "@/lib/db/operations/descriptors";
 import { createTargetScope } from "@/lib/db/operations/policy";
-import type { DatabaseProvider, ProviderCapabilities } from "@/lib/db/types";
+import type { ProviderCapabilities } from "@/lib/db/types";
 import type { DatabaseConnection, QueryResult } from "@/lib/types";
 import { TABLE_LABELS } from "../../../fixtures/provider-labels";
 import { answersProse, modelOver, scriptedModel } from "../../../isolated/fixtures/agent-scripted-model";
@@ -116,18 +116,6 @@ async function firstError(
   forgetHeldSnapshots();
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "agent-run-language-pins-"));
   dataDirs.push(dataDir);
-  const provider = {
-    queryReadOnly: async (): Promise<QueryResult> => ({
-      rows: [{ n: 1 }],
-      fields: ["n"],
-      rowCount: 1,
-      executionTime: 1,
-    }),
-    listContainers: async () => [],
-    countObjects: async () => ({}),
-    listObjects: async () => [],
-    describeObjects: async () => ({ details: [] }),
-  } as unknown as DatabaseProvider;
   const store = new AgentRunStore({ world: createLocalWorld({ dataDir, recoverActiveRuns: false }) });
   const tracker = new ExecutionBudgetTracker();
   const artifacts = new ExecutionArtifactStore<QueryResult>({ ttlMs: 60_000, maxArtifacts: 16 });
@@ -156,7 +144,6 @@ async function firstError(
         deadline: new AgentRunDeadline(AGENT_WORKFLOW_BUDGETS[workflowType].runDeadlineMs, () => 10_000),
         repairs: new AgentRepairLedger(),
         sessions: LEGACY_RUN_SESSIONS,
-        acquireProvider: async () => provider,
       },
     });
   } catch (error) {
@@ -202,9 +189,6 @@ function sqlContext(modelId: string): AgentToolContext {
     deadline: new AgentRunDeadline(AGENT_WORKFLOW_BUDGETS["query-optimization"].runDeadlineMs, () => 10_000),
     repairs: new AgentRepairLedger(),
     sessions: LEGACY_RUN_SESSIONS,
-    acquireProvider: async () => {
-      throw new Error("a recommendation reaches no database");
-    },
   };
 }
 

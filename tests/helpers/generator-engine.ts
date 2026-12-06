@@ -21,20 +21,19 @@ import { recordCapabilities } from "@/lib/db/client-capabilities";
 import { declaredSessionModel, type EngineRecord, servedPackage } from "@/lib/db/server-catalog";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import type { ProviderCapabilities } from "@/lib/db/types";
-import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import { agentRailOfRecords } from "./bundled-agent-registry";
 import { admittedFor, admittedManifest } from "./package-catalog";
 import { publishedClientCatalog } from "./planted-client-catalog";
+
+/** The engine records Studio bundles: none, since every engine is served from its provider package. */
+const NO_RECORDS: ReadonlyMap<string, EngineRecord> = new Map();
 
 let bundled: ClientCatalog | undefined;
 
 /** The browser's copy of the bundled catalog, composed on the first call. */
 export function bundledGeneratorCatalog(): ClientCatalog {
   bundled ??= JSON.parse(
-    canonicalJsonText(
-      clientCatalogOf(LEGACY_ENGINES, new Map(), agentRailOfRecords(LEGACY_ENGINES)),
-      "bundled client catalog",
-    ),
+    canonicalJsonText(clientCatalogOf(NO_RECORDS, new Map(), agentRailOfRecords(NO_RECORDS)), "bundled client catalog"),
   );
   return bundled as ClientCatalog;
 }

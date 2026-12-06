@@ -9,7 +9,7 @@
  *
  * `prepareHostPage` is the writer: the SQL base's `prepareQuery` (src/lib/db/providers/sql/sql-base.ts) with the
  * record's grammar in place of a type and the engine's unpaged endings, in the shape the legacy steps read
- * (`PreparedQuery`), so the page probe (`probePastPage` and `pageOfProbe` in src/lib/api/page-probe.ts) applies to it
+ * (`PreparedQuery`), so the page probe (`probePastPage` in src/lib/api/page-probe.ts) applies to it
  * unchanged. A SELECT is bounded by the limiter under the record's grammar (`applyLimitUnderGrammar`), a trailing
  * `LIMIT n OFFSET m`, or `LIMIT n` alone at offset 0, before the statement's trailing limit clauses; under the
  * `offset-limit` clause the bound the limiter wrote is then transposed into `OFFSET m LIMIT n` in place

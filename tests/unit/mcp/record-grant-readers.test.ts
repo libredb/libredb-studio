@@ -30,7 +30,6 @@ import { mcpStatementToolFor, mcpWithholdsDatabase } from "@/lib/mcp/tools/state
 import { servingCommittedPackages } from "../../helpers/committed-package-catalog";
 import { mcpPackageLanguageCatalog } from "../../helpers/agent-package-catalog";
 import { acmereadData } from "../../helpers/declared-agent-language";
-import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
 import type { ManagedConnection } from "@/lib/seed";
 import { filterByRoles } from "@/lib/seed/connection-filter";
 import { seedRolesOf } from "@/lib/seed/roles";
@@ -170,13 +169,10 @@ describe("the MCP readers of a grant", () => {
       readRootsRequired: false,
       deniedFileAccessRefusal: null,
     };
-    const register = parseGrantRegister([packageRow(rowed, "acmerowed", granted)], LEGACY_ENGINE_IDS);
+    const register = parseGrantRegister([packageRow(rowed, "acmerowed", granted)], []);
     // A package engine states no data for a module language, so a row granting it one is refused by name (M-87).
     expect(() =>
-      parseGrantRegister(
-        [packageRow(rowed, "acmerowed", { ...granted, statementLanguage: "libredbkv" })],
-        LEGACY_ENGINE_IDS,
-      ),
+      parseGrantRegister([packageRow(rowed, "acmerowed", { ...granted, statementLanguage: "libredbkv" })], []),
     ).toThrow("package-language-unreviewed at /0/grants/languageSha256");
     const catalog = composeServerCatalog([rowed, bare] as readonly AdmittedForCatalog[], [], register);
 

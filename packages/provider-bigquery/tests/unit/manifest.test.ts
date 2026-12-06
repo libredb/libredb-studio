@@ -128,8 +128,8 @@ describe("the manifest", () => {
   });
 
   test("the capability answers the legacy provider gave are stated as data: the page, the refresh pattern, the quoting, the container need and no foreign keys", () => {
-    // `getCapabilities()` of the legacy provider: `supportsResultPagination` with SQLBaseProvider's LIMIT and OFFSET and
-    // no ending it leaves unpaged, `schemaRefreshPattern` "\\b(CREATE|DROP|ALTER)\\b" (Studio tests it with the flag i),
+    // `getCapabilities()` of the legacy provider: `supportsResultPagination` with the LIMIT and OFFSET of Studio's
+    // former SQL base provider and no ending it leaves unpaged, `schemaRefreshPattern` "\\b(CREATE|DROP|ALTER)\\b" (Studio tests it with the flag i),
     // `identifierQuoting` "backtick" and no `statementTerminator` (so ;) or `previewTimeWindow`, `tablesNeedContainer`,
     // `declaresForeignKeys` false, and neither inline row edit, test data nor a Create Table form.
     expect(engine?.sqlText?.paging).toEqual({ clause: "limit-offset", unpagedEndings: [] });

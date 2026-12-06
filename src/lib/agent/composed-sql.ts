@@ -41,7 +41,7 @@ import {
   AgentComposedSqlError,
   type AgentEstimatingExplain,
 } from "./composed-sql-primitives";
-import { engineServerDialect, everyEngineServerDialect } from "./languages/engines/server";
+import { engineServerDialect, servedPackageDialects } from "./package-dialect";
 import { type EngineRecord, servedEngines } from "@/lib/db/server-catalog";
 
 /**
@@ -206,7 +206,7 @@ function restatedEstimatingPrefix(): RegExp {
   const built = RESTATED_PREFIXES.get(served);
   if (built !== undefined) return built;
   const tails = new Map<string, Set<string>>();
-  for (const dialect of everyEngineServerDialect()) {
+  for (const dialect of servedPackageDialects()) {
     const estimate = dialect.planEstimate;
     if (estimate === "unsupported" || estimate.kind !== "prefix") continue;
     const [keyword, ...rest] = prefixTokens(estimate.prefix);

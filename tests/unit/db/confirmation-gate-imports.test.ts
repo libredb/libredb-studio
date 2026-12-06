@@ -19,7 +19,6 @@ import { existsSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { DatabaseType } from "@/lib/types";
 import { shippedStatementLanguages } from "../../helpers/declared-language-census";
-import { legacyStatementLanguageTable } from "../../helpers/legacy-register";
 import { ACME_LANGUAGE_DATA } from "../../helpers/package-catalog";
 import { plantedRoot, removePlantedRoot } from "../../helpers/planted-package";
 import { providerTriad } from "../../helpers/provider-layout";
@@ -39,7 +38,6 @@ const GATE_MODULES = [
   "src/lib/sql/dangerous-query.ts",
   "src/lib/db/destructive-commands.ts",
   "src/lib/db/statement-language-row.ts",
-  "src/lib/provider-host/legacy-adapter/records.ts",
   "src/lib/db/server-catalog-compose.ts",
   "src/lib/api/editor-query.ts",
 ] as const;
@@ -155,15 +153,13 @@ describe("the confirmation gate's imports", () => {
       expect([entry, closure.unresolved]).toEqual([entry, []]);
       expect([entry, closure.modules.includes(data)]).toEqual([entry, false]);
     }
-    // Vacuity: each React reader's walk reaches the browser's catalog store, which it reads the entry from, and the
-    // legacy records, which read the data, do reach it.
+    // Vacuity: each React reader's walk reaches the browser's catalog store, which it reads the entry from.
     for (const entry of BROWSER_GATE_READERS) {
       expect([entry, valueImportClosure(entry).modules.includes("src/lib/catalog/client-catalog.ts")]).toEqual([
         entry,
         true,
       ]);
     }
-    expect(valueImportClosure("src/lib/provider-host/legacy-adapter/records.ts").modules).toContain(data);
   }, 30_000); // Eleven walks of the browser's module graph, each a few hundred modules read and scanned.
 
   test("the console-route reader is the one confirmation gate module that reads a console stated as data", () => {

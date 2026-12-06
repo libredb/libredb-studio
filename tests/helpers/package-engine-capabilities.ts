@@ -36,7 +36,6 @@ import { declaredSessionModel, type EngineRecord, type ServerCatalog, servedPack
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { STUDIO_HELD_NAMES } from "@/lib/db/studio-held-names";
 import type { ProviderCapabilities } from "@/lib/db/types";
-import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
 import {
   admittedFor,
   admittedManifest,
@@ -351,7 +350,7 @@ export function plantedCapabilitiesCatalog(): ServerCatalog {
   ];
   const register = parseGrantRegister(
     [packageRow(masked, ids.masked, { maskingExemptColumns: { ...PLANTED_MASKING_EXEMPTION } })],
-    LEGACY_ENGINE_IDS,
+    [],
   );
   return composeServerCatalog(admitted, [], register);
 }

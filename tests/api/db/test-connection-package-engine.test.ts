@@ -31,7 +31,6 @@ import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { installHostCore } from "@/lib/provider-host/instance";
 import { HostDefectError, refusalError } from "@/lib/provider-host/access";
 import { PACKAGE_DEFECT_PREFIX } from "@/lib/api/package-errors";
-import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
 import {
   admittedFor,
   admittedManifest,
@@ -259,7 +258,7 @@ beforeAll(() => {
       packageRow(checked, "acmetestchecked", { ownWords: "scrubbed" }),
       packageRow(checkedBorrowing, "acmetestcheckedborrowing", { singleWriterFile: true }),
     ],
-    LEGACY_ENGINE_IDS,
+    [],
   );
   const composed = composeServerCatalog(
     [

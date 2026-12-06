@@ -22,7 +22,6 @@ import { LEGACY_KEY, readGrantRegister } from "@libredb/grant-register";
 import { REDACTED_VALUE } from "@/lib/db/sql-grammar/shared";
 import { composeStatementRedaction } from "@/lib/db/sql-grammar/statement-redaction";
 import { logger } from "@/lib/logger";
-import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
 import { commandRedactionRecord, PLANTED_REDACTION_READER } from "../../../helpers/planted-redaction-readers";
 import { counting } from "../../../helpers/planted-request-readers";
 import { throwing } from "../../../helpers/planted-seed-checks";
@@ -109,8 +108,9 @@ describe("the statement redaction stays on the server", () => {
     }
     // The control: the walk sees the server catalog and the grant reader where they are reached.
     const redactor = valueImportClosure(REDACTOR);
-    for (const target of [STATEMENT_REDACTION, SERVER_CATALOG, GRANT_READER]) {
+    for (const target of [STATEMENT_REDACTION, SERVER_CATALOG]) {
       expect({ target, reached: redactor.modules.includes(target) }).toEqual({ target, reached: true });
     }
+    expect(valueImportClosure("src/lib/db/server-catalog-compose.ts").modules).toContain(GRANT_READER);
   });
 });

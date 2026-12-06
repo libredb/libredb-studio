@@ -29,7 +29,6 @@ import type { DestructiveVocabulary } from "@/lib/db/destructive-vocabulary";
 import { grammarSha256 } from "@/lib/db/grammar-digest";
 import type { EngineRecord } from "@/lib/db/server-catalog";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
-import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
 import { agentRailOfRecords } from "./bundled-agent-registry";
 import {
   admittedFor,
@@ -163,7 +162,7 @@ export function confirmationCatalog(
             ...options.grants,
           }),
         ];
-  const server = composeServerCatalog([pkg], [], parseGrantRegister(rows, LEGACY_ENGINE_IDS));
+  const server = composeServerCatalog([pkg], [], parseGrantRegister(rows, []));
   const record = server.engines.get(id);
   if (record === undefined) throw new Error(`the planted catalog composed no record of ${id}`);
   const client = JSON.parse(

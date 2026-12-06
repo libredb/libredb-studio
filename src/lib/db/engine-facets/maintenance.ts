@@ -17,7 +17,7 @@
 import type { EngineMaintenance } from "@libredb/provider-sdk/calls";
 import type { Calls, MaintenanceSpec } from "@libredb/provider-sdk/manifest";
 import { FacetNotOfferedError, markNotSent } from "@/lib/db/errors";
-import { type EngineRecord, legacyProviderType } from "@/lib/db/server-catalog";
+import type { EngineRecord } from "@/lib/db/server-catalog";
 import { quoteTypeId } from "@/lib/db/type-id";
 import type { MaintenanceOperation, MaintenanceOperationSpec, ProviderCapabilities } from "@/lib/db/types";
 
@@ -94,7 +94,7 @@ export function assertMaintenanceOffered(
   if (offered.includes(operation)) return;
   const error = new FacetNotOfferedError(
     maintenanceNotOfferedSentence(engine.displayName, quoteTypeId(operation), offered),
-    legacyProviderType(engine),
+    undefined,
     "maintenance",
     operation,
   );
@@ -118,7 +118,7 @@ export function assertMaintenanceAccepted(
   if (operations.includes(operation)) return;
   const error = new FacetNotOfferedError(
     maintenanceNotAcceptedSentence(engine.displayName, quoteTypeId(operation), operations),
-    legacyProviderType(engine),
+    undefined,
     "maintenance",
     operation,
   );

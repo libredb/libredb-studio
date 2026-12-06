@@ -8,7 +8,6 @@ import { requestCatalog } from "@/lib/db/catalog-scope";
 import { editorMonitoringTarget } from "@/lib/api/editor-provider";
 import { type PackageAnswers, packageAnswers } from "@/lib/api/package-errors";
 import { providerMonitoring } from "@/lib/api/provider-monitoring";
-import { legacyProviderType } from "@/lib/db/server-catalog";
 
 const ROUTE = "api/db/pool-stats";
 
@@ -40,7 +39,7 @@ export async function POST(request: NextRequest) {
     }
 
     const { connection, engine } = await resolveServedConnection(body, guard.session);
-    scrub = connectionTextScrub(connection, legacyProviderType(engine), "any");
+    scrub = connectionTextScrub(connection, undefined, "any");
     answers = packageAnswers(engine, scrub, ROUTE);
     const opening = answers;
 

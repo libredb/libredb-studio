@@ -1,8 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
-import { createDatabaseProvider } from "@/lib/db/factory";
 import type { DatabaseType } from "@/lib/types";
-import { CENSUS_CONNECTION } from "../../helpers/census-connection";
 
 /**
  * `resumesBilledCompute` across every shipped provider.
@@ -23,13 +21,6 @@ const EXPECTED: Readonly<Record<DatabaseType, boolean>> = Object.fromEntries(
 ) as Record<DatabaseType, boolean>;
 
 describe("resumesBilledCompute across the shipped providers", () => {
-  test.each([...SHIPPED_DATABASE_TYPES])("%s declares it exactly where the record says", async (type) => {
-    const provider = await createDatabaseProvider(CENSUS_CONNECTION[type]);
-    expect(provider.getCapabilities().resumesBilledCompute === true).toBe(EXPECTED[type]);
-    // Only the literal true is declared, so a provider that does not declare it leaves the field absent.
-    if (!EXPECTED[type]) expect(provider.getCapabilities().resumesBilledCompute).toBeUndefined();
-  });
-
   test("the record names only shipped types, and no provider declares it of the census connection", () => {
     // The one engine that declared it from configuration alone moved into its package, whose manifest states the hold
     // as data (`connection.billedCompute`), read by `recordResumesBilledCompute` rather than by this census.

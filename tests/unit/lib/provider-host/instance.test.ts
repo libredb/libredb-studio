@@ -13,9 +13,6 @@ import { afterEach, describe, expect, mock, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import path from "node:path";
-import { cancelEditorRun, runEditorQuery } from "@/lib/api/editor-query";
-import { providerConsoleTarget } from "@/lib/api/session-target";
-import { providerTextScrub } from "@/lib/db/operations/provider-text";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import {
   forgetHostCore,

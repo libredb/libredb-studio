@@ -5,24 +5,17 @@ import {
   composeStatisticsAvailabilityProbe,
 } from "@/lib/agent/composed-sql";
 import { AgentComposedSqlError, MAX_CATALOG_SELECTOR_LENGTH } from "@/lib/agent/composed-sql-primitives";
-import { engineServerDialect } from "@/lib/agent/languages/engines/server";
+import { engineServerDialect } from "@/lib/agent/package-dialect";
 import { agentReadSqlInput, inspectAgentStatement } from "@/lib/db/operations/statement-guard";
 import { AGENT_REQUIREMENT_ENGINES } from "@/lib/agent/agent-manifest";
-import { legacyAgentEngine } from "../../../helpers/legacy-agent-engine";
-import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { quoteLiteral } from "@/lib/sql/values";
-import type { AgentRunWorkflowType } from "@/lib/agent/types";
 import type { DatabaseType } from "@/lib/types";
-import { legacyStatementLanguageTable } from "../../../helpers/legacy-register";
-import { AGENT_WORKFLOW_VARIANTS, workflowAvailability } from "../../../helpers/bundled-agent-registry";
-import { censusOf } from "../../../helpers/engine-census";
 import { withCatalog } from "../../../helpers/package-catalog";
 import { plantedSqlEngine } from "../../../helpers/planted-sql-engine";
 import { plantedSqlOverlay } from "../../../helpers/planted-sql-overlay";
 import { PLANTED_ESTIMATE_PREFIX } from "../../../helpers/planted-sql-agent";
-import { legacyEngineIds } from "../../../helpers/shipped-engines";
 
 /**
  * `read` handed a served engine whose dialect Studio composes no catalog read for: a planted SQL package engine, its
@@ -33,8 +26,6 @@ async function withUnservedDialect(read: (engine: DatabaseType) => void): Promis
   const planted = plantedSqlEngine();
   await withCatalog(planted.server, () => read(planted.record.id as DatabaseType));
 }
-
-const statementLanguage = legacyStatementLanguageTable();
 
 /**
  * The SQL the SERVER composes (#329 T6, planning decision P1).
@@ -274,38 +265,6 @@ describe("composeEstimatingExplain", () => {
       );
     }));
 
-  /*
-    The prefixes the strip removes are the engines' own declared ones (`planEstimate.prefix`), not a list the composer
-    keeps: an engine whose prefix joins declares it in its overlay and every engine strips it.
-  */
-  test("every declared estimating prefix a model restates is stripped on every engine that composes one", () => {
-    const composing = SHIPPED_DATABASE_TYPES.filter((type) => engineServerDialect(type).planEstimate !== "unsupported");
-    const stripped = composing.flatMap((type) => {
-      const estimate = engineServerDialect(type).planEstimate;
-      return estimate !== "unsupported" && estimate.kind === "prefix" ? [estimate.prefix] : [];
-    });
-    // The prefixes each legacy engine's census module states (tests/helpers/engine-census), so an engine that leaves
-    // the legacy registry takes its prefix with it and this case edits nothing.
-    const declared = legacyEngineIds().flatMap((id) => {
-      const estimate = censusOf(id).agentDialect?.planEstimate;
-      return estimate !== undefined && estimate !== "unsupported" && estimate.kind === "prefix"
-        ? [estimate.prefix]
-        : [];
-    });
-    // No legacy census states a prefix since PostgreSQL's and DuckDB's moves into their provider packages (#3177), so
-    // both sides are empty here; a package engine's declared prefix is stripped on every engine, held by
-    // tests/unit/lib/agent/restated-prefix-derivation.test.ts (backlog PP398).
-    expect(declared).toEqual([]);
-    expect(new Set(stripped)).toEqual(new Set(declared));
-    for (const type of composing) {
-      for (const prefix of stripped) {
-        expect(composeEstimatingExplain(type, `${prefix} SELECT 1`), `${type}: ${prefix}`).toEqual(
-          composeEstimatingExplain(type, "SELECT 1"),
-        );
-      }
-    }
-  });
-
   test("EXPLAIN ANALYZE is left alone, because it asks to EXECUTE", () =>
     onPlanted((id) => {
       // A different request, and one this run may not make. Stripping it would quietly turn a
@@ -399,48 +358,6 @@ describe("composeEstimatingExplain", () => {
 // DuckDB's arms, which ran each composed statement against a real embedded DuckDB, moved with its overlay into its
 // provider package (packages/provider-duckdb/tests/integration/catalog-reads.test.ts), whose overlay test holds the
 // composed text to the legacy golden file.
-
-describe("the composers are reachable, which is the defect that put this file here", () => {
-  /**
-   * The four DuckDB functions existed and were never registered in `CATALOG_COMPOSERS`,
-   * so they were dead code that typecheck, lint and the whole test suite all passed
-   * over - only the 100% line-coverage gate saw them. This test fails if the
-   * registration is removed again, whatever the functions themselves still say.
-   *
-   * It walks the shipped engines whose statement language is SQL, read from
-   * their legacy register rows, rather than a name, because the defect was never about
-   * DuckDB: the docblock of `CATALOG_COMPOSERS`, now each engine overlay's `catalogRead`, asserted that
-   * every SQL engine agent mode reads statements on has an entry there, and until this loop existed NOTHING enforced
-   * it - a hardcoded `"duckdb"` passes for ever while another SQL variant joins with no
-   * composer and `inspect_schema`, `profile_table` and `inspect_plan` can only refuse on
-   * it. Every SQL variant requires the composers; an engine whose language is not SQL
-   * is executed through its own tools and is not walked here.
-   */
-  test("every SQL execution engine composes every kind rather than refusing UNSUPPORTED_DIALECT", () => {
-    const composers = AGENT_REQUIREMENT_ENGINES["sql-composers"];
-    for (const dialect of SHIPPED_DATABASE_TYPES.filter((type) => statementLanguage[type] === "sql")) {
-      if (!composers.includes(dialect)) {
-        // An engine that declares no estimating plan is held out of every workflow that requires the composers, so no
-        // run there needs a plan that could only refuse; its declaration is what refuses here.
-        expect(() => composeEstimatingExplain(dialect, "SELECT 1"), dialect).toThrow(AgentComposedSqlError);
-        for (const [workflow, variant] of Object.entries(AGENT_WORKFLOW_VARIANTS.sql)) {
-          if (!variant.requires.includes("sql-composers")) continue;
-          expect(
-            workflowAvailability("agent", workflow as AgentRunWorkflowType, legacyAgentEngine(dialect)),
-          ).toMatchObject({
-            open: false,
-            cause: "requirement-unmet",
-          });
-        }
-        continue;
-      }
-      for (const kind of ["columns", "relations", "indexes", "statistics"] as const) {
-        expect(() => composeCatalogRead(dialect, { kind }), `${dialect}/${kind}`).not.toThrow(AgentComposedSqlError);
-      }
-      expect(() => composeEstimatingExplain(dialect, "SELECT 1"), dialect).not.toThrow(AgentComposedSqlError);
-    }
-  });
-});
 
 /**
  * Db2's catalog read runs as the agent user too, whose own schema or a public alias could hold an object named like a

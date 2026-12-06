@@ -116,7 +116,6 @@ const realFactory = { ...(await import("@/lib/db/factory")) };
 const realInspect = realGuard.inspectAgentStatement;
 const realBuildQueryEvent = realBuild.buildQueryEvent;
 const realRecordQueryEvent = realSink.recordQueryEvent;
-const realAcquire = realFactory.acquireExecutionProfileProvider;
 
 /** Each call of the run's connection resolve, with the arguments it was given. */
 const resolved = mock(async () => {
@@ -130,7 +129,6 @@ const createAgentModel = mock(async () => {
 const inspected = mock((...args: Parameters<typeof realInspect>) => realInspect(...args));
 const built = mock((...args: Parameters<typeof realBuildQueryEvent>) => realBuildQueryEvent(...args));
 const recorded = mock((...args: Parameters<typeof realRecordQueryEvent>) => realRecordQueryEvent(...args));
-const acquired = mock((...args: Parameters<typeof realAcquire>) => realAcquire(...args));
 
 mock.module("@/lib/agent/run-store", () => ({ ...realRunStore, resolveAgentLedgerWorld: async () => world }));
 mock.module("@/lib/agent/model-adapter", () => ({ ...realModelAdapter, createAgentModel }));
@@ -141,7 +139,6 @@ mock.module("@/lib/seed/resolve-connection", () => ({
 mock.module("@/lib/db/operations/statement-guard", () => ({ ...realGuard, inspectAgentStatement: inspected }));
 mock.module("@/lib/query-events/build", () => ({ ...realBuild, buildQueryEvent: built }));
 mock.module("@/lib/query-events/sink", () => ({ ...realSink, recordQueryEvent: recorded }));
-mock.module("@/lib/db/factory", () => ({ ...realFactory, acquireExecutionProfileProvider: acquired }));
 
 const { driveAgentRunOutcome, getAgentRunService } = await import("@/lib/agent/runtime");
 
@@ -533,7 +530,7 @@ afterEach(async () => {
   model = null;
   policies.length = 0;
   handed.length = 0;
-  for (const recorder of [resolved, createAgentModel, inspected, built, recorded, acquired]) recorder.mockClear();
+  for (const recorder of [resolved, createAgentModel, inspected, built, recorded]) recorder.mockClear();
 });
 
 afterAll(async () => {
@@ -803,7 +800,6 @@ describe("an agent run's drive on a provider package's engine", () => {
     expect(JSON.stringify(captured)).not.toContain("users");
     expect(seen.filter((call) => call === "open")).toEqual(["open"]);
     expect(policies).toEqual([expect.objectContaining({ readOnly: true, sendsStatements: false })]);
-    expect(acquired).not.toHaveBeenCalled();
     expect(finishedOf(run.events)).toMatchObject({ status: "succeeded" });
   });
 
@@ -830,7 +826,6 @@ describe("an agent run's drive on a provider package's engine", () => {
       expect(createAgentModel, engine).not.toHaveBeenCalled();
       expect(run.turns, engine).toEqual([]);
       expect(seen, engine).toEqual([]);
-      expect(acquired, engine).not.toHaveBeenCalled();
       createAgentModel.mockClear();
     }
 
@@ -865,7 +860,6 @@ describe("an agent run's drive on a provider package's engine", () => {
     expect(createAgentModel).not.toHaveBeenCalled();
     expect(run.turns).toEqual([]);
     expect(seen).toEqual([]);
-    expect(acquired).not.toHaveBeenCalled();
   });
 
   test("an agent-mode run recorded in a statement language its package engine's record no longer grants is refused by name before its first model turn, and its package never opens", async () => {
@@ -885,14 +879,12 @@ describe("an agent run's drive on a provider package's engine", () => {
     expect(createAgentModel).not.toHaveBeenCalled();
     expect(run.turns).toEqual([]);
     expect(seen).toEqual([]);
-    expect(acquired).not.toHaveBeenCalled();
   });
 
   test("a plan-mode run on a package engine whose row grants its own declared language is driven in that language from its ledger, reaching no fence, query event or execution profile", async () => {
     const seen = hooksFor(LANG);
-    // Vacuity: the record grants its own language and agent execution, and offers no execution profiles.
+    // Vacuity: the record grants its own language and agent execution.
     expect(servedEngineRecord(LANG).grants).toMatchObject({ statementLanguage: "acmeread", agentExecution: true });
-    expect(servedEngineRecord(LANG).offers.executionProfiles).toBe(false);
     const objective = (LANGUAGE_DATA.agent as NonNullable<typeof LANGUAGE_DATA.agent>).text.investigation
       .objective as string;
     const run = await drive(
@@ -919,7 +911,6 @@ describe("an agent run's drive on a provider package's engine", () => {
     expect(inspected).not.toHaveBeenCalled();
     expect(built).not.toHaveBeenCalled();
     expect(recorded).not.toHaveBeenCalled();
-    expect(acquired).not.toHaveBeenCalled();
   });
 
   test("a run on a package engine whose object model states an agent walk scope of none grounds nothing: its package never opens, and the run is told Studio's withheld sentence and its language's ungrounded text", async () => {
@@ -951,10 +942,10 @@ describe("an agent run's drive on a provider package's engine", () => {
 
       expect(run.thrown, mode).toBeUndefined();
       expect(run.outcome?.kind, mode).toBe("finished");
-      // The package never opens and no execution profile is acquired, so nothing is read, charged or audited.
+      // The package never opens, so nothing is read, charged or audited.
       expect(seen, mode).toEqual([]);
       expect(policies, mode).toEqual([]);
-      for (const recorder of [acquired, inspected, built, recorded]) expect(recorder, mode).not.toHaveBeenCalled();
+      for (const recorder of [inspected, built, recorded]) expect(recorder, mode).not.toHaveBeenCalled();
       expect(run.events, mode).toContainEqual(
         expect.objectContaining({
           kind: "context-unavailable",
@@ -979,7 +970,7 @@ describe("an agent run's drive on a provider package's engine", () => {
       }
       expect(finishedOf(run.events), mode).toBeDefined();
       policies.length = 0;
-      for (const recorder of [acquired, inspected, built, recorded]) recorder.mockClear();
+      for (const recorder of [inspected, built, recorded]) recorder.mockClear();
     }
   });
 
@@ -1038,7 +1029,7 @@ describe("an agent run's drive on a provider package's engine", () => {
         }
       }
       policies.length = 0;
-      for (const recorder of [acquired, inspected, built, recorded]) recorder.mockClear();
+      for (const recorder of [inspected, built, recorded]) recorder.mockClear();
     }
   });
 
@@ -1108,7 +1099,7 @@ describe("an agent run's drive on a provider package's engine", () => {
         artifact: expect.objectContaining({ operationId: "acmeread.query.read" }),
       }),
     );
-    for (const recorder of [acquired, inspected, built, recorded]) expect(recorder).not.toHaveBeenCalled();
+    for (const recorder of [inspected, built, recorded]) expect(recorder).not.toHaveBeenCalled();
 
     // A package's failure of the statement is a repairable statement failure in Studio's sentence, its words in the
     // log only; the run repairs it with a differently written request and reports.
@@ -1430,7 +1421,6 @@ describe("an agent run's drive on a provider package's engine", () => {
     ).toEqual([[true, true, agentPassword]]);
     expect(JSON.stringify(opens)).not.toContain(credentialed.password as string);
     expect(JSON.stringify(run.events)).not.toContain(agentPassword);
-    expect(acquired).not.toHaveBeenCalled();
 
     // A credential the grant does not take, an agent user beside the token: the run ends before its first model turn,
     // as on a legacy engine, and the package never opens.
@@ -1581,7 +1571,6 @@ describe("an agent run's drive on a provider package's engine", () => {
       snapshot: { readVia: "provider-inventory" },
     });
     expect(executes.map(({ statement }) => statement)).toEqual(['{"read":"topics"}']);
-    expect(acquired).not.toHaveBeenCalled();
     // The editor's entry stays cached.
     expect(
       await realFactory.getOrCreateEditorSession(on, servedEngineRecord(ONE), { allowExternalFileAccess: true }),
@@ -1612,7 +1601,6 @@ describe("an agent run's drive on a provider package's engine", () => {
       [false, false],
       [true, false],
     ]);
-    expect(acquired).not.toHaveBeenCalled();
     expect(
       await realFactory.getOrCreateEditorSession(on, servedEngineRecord(ONE_READS), { allowExternalFileAccess: false }),
     ).toBe(editor);
@@ -1639,7 +1627,6 @@ describe("an agent run's drive on a provider package's engine", () => {
       [false, false],
       [true, false],
     ]);
-    expect(acquired).not.toHaveBeenCalled();
   });
 
   test("a run recorded with a database on an engine whose record offers no catalog session no longer resolves, refused by name before anything opens", async () => {
@@ -1656,7 +1643,6 @@ describe("an agent run's drive on a provider package's engine", () => {
     expect(finishedOf(run.events)).toMatchObject({ status: "failed", reason: "connection-unresolvable" });
     expect(createAgentModel).not.toHaveBeenCalled();
     expect(seen).toEqual([]);
-    expect(acquired).not.toHaveBeenCalled();
   });
 
   test("the operations workflow reads a package engine's granted readings on its package's read-only metadata session, and refuses every other by name", async () => {
@@ -1694,7 +1680,6 @@ describe("an agent run's drive on a provider package's engine", () => {
     // acquisition.
     expect(seen.filter((call) => call === "open")).toEqual(["open"]);
     expect(policies).toEqual([expect.objectContaining({ readOnly: true, sendsStatements: false })]);
-    expect(acquired).not.toHaveBeenCalled();
 
     // On a seed that states an agent credential the row grants, the walk and the reading read as the agent: the one
     // open is handed the agent's user and password in place of the connection's own.
@@ -1715,7 +1700,6 @@ describe("an agent run's drive on a provider package's engine", () => {
     expect(handed.map(({ user, password }) => [user, password])).toEqual([[agent.agentUser, agent.agentPassword]]);
     expect(JSON.stringify(handed)).not.toContain(credentialed.password as string);
     expect(JSON.stringify(asAgent.events)).not.toContain(agent.agentPassword);
-    expect(acquired).not.toHaveBeenCalled();
   });
 
   test.each([
@@ -1742,7 +1726,6 @@ describe("an agent run's drive on a provider package's engine", () => {
       expect(run.events.some((event) => event.kind === "tool-completed")).toBe(false);
       // Neither the package's readings nor a legacy acquisition was reached: only the walk's open and tree reads.
       expect(seen.filter((call) => call === "health" || call === "panel")).toEqual([]);
-      expect(acquired).not.toHaveBeenCalled();
       // The model hears the refusal, naming the kind and the readings offered, on its next turn.
       expect(promptText(run.turns[1] as Turn)).toContain(detail);
     },
@@ -1875,7 +1858,6 @@ describe("an agent run's drive on a provider package's engine", () => {
         answersProse("No report."),
       ]);
       expect(seen).toEqual([]);
-      expect(acquired).not.toHaveBeenCalled();
       expect(run.events).toContainEqual(
         expect.objectContaining({ kind: "context-unavailable", profileReasonCode: "AGENT_CREDENTIAL_UNRESOLVABLE" }),
       );
@@ -1982,7 +1964,7 @@ describe("an agent run's drive on a provider package's engine", () => {
         artifact: expect.objectContaining({ operationId: "sql.query.read" }),
       }),
     );
-    for (const recorder of [acquired, built, recorded]) expect(recorder).not.toHaveBeenCalled();
+    for (const recorder of [built, recorded]) expect(recorder).not.toHaveBeenCalled();
 
     // A selector the composer refuses with a composed SQL deny code is the model's invalid input, carrying the code, and
     // nothing is sent.
@@ -2090,7 +2072,6 @@ describe("an agent run's drive on a provider package's engine", () => {
       expect(policy).toEqual(expect.objectContaining({ readOnly: true, sendsStatements: true }));
     }
     expect(seen).not.toContain("tree");
-    expect(acquired).not.toHaveBeenCalled();
 
     // A builder whose answer is refused ends the run failed in Studio's sentence, no inventory recorded, and nothing of
     // its answer reaches the ledger, the model or the log.

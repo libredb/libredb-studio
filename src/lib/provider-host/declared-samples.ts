@@ -18,7 +18,7 @@ import type { DeclaredSample, PackageSamples } from "@/lib/seed/samples";
 /** The sample `engine`'s admitted declaration states, where its package is bundled and has a directory. */
 function declaredSampleOf(engine: EngineRecord): DeclaredSample | null {
   const pkg = engine.source.package;
-  if (pkg === null || !pkg.bundled || pkg.directory === null) return null;
+  if (!pkg.bundled || pkg.directory === null) return null;
   const sample = pkg.manifest.engines.find(({ id }) => id === engine.id)?.sample;
   if (sample === undefined) return null;
   return Object.freeze({

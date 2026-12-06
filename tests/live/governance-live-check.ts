@@ -45,7 +45,7 @@ import { beginInTransaction, runInTransaction, type TransactionCaller } from "..
 import type { UserPayload } from "../../src/lib/auth";
 import { connectionTextScrub } from "../../src/lib/db/operations/provider-text";
 import { clearProviderCache, getProviderCacheStats } from "../../src/lib/db/factory";
-import { forgetServerCatalog, installServerCatalog, legacyProviderType } from "../../src/lib/db/server-catalog";
+import { forgetServerCatalog, installServerCatalog } from "../../src/lib/db/server-catalog";
 import { pingChannel } from "../../src/lib/governance/contract";
 import { closeGovernancePool } from "../../src/lib/governance/db";
 import { governanceFreshness } from "../../src/lib/governance/freshness";
@@ -615,7 +615,7 @@ const CASES: readonly LiveCase[] = [
         {
           statement: "INSERT INTO public.live_revocation (id, written_by) VALUES (1, 'alice')",
           options: {},
-          scrub: connectionTextScrub(connection, legacyProviderType(engine), "any"),
+          scrub: connectionTextScrub(connection, undefined, "any"),
         },
         caller,
       );

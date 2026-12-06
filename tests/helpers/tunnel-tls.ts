@@ -1,8 +1,8 @@
 /**
- * The harness of the tunnel TLS identity tests (tests/unit/db/<id>/tunnel-tls-identity.test.ts and
- * tests/integration/db/tunnel-tls-identity-http.test.ts): run-time certificates, a TLS listener that speaks an engine's
- * plaintext preamble before its handshake, a stood-in SSH tunnel pool, and a child process whose runtime trusts the
- * run-time CA.
+ * The harness of the tunnel TLS identity test of the HTTP egress (tests/unit/db/http/egress-policy-tls-identity.test.ts):
+ * run-time certificates and a TLS listener that speaks an engine's plaintext preamble before its handshake. The
+ * stood-in SSH tunnel pool and the child process whose runtime trusted the run-time CA opened a legacy provider
+ * through the provider factory, and went with it in M18a (#3204).
  *
  * Every certificate is made with openssl when a test file asks for it (`makeCertificates`), never committed. The far
  * end is `db.far.test`; the impostor is the tunnel's local forward, whose certificate names only `localhost`,
@@ -13,13 +13,8 @@
  * which a client sends only once it took the certificate. "Refused" is the opposite, plus the client's error. Every
  * order is set by what the listener records before it closes the socket, never by a timer.
  */
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { type AddressInfo, createServer, type Server, type Socket } from "node:net";
-import { tmpdir } from "node:os";
-import path from "node:path";
 import { TLSSocket } from "node:tls";
-import type { ProviderOptions } from "@/lib/db/types";
-import type { DatabaseConnection, SSHTunnelConfig } from "@/lib/types";
 import { makeCertificates, type Pair } from "./node-transport-fixtures";
 
 /** The name of the database server the tunnel forwards to, which the far leaf names. */
@@ -163,143 +158,4 @@ export function tlsListener(options: {
       });
     });
   });
-}
-
-/**
- * Opens `record` through `getOrCreateProvider` and answers the error the open raised. Every listener closes a
- * connection once the client sends application data, so an open that reaches a server fails; one that does not fail is
- * a fault of the test. The factory is imported here, at the call, so that `tls-trust-child.ts` can import this module
- * before it stands the tunnel pool in.
- */
-export async function failedOpen(record: DatabaseConnection, options: ProviderOptions = {}): Promise<Error> {
-  const { getOrCreateProvider } = await import("@/lib/db/factory");
-  try {
-    await getOrCreateProvider(record, options);
-  } catch (error) {
-    return error as Error;
-  }
-  throw new Error("expected the open to fail: every listener closes the connection after the handshake");
-}
-
-/** How many connections `listener` saw take its certificate while `run` ran. */
-export async function applicationDataDuring(listener: TlsListener, run: () => Promise<unknown>): Promise<number> {
-  const before = listener.applicationData();
-  await run();
-  return listener.applicationData() - before;
-}
-
-/** One dial the factory asked the stood-in pool for: the far end it forwards to. */
-export interface TunnelDial {
-  readonly host: string;
-  readonly port: number;
-}
-
-export interface FakeTunnel {
-  /** Every export of src/lib/ssh/tunnel.ts, for `mock.module("@/lib/ssh/tunnel", () => tunnel.exports)`. */
-  readonly exports: Record<string, unknown>;
-  /** Every dial, in order. */
-  readonly dials: TunnelDial[];
-  /** Points every later tunnel's local end at `port` on 127.0.0.1. */
-  forwardTo(port: number): void;
-}
-
-/**
- * The SSH tunnel pool stood in: each tunnel's local end is 127.0.0.1 at the port `forwardTo` named, and its far end
- * is the host and port the factory asked for, as the real pool reads them back off the forward.
- */
-export function fakeTunnel(): FakeTunnel {
-  const dials: TunnelDial[] = [];
-  let localPort = 0;
-  return {
-    dials,
-    forwardTo: (port: number) => {
-      localPort = port;
-    },
-    exports: {
-      createSSHTunnel: async (_id: string, _tunnel: SSHTunnelConfig, host: string, port: number) => {
-        dials.push({ host, port });
-        return { localHost: "127.0.0.1", localPort, remoteHost: host, remotePort: port, close: async () => {} };
-      },
-      closeSSHTunnel: async () => {},
-      releaseUnopenedTunnel: async () => {},
-      tunnelProviderOpened: () => {},
-      getTunnelInfo: () => undefined,
-      hasTunnel: () => false,
-      clearSSHHostKeyPin: () => {},
-    },
-  };
-}
-
-/** An SSH tunnel that is on, with a password generated for this run. */
-export function tunnelOn(): SSHTunnelConfig {
-  return {
-    enabled: true,
-    host: "bastion.test",
-    port: 22,
-    username: "jump",
-    authMethod: "password",
-    password: crypto.randomUUID(),
-  };
-}
-
-const ROOT = path.resolve(import.meta.dir, "../..");
-const TRUST_CHILD = path.join(ROOT, "tests/helpers/tls-trust-child.ts");
-
-/** What the child printed: how the open ended. */
-export interface ChildOpen {
-  /** The class of the error the open raised, or "opened". */
-  readonly outcome: string;
-  readonly message: string;
-}
-
-/** How the child opens its record, beside the CA it trusts. */
-export interface TrustingChildOpen {
-  /** The port on 127.0.0.1 the child's stood-in SSH tunnel forwards to, for a record whose tunnel is on. */
-  readonly tunnelLocalPort?: number;
-  /** The provider options `getOrCreateProvider` is handed, such as a shorter `queryTimeout`. */
-  readonly providerOptions?: { readonly queryTimeout?: number };
-  readonly timeoutMs?: number;
-}
-
-/**
- * Opens `record` through `getOrCreateProvider` in a child `bun test` run of tests/helpers/tls-trust-child.ts, whose
- * runtime trusts `ca` through NODE_EXTRA_CA_CERTS, which a runtime reads only at start, so a mode that verifies against
- * the runtime's store (verify-system, or every verifying mode of a driver that reads no CA from the panel) meets the
- * run-time CA. A symbol key does not cross a process, so a record whose SSH tunnel is on reaches the far end through
- * the child's own stood-in tunnel pool (`fakeTunnel`), forwarding to 127.0.0.1 at `tunnelLocalPort`, and core sets the
- * far end there as it does here. The child writes its report to a file, since its standard output carries Studio's log
- * lines, and is killed after `timeoutMs`.
- */
-export async function openInTrustingChild(
-  ca: string,
-  record: object,
-  open: TrustingChildOpen = {},
-): Promise<ChildOpen> {
-  const dir = mkdtempSync(path.join(tmpdir(), "tunnel-tls-trust-"));
-  try {
-    const caFile = path.join(dir, "ca.pem");
-    const reportFile = path.join(dir, "report.json");
-    writeFileSync(caFile, ca);
-    const timeoutMs = open.timeoutMs ?? 20_000;
-    // The child is a one-test file run by `bun test`, whose own deadline is the parent's.
-    const child = Bun.spawn([process.execPath, "test", `--timeout=${timeoutMs}`, TRUST_CHILD], {
-      cwd: ROOT,
-      env: {
-        ...process.env,
-        NODE_EXTRA_CA_CERTS: caFile,
-        LIBREDB_TLS_CHILD_RECORD: JSON.stringify(record),
-        LIBREDB_TLS_CHILD_OPTIONS: JSON.stringify(open.providerOptions ?? {}),
-        LIBREDB_TLS_CHILD_REPORT: reportFile,
-        ...(open.tunnelLocalPort === undefined ? {} : { LIBREDB_TLS_CHILD_TUNNEL_PORT: String(open.tunnelLocalPort) }),
-      },
-      stdout: "ignore",
-      stderr: "pipe",
-      timeout: timeoutMs,
-    });
-    const [stderr, exitCode] = await Promise.all([new Response(child.stderr).text(), child.exited]);
-    if (exitCode !== 0) throw new Error(`the trust child exited ${exitCode}: ${stderr.trim()}`);
-    return JSON.parse(readFileSync(reportFile, "utf8")) as ChildOpen;
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
 }

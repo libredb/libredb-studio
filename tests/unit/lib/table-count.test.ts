@@ -1,12 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import * as generators from "@/lib/query-generators";
 import * as formatting from "@/lib/db/utils/pool-manager";
-import { createDatabaseProvider } from "@/lib/db/factory";
 import { type DialectOffers, offersCountQuery, type ProviderCapabilities } from "@/lib/db/types";
-import type { DatabaseType } from "@/lib/types";
-import { censusConnection } from "../../helpers/census-connection";
-import { censusOf } from "../../helpers/engine-census";
-import { legacyEngineIds } from "../../helpers/shipped-engines";
 import { generatorEngine } from "../../helpers/generator-engine";
 
 function caps(overrides: Partial<ProviderCapabilities> = {}): ProviderCapabilities {
@@ -38,25 +33,6 @@ describe("compact row counts (#702)", () => {
   });
 });
 
-/**
- * What `generateCountQuery` writes for every legacy engine, from each provider's OWN
- * `getCapabilities()` rather than from a hand-built capabilities object. A synthetic fixture
- * can claim a terminator or a quote character the provider does not declare and pass anyway:
- * the first version of this file expected `;` after Trino and OpenSearch, both of which declare
- * `statementTerminator: "none"`. Nothing here connects; see `CENSUS_CONNECTION`.
- *
- * The object segment is `Order"Items` so every row shows its dialect's quote and its escape,
- * and each container level is a plain lower-case name so the row shows which engines quote a
- * name that needs no quoting. `null` is "no action": a language with no count grammar here, or
- * a derived grouping with nothing to count. Each legacy engine's expected statement is `tableCount` in its census
- * module (tests/helpers/engine-census/), and every legacy engine has exactly one, so no engine is skipped.
- */
-const TYPES = legacyEngineIds();
-
-async function censusCapabilities(type: DatabaseType): Promise<ProviderCapabilities> {
-  return (await createDatabaseProvider(censusConnection(type))).getCapabilities();
-}
-
 function censusPath(capabilities: ProviderCapabilities): string[] {
   return [...(capabilities.containerLevels ?? []).map((_, index) => `c${index}`), 'Order"Items'];
 }
@@ -65,13 +41,6 @@ describe("editable count queries (#702)", () => {
   // The legacy engines' count queries had LibreDB as their last subject: no engine is served by the legacy path since
   // LibreDB's move into its provider package (#3182), and the legacy rows go with the legacy machinery (backlog
   // PP398).
-
-  test.each([...TYPES])("%s writes the count its own capabilities call for, with no result limit", async (type) => {
-    const capabilities = await censusCapabilities(type);
-    const expected = censusOf(type).tableCount;
-    expect(offersCountQuery(capabilities, generatorEngine(type).client.editor.dialect)).toBe(expected !== null);
-    expect(generators.generateCountQuery(censusPath(capabilities), generatorEngine(type), capabilities)).toBe(expected);
-  });
 
   test("unresolved metadata is not a permission", () => {
     expect(offersCountQuery(undefined, null)).toBe(false);

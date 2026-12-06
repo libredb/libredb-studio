@@ -22,10 +22,9 @@ import type { StatementLanguageData } from "@libredb/provider-sdk/manifest";
 import { type AgentDeclaredLanguageId } from "@/lib/agent/agent-manifest";
 import { composeDeclaredLanguages } from "@/lib/agent/languages/declared-registry";
 import { agentLanguagePack, languageToolArms } from "@/lib/agent/languages/index";
-import { agentEnginePack } from "@/lib/agent/languages/engines/index";
 import { agentLanguageMcpFacets } from "@/lib/agent/languages/mcp";
 import { OPERATIONS_TOOL_RULE } from "@/lib/agent/languages/shared";
-import { languageServer, languageServerPack, workflowToolRules } from "@/lib/agent/languages/server";
+import { languageServer, languageServerPack, runServerPack, workflowToolRules } from "@/lib/agent/languages/server";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { BUNDLED_STATEMENT_LANGUAGE_DATA } from "@/lib/db/engine-catalog/statement-language.generated";
 import { languageDataSha256 } from "@/lib/db/language-digest";
@@ -44,7 +43,6 @@ import {
   servedEngines,
 } from "@/lib/db/server-catalog";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
-import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
 import {
   McpCatalogBootUnfinishedError,
   McpCompositionOrderError,
@@ -102,7 +100,7 @@ function catalogOf(planted: readonly LanguagePackage[], rows: readonly RegisterR
   return composeServerCatalog(
     planted.map(({ pkg }) => pkg),
     [],
-    parseGrantRegister([...rows], LEGACY_ENGINE_IDS),
+    parseGrantRegister([...rows], []),
   );
 }
 
@@ -217,7 +215,7 @@ describe("the server's declared language registries", () => {
         expect(agentLanguagePack(id).client).toBe(languageClientPack(id));
         const engines = [...servedEngines().values()].filter((engine) => engine.grants.statementLanguage === id);
         expect(engines.length).toBeGreaterThan(0);
-        for (const engine of engines) expect(agentEnginePack(engine.id)).toBe(agentLanguagePack(id));
+        for (const engine of engines) expect(runServerPack(id, engine.id)).toBe(agentLanguagePack(id).server);
       }
       // The tables keyed by language are the bundled registry's languages, in its order.
       expect(Object.keys(workflowToolRules())).toEqual(Object.keys(AGENT_LANGUAGE_COPY));

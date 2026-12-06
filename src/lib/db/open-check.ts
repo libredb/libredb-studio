@@ -11,8 +11,8 @@
  * open function before the open, and, for a record that offers an SSH tunnel, inside the one-shot tunnel scope
  * (`withEngineOneShotTunnel` in ./factory) after the tunnel opens.
  *
- * IN THIS ORDER, the first refusal thrown, each a `DatabaseConfigError` naming the engine by `legacyProviderType`
- * (./server-catalog), a legacy record's type and nothing for a package record's:
+ * IN THIS ORDER, the first refusal thrown, each a `DatabaseConfigError` that names no provider type, as a package
+ * record's refusal names none:
  *
  * 1. enabled: an enabled set (./enabled-providers) that leaves the record's id out (`assertProviderEnabled`);
  * 2. read-only: a `readOnly` that is not a boolean, or true where `grants.readOnlyEnforced` is false
@@ -38,7 +38,7 @@
  * 12. to connect only: a field `connection.refused` names, set;
  * 13. to connect only: a required secret the record's field rules declare, left blank (`requiredSecretOf` in
  *     ./connection-field-rules);
- * 14. to connect only, for a record that offers no legacy provider: a `host` or a `port` its connection fields name,
+ * 14. to connect only: a `host` or a `port` its connection fields name,
  *     set to a value the open context would hand on, neither undefined nor null, held to `validateHost` and
  *     `validatePort` (./http/endpoint) and refused with their sentences, naming no provider (`assertHostAndPort`), a
  *     host holding `@` refused before the form rule with its own sentence, which says the user name and password
@@ -47,25 +47,22 @@
  *     (./host-endpoint) instead, which refuses a text that is no endpoint URL of a scheme it lists with the SDK's own
  *     sentence and holds the URL's host and port to the same two rules. With a tunnel on, step 8's tunnel decision
  *     holds the far end, the endpoint URL's host or the connection's `host`, to the host rule first, so a malformed one
- *     is refused there, before steps 12 and 13. A legacy record's provider checks its own host where no tunnel is on.
+ *     is refused there, before steps 12 and 13.
  *
- * `purpose` is `"connect"` for an open that may connect, a package's open always, and `"declarations"` for a legacy
- * provider built only to read what it declares (`readProviderDeclarations` in ./factory), which skips 12 to 14 and
- * takes a tunnel that is on and was not opened, since it never signs in and never hands its provider out.
+ * `purpose` is `"connect"` for an open that may connect, a package's open always, and `"declarations"` for an open
+ * only to read what an engine declares, which skips 12 to 14 and takes a tunnel that is on and was not opened, since
+ * it never signs in; no caller passes it since the provider factory's legacy entry points went in M18a (#3204).
  * `assertOpenableBeforeTunnel` runs every step of `"connect"`, and takes a tunnel that is on and was not opened, since
  * its caller opens it next and the open's own check then requires it opened.
  *
- * Wording reads the record's offers: the read-only and owner-pool sentences name a provider for a record that offers a
- * legacy provider and a provider package's engine or session for one that does not, the tunnel refusal reads
+ * Wording reads the record's offers: the read-only and owner-pool sentences name a provider package's engine or
+ * session, the tunnel refusal reads
  * `offers.sshTunnel` and `grants.sshTunnel`, and the host file refusal follows `offers.hostFiles`. Every refusal `assertOpenable` throws is marked not-sent:
  * nothing was opened. The step functions it exports are the ones the factory's entry points also run ahead of their
- * cache key or tunnel (`openWritable`, `acquireExecutionProfileProvider`, `withEngineOneShotTunnel`); there they mark
- * nothing, as before.
+ * cache key or tunnel (`withEngineOneShotTunnel` among them); there they mark nothing, as before.
  *
- * The record's open refuses further after the check: a legacy build admits the connection's file and host paths and
- * reads trust material (`openLegacyEngine` in src/lib/provider-host/legacy-adapter/open.ts), and a package's open
- * context refuses a value form or a TLS mode it cannot hand on, then, where the record's grant opens a local file,
- * admits the file the connection names exactly as a legacy build does, refusing by name one of Studio's own storage
+ * The record's open refuses further after the check: a package's open context refuses a value form or a TLS mode it cannot hand on, then, where the record's grant opens a local file,
+ * admits the file the connection names, refusing by name one of Studio's own storage
  * files, a path in a providers directory, a path in a state directory a served engine record declares and a path it
  * cannot check (`admittedFile` in ./provider-files), and hands the package the admitted file, and, where the record
  * offers host files, admits each file its host path fields name exactly as a legacy build does, by the same refusals
@@ -83,16 +80,16 @@ import { DatabaseConfigError, markNotSent } from "./errors";
 import { validateHost, validatePort } from "./http/endpoint";
 import { hostEndpointOf } from "./host-endpoint";
 import { assertConnectionIsPlainData, assertExecutionContextIsPlainData } from "./provider-connection";
-import { type EngineConnection, type EngineRecord, legacyProviderType } from "./server-catalog";
+import type { EngineConnection, EngineRecord } from "./server-catalog";
 import { assertProviderTunnel } from "./tunnel-decision";
 import type { ProviderExecutionContext } from "./types";
 
 /** Strips the control characters a log line's framing is made of from a caller-supplied value. */
 const sanitize = (value: string) => value.replace(/[\r\n]/g, " ").replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g, "");
 
-/** A `DatabaseConfigError` with `sentence`, naming `engine` by its legacy type. */
-function refusal(engine: EngineRecord, sentence: string): DatabaseConfigError {
-  return new DatabaseConfigError(sentence, legacyProviderType(engine));
+/** A `DatabaseConfigError` with `sentence`, naming no provider type, as a provider package's engine is named. */
+function refusal(sentence: string): DatabaseConfigError {
+  return new DatabaseConfigError(sentence);
 }
 
 /** Whether `connection` sets `field` to a value: its own property, neither undefined, null nor empty. */
@@ -112,7 +109,7 @@ function sets(connection: EngineConnection, field: string): boolean {
 export function assertProviderEnabled(engine: EngineRecord): void {
   const enabled = enabledProviderTypes();
   if (enabled === null || enabled.some((type) => type === engine.id)) return;
-  throw refusal(engine, `The ${sanitize(engine.id)} provider is not available in this distribution of LibreDB Studio.`);
+  throw refusal(`The ${sanitize(engine.id)} provider is not available in this distribution of LibreDB Studio.`);
 }
 
 /**
@@ -138,14 +135,11 @@ export function assertProviderEnabled(engine: EngineRecord): void {
 export function assertReadOnlyHonoured(engine: EngineRecord, connection: EngineConnection): void {
   const readOnly: unknown = connection.readOnly;
   if (readOnly === undefined) return;
-  if (typeof readOnly !== "boolean") throw refusal(engine, "readOnly must be true or false.");
+  if (typeof readOnly !== "boolean") throw refusal("readOnly must be true or false.");
   if (!readOnly || engine.grants.readOnlyEnforced) return;
   const id = sanitize(engine.id);
   throw refusal(
-    engine,
-    engine.offers.legacyProvider
-      ? `readOnly: true is refused for ${id}: its provider does not enforce a read-only mode, so the connection would open able to write. Remove readOnly from the connection, or connect with a database role that cannot write.`
-      : `readOnly: true is refused for ${id}: its provider package's engine does not enforce a read-only mode in this LibreDB Studio, so the connection would open able to write. Remove readOnly from the connection, or connect with a database role that cannot write.`,
+    `readOnly: true is refused for ${id}: its provider package's engine does not enforce a read-only mode in this LibreDB Studio, so the connection would open able to write. Remove readOnly from the connection, or connect with a database role that cannot write.`,
   );
 }
 
@@ -159,7 +153,7 @@ export function assertReadOnlyHonoured(engine: EngineRecord, connection: EngineC
  */
 export function assertClaimsGranted(engine: EngineRecord): void {
   const sentence = engine.grants.ungrantedRefusals;
-  if (sentence !== null) throw refusal(engine, sentence);
+  if (sentence !== null) throw refusal(sentence);
 }
 
 /**
@@ -174,8 +168,7 @@ export function assertOwnerPoolHonoured(engine: EngineRecord, execution: Provide
   const max: unknown = execution.ownerPoolMax;
   if (typeof max === "number" && Number.isInteger(max) && max >= 1) return;
   throw refusal(
-    engine,
-    `ownerPoolMax must be a whole number from 1 when an owner is given: it is the most connections the owner's ${engine.offers.legacyProvider ? "provider" : "session"} may open.`,
+    `ownerPoolMax must be a whole number from 1 when an owner is given: it is the most connections the owner's session may open.`,
   );
 }
 
@@ -188,7 +181,7 @@ export function assertOwnerPoolHonoured(engine: EngineRecord, execution: Provide
  */
 function assertFileAccessPostureHonoured(engine: EngineRecord, execution: ProviderExecutionContext): void {
   const sentence = engine.grants.deniedFileAccessRefusal;
-  if (sentence !== null && execution.allowExternalFileAccess === false) throw refusal(engine, sentence);
+  if (sentence !== null && execution.allowExternalFileAccess === false) throw refusal(sentence);
 }
 
 /**
@@ -215,11 +208,11 @@ function assertTunnelOffered(engine: EngineRecord, connection: EngineConnection,
         `The engine record of ${JSON.stringify(engine.id)} offers no SSH tunnel while its grant takes one: a host defect.`,
       );
     }
-    throw refusal(engine, sentence);
+    throw refusal(sentence);
   }
   // A tunnel that is off still has its route framed into the key (`tunnelRoute`), which reads both as text.
   if (typeof host !== "string" || typeof username !== "string") {
-    throw refusal(engine, "The connection's sshTunnel.host and sshTunnel.username must be text; nothing was sent.");
+    throw refusal("The connection's sshTunnel.host and sshTunnel.username must be text; nothing was sent.");
   }
 }
 
@@ -232,7 +225,6 @@ function assertHostFilesOffered(engine: EngineRecord, connection: EngineConnecti
   for (const field of engine.grants.hostPathFields) {
     if (sets(connection, field)) {
       throw refusal(
-        engine,
         `No grant of this LibreDB Studio admits a host file for this provider package's engine, so it does not hand on ${field}.`,
       );
     }
@@ -254,7 +246,7 @@ function validateBareHost(host: unknown): void {
 }
 
 /**
- * The host and port step (14 in the module's docblock): for a record that offers no legacy provider, a `host` and then
+ * The host and port step (14 in the module's docblock): a `host` and then
  * a `port` its connection fields name, whose own value is neither undefined nor null, the values a package's open
  * context hands on, held to the form rules core's own HTTP endpoint applies, a bare host holding `@` refused first
  * with the userinfo sentence (`validateBareHost`), and a host stated as an endpoint URL read by `hostEndpointOf`
@@ -263,7 +255,6 @@ function validateBareHost(host: unknown): void {
  * record's refusal names.
  */
 function assertHostAndPort(engine: EngineRecord, connection: EngineConnection): void {
-  if (engine.offers.legacyProvider) return;
   const fields: readonly string[] = engine.connection.fields;
   const hostRule =
     engine.connection.hostEndpoint === null ? validateBareHost : (host: unknown) => hostEndpointOf(engine, host);
@@ -304,10 +295,10 @@ function runOpenChecks(
   storageLocation();
   if (purpose === "declarations") return;
   for (const [field, sentence] of Object.entries(engine.connection.refused)) {
-    if (sets(connection, field)) throw refusal(engine, sentence as string);
+    if (sets(connection, field)) throw refusal(sentence as string);
   }
   const secret = requiredSecretOf(engine.fieldRules, connection);
-  if (secret !== undefined) throw refusal(engine, secret);
+  if (secret !== undefined) throw refusal(secret);
   assertHostAndPort(engine, connection);
 }
 

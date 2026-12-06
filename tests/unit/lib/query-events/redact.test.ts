@@ -12,7 +12,6 @@ import {
   type ServerCatalog,
 } from "@/lib/db/server-catalog";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
-import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
 import {
   maskCredentials,
   maskRecordCredentials,
@@ -117,7 +116,7 @@ function bracketBatchRecord(): EngineRecord {
   const sqlText = manifest.engines[0]?.sqlText;
   if (sqlText === null || sqlText === undefined) throw new Error("the planted engine states no SQL text");
   const row = packageRow(pkg, id, { grammarSha256: grammarSha256(sqlText.grammar), redaction });
-  const record = composeServerCatalog([pkg], [], parseGrantRegister([row], LEGACY_ENGINE_IDS)).engines.get(id);
+  const record = composeServerCatalog([pkg], [], parseGrantRegister([row], [])).engines.get(id);
   if (record === undefined) throw new Error(`the planted catalog serves no ${id}`);
   return record;
 }
@@ -141,7 +140,7 @@ function hashCommentRecord(): EngineRecord {
   const sqlText = manifest.engines[0]?.sqlText;
   if (sqlText === null || sqlText === undefined) throw new Error("the planted engine states no SQL text");
   const row = packageRow(pkg, id, { grammarSha256: grammarSha256(sqlText.grammar), redaction });
-  const record = composeServerCatalog([pkg], [], parseGrantRegister([row], LEGACY_ENGINE_IDS)).engines.get(id);
+  const record = composeServerCatalog([pkg], [], parseGrantRegister([row], [])).engines.get(id);
   if (record === undefined) throw new Error(`the planted catalog serves no ${id}`);
   return record;
 }
@@ -165,7 +164,7 @@ function proceduralRecord(): EngineRecord {
   const sqlText = manifest.engines[0]?.sqlText;
   if (sqlText === null || sqlText === undefined) throw new Error("the planted engine states no SQL text");
   const row = packageRow(pkg, id, { grammarSha256: grammarSha256(sqlText.grammar), redaction });
-  const record = composeServerCatalog([pkg], [], parseGrantRegister([row], LEGACY_ENGINE_IDS)).engines.get(id);
+  const record = composeServerCatalog([pkg], [], parseGrantRegister([row], [])).engines.get(id);
   if (record === undefined) throw new Error(`the planted catalog serves no ${id}`);
   return record;
 }
@@ -187,7 +186,7 @@ function slashCommentRecord(redaction: RegisterGrants["redaction"] = { kind: "no
   const sqlText = manifest.engines[0]?.sqlText;
   if (sqlText === null || sqlText === undefined) throw new Error("the planted engine states no SQL text");
   const row = packageRow(pkg, id, { grammarSha256: grammarSha256(sqlText.grammar), redaction });
-  const record = composeServerCatalog([pkg], [], parseGrantRegister([row], LEGACY_ENGINE_IDS)).engines.get(id);
+  const record = composeServerCatalog([pkg], [], parseGrantRegister([row], [])).engines.get(id);
   if (record === undefined) throw new Error(`the planted catalog serves no ${id}`);
   return record;
 }

@@ -98,9 +98,8 @@ export function memberOf<P extends MonitoringPanel>(
 }
 
 /**
- * The one orchestration of the seven monitoring reads, which `BaseDatabaseProvider.getMonitoringData` hands the
- * engine's `ENGINE_FACETS` row and its own members through `readPanel`, and the host's monitoring facade the host
- * core's panel call. Each panel ends in one of four states, each distinguishable in the payload:
+ * The one orchestration of the seven monitoring reads, which the host's monitoring facade hands the host core's panel
+ * call. Each panel ends in one of four states, each distinguishable in the payload:
  *
  * - answered: the panel's field is present;
  * - failed: the field is absent and `errors` carries the read's own sentence;

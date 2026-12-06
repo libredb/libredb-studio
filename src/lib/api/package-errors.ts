@@ -34,8 +34,7 @@
  * through core's scrub (`loggedDefect`). The client is answered each rule and pointer where a register row grants the
  * package's words, each refusal's sentence through core's scrub, since its pointer and the key it names may hold a key
  * the package chose, and each rule alone where none does (`packageDefectAnswer`). A `HostDefectError` whose refusals
- * are each about Studio's own request is Studio's defect, and is answered as Studio's own internal error. A legacy
- * record's provider is Studio's own code, so its failure is answered as raised.
+ * are each about Studio's own request is Studio's defect, and is answered as Studio's own internal error.
  *
  * Every failure `packageFailureAnswer` answers as the package's (`isPackageFailure`) it logs, once; the query route and
  * the Test Connection route (through `testConnection`'s `failure`, src/lib/api/test-connection.ts), which render the
@@ -394,11 +393,11 @@ export function notePackageBound(error: unknown, written: string, sent: string):
 }
 
 /**
- * Whether `packageFailureAnswer` answers `error`, a failure of `engine`'s call, as the package's, and so logs it once:
- * any failure of a record no legacy provider serves that is not Studio's own (`isStudioFailure`).
+ * Whether `packageFailureAnswer` answers `error`, a failure of an engine's call, as the package's, and so logs it once:
+ * any failure that is not Studio's own (`isStudioFailure`).
  */
-export function isPackageFailure(engine: EngineRecord, error: unknown): boolean {
-  return !engine.offers.legacyProvider && !isStudioFailure(error);
+export function isPackageFailure(error: unknown): boolean {
+  return !isStudioFailure(error);
 }
 
 /**
@@ -441,9 +440,9 @@ export type PackageCall =
 
 /**
  * The error a route answers for `error`, a failure of the `call` of `engine`'s session, the one answer of a provider
- * package's failure on every route: a legacy record's failure (`offers.legacyProvider`) and Studio's own failure
- * (`isStudioFailure`) as `studioFailureAnswer` answers it; a host defect with a refusal of what the package answered
- * logged once as `loggedDefect` and answered in `packageDefectAnswer`'s words, on both grants, as a `ConnectionError`
+ * package's failure on every route: Studio's own failure (`isStudioFailure`) as `studioFailureAnswer` answers it; a
+ * host defect with a refusal of what the package answered logged once as `loggedDefect` and answered in
+ * `packageDefectAnswer`'s words, on both grants, as a `ConnectionError`
  * marked not-sent for an open; and any other value logged once as the package's (`logPackageError`), on both grants, then answered by
  * the record's `grants.ownWords`. What it logs is exactly what `isPackageFailure` holds for. A value raising a kind as
  * data (`packageErrorKind`) is answered as a fresh error of that kind's class on every call (`raisedKindAnswer`), an
@@ -464,7 +463,7 @@ export function packageFailureAnswer(
   scrub: ProviderTextScrub,
   route: string,
 ): unknown {
-  if (!isPackageFailure(engine, error)) return studioFailureAnswer(error);
+  if (!isPackageFailure(error)) return studioFailureAnswer(error);
   if (error instanceof HostDefectError) {
     logPackageError(call, loggedDefect(error, scrub), scrub, route);
     const answer = packageDefectAnswer(engine, error, scrub);
@@ -487,7 +486,7 @@ export function packageFailureAnswer(
  * MCP's statement answers read one class, in the words the record grants (clause C-112): Studio's sentence naming its
  * code, the package-defect words, or the error's own message through core's scrub, and Studio's sentence naming its
  * code for a value that is no `Error` and has no words; its outcome is unknown, since the statement may have run.
- * Studio's own failure and a legacy record's are answered as `packageFailureAnswer` answers them.
+ * Studio's own failure is answered as `packageFailureAnswer` answers it.
  */
 export function packageStatementFailure(
   engine: EngineRecord,
@@ -496,7 +495,7 @@ export function packageStatementFailure(
   route: string,
 ): unknown {
   const answer = packageFailureAnswer(engine, "execute", error, scrub, route);
-  if (!isPackageFailure(engine, error) || packageErrorKind(error).kind !== "internal") return answer;
+  if (!isPackageFailure(error) || packageErrorKind(error).kind !== "internal") return answer;
   return new QueryError(
     answer instanceof Error
       ? scrubProviderText(scrub, answer.message)
@@ -533,7 +532,7 @@ export function packageAnswers(engine: EngineRecord, scrub: ProviderTextScrub, r
     route,
     answer: (call, error) => {
       const answer = packageFailureAnswer(engine, call, error, scrub, route);
-      if (isPackageFailure(engine, error)) logged.add(answer);
+      if (isPackageFailure(error)) logged.add(answer);
       return answer;
     },
     logged: (error) => logged.has(error),

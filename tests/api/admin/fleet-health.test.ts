@@ -5,21 +5,7 @@ import { MockProviderSlot, packageEntryOf } from "../../helpers/mock-provider-se
 import { servingCommittedPackageOver, withCatalogInPlaceOf } from "../../helpers/committed-package-catalog";
 import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
-import {
-  QueryError,
-  TimeoutError,
-  DatabaseError,
-  DatabaseConfigError,
-  ConnectionError,
-  AuthenticationError,
-  PoolExhaustedError,
-  isDatabaseError,
-  isConnectionError,
-  isQueryError,
-  isTimeoutError,
-  isAuthenticationError,
-} from "@/lib/db/errors";
-import { mapDatabaseError } from "@/lib/db/map-database-error";
+import { ConnectionError } from "@/lib/db/errors";
 import { withheldErrorMessage } from "@/lib/db/operations/provider-text";
 import type { DatabaseOverview, DatabaseProvider, HealthInfo } from "@/lib/db/types";
 import { createHostCore, type HostCore } from "@/lib/provider-host/core/host-core";
@@ -43,15 +29,6 @@ const mockGetOrCreateProvider = mock(async () => mockProvider);
 const mockGetOrCreateMetadataProvider = mock<(...args: unknown[]) => Promise<DatabaseProvider>>(
   async () => mockProvider,
 );
-// The declarations the route reads capabilities from, the provider-meta pattern: data read off a provider.
-const declarationsOf = (provider: ReturnType<typeof createMockProvider>) => ({
-  capabilities: provider.getCapabilities(),
-  labels: provider.getLabels(),
-  supportsQueryCancel: false,
-});
-const mockReadProviderDeclarations = mock<(conn: { id: string }) => Promise<ReturnType<typeof declarationsOf>>>(
-  async () => declarationsOf(mockProvider),
-);
 // The real factory is evaluated before its mock below replaces it: a module the route loads imports members of it the
 // mock does not list, and they bind to the real module's.
 await import("@/lib/db/factory");
@@ -70,29 +47,6 @@ mock.module("@/lib/auth", () => ({
   verifyJWT: mock(async () => null),
   login: mock(async () => {}),
   logout: mock(async () => {}),
-}));
-
-// ─── Mock @/lib/db BEFORE importing the route ───────────────────────────────
-mock.module("@/lib/db", () => ({
-  getOrCreateProvider: mockGetOrCreateProvider,
-  readProviderDeclarations: mockReadProviderDeclarations,
-  removeProvider: mock(),
-  clearProviderCache: mock(),
-  getProviderCacheStats: mock(),
-  QueryError,
-  TimeoutError,
-  DatabaseError,
-  DatabaseConfigError,
-  ConnectionError,
-  AuthenticationError,
-  PoolExhaustedError,
-  isDatabaseError,
-  isConnectionError,
-  isQueryError,
-  isTimeoutError,
-  isAuthenticationError,
-  mapDatabaseError,
-  BaseDatabaseProvider: class {},
 }));
 
 // LibreDB, the connection type the cases here name, is served by its committed provider package (#3182), its
@@ -186,8 +140,6 @@ describe("POST /api/admin/fleet-health", () => {
       async (): Promise<{ role: string; username: string } | null> => ({ role: "admin", username: "admin" }),
     );
     mockGetOrCreateMetadataProvider.mockImplementation(async () => mockProvider);
-    mockReadProviderDeclarations.mockClear();
-    mockReadProviderDeclarations.mockImplementation(async () => declarationsOf(mockProvider));
     (mockProvider.getHealth as ReturnType<typeof mock>).mockClear();
   });
 
@@ -507,7 +459,6 @@ describe("POST /api/admin/fleet-health billed compute", () => {
   beforeEach(() => {
     clearRateLimitState();
     mockGetOrCreateMetadataProvider.mockClear();
-    mockReadProviderDeclarations.mockClear();
     mockGetSession.mockImplementation(
       async (): Promise<{ role: string; username: string } | null> => ({ role: "admin", username: "admin" }),
     );
@@ -567,7 +518,6 @@ describe("POST /api/admin/fleet-health billed compute", () => {
     expect(mockGetOrCreateMetadataProvider.mock.calls.map((call) => (call[0] as { id: string }).id)).toEqual([
       "conn-own",
     ]);
-    expect(mockReadProviderDeclarations).not.toHaveBeenCalled();
   });
 
   // The tunnelled connection's case left with PostgreSQL's legacy provider (#3177): no legacy engine left takes a tunnel,
@@ -586,7 +536,6 @@ describe("POST /api/admin/fleet-health billed compute", () => {
     expect(data.results.map((r) => r.status)).toEqual(["healthy", "healthy"]);
     // A package engine's billed compute is its grant's, read with no open: the legacy provider declarations read twice
     // before LibreDB's move into its provider package (#3182) goes with the legacy machinery (backlog PP398).
-    expect(mockReadProviderDeclarations).not.toHaveBeenCalled();
     expect(mockGetOrCreateMetadataProvider).toHaveBeenCalledTimes(2);
   });
 });
@@ -665,7 +614,6 @@ describe("what fleet health answers today, which the host core keeps", () => {
     mockGetSession.mockImplementation(
       async (): Promise<{ role: string; username: string } | null> => ({ role: "admin", username: "admin" }),
     );
-    mockReadProviderDeclarations.mockImplementation(async () => declarationsOf(mockProvider));
     now = spyOn(Date, "now").mockImplementation(() => clock);
   });
 
@@ -778,7 +726,6 @@ describe("fleet health on the host core", () => {
     mockGetSession.mockImplementation(
       async (): Promise<{ role: string; username: string } | null> => ({ role: "admin", username: "admin" }),
     );
-    mockReadProviderDeclarations.mockImplementation(async () => declarationsOf(mockProvider));
     now = spyOn(Date, "now").mockImplementation(() => clock);
   });
 
@@ -941,8 +888,6 @@ describe("fleet health on the metadata session", () => {
     );
     mockGetOrCreateProvider.mockClear();
     mockGetOrCreateMetadataProvider.mockClear();
-    mockReadProviderDeclarations.mockClear();
-    mockReadProviderDeclarations.mockImplementation(async () => declarationsOf(mockProvider));
   });
 
   afterEach(() => {

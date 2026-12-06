@@ -10,9 +10,8 @@
  * reads as Studio's grant register with the admitted packages' grants (an operator package's lock grants, a bundled
  * package's manifest grants), at once, and answers every admitted
  * claimant of each rule, so the answer is the same for every order of the packages:
- * - `engine-id`: an engine id the legacy adapter serves (`LEGACY_ENGINES`) or the bundled catalog states as a fence
- *   alias, or another admitted package serves;
- * - `fence-alias`: a fence alias that is a bundled alias or engine id, another admitted package's alias, or another
+ * - `engine-id`: an engine id the bundled catalog states as a fence alias, or another admitted package serves;
+ * - `fence-alias`: a fence alias that is a bundled alias, another admitted package's alias, or another
  *   admitted package's engine id, the package serving that engine a claimant too;
  * - `query-dialect`, `tab-type` and `editor-language`: a query dialect row, a tab type's editor language or an editor
  *   language's accent, console, console data, tokenizer data or completion data stated otherwise than Studio's bundled
@@ -21,13 +20,11 @@
  *   and completion table an engine states together beside a held editor language are its own, read for its editors'
  *   completion alone, so the projection leaves them out of that language's facts (`HELD_LANGUAGE_IDS`);
  * - `statement-language`: a statement language an admitted engine is granted as its own data's name (its register row
- *   reviewing that data) that a legacy engine of Studio's bundled catalog is granted or states as data, the module
- *   languages agent mode holds among them, or that another admitted engine is granted; a name no row grants is not
- *   read, since no registry composes it;
+ *   reviewing that data) that another admitted engine is granted; a name no row grants is not read, since no registry
+ *   composes it;
  * - `mcp-tool`: the MCP statement tool of a statement language an admitted engine is granted as its own data's name
- *   that a bundled declared language states or another admitted engine's granted language states; the module
- *   languages' tools, which only the agent holds, are read by `moduleMcpToolConflicts` from the list boot's caller
- *   hands it;
+ *   that another admitted engine's granted language states; the module languages' tools, which only the agent holds,
+ *   are read by `moduleMcpToolConflicts` from the list boot's caller hands it;
  * - `paste-scheme`: a scheme an admitted engine's paste URL form lists that a paste reader bundled with Studio claims
  *   (`bundledReaderClaimsScheme` in ./connection-string), or that another admitted package's URL form lists; and, for
  *   an engine whose paste is no catch-all, a prefix it claims (its named reader's declared claims, or its URL form's
@@ -37,8 +34,7 @@
  *   its pastes, and a row the walk never reached would still put its format in the Paste URL box and its scheme on the
  *   login page; a catch-all's claims are not compared, since it is offered a text only after every other row.
  * - `state-directory`: a state directory name or variable an admitted package's manifest states
- *   (`runtime.stateDirectory`) that a legacy record declares (`EngineRecord.stateDirectory`) or another admitted
- *   package states, names compared as written; every admitted package that states one is a claimant, whether or not
+ *   (`runtime.stateDirectory`) that another admitted package states, names compared as written; every admitted package that states one is a claimant, whether or not
  *   Studio's distribution ships it and so hands it the directory.
  * A conflict carries the package's name, version and rule, never an alias, dialect, language, tool, scheme, id, or
  * state directory name or variable.
@@ -50,8 +46,7 @@
  * fails MCP's composition by name (`declaredMcpFacets` in src/lib/agent/languages/declared-mcp.ts), the host defect it
  * always was.
  *
- * `composeServerCatalog(admitted, refused, register)` starts from the legacy adapter's records
- * (src/lib/provider-host/legacy-adapter/records.ts), every one by identity, and adds one record per admitted engine
+ * `composeServerCatalog(admitted, refused, register)` composes one record per admitted engine
  * (`EngineRecord` in ./server-catalog): it projects the admitted declarations with the same projections Studio's
  * generator projects its own declarations with (./engine-catalog/projection), composes each engine's field rules
  * (`packageFieldRules` in ./connection-form), grants each engine's claims through Studio's grant reader
@@ -67,7 +62,7 @@
  * row from that data (`statementLanguageRow` in ./statement-language-row; none where it declares none) and holds the
  * data itself by reference, reads its
  * grammar's explain claim under either value, composes its client facts from its declaration with the client facts
- * projection (`projectClientFacts`), whose composer (`clientFactsOf`) composes a legacy record's too, composes its SQL
+ * projection (`projectClientFacts`, through its composer `clientFactsOf`), composes its SQL
  * writing from the shared SQL writing functions its declaration names (`composeSharedSqlWriting` in ./sql-writing),
  * takes each its relatives, the compatibility entries for it whose product is not its display name
  * (`declaredRelatives`), and gives each the
@@ -93,7 +88,7 @@
  * (`READ_QUERY_FORMS_NOT_SERVED`). The
  * boot hands it the register its admission answers, Studio's register `STUDIO_GRANT_REGISTER` with each operator
  * package's lock grants and each bundled package's manifest grants as its package rows; a test may hand it a register of its own. It maps each engine a
- * refused package's lock entry names, but a legacy one, to the codes it was refused with. Every table keyed by engine
+ * refused package's lock entry names to the codes it was refused with. Every table keyed by engine
  * id is transposed into each engine's own frozen record and the engines are kept in Maps, so no engine-keyed plain
  * object is read by a client's value.
  */
@@ -101,7 +96,6 @@ import type { GrantRegister, RegisterRow } from "@libredb/grant-register";
 import { declaredExplainFormats } from "@libredb/provider-sdk/calls";
 import type { AgentCuratedReading, Calls, EngineDeclaration, ProviderManifest } from "@libredb/provider-sdk/manifest";
 import { CATALOG_CONFLICT_RULES, type CatalogConflictRule } from "@/lib/provider-host/provider-refusals";
-import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import { readPackageConfirmation } from "@/lib/provider-host/package-functions";
 import {
   type ConnectionFieldRequest,
@@ -152,19 +146,15 @@ import type {
  * offers it no plan and no column profile: nothing beyond the provider contract's own calls.
  */
 const PACKAGE_OFFERS: EngineOffers = Object.freeze({
-  legacyProvider: false,
   explain: false,
   database: false,
-  catalog: false,
   unboundedPage: false,
   sshTunnel: false,
   hostFiles: false,
   testCautions: false,
   columnProfile: false,
-  executionProfiles: false,
   objectEdit: false,
   keyScan: false,
-  connectionDeclarations: false,
   readOnlyStatements: false,
   editorStatements: false,
 });
@@ -328,8 +318,8 @@ function packageProfileOffer(
  * (`EngineRecord.paging`, clause S-25), and its execute serves the editor's session, the plan where `planOffered`
  * (`packagePlanOffer`), the column profile where `profileOffered` (`packageProfileOffer`), and host files where
  * `hostFiles`, its declaration naming a host path field and its register row every one its grant holds
- * (`hostFilesGranted` in ./claim-grants), so core admits each file a connection's host path field names as it admits a
- * legacy engine's, and the `database` field of an editor statement where `database` (`packageDatabaseOffer`). Each
+ * (`hostFilesGranted` in ./claim-grants), so core admits each file a connection's host path field names, and the
+ * `database` field of an editor statement where `database` (`packageDatabaseOffer`). Each
  * answer is one of two thousand and forty-eight frozen objects, so the engines with the same facets share one offers
  * object.
  */
@@ -649,34 +639,6 @@ export function loosenedClaims(pkg: AdmittedForCatalog, engineId: string, regist
   return Object.freeze([...loosened].sort(byText));
 }
 
-/**
- * The statement language names Studio's bundled catalog holds: each legacy engine's granted statement language, which
- * is its request, so the module languages agent mode holds and the bundled declared ones are all here, and the name of
- * the statement language data it states, which is bundled in Studio whatever its grant.
- */
-function bundledLanguageNames(): Set<string> {
-  const names = new Set<string>();
-  for (const record of LEGACY_ENGINES.values()) {
-    if (record.grants.statementLanguage !== null) names.add(record.grants.statementLanguage);
-    if (record.statementLanguageData !== null) names.add(record.statementLanguageData.name);
-  }
-  return names;
-}
-
-/**
- * The MCP statement tools Studio's bundled catalog holds as data: each legacy engine's statement language data's tool,
- * read whatever its grant, as `bundledLanguageNames` reads the data's name. The module languages' tools are not here:
- * only the agent holds them (`moduleMcpToolConflicts`).
- */
-function bundledMcpTools(): Set<string> {
-  const tools = new Set<string>();
-  for (const record of LEGACY_ENGINES.values()) {
-    const tool = record.statementLanguageData?.agent?.mcp?.tool;
-    if (tool !== undefined) tools.add(tool);
-  }
-  return tools;
-}
-
 /** An admitted engine granted its own data's statement language: the language's name and its MCP tool, or null. */
 interface GrantedLanguage {
   readonly claim: Claim;
@@ -714,20 +676,17 @@ export function sortedConflicts(conflicts: Iterable<CatalogConflict>): readonly 
 }
 
 /**
- * Each admitted package of `admitted` whose manifest states a state directory name or variable that a legacy record
- * declares or another admitted package states, in `admitted`'s order.
+ * Each admitted package of `admitted` whose manifest states a state directory name or variable that another admitted
+ * package states, in `admitted`'s order.
  */
 function stateDirectoryClaimants(admitted: readonly AdmittedForCatalog[]): AdmittedForCatalog[] {
-  const legacy = [...LEGACY_ENGINES.values()].flatMap(({ stateDirectory }) =>
-    stateDirectory === null ? [] : [stateDirectory],
-  );
   const stating = admitted.flatMap((pkg) => {
     const declared = pkg.manifest.runtime.stateDirectory;
     return declared === undefined ? [] : [{ pkg, declared }];
   });
   return stating
     .filter(({ pkg, declared }) =>
-      [...legacy, ...stating.filter((other) => other.pkg !== pkg).map((other) => other.declared)].some(
+      [...stating.filter((other) => other.pkg !== pkg).map((other) => other.declared)].some(
         (other) => other.name === declared.name || other.environment === declared.environment,
       ),
     )
@@ -756,10 +715,10 @@ export function catalogConflicts(
   const refuse = (pkg: AdmittedForCatalog, rule: CatalogConflictRule) => refuseInto(found, pkg, rule);
   for (const { pkg, engine } of claims) {
     // A bundled fence alias is refused as an engine id too, so no fence tag names a bundled engine and a package's.
-    const bundledId = LEGACY_ENGINES.has(engine.id) || Object.hasOwn(BUNDLED_FENCE_ALIASES, engine.id);
+    const bundledId = Object.hasOwn(BUNDLED_FENCE_ALIASES, engine.id);
     if (bundledId || another(ids.get(engine.id), pkg)) refuse(pkg, "engine-id");
     for (const alias of engine.editor.fenceAliases) {
-      const bundled = Object.hasOwn(BUNDLED_FENCE_ALIASES, alias) || LEGACY_ENGINES.has(alias);
+      const bundled = Object.hasOwn(BUNDLED_FENCE_ALIASES, alias);
       const servedElsewhere = ids.get(alias);
       if (bundled || another(aliases.get(alias), pkg) || another(servedElsewhere, pkg)) refuse(pkg, "fence-alias");
       for (const other of servedElsewhere ?? []) if (other !== pkg) refuse(other, "fence-alias");
@@ -782,14 +741,12 @@ export function catalogConflicts(
     for (const pkg of editorFactClaimants(claims, read, bundled)) refuse(pkg, rule);
   }
   const granted = grantedLanguages(claims, register);
-  const bundledLanguages = bundledLanguageNames();
-  const bundledTools = bundledMcpTools();
   for (const { claim, name, tool } of granted) {
     const grantedElsewhere = granted.some((other) => other.claim !== claim && other.name === name);
-    if (bundledLanguages.has(name) || grantedElsewhere) refuse(claim.pkg, "statement-language");
+    if (grantedElsewhere) refuse(claim.pkg, "statement-language");
     if (tool === null) continue;
     const statedElsewhere = granted.some((other) => other.claim !== claim && other.tool === tool);
-    if (bundledTools.has(tool) || statedElsewhere) refuse(claim.pkg, "mcp-tool");
+    if (statedElsewhere) refuse(claim.pkg, "mcp-tool");
   }
   for (const pkg of stateDirectoryClaimants(admitted)) refuse(pkg, "state-directory");
   return sortedConflicts(found.values());
@@ -923,7 +880,7 @@ export function composeServerCatalog(
   const tables = projectConnectionTables(declarations);
   const forms = projectConnectionForms(declarations);
   const clientFacts = projectClientFacts(declarations, HELD_LANGUAGE_IDS);
-  const engines = new Map<string, EngineRecord>(LEGACY_ENGINES);
+  const engines = new Map<string, EngineRecord>();
   for (const claim of claims) {
     const { pkg, engine } = claim;
     const { id } = engine;
@@ -1063,13 +1020,11 @@ export function composeServerCatalog(
         sqlWriting: engine.sqlWriting === null ? null : composeSharedSqlWriting(engine.id, engine.sqlWriting),
         // The row compiled from the statement language data the declaration states, beside the console it states as
         // data and with the package's confirmation reader bound above, which the gate counts only as the grants above
-        // grant it, under the digest that covers all three; Studio holds no code row of a package's engine, whose id is
-        // never a legacy id.
+        // grant it, under the digest that covers all three.
         statementLanguageRow: statementLanguageRow(
           id,
           statementLanguageData,
           statedConsole(engine.editor.language.monacoId, engine.editor.language.consoleData),
-          null,
           confirmationReader,
         ),
         // The data itself, by reference, which the agent's registries compose only where the grants above name it.
@@ -1111,7 +1066,6 @@ export function composeServerCatalog(
   const unavailable = new Map<string, Set<string>>();
   for (const pkg of refused) {
     for (const id of pkg.engines) {
-      if (LEGACY_ENGINES.has(id)) continue;
       if (engines.has(id)) {
         throw new Error(
           "composeServerCatalog: an engine of an admitted package is also named by a refused package's lock entry, which the lock refuses as a shared engine",

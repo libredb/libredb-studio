@@ -17,7 +17,7 @@ import {
   contextOn,
   type EditorQueryRefusal,
   EXECUTE_SLACK_MS,
-  executeDeadline,
+  executeDeadlineFor,
   openWithinBudget,
   runEditorQuery,
 } from "@/lib/api/editor-query";
@@ -38,12 +38,12 @@ import {
 import { logger } from "@/lib/logger";
 import { PROVIDER_TEXT_WITHHELD, providerTextScrub } from "@/lib/db/operations/provider-text";
 import type { DatabaseProvider, PreparedQuery, QueryPrepareOptions } from "@/lib/db/types";
+import { DEFAULT_QUERY_TIMEOUT } from "@/lib/db/types";
 import { appendedBoundNote, applyQueryLimit } from "@/lib/db/utils/query-limiter";
 import type { DatabaseConnection, QueryResult } from "@/lib/types";
 import { createMockProvider, mockProviderImpl } from "../../../helpers/mock-provider";
 import { servingCommittedPackageOver } from "../../../helpers/committed-package-catalog";
 import { openEngineOnce } from "@/lib/db/factory";
-import { openedSession } from "@/lib/provider-host/open-engine";
 import { packageConnectBudget } from "@/lib/provider-host/open-context";
 import { standInRecord } from "../../../helpers/stand-in-record";
 import { withStudioVersion } from "../../../helpers/studio-version";
@@ -102,11 +102,8 @@ const CONNECTION: DatabaseConnection = {
 async function targetOf(provider: DatabaseProvider): Promise<ConsoleTarget> {
   current = provider;
   const within = { deadline: Date.now() + 60_000, signal: new AbortController().signal };
-  const opened = openedSession(await openEngineOnce(CONNECTION, POSTGRES, {}, within, {}, 60_000));
-  const target = entryConsoleTarget(
-    { opened: { form: "session", ...opened }, engine: POSTGRES, lastUsed: Date.now(), running: 0 },
-    CONNECTION,
-  );
+  const opened = await openEngineOnce(CONNECTION, POSTGRES, {}, within, 60_000);
+  const target = entryConsoleTarget({ opened, engine: POSTGRES, lastUsed: Date.now(), running: 0 }, CONNECTION);
   const stated = provider.config.queryTimeout;
   return stated === undefined ? target : { ...target, timeout: () => stated };
 }
@@ -845,14 +842,10 @@ describe("runEditorQuery on the host core", () => {
 
   test("the execute deadline is the statement timeout plus ten seconds, capped at the longest timer", () => {
     const now = Date.now();
-    const withTimeout = createMockProvider({ config: connectionWith({ queryTimeout: 1_000 }) });
-    const withDefault = createMockProvider({ config: connectionWith() });
-    const huge = createMockProvider({ config: connectionWith({ queryTimeout: 2 ** 40 }) });
-
     expect(EXECUTE_SLACK_MS).toBe(10_000);
-    expect(executeDeadline(withTimeout, now)).toBe(now + 11_000);
-    expect(executeDeadline(withDefault, now)).toBe(now + 70_000);
-    expect(executeDeadline(huge, now)).toBe(now + 2_147_483_647);
+    expect(executeDeadlineFor(1_000, now)).toBe(now + 11_000);
+    expect(executeDeadlineFor(DEFAULT_QUERY_TIMEOUT, now)).toBe(now + 70_000);
+    expect(executeDeadlineFor(2 ** 40, now)).toBe(now + 2_147_483_647);
   });
 
   test("a run past its deadline is refused before the provider is called, not-sent", async () => {
@@ -1492,7 +1485,6 @@ describe("the core's import closure stays free of Next", () => {
     // A control on the walk: every module this core imports by value is in it.
     expect(closure.modules).toEqual(
       expect.arrayContaining([
-        "src/lib/api/first-result-set.ts",
         "src/lib/api/page-probe.ts",
         "src/lib/db/errors.ts",
         "src/lib/db/statement-language-row.ts",

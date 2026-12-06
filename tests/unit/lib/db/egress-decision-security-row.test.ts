@@ -24,7 +24,6 @@ describe("control 0.6 names the egress decision", () => {
     "src/lib/config/egress-preflight.ts",
     "src/instrumentation.ts",
     "src/lib/db/factory.ts",
-    "src/lib/provider-host/legacy-adapter/open.ts",
     "src/lib/db/auth/google/token-source.ts",
     "src/lib/db/auth/lanes.ts",
   ])("enforced in %s", (file) => {

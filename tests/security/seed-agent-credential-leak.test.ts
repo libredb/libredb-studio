@@ -45,7 +45,6 @@ const { SeedConfigSchema } = await import("@/lib/seed/types");
 const { pinMcpTestEnvironment, resetMcpTestState, writeSeedFile } = await import("../helpers/mcp-fixtures");
 const { connectClient, routeServe } = await import("../helpers/mcp-harness");
 const { mintTestToken, useMcpChannel } = await import("../helpers/mcp-token");
-const { legacyRegisterTable } = await import("../helpers/legacy-register");
 const { STUDIO_GRANT_REGISTER } = await import("@/lib/db/claim-grants");
 const { forgetServerCatalog, installServerCatalog } = await import("@/lib/db/server-catalog");
 const { composeServerCatalog } = await import("@/lib/db/server-catalog-compose");
@@ -65,8 +64,6 @@ const { getOrCreateReadOnlyMetadataSession, getOrCreateReadOnlyStatementSession,
   "@/lib/db/factory"
 );
 const { servedEngineRecord } = await import("@/lib/db/server-catalog");
-
-const agentCredentialRequired = legacyRegisterTable("agentCredentialRequired");
 
 /** A planted package engine whose agent credential is a secret and whose fields take a user. */
 const PLANTED_FORM_ENGINE = "acmesecretuser";
@@ -323,7 +320,7 @@ describe("a seed's agent secret", () => {
     await refusalOf(() =>
       assertAgentCredentialWhereRequired(
         { ...projected, agentUser: undefined, agentPassword: undefined, password: MARKER },
-        (type) => ({ agentCredentialRequired: type === "postgres" || agentCredentialRequired[type] }),
+        (type) => ({ agentCredentialRequired: type === "postgres" }),
       ),
     );
     // The factory's refusals of an agent credential its engine does not take were legacy acquisitions, and left with

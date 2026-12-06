@@ -27,7 +27,7 @@ import {
   rowsSource,
   type SocketEgress,
 } from "@libredb/provider-sdk/calls";
-import { EXECUTE_SLACK_MS, executeViews } from "@/lib/api/editor-query";
+import { EXECUTE_SLACK_MS, executeViewsFor } from "@/lib/api/editor-query";
 import {
   type EditorScript,
   type EditorScriptRun,
@@ -57,7 +57,7 @@ import { createHostCore, type HostCore } from "@/lib/provider-host/core/host-cor
 import { forgetHostCore, HostCoreBootOrderError, hostCore, installHostCore } from "@/lib/provider-host/instance";
 import { splitExecutionUnits } from "@/lib/sql/statement-splitter";
 import type { DatabaseConnection, QueryResult } from "@/lib/types";
-import { createMockProvider, mockProviderSessions } from "../../../helpers/mock-provider";
+import { createMockProvider, mockProviderSessions, statementTimeoutOf } from "../../../helpers/mock-provider";
 import { committedPackageGrammar } from "../../../helpers/committed-package-catalog";
 import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
 import { withHostPaging } from "../../../helpers/package-catalog";
@@ -577,7 +577,7 @@ function packageScriptEntry(
     },
   } satisfies ConsoleSession;
   const entry = {
-    opened: { form: "session", session, env, socketEgress },
+    opened: { session, env, socketEgress },
     engine,
     running: 0,
     lastUsed: 0,
@@ -638,7 +638,7 @@ describe("a script on a host-paged package engine", () => {
       },
     };
     const entry = {
-      opened: { form: "session", session, env: envReader([], () => undefined) },
+      opened: { session, env: envReader([], () => undefined) },
       engine,
       running: 0,
       lastUsed: 0,
@@ -701,7 +701,7 @@ describe("a failure of a host-paged package's last unit", () => {
       },
     };
     const entry = {
-      opened: { form: "session", session, env: envReader([], () => undefined) },
+      opened: { session, env: envReader([], () => undefined) },
       engine,
       running: 0,
       lastUsed: 0,
@@ -866,7 +866,9 @@ describe("a script unit's wait", () => {
       const stopped = failedWith(outcome);
 
       expect(stopped).toBeInstanceOf(StudioTimeoutRefusal);
-      expect((stopped as Error).message).toBe(executeViews(provider, script.signal).view.deadlineSentence);
+      expect((stopped as Error).message).toBe(
+        executeViewsFor(statementTimeoutOf(provider), script.signal).view.deadlineSentence,
+      );
       expect(errorOutcome(stopped)).toBe("unknown");
       pending.reject(new Error(secret));
       await turn();
@@ -942,7 +944,7 @@ describe("a script unit's wait", () => {
 
     expect(stopped).toBeInstanceOf(StudioTimeoutRefusal);
     expect((stopped as Error).message).toBe(
-      executeViews(provider, script.signal).stopView({
+      executeViewsFor(statementTimeoutOf(provider), script.signal).stopView({
         kind: "stopped",
         reason: undefined,
         waitingFor: "large-page-slot",
@@ -1384,7 +1386,7 @@ describe("openTransactionScript", () => {
       },
     };
     const entry = {
-      opened: { form: "session", session, env },
+      opened: { session, env },
       engine: NO_PAGING,
       running: 0,
       lastUsed: 0,
@@ -1510,7 +1512,7 @@ describe("a transaction script unit's wait", () => {
       const { error, settled } = unansweredWith(outcome);
 
       expect(error).toBeInstanceOf(StudioTimeoutRefusal);
-      expect(error.message).toBe(executeViews(provider, run.signal).view.deadlineSentence);
+      expect(error.message).toBe(executeViewsFor(statementTimeoutOf(provider), run.signal).view.deadlineSentence);
       expect(errorOutcome(error)).toBe("unknown");
       const settling = settled.then(() => {
         settledAfter = true;
@@ -1579,7 +1581,7 @@ describe("a transaction script unit's wait", () => {
 
     expect(error).toBeInstanceOf(StudioTimeoutRefusal);
     expect(error.message).toBe(
-      executeViews(provider, run.signal).stopView({
+      executeViewsFor(statementTimeoutOf(provider), run.signal).stopView({
         kind: "stopped",
         reason: undefined,
         waitingFor: "large-page-slot",

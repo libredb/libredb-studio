@@ -5,8 +5,8 @@
  * Every call of a member named `getCapabilities` in the object routes' helpers (src/lib/api/object-route.ts), the tree
  * facade (src/lib/api/object-tree.ts), the source facade (src/lib/api/object-source.ts), the container walk
  * (src/lib/db/container-walk.ts) and every route under src/app/api/db/objects is found with the TypeScript parser, so a
- * comment or a string that names the member is not a call. Each allowed call is listed by file with its reason, and a
- * new call anywhere else fails here by file. Files are read with `path.join` and parsed whole, so no platform's path
+ * comment or a string that names the member is not a call. None is allowed: the edit routes' calls, the last, left with
+ * their legacy provider arm in M18a (#3204), and a new call anywhere fails here by file. Files are read with `path.join` and parsed whole, so no platform's path
  * separator or line ending reaches the census.
  */
 import { describe, expect, test } from "bun:test";
@@ -16,18 +16,6 @@ import ts from "typescript";
 
 const ROOT = path.resolve(import.meta.dir, "../../../..");
 const ROUTES = path.join("src", "app", "api", "db", "objects");
-
-/** Each file allowed to call `getCapabilities`, by its path from the repository root, with how many calls and why. */
-const ALLOWED: Readonly<Record<string, { readonly calls: number; readonly reason: string }>> = Object.freeze({
-  "src/app/api/db/objects/edit-plan/route.ts": {
-    calls: 1,
-    reason: "the object edit is parked with 10c5's edit and stays refused for a package engine",
-  },
-  "src/app/api/db/objects/edit-apply/route.ts": {
-    calls: 1,
-    reason: "the object edit is parked with 10c5's edit and stays refused for a package engine",
-  },
-});
 
 /** Every file the census reads, by its path from the repository root with forward slashes. */
 function censusFiles(): string[] {
@@ -66,7 +54,7 @@ function capabilityCalls(fileName: string, text: string): number {
 }
 
 describe("the object routes' model readers", () => {
-  test("no object route or its helpers reads a provider's capabilities, but the edit routes parked with 10c5's edit", () => {
+  test("no object route or its helpers reads a provider's capabilities", () => {
     const files = censusFiles();
     const found = Object.fromEntries(
       files.flatMap((file) => {
@@ -75,7 +63,7 @@ describe("the object routes' model readers", () => {
       }),
     );
 
-    expect(found).toEqual(Object.fromEntries(Object.entries(ALLOWED).map(([file, { calls }]) => [file, calls])));
+    expect(found).toEqual({});
     // Vacuity: the census reads every route the object routes are, the source route and both edit routes among them.
     expect(files).toEqual(
       expect.arrayContaining([

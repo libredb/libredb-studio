@@ -6,11 +6,8 @@
  * imports only the leaves `workflow-tool-sets.ts` and `execution-policy.ts`. The whole pack in `index.ts` holds the
  * very objects this record holds, which `tests/unit/lib/agent/languages.test.ts` asserts.
  *
- * It holds the module languages' client facets (`AgentModuleLanguageId`, `MODULE_CLIENT_PACKS`): SQL's, and every other
- * module language's from the generated client facets index, whose rows `bun run engines:generate` writes from the
- * declarations and each language's own `client.ts`, so a module language's move edits nothing here; the browser holds
- * them as Studio's code. It
- * composes no language declared as data and reads no statement language data: a registry of client facets with
+ * It holds the module languages' client facets (`AgentModuleLanguageId`, `MODULE_CLIENT_PACKS`): SQL's, the one module
+ * language, which the browser holds as Studio's code. It composes no language declared as data and reads no statement language data: a registry of client facets with
  * declared languages (`AgentClientPacks`) is composed by `clientPacksOf` in `declared-registry.ts`, on the server once
  * per installed catalog (`servedClientPacks` in `server.ts`), and a declared
  * language's words reach the browser's pages composed by the server in the engine's catalog entry (`agentRail`, read by
@@ -26,7 +23,6 @@ import type { EngineGrants } from "@/lib/db/claim-grants";
 import type { AgentModuleLanguageId, AgentStatementLanguageId } from "../agent-manifest";
 import { mergeDisjointMembers } from "../disjoint-merge";
 import type { AgentRunEvent } from "../types";
-import { LEGACY_LANGUAGE_CLIENT_PACKS } from "./engines/legacy-language-client-packs.generated";
 import type {
   AgentEvidenceEventSpec,
   AgentEvidenceEventSpecs,
@@ -68,14 +64,11 @@ export function statementFamilyOf(language: AgentStatementLanguageId | undefined
 export const RETIRED_STATEMENT_LANGUAGES: ReadonlySet<string> = new Set<string>();
 
 /**
- * The module languages' client facets, by language, in the order every registry lists them, SQL's first and the rest
- * in ascending id order, as the generated index lists them: the part every registry
- * holds (`clientPacksOf` in `declared-registry.ts`), each declared language composed after them, and what the browser
+ * The module languages' client facets, by language, SQL's alone: the part every registry holds (`clientPacksOf` in `declared-registry.ts`), each declared language composed after them, and what the browser
  * holds of the statement languages, as Studio's code.
  */
 export const MODULE_CLIENT_PACKS = Object.freeze({
   sql: SQL_CLIENT_PACK,
-  ...LEGACY_LANGUAGE_CLIENT_PACKS,
 } satisfies Record<AgentModuleLanguageId, AgentLanguageClientPack>);
 
 /**
@@ -91,8 +84,7 @@ export type AgentClientPacks = Readonly<Record<AgentStatementLanguageId, AgentLa
  * null or a language `packs` holds, a module language or one the registry composed from data. A grant reads a language
  * as a name of the register's form, not as Studio's list, so this is the one place a granted name meets the agent's
  * packs, and the registry the caller hands decides which languages exist: the server's, composed from its installed
- * catalog. An engine's register row, a legacy engine's or a package's, grants only a language Studio
- * reviewed, and the server's registry composes every language a served record's grant names its data for, so a name
+ * catalog. An engine's register row grants only a language Studio reviewed, and the server's registry composes every language a served record's grant names its data for, so a name
  * with no pack is a host defect.
  *
  * @throws {Error} Naming the engine and the language, where `packs` holds no pack for `granted`.
@@ -109,8 +101,7 @@ export function agentLanguageOfGrant(
 }
 
 /**
- * The agent's statement language for `engine`: the `statementLanguage` grant its grants hold, an engine record's or a
- * legacy engine's, read as the agent's language against `packs` (`agentLanguageOfGrant`), or null where the grant is
+ * The agent's statement language for `engine`: the `statementLanguage` grant its engine record holds, read as the agent's language against `packs` (`agentLanguageOfGrant`), or null where the grant is
  * null.
  *
  * @throws {Error} Naming the engine and the language, where `packs` holds no pack for the granted language.

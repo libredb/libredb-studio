@@ -5,7 +5,6 @@ import * as path from "node:path";
 import * as dataDir from "@/lib/data-dir";
 import { forgetStorageLocation, LINKS_FOLLOWED_LIMIT, storageLocation } from "@/lib/data-dir";
 import { DatabaseConfigError } from "@/lib/db/errors";
-import { createDatabaseProvider } from "@/lib/db/factory";
 import type { ProviderExecutionContext } from "@/lib/db/types";
 import {
   admittedFile,
@@ -45,10 +44,7 @@ import {
   type WithAdmittedFile,
   type WithAdmittedHostPaths,
 } from "@/lib/types";
-import { CENSUS_CONNECTION, censusConnection } from "../../../helpers/census-connection";
-import { censusOf } from "../../../helpers/engine-census";
 import { fakePackageCatalog, openedOrRefused, PACKAGE_STAND_IN } from "../../../helpers/fake-package-provider";
-import { legacyRegisterTable } from "../../../helpers/legacy-register";
 import {
   admittedFor,
   admittedManifest,
@@ -61,8 +57,6 @@ import {
   withHostPathFields,
   withStateDirectory,
 } from "../../../helpers/package-catalog";
-
-const opensLocalFile = legacyRegisterTable("opensLocalFile");
 
 /**
  * Core decides the file a legacy file engine's connection opens, and the root of a state directory an engine
@@ -184,14 +178,6 @@ function hostPathRefusal(value: DatabaseConnection): unknown {
 }
 
 describe("core decides the file a local-file connection opens (FND-2 slice 3)", () => {
-  test("any engine whose legacy register row opens no local file comes back as the same object", () => {
-    for (const type of Object.keys(opensLocalFile) as DatabaseType[]) {
-      if (opensLocalFile[type]) continue;
-      const other = connection(type, { database: "app.db" });
-      expect(admittedFileConnection(other)).toBe(other);
-    }
-  });
-
   test.each(FILE_TYPES)(
     "%s with a relative database is admitted as that path resolved against the working directory, and its database is unchanged",
     (type) => {
@@ -441,20 +427,6 @@ describe("core decides the file a local-file connection opens (FND-2 slice 3)", 
     expect((copy as { [TUNNEL_FAR_END]?: unknown })[TUNNEL_FAR_END]).toBe(farEnd);
     expect(admitted(record)).toBe("/caller/chose.db");
   });
-
-  test("every engine whose legacy register row opens a local file, built by createDatabaseProvider from its census connection, holds an absolute admitted file, and no other engine holds one", async () => {
-    const holders: string[] = [];
-    for (const type of Object.keys(CENSUS_CONNECTION) as DatabaseType[]) {
-      // oxlint-disable-next-line no-await-in-loop -- one build at a time, each read before the next.
-      const provider = await createDatabaseProvider(censusConnection(type));
-      const file = admitted(provider.config);
-      if (file === undefined) continue;
-      holders.push(type);
-      expect(path.isAbsolute(file)).toBe(true);
-    }
-    const marked = (Object.keys(opensLocalFile) as DatabaseType[]).filter((type) => opensLocalFile[type]);
-    expect(holders.sort()).toEqual(marked.sort());
-  });
 });
 
 /**
@@ -527,31 +499,6 @@ describe("core admits a record's host path fields like a database file", () => {
     );
     expect(named).toEqual(expect.arrayContaining(PLANTED_HOST_PATH_FIELDS.map((f) => ["acmehostpathgrant", f, true])));
     expect(named.filter(([, , operatorOnly]) => operatorOnly !== true)).toEqual([]);
-  });
-
-  test("every engine whose legacy register row names a host path field, built from its census connection with both paths set, holds absolute admitted paths, and no other engine holds any", async () => {
-    // Every census connection names every host path field any legacy engine's census states, so an engine whose row
-    // names none is seen to admit none.
-    const stated = (Object.keys(CENSUS_CONNECTION) as DatabaseType[]).flatMap((type) => censusOf(type).hostPathFields);
-    const holders: string[] = [];
-    for (const type of Object.keys(CENSUS_CONNECTION) as DatabaseType[]) {
-      const census = {
-        ...censusConnection(type),
-        ...Object.fromEntries(stated.map((field) => [field, `census-${field}.pem`])),
-      } as DatabaseConnection;
-      // oxlint-disable-next-line no-await-in-loop -- one build at a time, each read before the next.
-      const provider = await createDatabaseProvider(census);
-      const admittedPaths = hostPaths(provider.config);
-      if (admittedPaths === undefined) continue;
-      holders.push(type);
-      expect(Object.keys(admittedPaths).sort()).toEqual([...censusOf(type).hostPathFields].sort());
-      for (const file of Object.values(admittedPaths))
-        expect(typeof file === "string" && path.isAbsolute(file)).toBe(true);
-    }
-    const named = (Object.keys(CENSUS_CONNECTION) as DatabaseType[]).filter(
-      (type) => censusOf(type).hostPathFields.length > 0,
-    );
-    expect(holders.sort()).toEqual(named.sort());
   });
 });
 

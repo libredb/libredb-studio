@@ -109,7 +109,7 @@ describe("a seed whose type names no provider, opted in to MCP", () => {
 
   test("inspect_schema and every statement tool answer the refusal's sentence and acquire nothing", async () => {
     seedAcmeAndShop();
-    const acquire = spyOn(McpConnectionContext.prototype, "acquire");
+    const statementTarget = spyOn(McpConnectionContext.prototype, "statementTarget");
     try {
       const tools = registeredMcpToolNames().filter((tool) => tool !== "list_connections");
       expect(tools).toContain("inspect_schema");
@@ -123,7 +123,7 @@ describe("a seed whose type names no provider, opted in to MCP", () => {
           content: [{ type: "text", text: SENTENCE }],
         });
       }
-      expect(acquire).not.toHaveBeenCalled();
+      expect(statementTarget).not.toHaveBeenCalled();
       const events = getServerAuditBuffer()
         .getAll()
         .filter((event) => event.type === "mcp_operation");
@@ -131,7 +131,7 @@ describe("a seed whose type names no provider, opted in to MCP", () => {
         tools.map((tool) => [tool, "mcp_execution_failed"]),
       );
     } finally {
-      acquire.mockRestore();
+      statementTarget.mockRestore();
     }
   });
 
@@ -180,7 +180,7 @@ describe("a seed entry of an engine an admitted package serves, with no register
 
   test("inspect_schema and every statement tool answer that refusal and acquire nothing", async () => {
     seedPackageAndShop();
-    const acquire = spyOn(McpConnectionContext.prototype, "acquire");
+    const statementTarget = spyOn(McpConnectionContext.prototype, "statementTarget");
     const metadataTarget = spyOn(McpConnectionContext.prototype, "metadataTarget");
     try {
       const tools = registeredMcpToolNames().filter((tool) => tool !== "list_connections");
@@ -195,10 +195,10 @@ describe("a seed entry of an engine an admitted package serves, with no register
           content: [{ type: "text", text: MCP_ENGINE_NOT_OFFERED_TEXT }],
         });
       }
-      expect(acquire).not.toHaveBeenCalled();
+      expect(statementTarget).not.toHaveBeenCalled();
       expect(metadataTarget).not.toHaveBeenCalled();
     } finally {
-      acquire.mockRestore();
+      statementTarget.mockRestore();
       metadataTarget.mockRestore();
     }
   });

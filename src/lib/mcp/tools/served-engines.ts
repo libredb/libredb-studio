@@ -15,24 +15,20 @@ import { type EngineRecord, servedEngines } from "@/lib/db/server-catalog";
  * and the core read path read the agent execution grant again at run time, so an engine without it is refused by name
  * there too.
  *
- * Where the tool can send its statements is read from the record itself:
- * - a record that offers the execution profiles (`offers.executionProfiles`), every legacy record, is served by the
- *   tool of its language, which acquires its provider under the agent-read-only profile;
- * - a provider package's record, which offers none, is served by a tool fenced by its language's own admission (the
+ * Where the tool can send its statements is read from the record itself: a provider package's record is served by a
+ * tool fenced by its language's own admission (the
  *   language's MCP facet's `fence`), or by `run_read_query`, whose fence is the read-only statement fence, only where
  *   its record holds read query forms (`EngineRecord.readQueryForms`), since the tool's refusal and paging texts read
  *   them and Studio holds them only under a grammar a register row reviewed, where it writes the engine's pages or the
  *   engine's session writes its own (docs/providers/CONTRACT.md, clause S-27); only where its package takes a read-only
  *   execute (`offers.readOnlyStatements`), since its statements go through the read-only statement session its package opens.
- *   A record that requires an agent credential is served as a legacy one is: its read-only statement session opens as
+ *   A record that requires an agent credential is served too: its read-only statement session opens as
  *   the seed's agent credential, and MCP's open refuses a connection that carries none
- *   (`assertAgentCredentialWhereRequired` in ../context). A record that requires read roots is served as a legacy one is
- *   too: its read-only statement session is handed the seed's roots, and MCP's open refuses a connection that declares
+ *   (`assertAgentCredentialWhereRequired` in ../context). A record that requires read roots is served too: its read-only statement session is handed the seed's roots, and MCP's open refuses a connection that declares
  *   none (`assertReadRootsWhereRequired` there). So no statement tool lists an engine it could only refuse for every
  *   connection.
  *
- * Every record the server serves is asked, in catalog order (`servedEngines`): the installed catalog's records, or the
- * legacy records with nothing installed. The statement tools read this set through one accessor that composes it after
+ * Every record the server serves is asked, in catalog order (`servedEngines`): the installed catalog's records. The statement tools read this set through one accessor that composes it after
  * boot, once per installed catalog (`mcpStatementSurface` in ./statement-arms), never when a module loads.
  */
 export type McpExposure = (
@@ -56,7 +52,6 @@ export function mcpStatementEngines(
     if (!(grants.agentExecution && grants.exposable && grants.statementRead && grants.statementLanguage === language)) {
       return false;
     }
-    if (engine.offers.executionProfiles) return true;
     return (
       (fence === "language-admission" || (fence === "read-only-statement" && engine.readQueryForms !== null)) &&
       engine.offers.readOnlyStatements

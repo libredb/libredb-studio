@@ -22,7 +22,7 @@ import {
   type MaintenanceRunRequest,
   type SocketEgress,
 } from "@libredb/provider-sdk/calls";
-import { EXECUTE_SLACK_MS, executeDeadline } from "@/lib/api/editor-query";
+import { EXECUTE_SLACK_MS, executeDeadlineFor } from "@/lib/api/editor-query";
 import { PACKAGE_DEFECT_PREFIX, packageAnswers } from "@/lib/api/package-errors";
 import { type MaintenanceRunOutcome, providerMaintenance } from "@/lib/api/provider-maintenance";
 import type { MaintenanceTarget } from "@/lib/api/session-target";
@@ -38,7 +38,7 @@ import { createHostCore, type HostCore } from "@/lib/provider-host/core/host-cor
 import type { MaintenancePreviewRecord, MaintenanceRunRecord } from "@/lib/provider-host/core/maintenance";
 import { forgetHostCore, HostCoreBootOrderError, hostCore, installHostCore } from "@/lib/provider-host/instance";
 import type { DatabaseConnection } from "@/lib/types";
-import { createMockProvider, mockProviderSessions } from "../../../helpers/mock-provider";
+import { createMockProvider, mockProviderSessions, statementTimeoutOf } from "../../../helpers/mock-provider";
 
 /**
  * The sessions every case's double is served by: Milvus's committed package, whose record offers maintenance runs and
@@ -186,9 +186,13 @@ describe("providerMaintenance", () => {
     expect(Object.hasOwn(seen[1]?.request ?? {}, "target")).toBe(false);
     expect(Object.hasOwn(seen[1]?.request ?? {}, "container")).toBe(false);
     expect(Object.hasOwn(seen[2]?.request ?? {}, "container")).toBe(false);
-    expect(seen.map(({ ctx }) => ctx.deadline)).toEqual(starts.map((start) => executeDeadline(provider, start)));
+    expect(seen.map(({ ctx }) => ctx.deadline)).toEqual(
+      starts.map((start) => executeDeadlineFor(statementTimeoutOf(provider), start)),
+    );
     expect(new Set(starts).size).toBe(4);
-    expect(executeDeadline(provider, starts[0] as number)).toBe((starts[0] as number) + 2_000 + EXECUTE_SLACK_MS);
+    expect(executeDeadlineFor(statementTimeoutOf(provider), starts[0] as number)).toBe(
+      (starts[0] as number) + 2_000 + EXECUTE_SLACK_MS,
+    );
     expect(Object.isFrozen(path)).toBe(false);
     const [first, , , previewed] = seen;
     if (first === undefined || previewed === undefined) throw new Error("Four calls were expected.");
@@ -470,9 +474,9 @@ describe("providerMaintenance", () => {
   });
 });
 
-/** An engine record holding only what `packageFailureAnswer` reads: whether it offers a legacy provider, and its grant. */
-function engineOf(legacyProvider: boolean, ownWords: "scrubbed" | "code-only"): EngineRecord {
-  return { id: randomUUID(), offers: { legacyProvider }, grants: { ownWords } } as unknown as EngineRecord;
+/** An engine record holding only what `packageFailureAnswer` reads: its grant. */
+function engineOf(ownWords: "scrubbed" | "code-only"): EngineRecord {
+  return { id: randomUUID(), offers: {}, grants: { ownWords } } as unknown as EngineRecord;
 }
 
 /** Core's scrub of a package connection's providers. */
@@ -568,7 +572,7 @@ describe("the maintenance facade on a session target", () => {
       async () => {
         const maintenance = providerMaintenance(
           target,
-          packageAnswers(engineOf(false, "code-only"), packageScrub(), ROUTE),
+          packageAnswers(engineOf("code-only"), packageScrub(), ROUTE),
           new AbortController().signal,
           () => start,
         );
@@ -589,16 +593,18 @@ describe("the maintenance facade on a session target", () => {
     expect(seenSessions.map((session) => (session as { maintenance: unknown }).maintenance)).toEqual(reads);
     expect((seenSessions[0] as { maintenance: unknown }).maintenance).toBe(reads[0]);
 
-    // A call the session rejects ends its mark too, a legacy record's failure passed as the same object.
+    // A call the session rejects ends its mark too, answered through the package's answers.
     const failed = packageMaintenanceTarget();
     const thrown = new Error(marker());
     Object.assign(failed.target.session, { run: () => Promise.reject(thrown) });
-    const legacy = providerMaintenance(
+    const rejected = providerMaintenance(
       failed.target,
-      packageAnswers(engineOf(true, "code-only"), packageScrub(), ROUTE),
+      packageAnswers(engineOf("code-only"), packageScrub(), ROUTE),
       new AbortController().signal,
     );
-    expect(await failure(() => legacy.run("vacuum"))).toBe(thrown);
+    expect(((await failure(() => rejected.run("vacuum"))) as Error).message).toBe(
+      "The provider package's maintenance run failed (INTERNAL_ERROR); the server's log holds its words.",
+    );
     expect(failed.marks).toEqual(["started", "ended undefined"]);
 
     // A package session opened over a double is read the same way, under its connection's own statement timeout. The
@@ -619,7 +625,7 @@ describe("the maintenance facade on a session target", () => {
   });
 
   test("a package's failure of a maintenance run or preview reaches the caller as packageFailureAnswer answers it, a run whose answer the core refused thrown as the package's defect, and a legacy record's failure as the same object", async () => {
-    const codeOnly = engineOf(false, "code-only");
+    const codeOnly = engineOf("code-only");
     const thrown = new Error(marker());
     const sentence = (call: string) =>
       `The provider package's ${call} failed (${errorCode(thrown)}); the server's log holds its words.`;
@@ -675,7 +681,7 @@ describe("the maintenance facade on a session target", () => {
       raised = await failure(() =>
         providerMaintenance(
           failing.target,
-          packageAnswers(engineOf(false, "scrubbed"), packageScrub(), ROUTE),
+          packageAnswers(engineOf("scrubbed"), packageScrub(), ROUTE),
           new AbortController().signal,
         ).run("vacuum"),
       );

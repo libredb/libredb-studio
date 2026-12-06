@@ -22,7 +22,7 @@ const mockProvider = createMockProvider();
 // grants are the package's own, and the session Test Connection opens is the double the build below answers. The cases
 // opened a legacy provider through the legacy bridge before LibreDB, the last legacy engine, moved into its provider
 // package (#3182); a case whose subject was the legacy provider's own mechanics left with it, each with a sentence, and
-// the bridge goes with the legacy machinery in M18a (backlog PP398).
+// the bridge went with the legacy machinery in M18a (#3204).
 const slot = new MockProviderSlot(mockProvider);
 // Its Test Connection check is withdrawn: the double states none, and a check's cautions are a package's own
 // (tests/api/db/test-connection-package-engine.test.ts holds them).
@@ -45,30 +45,16 @@ const fileCatalogValue = withEngineRecord(
 beforeAll(() => installServerCatalog(fileCatalogValue));
 afterAll(forgetServerCatalog);
 /** The double the factory's one-shot open (`openEngineOnce`, wrapped below) opens the session over, recorded per open. */
-const mockCreateDatabaseProvider = mock(
-  async (connection?: unknown, options?: unknown, execution?: unknown, statementTimeoutMs?: unknown) => {
-    // The parameters are declared so `mock.calls` carries what the route built the provider from:
-    // the connection proves the SSH tunnel endpoint was used (#457), the execution context
-    // proves which file-access posture the handle opens under (non-admin DuckDB file access), and the statement
-    // timeout is the one the open is handed beside the options.
-    void connection;
-    void options;
-    void execution;
-    void statementTimeoutMs;
-    return mockProvider;
-  },
-);
-
-/**
- * The writable provider already holding a single-writer file, when one is open
- * (#498). Null by default: a case that borrows sets it.
- */
-const borrowedProvider = createMockProvider();
-const mockFindOpenSingleWriterProvider = mock((connection?: unknown, allowExternalFileAccess?: boolean): unknown => {
+const mockOpenDouble = mock(async (connection?: unknown, execution?: unknown, statementTimeoutMs?: unknown) => {
+  // The parameters are declared so `mock.calls` carries what the route opened the session for: the connection proves
+  // the SSH tunnel endpoint was used (#457), the execution context proves which file-access posture the session opens
+  // under, and the statement timeout is the one the open is handed.
   void connection;
-  void allowExternalFileAccess;
-  return null;
+  void execution;
+  void statementTimeoutMs;
+  return mockProvider;
 });
+
 /** Whether a handle of ANY file-access posture holds the file (non-admin DuckDB file access). False by default. */
 const mockIsSingleWriterFileOpen = mock((): boolean => false);
 
@@ -147,23 +133,15 @@ const mockWithEngineOneShotTunnel = mock(
 // ─── Mock dependencies BEFORE importing route ───────────────────────────────
 const realFactory = { ...(await import("@/lib/db/factory")) };
 mock.module("@/lib/db/factory", () => ({
-  createDatabaseProvider: mockCreateDatabaseProvider,
-  findOpenSingleWriterProvider: mockFindOpenSingleWriterProvider,
   isSingleWriterFileOpen: mockIsSingleWriterFileOpen,
   withEngineOneShotTunnel: mockWithEngineOneShotTunnel,
-  getOrCreateProvider: mock(async () => mockProvider),
   removeProvider: mock(async () => {}),
   clearProviderCache: mock(async () => {}),
   getProviderCacheStats: mock(() => ({ size: 0, connections: [] })),
   // Test Connection opens every engine through it: the real open, over the double the build answers for its arguments.
   openEngineOnce: async (...args: Parameters<typeof realFactory.openEngineOnce>) => {
-    const [connection, , execution, , options, statementTimeoutMs] = args;
-    slot.current = (await mockCreateDatabaseProvider(
-      connection,
-      options,
-      execution,
-      statementTimeoutMs,
-    )) as typeof mockProvider;
+    const [connection, , execution, , statementTimeoutMs] = args;
+    slot.current = (await mockOpenDouble(connection, execution, statementTimeoutMs)) as typeof mockProvider;
     return realFactory.openEngineOnce(...args);
   },
 }));
@@ -190,33 +168,21 @@ const validConnection = {
 describe("POST /api/db/test-connection", () => {
   beforeEach(() => {
     clearRateLimitState();
-    mockCreateDatabaseProvider.mockClear();
+    mockOpenDouble.mockClear();
     mockWithEngineOneShotTunnel.mockClear();
     disconnectsAtScopeExit = -1;
     (mockProvider.connect as ReturnType<typeof mock>).mockClear();
     (mockProvider.disconnect as ReturnType<typeof mock>).mockClear();
     (mockProvider.getHealth as ReturnType<typeof mock>).mockClear();
-    mockFindOpenSingleWriterProvider.mockClear();
-    mockFindOpenSingleWriterProvider.mockImplementation(() => null);
     mockIsSingleWriterFileOpen.mockClear();
     mockIsSingleWriterFileOpen.mockImplementation(() => false);
-    for (const method of ["connect", "disconnect", "getHealth"] as const) {
-      (borrowedProvider[method] as ReturnType<typeof mock>).mockClear();
-    }
-    (borrowedProvider.getHealth as ReturnType<typeof mock>).mockImplementation(async () => ({
-      activeConnections: 1,
-      databaseSize: "12 KB",
-      cacheHitRatio: "N/A",
-      slowQueries: [],
-      activeSessions: [],
-    }));
 
     // Reset implementations to defaults
     mockGetSession.mockClear();
     mockGetSession.mockImplementation(
       async (): Promise<{ role: string; username: string } | null> => ({ role: "admin", username: "admin" }),
     );
-    mockCreateDatabaseProvider.mockImplementation(async () => mockProvider);
+    mockOpenDouble.mockImplementation(async () => mockProvider);
     (mockProvider.connect as ReturnType<typeof mock>).mockImplementation(async () => {});
     (mockProvider.disconnect as ReturnType<typeof mock>).mockImplementation(async () => {});
     (mockProvider.getHealth as ReturnType<typeof mock>).mockImplementation(async () => ({
@@ -267,8 +233,8 @@ describe("POST /api/db/test-connection", () => {
   // with its values, ...", "a package engine that declares no caution is answered as before, ...", "a package's Test
   // Connection check answers its cautions, and a check that throws answers Studio's caution", "a malformed check answer
   // answers Studio's caution, ...", "a check's cautions follow the open's named ones, ..." and "a package engine's cautions
-  // are read only from the session the test opened, never from a borrowed handle"); the legacy reads go with the legacy
-  // machinery in M18a (backlog PP398).
+  // are read only from the session the test opened, never from a borrowed handle"); the legacy reads went with the
+  // legacy machinery in M18a (#3204).
 
   test("returns 400 when connection type is missing", async () => {
     const req = createMockRequest("/api/db/test-connection", {
@@ -299,7 +265,7 @@ describe("POST /api/db/test-connection", () => {
   });
 
   test("returns 400 when DatabaseConfigError is thrown", async () => {
-    mockCreateDatabaseProvider.mockImplementation(async () => {
+    mockOpenDouble.mockImplementation(async () => {
       throw new DatabaseConfigError("Invalid database configuration");
     });
 
@@ -385,7 +351,7 @@ describe("POST /api/db/test-connection", () => {
     // "a deadline in the connect answers 503 with the connection's sentence, which a browser does not resend" read a
     // legacy provider's TimeoutError raised while it connected as the connection's sentence: a package states a connect
     // it could not finish by its kind, and that reading left with LibreDB's move into its provider package (#3182),
-    // going with the legacy machinery in M18a (backlog PP398). An open whose package answers the timeout kind answers
+    // and went with the legacy machinery in M18a (#3204). An open whose package answers the timeout kind answers
     // Studio's query timeout sentence, a note for the parity sweep (#3146).
   });
 
@@ -523,8 +489,8 @@ describe("POST /api/db/test-connection", () => {
   });
 
   // ─── SSH tunnel (#457) ────────────────────────────────────────────────────
-  // This route builds its provider with createDatabaseProvider, outside both provider
-  // caches, so it does not inherit the tunnel handling the cached paths have. Until
+  // This route opens its session with openEngineOnce, outside every provider
+  // cache, so it does not inherit the tunnel handling the cached paths have. Until
   // #457 it connected to the raw database host: a tunnelled connection could never be
   // tested, and because the dialog gates its only save button on a passing test, never
   // be saved either.
@@ -543,7 +509,7 @@ describe("POST /api/db/test-connection", () => {
 
     expect(mockWithEngineOneShotTunnel).toHaveBeenCalledTimes(1);
     expect(mockWithEngineOneShotTunnel.mock.calls[0]?.[0]).toMatchObject({ host: "db.internal" });
-    expect(mockCreateDatabaseProvider.mock.calls[0]?.[0]).toMatchObject({ host: "127.0.0.1", port: 54321 });
+    expect(mockOpenDouble.mock.calls[0]?.[0]).toMatchObject({ host: "127.0.0.1", port: 54321 });
   });
 
   test("disconnects the provider before the tunnel scope tears the tunnel down", async () => {
@@ -578,7 +544,7 @@ describe("POST /api/db/test-connection", () => {
   // The single-writer borrow (#498) was the legacy factory's (`findOpenSingleWriterProvider`, `isSingleWriterFileOpen`):
   // a package keeps its own handles per file (LibreDB's package, packages/provider-libredb/src/handles.ts, held by its
   // tests/integration/single-writer.test.ts), and a package session is never lent, so the six borrow cases left with
-  // LibreDB's move into its provider package (#3182); the borrow goes with the legacy machinery in M18a (backlog PP398).
+  // LibreDB's move into its provider package (#3182); the borrow went with the legacy machinery in M18a (#3204).
 });
 
 // A JSON `null` body or one that is not JSON at all answered 500 INTERNAL_ERROR with the runtime's own text ("null is not an object (evaluating 'body.connectionId')").
@@ -591,7 +557,7 @@ describe("POST /api/db/test-connection: a body that is not a JSON object", () =>
     ["a string", '"x"'],
     ["text that is not JSON", "{not json"],
   ])("a body that is %s answers 400 and opens no provider", async (_label, raw) => {
-    mockCreateDatabaseProvider.mockClear();
+    mockOpenDouble.mockClear();
     const res = await POST(
       new Request("http://localhost:3000/api/db/test-connection", {
         method: "POST",
@@ -602,6 +568,6 @@ describe("POST /api/db/test-connection: a body that is not a JSON object", () =>
 
     expect(res.status).toBe(400);
     expect(await parseResponseJSON(res)).toEqual({ success: false, error: "Invalid request body" });
-    expect(mockCreateDatabaseProvider).not.toHaveBeenCalled();
+    expect(mockOpenDouble).not.toHaveBeenCalled();
   });
 });

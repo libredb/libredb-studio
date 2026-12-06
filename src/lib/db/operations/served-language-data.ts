@@ -119,32 +119,13 @@ function grantedRecordOf(name: string): EngineRecord | undefined {
 }
 
 /**
- * Whether a provider package serves the record the served language `name` is read from: the curated readings
- * (src/lib/agent/languages/declared-readings.ts) read it, since a reading is answered by its package's call alone.
- *
- * @throws {AgentLanguageCompositionOrderError} While boot has begun and not yet installed the server's engine catalog.
- * @throws {AgentLanguageCatalogBootUnfinishedError} After a boot that ended by an error before it installed the
- *   server's engine catalog.
- * @throws {Error} Naming the language, where no served record grants it: a host defect, since its callers read the
- *   languages `servedLanguageData()` lists.
- */
-export function servedLanguageByPackage(name: string): boolean {
-  const record = grantedRecordOf(name);
-  if (record === undefined)
-    throw new Error(`No served engine is granted the statement language ${JSON.stringify(name)}.`);
-  return record.source.package !== null;
-}
-
-/**
  * The one admission of the served language `name`: its request form, read by its package's reader where the form names
  * one, from the served record whose data states `name` and whose grant names it.
  *
  * @throws {AgentLanguageCompositionOrderError} While boot has begun and not yet installed the server's engine catalog.
  * @throws {AgentLanguageCatalogBootUnfinishedError} After a boot that ended by an error before it installed the
  *   server's engine catalog.
- * @throws {Error} Naming the language, where no served record grants it or its granted data states no agent part, or
- *   where its form names a reader and no package serves its record: a host defect, since only a package's language
- *   names a reader.
+ * @throws {Error} Naming the language, where no served record grants it or its granted data states no agent part.
  */
 export function servedLanguageAdmission(name: string): DeclaredAdmission {
   const record = grantedRecordOf(name);
@@ -154,10 +135,5 @@ export function servedLanguageAdmission(name: string): DeclaredAdmission {
   }
   const form = agent.request;
   if (form.reader === undefined) return composeDeclaredAdmission(form, null);
-  if (record.source.package === null) {
-    throw new Error(
-      `The statement language ${JSON.stringify(name)} names a package reader, and no provider package serves its engine.`,
-    );
-  }
   return composeDeclaredAdmission(form, (text) => readPackageRequest(record, text));
 }

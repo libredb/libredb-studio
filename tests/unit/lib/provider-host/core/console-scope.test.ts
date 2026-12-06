@@ -20,7 +20,6 @@ import {
 } from "@libredb/provider-sdk/calls";
 import type { Calls } from "@libredb/provider-sdk/manifest";
 import { type ConsoleSession, endScopeCall, type HostCallPorts } from "@/lib/provider-host/core/console";
-import { bridgedConsole } from "@/lib/provider-host/legacy-bridge";
 import { createMockProvider } from "../../../../helpers/mock-provider";
 
 const HOUR = 3_600_000;

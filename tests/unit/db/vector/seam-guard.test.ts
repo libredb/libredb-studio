@@ -175,9 +175,7 @@ function seamFindings(file: string, text: string): string[] {
       continue;
     }
     const target = resolved(specifier, join(ROOT, file));
-    if (target?.includes("/src/lib/db/providers/")) {
-      findings.push(`browser-safe set: ${file} imports ${specifier}, a provider module`);
-    } else if (target !== undefined && typesOnly.has(target)) {
+    if (target !== undefined && typesOnly.has(target)) {
       if (!typeOnly)
         findings.push(
           `browser-safe set: ${file} imports a value from ${specifier}; it takes types, and only types, from it`,
@@ -263,11 +261,6 @@ describe("planted violations fail by name", () => {
       "src/lib/db/console/bounds.ts",
       'import { Buffer } from "buffer";\n',
       "browser-safe set: src/lib/db/console/bounds.ts imports buffer, a runtime built-in",
-    ],
-    [
-      "src/lib/db/console/lexer.ts",
-      'import { tokenizeLine as providerLine } from "@/lib/db/providers/sql/column-types";\n',
-      "browser-safe set: src/lib/db/console/lexer.ts imports @/lib/db/providers/sql/column-types, a provider module",
     ],
     [
       "src/lib/db/vector/score.ts",

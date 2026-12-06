@@ -3,13 +3,11 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import * as manifest from "@/lib/agent/agent-manifest";
 import { namedList } from "@/lib/agent/engine-support";
-import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { UnknownProviderError } from "@/lib/db/errors";
 import { unknownTypeSentence } from "@/lib/db/type-id";
 import { AGENT_HANDOVER_BUDGET, AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
 import * as clientPacks from "@/lib/agent/languages/client";
 import { languageClientPack, MODULE_CLIENT_PACKS } from "@/lib/agent/languages/client";
-import { engineServerDialect } from "@/lib/agent/languages/engines/server";
 import type { AgentLanguageClientPack } from "@/lib/agent/languages/pack";
 import {
   agentExecutionEngineNames,
@@ -29,10 +27,8 @@ import {
   unresolvedPostureOf,
 } from "../../../fixtures/agent/posture/golden-posture";
 import type { AgentRunWorkflowType } from "@/lib/agent/types";
-import { getDBConfig } from "@/lib/db-ui-config";
 import type { DatabaseType } from "@/lib/types";
 import { bundledClientCatalog } from "../../../helpers/engine-catalog";
-import { legacyAgentEngine } from "../../../helpers/legacy-agent-engine";
 import {
   CLOSED_ENGINE,
   CLOSED_LABEL,
@@ -47,7 +43,6 @@ import {
 } from "../../../helpers/planted-client-catalog";
 import {
   agentRailOfRecords,
-  BUNDLED_CLIENT_PACKS,
   DECLARED_AGENT_LANGUAGES,
   languageClientPack as bundledClientPack,
   projectClientPacks as projectBundledPacks,
@@ -55,7 +50,6 @@ import {
 } from "../../../helpers/bundled-agent-registry";
 import { AGENT_PACKAGE_LANGUAGE, agentPackageLanguageCatalog } from "../../../helpers/agent-package-catalog";
 import { shippedEngines } from "../../../helpers/shipped-engines";
-import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import { randomUUID } from "node:crypto";
 import { servedAvailabilityTables } from "@/lib/agent/languages/server";
 import type { ClientCatalog } from "@/lib/catalog/client-catalog";
@@ -129,19 +123,6 @@ const POSTGRES_LABEL = "PostgreSQL";
 const WORKFLOW_TYPES = Object.keys(AGENT_WORKFLOW_BUDGETS) as AgentRunWorkflowType[];
 const STATEMENT_BUDGETS = AGENT_WORKFLOW_BUDGETS.investigation.policy.budgets;
 
-/**
- * The dialects whose grounding capture is a COMPOSED CATALOG READ: the engines whose server
- * `catalogCapture` is supplied, in catalog order.
- *
- * The server dialect is server tier, so a posture module that imported it would stop being
- * client-safe - which is the rule the review record's docblock in `src/lib/db/claim-grants.ts` records. So the
- * production module reads the client dialects, and this reads the real server one to keep
- * them honest: an engine that gains a `catalogCapture` fails this file until the copy names it.
- */
-function catalogPlanDialects(): string[] {
-  return SHIPPED_DATABASE_TYPES.filter((type) => engineServerDialect(type).catalogCapture !== "unsupported");
-}
-
 describe("agentPosture in plan mode", () => {
   test("reads the same on every engine, and says what its one reach is", () => {
     const posture = agentPosture({
@@ -156,9 +137,7 @@ describe("agentPosture in plan mode", () => {
     expect(posture.headline).toBe("Executes nothing it drafts");
     expect(posture.qualifier).toBe("one schema read grounds it, nothing else reaches the database");
     expect(posture.title).toBe("Plan mode drafts, and never runs what it drafted");
-    // No legacy dialect captures its catalog since PostgreSQL's moved into its provider package (#3177), and the closed
-    // catalog serves no package engine that does, so the body names none.
-    expect(catalogPlanDialects()).toEqual([]);
+    // The closed catalog serves no package engine that captures its catalog, so the body names none.
     expect(posture.body).toBe(
       "Plan mode never executes the statement it wrote, on any engine \u2014 production included. Its one reach is the schema capture that grounds it: metadata only, no data rows, and it is where the inventory in Run details came from. On every engine it asks the provider to describe its own schema.",
     );
@@ -166,9 +145,7 @@ describe("agentPosture in plan mode", () => {
 
   test("the engines named as capturing by a catalog read are written out, a package's among them", () => {
     // The literal beside the derived one above: the mirror and its source could move together. The catalog is the
-    // test's own, PostgreSQL's entry beside a planted package engine that states a capture. The legacy engines named
-    // are the legacy dialect registry's, whatever the catalog holds, so the literal pins the first of them and the
-    // package engine, which the sentence names last.
+    // test's own, LibreDB's entry beside a planted package engine that states a capture, which the sentence names.
     const capturing = plantedSqlOverlay({
       capture: { kinds: ["columns"] as const, kindWords: [], build: () => new Map() },
       edit: (engine: { [key: string]: unknown }) => {
@@ -185,8 +162,6 @@ describe("agentPosture in plan mode", () => {
 
     const posture = agentPosture({ catalog, mode: "planning", engine: null, engineLabel: "", handover: false });
 
-    // No legacy engine captures its catalog since PostgreSQL moved into its provider package (#3177), so the package
-    // engine is the one named.
     expect(posture.body).toContain(" On Acme Capturing that capture is itself a catalog read");
   });
 
@@ -219,11 +194,8 @@ describe("agentPosture in plan mode", () => {
 
     const posture = agentPosture({ catalog, mode: "planning", engine: null, engineLabel: "", handover: false });
 
-    // The bundled engines by their labels, as on the bundled catalog, then the package engine by its display name.
-    const bundled = catalogPlanDialects().map((type) => getDBConfig(type as DatabaseType).label);
-    expect(posture.body).toContain(
-      `On ${namedList([...bundled, "Acme Capturing"])} that capture is itself a catalog read`,
-    );
+    // The capturing package engine by its display name, alone.
+    expect(posture.body).toContain(`On ${namedList(["Acme Capturing"])} that capture is itself a catalog read`);
     expect(posture.body).not.toContain("Acme Ungranted");
     expect(posture.body).not.toContain("Acme Plain");
   });
@@ -647,11 +619,6 @@ describe("the agent rail's words of a language declared as data", () => {
     });
     expect(planned).toEqual({ reads: packs[language].posture.reads(STATEMENT_BUDGETS), plan });
     expect(Object.isFrozen(planned?.plan)).toBe(true);
-    for (const record of LEGACY_ENGINES.values()) {
-      const granted = record.grants.statementLanguage;
-      if (granted !== null && !Object.hasOwn(MODULE_CLIENT_PACKS, granted)) continue;
-      expect([record.id, agentRailOf(record, BUNDLED_CLIENT_PACKS)]).toEqual([record.id, null]);
-    }
   });
 
   test("agentRailOf refuses a declared facet that offers widened words or a hand-over the catalog does not carry, and a grant its registry holds no facet for, by name", () => {

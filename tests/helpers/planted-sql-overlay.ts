@@ -63,7 +63,6 @@ import type { ObjectKindSpec, ProviderCapabilities } from "@/lib/db/types";
 import type { ConsoleSession } from "@/lib/provider-host/core/console";
 import type { HealthSession, MonitoringSession } from "@/lib/provider-host/core/monitoring";
 import type { ObjectsSession } from "@/lib/provider-host/core/objects";
-import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
 import type { DatabaseConnection, QueryResult } from "@/lib/types";
 import { TABLE_LABELS } from "../fixtures/provider-labels";
 import { plantedEngineId } from "./generator-engine";
@@ -240,7 +239,7 @@ export function plantedSqlOverlay(options: PlantedSqlOverlayOptions = {}): Plant
       }),
     );
   }
-  const catalog = composeServerCatalog([pkg], [], parseGrantRegister(rows, LEGACY_ENGINE_IDS));
+  const catalog = composeServerCatalog([pkg], [], parseGrantRegister(rows, []));
   const record = catalog.engines.get(id);
   if (record === undefined) throw new Error(`the planted catalog serves no ${id}`);
   return { id, catalog, record, marker, probe, limitNote, calls };
@@ -391,7 +390,6 @@ export function packageEngineRun(record: EngineRecord, options: PackageEngineRun
       ),
       repairs: new AgentRepairLedger(),
       sessions,
-      acquireProvider: () => Promise.reject(new Error("a package engine's run acquires no provider: a test defect")),
       clock: plantedRunClock,
     },
   };
@@ -450,7 +448,6 @@ export function packageEngineSessions(
   const entryOf = (readOnlyStatements: boolean): CachedSession =>
     ({
       opened: {
-        form: "session",
         session: { calls, readOnlyStatements, execute, ...objects, ...monitored } satisfies ConsoleSession &
           Omit<ObjectsSession, "calls"> &
           Partial<Omit<MonitoringSession, "calls">>,

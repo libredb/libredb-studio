@@ -26,16 +26,8 @@
  *    drive of that run sees.
  */
 
-import { acquireExecutionProfileProvider, executionContextFor } from "@/lib/db/factory";
 import { readOnlyMetadataSession, readOnlyStatementSession } from "@/lib/api/editor-provider";
-import {
-  type EngineConnection,
-  type EngineRecord,
-  legacyConnection,
-  legacyProviderType,
-} from "@/lib/db/server-catalog";
-import { catalogSessionConnection } from "@/lib/db/catalog-scope";
-import { editorExecutionContext } from "@/lib/api/execution-context";
+import type { EngineConnection, EngineRecord } from "@/lib/db/server-catalog";
 import { type ExecutionArtifact, ExecutionArtifactStore } from "@/lib/db/operations/artifacts";
 import { ExecutionBudgetTracker } from "@/lib/db/operations/budgets";
 import { createCanonicalOperationRegistry } from "@/lib/db/operations/descriptors";
@@ -209,48 +201,37 @@ export async function driveAgentRunOutcome(runId: string): Promise<AgentDriveOut
   try {
     // The persisted actor is the sole authority: the role that decides which managed
     // connections are visible is the one recorded when the run was opened. The served resolve answers the record of
-    // the connection's engine too, a legacy engine's or a provider package's.
+    // the connection's engine too.
     const resolved = await resolveServedConnection({ connectionId }, { role: actor.role, username: actor.sessionId });
     engine = resolved.engine;
-    // On a server-level connection the run reads the one database it opened on (#1530). A session
-    // in that database IS the connection naming it, so from here on this is a single-database run. A run recorded with
-    // a database on an engine whose record now offers no catalog session (a provider package serves the engine it was
-    // recorded on) has no such session, so its connection no longer resolves, recorded as a removed one is.
-    if (catalog !== undefined && !engine.offers.catalog) {
+    // A run recorded with a database (#1530) has no catalog session to read it in, since no provider package's engine
+    // offers one, so its connection no longer resolves, recorded as a removed one is.
+    if (catalog !== undefined) {
       throw new SeedConnectionError(
         `This run reads the database "${catalog}" of connection "${connectionId}", and its engine, ${engine.displayName}, offers no catalog session in this LibreDB Studio, so the run's connection no longer resolves.`,
         409,
       );
     }
-    connection =
-      catalog === undefined
-        ? resolved.connection
-        : catalogSessionConnection(legacyConnection(engine, resolved.connection), catalog);
+    connection = resolved.connection;
   } catch (error) {
     await recordUnlessDrivenElsewhere(service, runId, error);
     throw error;
   }
 
-  // From here a provider may be built, so a failure leaves the drive beside core's scrub of the run's connection, for
+  // From here a session may be opened, so a failure leaves the drive beside core's scrub of the run's connection, for
   // the callers' log lines and error responses, which do not hold the connection. The ledger still records the
-  // failure from the original error, by its class and code. The scrub covers every provider of the
-  // connection ("any"): the capability read below is built from the connection's own credential, the statement
-  // providers and a provider package's read-only sessions from the agent's where the seed states one.
-  const scrub = connectionTextScrub(connection, legacyProviderType(engine), "any");
+  // failure from the original error, by its class and code. The scrub covers every secret of the connection ("any"):
+  // a provider package's read-only sessions open as the agent's credential where the seed states one.
+  const scrub = connectionTextScrub(connection, undefined, "any");
   try {
-    // An agent-mode run whose workflow sends statements on a provider package's engine is decided by the start route's
-    // availability again, over the record as the installed catalog serves it now, so one decision answers at both ends:
-    // a package's grants and offers can change between the start and the drive (its package removed, its row changed),
-    // where a legacy record's are compiled in and were read at the start. A closed answer is refused by name, in the
+    // An agent-mode run whose workflow sends statements is decided by the start route's availability again, over the
+    // record as the installed catalog serves it now, so one decision answers at both ends: a package's grants and offers
+    // can change between the start and the drive (its package removed, its row changed). A closed answer is refused by name, in the
     // start route's sentence, before its first model turn and before anything opens; only a run recorded before the
     // change reaches it. An open answer in a language other than the one the run was recorded in (absent reads as sql)
     // is refused by name the same way, since the run's statements are written in the language it was recorded in and
     // the package now speaks another. Recorded `engine-unsupported` (`PROFILE_REFUSAL_REASON`).
-    if (
-      report.record.mode === "agent" &&
-      AGENT_WORKFLOW_SENDS_STATEMENTS[report.record.workflowType] &&
-      !engine.offers.legacyProvider
-    ) {
+    if (report.record.mode === "agent" && AGENT_WORKFLOW_SENDS_STATEMENTS[report.record.workflowType]) {
       const availability = workflowAvailability(
         "agent",
         report.record.workflowType,
@@ -275,29 +256,10 @@ export async function driveAgentRunOutcome(runId: string): Promise<AgentDriveOut
     }
 
     // The engine's capabilities and labels are read from its record without connecting
-    // (`agentEngineDeclarations`): a legacy engine's are its provider's own, read the way
-    // /api/db/provider-meta reads them, and a provider package's engine's are its admitted
-    // declaration's. The live, read-only provider a statement actually runs on is acquired
-    // per call through the execution-profile seam. One reading for both, so a run's declared
+    // (`agentEngineDeclarations`): its package's admitted declaration. The read-only session a statement actually runs
+    // on is opened per call through the engine's record (`sessions` below). One reading for both, so a run's declared
     // behaviour and its declared vocabulary can never come from two different readings.
-    //
-    // So no `withOneShotTunnel` wrapper here (#457): `readProviderDeclarations` builds the provider
-    // without connecting it or opening its tunnel, and hands back data (FND-2 slice 5).
-    // The one that runs statements comes from `acquireExecutionProfileProvider`, which
-    // opens the connection's pooled tunnel itself.
-    //
-    // Built under the agent-mode context and never as an editor handle: every profile a run acquires opens read-only,
-    // and a provider may answer less on such a handle, so the grounding walk lists only what the handle it acquires will
-    // answer; an engine whose every read-only open answers no container states its agent walk scope as `none`, and its
-    // grounding reads nothing. The operations context sends no statement, so no provider proves a statement boundary
-    // for a provider that is never connected. It carries the editor posture of the run's persisted actor, as the
-    // acquirer below does, so a connection that posture denies file access is refused here, before Studio reads the
-    // path it names, and one it grants is built.
-    const { capabilities, labels } = await agentEngineDeclarations(
-      engine,
-      connection,
-      executionContextFor("agent-operations", editorExecutionContext(actor, connection)),
-    );
+    const { capabilities, labels } = agentEngineDeclarations(engine);
 
     // The ceilings a drive begins with are folded from the run's ledger, so a
     // resumed drive inherits the spend its earlier drives recorded rather than
@@ -325,16 +287,6 @@ export async function driveAgentRunOutcome(runId: string): Promise<AgentDriveOut
         // returned, so a resumed drive is bounded by what the run was opened as.
         deadline: new AgentRunDeadline(ceilings.deadlineMs),
         repairs: new AgentRepairLedger(),
-        // Told the editor posture the run's persisted actor gets on this connection (non-admin DuckDB file access), which
-        // decides whether a SQLite handle opens at all, keys the profiled cache, and picks which open single-writer
-        // handle an operations acquisition may borrow.
-        acquireProvider: (target, profile) =>
-          acquireExecutionProfileProvider(
-            legacyConnection(engine, target),
-            profile,
-            {},
-            editorExecutionContext(actor, target),
-          ),
         // The package's read-only metadata session under the run's persisted actor, opened under the read-only policy
         // that does not send the model's statements, one entry for its three targets: the grounding walk of a run that
         // sends no statement, the curated readings and the composed statistics statements open it on a provider

@@ -17,7 +17,7 @@
  */
 import { afterAll, beforeAll, describe, expect, mock, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { EXECUTE_SLACK_MS, executeViews } from "@/lib/api/editor-query";
+import { EXECUTE_SLACK_MS, executeViewsFor } from "@/lib/api/editor-query";
 import { openProfileReads } from "@/lib/api/profile-reads";
 import { errorKind, errorOutcome } from "@/lib/db/error-record";
 import { QueryCancelledError, StudioByteBudgetRefusal, StudioTimeoutRefusal } from "@/lib/db/errors";
@@ -27,7 +27,7 @@ import { logger } from "@/lib/logger";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, HostCoreBootOrderError, hostCore, installHostCore } from "@/lib/provider-host/instance";
 import type { QueryResult } from "@/lib/types";
-import { createMockProvider, mockProviderSessions } from "../../../helpers/mock-provider";
+import { createMockProvider, mockProviderSessions, statementTimeoutOf } from "../../../helpers/mock-provider";
 import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
 import { withRecordingHostCore } from "../../../helpers/recording-host-core";
 
@@ -214,7 +214,9 @@ describe("openProfileReads: the composed reads", () => {
       );
 
       expect(stopped).toBeInstanceOf(StudioTimeoutRefusal);
-      expect((stopped as Error).message).toBe(executeViews(provider, caller.signal).view.deadlineSentence);
+      expect((stopped as Error).message).toBe(
+        executeViewsFor(statementTimeoutOf(provider), caller.signal).view.deadlineSentence,
+      );
       expect(errorKind(stopped)).toBe("studio-timeout-refusal");
       expect(errorOutcome(stopped)).toBe("unknown");
       pending.reject(new Error(secret));
@@ -261,7 +263,9 @@ describe("openProfileReads: the composed reads", () => {
     expect(cancelled).toBeInstanceOf(QueryCancelledError);
     expect(errorOutcome(cancelled)).toBe("not-sent");
     expect(late).toBeInstanceOf(StudioTimeoutRefusal);
-    expect((late as Error).message).toBe(executeViews(provider, caller.signal).view.deadlineSentence);
+    expect((late as Error).message).toBe(
+      executeViewsFor(statementTimeoutOf(provider), caller.signal).view.deadlineSentence,
+    );
     expect(errorOutcome(late)).toBe("not-sent");
     expect(query).not.toHaveBeenCalled();
   });
@@ -373,7 +377,9 @@ describe("openProfileReads: the sample", () => {
     await Promise.all(held.map((each) => each.promise));
 
     expect(stopped).toBeInstanceOf(StudioTimeoutRefusal);
-    expect((stopped as Error).message).toBe(executeViews(provider, caller.signal).view.deadlineSentence);
+    expect((stopped as Error).message).toBe(
+      executeViewsFor(statementTimeoutOf(provider), caller.signal).view.deadlineSentence,
+    );
     expect(errorOutcome(stopped)).toBe("unknown");
     expect(cancelled).toBeInstanceOf(QueryCancelledError);
     expect(errorOutcome(cancelled)).toBe("unknown");

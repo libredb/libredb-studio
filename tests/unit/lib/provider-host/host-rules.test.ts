@@ -27,9 +27,7 @@ import type { DatabaseConnection, QueryResult } from "@/lib/types";
 import { createMockProvider, mockProviderSessions } from "../../../helpers/mock-provider";
 import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
-import { forgetHostCore, hostCore, installHostCore } from "@/lib/provider-host/instance";
-import { bridgedReadOnlyStatements } from "@/lib/provider-host/legacy-bridge";
-import { StudioProfileRefusal } from "@/lib/db/errors";
+import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
 
 // The editor query reads the process's host core (src/lib/provider-host/instance.ts), so this file composes its own.
 beforeAll(() => installHostCore(createHostCore(), "test"));
@@ -38,8 +36,8 @@ afterAll(forgetHostCore);
 /**
  * The sessions every fake is served by: PostgreSQL's committed package, its session the fake
  * (tests/helpers/mock-provider.ts `mockProviderSessions`). The rules ran on the legacy bridge's sessions before
- * LibreDB, the last legacy engine, moved into its provider package (#3182); the bridge goes with the legacy machinery in
- * M18a (backlog PP398).
+ * LibreDB, the last legacy engine, moved into its provider package (#3182); the bridge went with the legacy machinery in
+ * M18a (#3204).
  */
 const sessions = await mockProviderSessions();
 beforeAll(() => installServerCatalog(sessions.catalog));
@@ -169,50 +167,6 @@ describe("E21-K10: cancellation and abandonment", () => {
     expect(errorOutcome(caught)).toBe("unknown");
     expect(callsOf(cancelQuery)).toEqual([["q-2"]]);
     expect(unhandled).toEqual([]);
-  });
-});
-
-describe("E21-K8: the protected read path", () => {
-  test("the host never falls back from the protected read path to the plain one: a read-only statement session without queryReadOnly is refused at its open, a plain statement on one is refused before the call, and query() is never called", async () => {
-    const without = Object.assign(createMockProvider({ config: connection }), {
-      query: mock(async () => resultOf(1)),
-      prepareQuery: mock(() => ({ query: "SELECT 1", wasLimited: false, limit: 1, offset: 0 })),
-    });
-    let refused: unknown;
-    try {
-      bridgedReadOnlyStatements(without, { type: "postgres", statementTimeoutMs: 1_000 });
-    } catch (error) {
-      refused = error;
-    }
-
-    expect(refused).toBeInstanceOf(StudioProfileRefusal);
-    expect((refused as StudioProfileRefusal).reasonCode).toBe("PROFILE_UNSUPPORTED_BY_PROVIDER");
-    expect(without.query).not.toHaveBeenCalled();
-    expect(without.prepareQuery).not.toHaveBeenCalled();
-
-    const queryReadOnly = mock(async () => resultOf(1));
-    const withPath = Object.assign(createMockProvider({ config: connection }), {
-      query: mock(async () => resultOf(1)),
-      prepareQuery: mock(() => ({ query: "SELECT 1", wasLimited: false, limit: 1, offset: 0 })),
-      queryReadOnly,
-    });
-    const bridged = bridgedReadOnlyStatements(withPath, { type: "postgres", statementTimeoutMs: 1_000 });
-    const record = await hostCore().executeCall(
-      bridged.session,
-      { statement: `SELECT ${marker()}`, page: { unlimited: true } },
-      { deadline: Date.now() + 60_000, signal: new AbortController().signal, env: envReader([], () => undefined) },
-      bridged.pumpLimits,
-      { late: () => {}, cancelFailed: () => {} },
-    );
-
-    expect(record).toEqual({
-      kind: "refused",
-      called: false,
-      refusals: [{ rule: "request-read-only-missing", pointer: "/readOnly" }],
-    });
-    expect(queryReadOnly).not.toHaveBeenCalled();
-    expect(withPath.query).not.toHaveBeenCalled();
-    expect(withPath.prepareQuery).not.toHaveBeenCalled();
   });
 });
 

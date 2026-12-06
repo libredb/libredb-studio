@@ -15,7 +15,6 @@ import {
 import { offersColumnProfiling } from "@/lib/db/types";
 import { createErrorResponse } from "@/lib/api/errors";
 import { connectionTextScrub, type ProviderTextScrub, withheldProviderError } from "@/lib/db/operations/provider-text";
-import { legacyProviderType } from "@/lib/db/server-catalog";
 import { resolveServedConnection } from "@/lib/seed/resolve-connection";
 import { guardRoute } from "@/lib/api/require-session";
 import { requestCatalog } from "@/lib/db/catalog-scope";
@@ -300,8 +299,7 @@ export async function POST(req: NextRequest) {
     // Any engine the server serves resolves, so an engine whose record offers no column profile is refused below by
     // that offer, by name, rather than at the resolve; core's scrub of any record's connection.
     const { connection, engine } = await resolveServedConnection(body, guard.session);
-    const providerType = legacyProviderType(engine);
-    const connectionScrub = connectionTextScrub(connection, providerType, "any");
+    const connectionScrub = connectionTextScrub(connection, undefined, "any");
     scrub = connectionScrub;
     answers = packageAnswers(engine, connectionScrub, ROUTE);
     const answering = answers;
@@ -331,7 +329,7 @@ export async function POST(req: NextRequest) {
     if (!engine.offers.columnProfile) {
       const refusal = new FacetNotOfferedError(
         "This connection's engine offers no column profile in this LibreDB Studio, so Studio opened nothing.",
-        providerType,
+        undefined,
         "console",
         "columnProfile",
       );
@@ -375,16 +373,12 @@ export async function POST(req: NextRequest) {
         // An engine that declines the profiler speaks a language this route writes, so the language sentence
         // below would name the wrong reason.
         if (capabilities.supportsColumnProfiling === false) {
-          throw new DatabaseConfigError(
-            "This connection does not offer column profiling, so nothing was sent.",
-            providerType,
-          );
+          throw new DatabaseConfigError("This connection does not offer column profiling, so nothing was sent.");
         }
         const dialect = capabilities.queryDialect === undefined ? "" : ` in the ${capabilities.queryDialect} dialect`;
         throw new DatabaseConfigError(
           "Column profiling runs as SQL, or over the requests a provider package writes for its dialect, and this connection speaks " +
             `"${capabilities.queryLanguage}"${dialect}, so nothing was sent.`,
-          providerType,
         );
       }
 
@@ -412,7 +406,6 @@ export async function POST(req: NextRequest) {
           columns: colList,
           tableName,
           recorded: (statement, run) => runRecorded(profileUnit(statement), run),
-          providerType,
         });
       }
 
@@ -491,7 +484,6 @@ interface DocumentProfileRequest {
   readonly tableName: string;
   /** Runs `run` recorded as one profile event whose statement is `statement`. */
   readonly recorded: (statement: string, run: () => Promise<NextResponse>) => Promise<NextResponse>;
-  readonly providerType: ReturnType<typeof legacyProviderType>;
 }
 
 /**
@@ -513,10 +505,7 @@ async function profileDocuments(request: DocumentProfileRequest): Promise<NextRe
     const counted = (await reads.composed(count)).rows[0];
     const totalRows = counted === undefined ? Number.NaN : Number(Object.values(counted)[0]);
     if (!Number.isFinite(totalRows)) {
-      throw new DatabaseConfigError(
-        "This engine's count request answered no number, so the profile has no total.",
-        request.providerType,
-      );
+      throw new DatabaseConfigError("This engine's count request answered no number, so the profile has no total.");
     }
     return NextResponse.json({
       tableName,

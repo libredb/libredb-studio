@@ -44,7 +44,6 @@ import type {
   QueryResult,
 } from "@/lib/types";
 import {
-  type EngineConnection,
   forgetServerCatalog,
   installServerCatalog,
   type ServerCatalog,
@@ -214,7 +213,6 @@ interface Boot {
   readonly store: AgentRunStore;
   readonly resources: AgentToolResources;
   readonly queryReadOnly: ReturnType<typeof mock>;
-  readonly acquireProvider: ReturnType<typeof mock>;
   /**
    * The resources of a run on the walked engine (`WALKED_ENGINE`) whose object model is `capabilities`: installs the
    * catalog serving it beside PostgreSQL's package in place of the served one, and answers its connection, those
@@ -288,11 +286,6 @@ function boot(dataDir: string, options: BootOptions = {}): Boot {
   } as unknown as DatabaseProvider;
   // The provider carries the type of the connection it is acquired for, as a real one does: a case that runs on a
   // legacy engine hands the run a connection of that engine.
-  const acquireProvider = mock(async (connection: EngineConnection, profile: string) => {
-    const failure = options.acquireFails?.(profile);
-    if (failure) throw failure;
-    return { ...provider, type: connection.type } as DatabaseProvider;
-  });
   // A run on PostgreSQL's package opens these in place of an acquisition: each open asks `acquireFails` under the
   // profile its session is opened with, the metadata session's agent-operations and the statement session's
   // agent-read-only, and its execute is the same spy. Like the stub provider, which holds no panel member, the
@@ -375,10 +368,8 @@ function boot(dataDir: string, options: BootOptions = {}): Boot {
         readOnlyStatements: opening("agent-read-only", stoodIn.readOnlyStatements),
         composedStatements: opening("agent-operations", stoodIn.composedStatements),
       },
-      acquireProvider,
     },
     queryReadOnly,
-    acquireProvider,
     walked,
   };
 }
@@ -5103,7 +5094,6 @@ describe("a failure the loop cannot decide leaves the run resumable", () => {
     // a text match while telling a caller nothing it can branch on.
     expect(error).toBeInstanceOf(AgentRunServiceError);
     expect((error as AgentRunServiceError).reasonCode).toBe("RUN_CONNECTION_MISMATCH");
-    expect(b.acquireProvider).not.toHaveBeenCalled();
   });
 
   test("a run cannot be driven with a provider connection other than its own", async () => {
@@ -5120,7 +5110,6 @@ describe("a failure the loop cannot decide leaves the run resumable", () => {
     }).catch((thrown: unknown) => thrown);
 
     expect((error as AgentRunServiceError).reasonCode).toBe("RUN_CONNECTION_MISMATCH");
-    expect(b.acquireProvider).not.toHaveBeenCalled();
   });
 
   test("a run that has already ended cannot be driven again", async () => {
@@ -5365,7 +5354,6 @@ describe("the run reads its schema context through the catalog tool", () => {
     expect(catalogStatements(b)[1]).toContain("pg_constraint");
     expect(catalogStatements(b)[2]).toContain("pg_index");
     expect(b.queryReadOnly).toHaveBeenCalledTimes(CONTEXT_READS);
-    expect(b.acquireProvider).not.toHaveBeenCalled();
     /*
       "Before the first turn" as an ORDER rather than an index. This read `kinds[1]`, which said
       the same thing only for as long as exactly one event preceded it — and the day another
@@ -5507,7 +5495,6 @@ describe("the run reads its schema context through the catalog tool", () => {
     });
 
     expect(second.queryReadOnly).not.toHaveBeenCalled();
-    expect(second.acquireProvider).not.toHaveBeenCalled();
     const captures = (await eventsOf(second.store, run.runId)).filter((event) => event.kind === "context-captured");
     expect(captures).toHaveLength(1);
     // And the reused inventory is what the resumed model is shown.

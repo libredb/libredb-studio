@@ -56,7 +56,6 @@ import {
   writeArtifact,
   writeLock,
 } from "../../../helpers/provider-artifacts";
-import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
 import { acmereadData } from "../../../helpers/declared-agent-language";
 import {
   type EditableEngine,
@@ -1199,7 +1198,7 @@ describe("boot admission", () => {
           languageSha256: languageDataSha256(data[index as 0 | 1]),
         }),
       ),
-      LEGACY_ENGINE_IDS,
+      [],
     );
     const logs = spyLogs();
     let answer: Awaited<ReturnType<typeof bootAdmission>>;
@@ -1249,7 +1248,7 @@ describe("boot admission", () => {
             languageSha256: languageDataSha256(stated),
           });
         }),
-        LEGACY_ENGINE_IDS,
+        [],
       );
       return { providers, written, register };
     };

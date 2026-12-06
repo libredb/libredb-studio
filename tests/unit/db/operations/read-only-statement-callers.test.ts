@@ -7,11 +7,10 @@ import ts from "typescript";
  * The protected read path has one core caller.
  *
  * A provider's `queryReadOnly` is the read-only statement path the agent, the hand-over replay and MCP run statements
- * on. All three reach it through the host core's read-only execute (`runReadOnlyExecute`,
- * src/lib/api/read-only-execute.ts), whose session the legacy bridge serves (`bridgedReadOnlyStatements`), and which
- * holds the answer to the budget handed out. A second reader would be a path where the caps are only the provider's
- * claim, so outside provider code no module reads the method except to test that it exists (`typeof`), and the bridge
- * is the exception. Any read counts, not only a call: a read is how a call, a `.bind`, a `.call`, an `.apply` or an
+ * on. All three reach a provider package's read-only statement session through the host core's read-only execute
+ * (`runReadOnlyExecute`, src/lib/api/read-only-execute.ts), which holds the answer to the budget handed out. A reader
+ * of the method would be a path where the caps are only the provider's claim, so no module reads it except to test that
+ * it exists (`typeof`). Any read counts, not only a call: a read is how a call, a `.bind`, a `.call`, an `.apply` or an
  * alias begins. `runReadOnlyStatement`, MCP's own reader until its statements moved onto the host core, is declared by
  * no module.
  *
@@ -21,10 +20,9 @@ import ts from "typescript";
  *
  * The same paths never fall back to the writable path: under the agent, hand-over and MCP sources no function calls a
  * method named `query`. There the rule counts calls, since other objects on those paths carry a plain `query` field.
- * The one plain query on those paths is the operations-profile statistics read's, which sends a statement the
- * statement guard has admitted through the host core's composed statement session (`runComposedStatement`,
- * src/lib/api/composed-statement.ts), whose execute the legacy bridge serves with the plain query
- * (`bridgedComposedStatements`); on those paths only that read opens one, under the operations profile.
+ * The one plain statement on those paths is the statistics read's, which sends a statement the statement guard has
+ * admitted through the host core's composed statement facade (`runComposedSessionStatement`,
+ * src/lib/api/composed-statement.ts) on the read-only metadata session's composed statements target.
  *
  * Both scans read the TypeScript syntax tree, so a comment or a docblock that names a method is never a finding, and
  * a finding names its file and its innermost declaration.
@@ -34,9 +32,6 @@ const ROOT = join(import.meta.dir, "..", "..", "..", "..");
 const SOURCE_ROOTS = ["src", join("vscode-extension", "src")];
 const PROVIDER_CODE = join("src", "lib", "db", "providers") + sep;
 const CORE_CALLER = join("src", "lib", "db", "operations", "read-only-statement.ts");
-/** The legacy bridge, whose read-only statement session is the host core's reader of a provider's read-only path. */
-const BRIDGE = join("src", "lib", "provider-host", "legacy-bridge.ts");
-const BRIDGE_SESSION = "bridgedReadOnlyStatements";
 /** The published library's session-backed provider, whose read-only statements run through the same facade. */
 const SESSION_BACKED_PROVIDER = join("src", "lib", "provider-host", "session-backed-provider.ts");
 /** The agent reading facade, which reads the review record before it reads the host core or calls a package. */
@@ -50,18 +45,6 @@ const AGENT_AND_MCP_SOURCES = [
   join("src", "app", "api", "mcp"),
 ];
 const STATISTICS_READ = "readStatisticsForGrounding";
-/** The legacy bridge's composed statement session, the plain query the statistics read reaches. */
-const COMPOSED_SESSION = "bridgedComposedStatements";
-/**
- * The composed statement facades' module: `runComposedStatement`, whose opener is one of the two readers of that
- * session's builder, beside a legacy provider's console target's composed read, and `runComposedSessionStatement`, which
- * sends a provider package engine's composed statement on its read-only metadata session instead.
- */
-const COMPOSED_FACADE = join("src", "lib", "api", "composed-statement.ts");
-/** The session target module, the one module of the caller facades that builds a legacy provider's bridged session. */
-const SESSION_TARGET = join("src", "lib", "api", "session-target.ts");
-/** Its builder of a composed statement session, which the opener reads. */
-const COMPOSED_READ = "providerComposedRead";
 const CORE_READING = "runReadOnlyReading";
 /**
  * Each budgeted read that is not a statement, and the one function outside provider code that reads it, or none:
@@ -319,19 +302,12 @@ describe("the protected read path", () => {
     ]);
   });
 
-  test("no module outside the providers calls queryReadOnly except the legacy bridge's read-only statement session", () => {
-    const outside = SOURCE_ROOTS.flatMap(sourceFiles).filter(
-      (file) => !file.startsWith(PROVIDER_CODE) && file !== BRIDGE,
-    );
+  test("no module calls queryReadOnly", () => {
+    // The scan is not vacuous: the case above plants every form of a read and finds each.
+    const outside = SOURCE_ROOTS.flatMap(sourceFiles).filter((file) => !file.startsWith(PROVIDER_CODE));
     expect(outside.length).toBeGreaterThan(0);
     const uses = outside.flatMap((file) => queryReadOnlyUses(file, readFileSync(join(ROOT, file), "utf8")));
     expect(uses.map(label)).toEqual([]);
-    // The reader is still there, so the rule above is not vacuous: inside the bridge's read-only statement session, its
-    // one bound read.
-    const bridge = queryReadOnlyUses(BRIDGE, readFileSync(join(ROOT, BRIDGE), "utf8"));
-    expect(bridge.map((use) => [`${use.file} in ${use.functions.at(-1)}`, use.called])).toEqual([
-      [`${BRIDGE} in ${BRIDGE_SESSION}`, true],
-    ]);
   }, 60_000);
 
   test("the scan finds a budgeted read outside the function that hands it to runReadOnlyReading", () => {
@@ -391,15 +367,12 @@ describe("the protected read path", () => {
     ]);
   });
 
-  test("the agent, hand-over and MCP sources call query() nowhere: the statistics read sends its statement through the host core's composed statement session", () => {
+  test("the agent, hand-over and MCP sources call query() nowhere: the statistics read sends its statement through the host core's composed statement facade", () => {
+    // The scan is not vacuous: the case above plants every form of a call and finds each.
     const files = AGENT_AND_MCP_SOURCES.flatMap(sourceFiles);
     expect(files.length).toBeGreaterThan(0);
     const calls = files.flatMap((file) => queryCalls(file, readFileSync(join(ROOT, file), "utf8")));
     expect(calls.map(label)).toEqual([]);
-    // The plain query the statistics read reaches is the composed statement session's, so the rule above is not
-    // vacuous: the bridge's session still calls it.
-    const bridged = queryCalls(BRIDGE, readFileSync(join(ROOT, BRIDGE), "utf8"));
-    expect(bridged.some((call) => call.functions.includes(COMPOSED_SESSION))).toBe(true);
   });
 });
 
@@ -435,24 +408,8 @@ function declaresOrCalls(file: string, text: string, name: string): boolean {
   return found;
 }
 
-/** The string literal arguments of each call of `callee` in `node`, in source order. */
-function literalArguments(node: ts.Node, callee: string): string[][] {
-  const found: string[][] = [];
-  const visit = (at: ts.Node) => {
-    if (ts.isCallExpression(at) && ts.isIdentifier(inner(at.expression))) {
-      if ((inner(at.expression) as ts.Identifier).text === callee) {
-        found.push(at.arguments.filter(ts.isStringLiteral).map((argument) => argument.text));
-      }
-    }
-    ts.forEachChild(at, visit);
-  };
-  visit(node);
-  return found;
-}
 const AGENT_TOOLS = join("src", "lib", "agent", "tools.ts");
-/** The one function that opens the composed statement session for the statistics read's facade. */
-const COMPOSED_OPENER = "composedStatementOn";
-/** A console target's composed read, which a legacy provider's target builds over the same session. */
+/** A console target's composed read, which sends its statement unprepared. */
 const TARGET_COMPOSED_READ = "composedRead";
 /** The data profile's read facade, the one caller of a console target's composed read. */
 const PROFILE_READS = join("src", "lib", "api", "profile-reads.ts");
@@ -523,13 +480,9 @@ describe("the agent's statements and the hand-over replay on the host core", () 
     expect(callersOf(PAGE_FACADE)).toEqual([`${MCP_STATEMENT} in ${MCP_STATEMENT_HELPER}`]);
   }, 60_000);
 
-  test("only the agent's statement path, the hand-over route, MCP's statement path and the published library's session-backed provider open a read-only statement session, each under a profile that sends statements", () => {
-    // The session is read-only for statements because its caller acquired the provider under a profile whose open
-    // policy has both readOnly and sendsStatements; the host trusts the facade's word, so the callers are held here.
-    const sessions = callsOutsideProviders(BRIDGE_SESSION);
-    expect(sessions.map((call) => `${call.file} in ${call.declaration}`)).toEqual([
-      `${EXECUTE_FACADE} in ${PAGE_FACADE}`,
-    ]);
+  test("only the agent's statement path, the hand-over route, MCP's statement path and the published library's session-backed provider open a read-only statement session, each one the factory opened under the read-only statement policy", () => {
+    // The session is read-only for statements because the factory opened it under a policy that has both readOnly and
+    // sendsStatements; the host trusts the facade's word, so the callers are held here.
     // The paged facade is called by the facade of every row and by MCP's statement helper alone.
     const mcpCaller = `${MCP_STATEMENT} in ${MCP_STATEMENT_HELPER}`;
     expect(
@@ -538,33 +491,25 @@ describe("the agent's statements and the hand-over replay on the host core", () 
         .sort(),
     ).toEqual([`${EXECUTE_FACADE} in runReadOnlyExecute`, mcpCaller].sort());
     const facade = callsOutsideProviders("runReadOnlyExecute");
-    // The library's provider runs one only where it was built as a read-only statement session, which its own flag
-    // names; its embedder hands it the execution context (src/lib/provider-host/session-backed-provider.ts).
-    const profiles: Record<string, string> = {
-      [`${AGENT_TOOLS} in runStatement`]: "AGENT_EXECUTION_PROFILE",
-      [`${HANDOVER_ROUTE} in POST`]: "AGENT_HANDOVER_PROFILE",
+    // Each caller names the one function that hands it its target: the agent's and the hand-over's read the read-only
+    // statement session opened below; the library's provider runs one only where it was built as a read-only statement
+    // session, which its own flag names, and its embedder hands it the execution context
+    // (src/lib/provider-host/session-backed-provider.ts).
+    const openers: Record<string, string> = {
+      [`${AGENT_TOOLS} in runStatement`]: "packageStatements",
+      [`${HANDOVER_ROUTE} in POST`]: "packageReplayStatements",
       [`${SESSION_BACKED_PROVIDER} in queryReadOnly`]: "readOnlyStatementSession",
     };
-    expect(facade.map((call) => `${call.file} in ${call.declaration}`).sort()).toEqual(Object.keys(profiles).sort());
+    expect(facade.map((call) => `${call.file} in ${call.declaration}`).sort()).toEqual(Object.keys(openers).sort());
     for (const call of facade) {
-      const profile = profiles[`${call.file} in ${call.declaration}`] as string;
-      expect([call.declaration, call.names.has(profile)]).toEqual([call.declaration, true]);
+      const opener = openers[`${call.file} in ${call.declaration}`] as string;
+      expect([call.declaration, call.names.has(opener)]).toEqual([call.declaration, true]);
     }
-    // MCP's helper is called by the one function that acquired its provider, under the agent's read-only profile, which
-    // it names as a string literal where the agent names its constant.
+    // MCP's helper is called by the one function that opened its target, MCP's read-only statement session.
     const helper = callsOutsideProviders(MCP_STATEMENT_HELPER);
     expect(helper.map((call) => `${call.file} in ${call.declaration}`)).toEqual([`${MCP_STATEMENT} in executeOpened`]);
-    expect(literalArguments(declaredFunction(MCP_STATEMENT, "executeOpened"), "acquireWithinCall")).toEqual([
-      ["agent-read-only"],
-    ]);
-    // Each of the three hands the facade the provider it acquired under that profile, as its provider target; MCP's
-    // hands it to its helper from the function that acquired it.
-    expect(
-      callsOutsideProviders("providerReadOnlyTarget")
-        .map((call) => `${call.file} in ${call.declaration}`)
-        .sort(),
-    ).toEqual(
-      [`${AGENT_TOOLS} in runStatement`, `${HANDOVER_ROUTE} in POST`, `${MCP_STATEMENT} in executeOpened`].sort(),
+    expect(firstCall(declaredFunction(MCP_STATEMENT, "executeOpened"), "statementTargetWithinCall")).toBeGreaterThan(
+      -1,
     );
     // A provider package's read-only statement session is opened by the factory under the read-only statement policy,
     // through one builder, which agent mode's drive, in the sessions it hands a run, the hand-over route's replay on a
@@ -605,29 +550,16 @@ describe("the agent's statements and the hand-over replay on the host core", () 
       .filter(({ text }) => text.includes("prepareQuery"))
       .flatMap(({ file, text }) => memberReads(file, text, "prepareQuery"));
     expect(reads.map(label)).toEqual([]);
-    // The rule is not vacuous: the scan finds the read-only statement session's own call of the provider's prepare.
-    const bridged = memberReads(BRIDGE, readFileSync(join(ROOT, BRIDGE), "utf8"), "prepareQuery");
-    expect(bridged.some((read) => read.called && read.functions.includes("pagedReadOnlyStatement"))).toBe(true);
+    // The rule is not vacuous: the scan finds a planted call of a provider's prepare.
+    const planted = "function paged(p) { return p.prepareQuery('SELECT 1', { limit: 10 }); }";
+    expect(memberReads("planted.ts", planted, "prepareQuery").map((read) => [read.declaration, read.called])).toEqual([
+      ["paged", true],
+    ]);
   });
 
-  test("only the agent's statistics read, under the operations profile, and a legacy provider's console target, for the data profile's reads, open a composed statement session", () => {
-    // The session sends its statement through the plain query, unprepared, so its callers are held here: one builder,
-    // read by the statistics read's one opener and by a legacy provider's console target's composed read, each called
-    // by the one caller that composes its statements.
-    const sessions = callsOutsideProviders(COMPOSED_SESSION);
-    expect(sessions.map((call) => `${call.file} in ${call.declaration}`)).toEqual([
-      `${SESSION_TARGET} in ${COMPOSED_READ}`,
-    ]);
-    const reads = callsOutsideProviders(COMPOSED_READ);
-    expect(reads.map((call) => `${call.file} in ${call.declaration}`).sort()).toEqual(
-      [`${COMPOSED_FACADE} in ${COMPOSED_OPENER}`, `${SESSION_TARGET} in ${TARGET_COMPOSED_READ}`].sort(),
-    );
-    const opener = callsOutsideProviders(COMPOSED_OPENER);
-    expect(opener.map((call) => `${call.file} in ${call.declaration}`)).toEqual([
-      `${COMPOSED_FACADE} in runComposedStatement`,
-    ]);
-    // A console target's composed read is called by the profile's `composed` read alone, in the reads
-    // `openProfileReads` opens.
+  test("only the data profile's reads call a console target's composed read, and only the profile route opens them", () => {
+    // A console target's composed read sends its statement unprepared, so its callers are held here: the profile's
+    // `composed` read alone, in the reads `openProfileReads` opens.
     const targetReads = SOURCE_ROOTS.flatMap(sourceFiles)
       .filter((file) => !file.startsWith(PROVIDER_CODE))
       .map((file) => ({ file, text: readFileSync(join(ROOT, file), "utf8") }))
@@ -638,14 +570,6 @@ describe("the agent's statements and the hand-over replay on the host core", () 
     expect(
       firstCall(declaredFunction(PROFILE_READS, "openProfileReads"), `target.${TARGET_COMPOSED_READ}`),
     ).toBeGreaterThan(-1);
-    // The statistics read's call is in its legacy arm, which acquires its provider under the operations profile, and
-    // which the audited invoke it hands its pipeline sends through.
-    const facade = callsOutsideProviders("runComposedStatement");
-    expect(facade.map((call) => `${call.file} in ${call.declaration}`)).toEqual([
-      `${AGENT_TOOLS} in sendLegacyStatistics`,
-    ]);
-    expect(facade[0]?.names.has("AGENT_OPERATIONS_PROFILE")).toBe(true);
-    expect(firstCall(declaredFunction(AGENT_TOOLS, STATISTICS_READ), "sendLegacyStatistics")).toBeGreaterThan(-1);
     // The data profile's reads are opened by the profile route alone, on the console target it opened under the
     // editor posture.
     const profile = callsOutsideProviders("openProfileReads");
@@ -829,16 +753,14 @@ function presenceTests(file: string, text: string): PresenceTest[] {
 }
 
 const REVIEW_GATE = "assertStatementsReviewed";
-/** The presence tests outside provider code today, each refusing the absence: none opens a path. */
 const FACTORY = join("src", "lib", "db", "factory.ts");
-const KNOWN_PRESENCE_TESTS: readonly string[] = [
-  `${FACTORY} in openProfiledProvider`,
-  `${BRIDGE} in ${BRIDGE_SESSION}`,
-];
 /**
- * The presence tests that return their refusal as a value: none, since MCP's statement tool, which answered its own that
- * way, reaches the bridge's open, which throws its refusal.
+ * The presence tests today: none, since the factory's profiled open and the legacy bridge's read-only statement session,
+ * the last two, left with the legacy path in M18a (#3204). The scan is not vacuous: the first case of this block plants
+ * each form and finds it.
  */
+const KNOWN_PRESENCE_TESTS: readonly string[] = [];
+/** The presence tests that return their refusal as a value: none. */
 const RETURNED_REFUSALS: readonly string[] = [];
 
 describe("the review record gates the protected read path", () => {
@@ -896,7 +818,7 @@ describe("the review record gates the protected read path", () => {
     expect(
       found.filter((test) => test.refusal === "returned-refusal").map((test) => `${test.file} in ${test.declaration}`),
     ).toEqual([...RETURNED_REFUSALS]);
-    // Not vacuous: the known presence tests are found, each one a refusal of the absence.
+    // The known presence tests are found, each one a refusal of the absence.
     expect(found.map((test) => `${test.file} in ${test.declaration}`).sort()).toEqual([...KNOWN_PRESENCE_TESTS]);
   }, 60_000);
 
@@ -928,21 +850,11 @@ describe("the review record gates the protected read path", () => {
     expect(gatedBefore(named("read"), REVIEW_GATE, ["call.read"])).toEqual({ "call.read": "gated" });
   });
 
-  test("acquireExecutionProfileProvider reads the review record before it builds a provider", () => {
-    const body = declaredFunction(FACTORY, "acquireExecutionProfileProvider");
-    expect(gatedBefore(body, REVIEW_GATE, ["profiledCacheKey", "createSSHTunnel", "createDatabaseProvider"])).toEqual({
-      profiledCacheKey: "gated",
-      createSSHTunnel: "gated",
-      createDatabaseProvider: "gated",
-    });
-  });
-
-  test("runReadOnlyPage reads the review record before it reads the budget, the host core or the provider", () => {
+  test("runReadOnlyPage reads the review record before it reads the budget, the host core or the session", () => {
     const body = declaredFunction(EXECUTE_FACADE, PAGE_FACADE);
-    expect(gatedBefore(body, REVIEW_GATE, ["assertReadOnlyBudget", "hostCore", BRIDGE_SESSION, SESSION_ARM])).toEqual({
+    expect(gatedBefore(body, REVIEW_GATE, ["assertReadOnlyBudget", "hostCore", SESSION_ARM])).toEqual({
       assertReadOnlyBudget: "gated",
       hostCore: "gated",
-      [BRIDGE_SESSION]: "gated",
       [SESSION_ARM]: "gated",
     });
   });

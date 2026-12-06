@@ -17,13 +17,11 @@ import {
   CONNECTION_STRING_PASTE_ORDER,
   CONNECTION_STRING_PASTE_OVERLAPS,
   CONNECTION_STRING_PASTES,
-  connectionStringFor,
   type PasteSource,
   pasteRows,
   servedPasteRows,
 } from "@/lib/db/connection-string";
 import type { ConnectionStringPaste } from "@/lib/db/connection-string/types";
-import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import type { DatabaseType } from "@/lib/types";
 import { admittedManifest, withUrlForm } from "../../../helpers/package-catalog";
 import { plantedClientCatalog } from "../../../helpers/planted-client-catalog";
@@ -153,9 +151,7 @@ describe("the paste order", () => {
     const bundled = CONNECTION_STRING_PASTES.map(({ paste }) => paste.catchAll);
     expect(bundled.indexOf(true) === -1 || bundled.slice(bundled.indexOf(true)).every(Boolean)).toBe(true);
     // The served walk, with a planted catch-all URL form listed first among the served engines.
-    const flags = servedPasteRows([catchAllFormSource(), ...LEGACY_ENGINES.values()]).map(
-      ({ paste }) => paste.catchAll,
-    );
+    const flags = servedPasteRows([catchAllFormSource()]).map(({ paste }) => paste.catchAll);
     expect(flags.indexOf(true)).toBeGreaterThan(-1);
     expect(flags.slice(flags.indexOf(true)).every(Boolean)).toBe(true);
   });
@@ -235,18 +231,6 @@ describe("the Paste URL box's formats", () => {
     expect(CONNECTION_STRING_PASTES.filter(({ paste }) => paste.formats.length === 0).map(({ type }) => type)).toEqual(
       [],
     );
-  });
-
-  test("the box's list is the rows' formats in the order the engine picker lists them, and nothing else", () => {
-    const listed = inPickerOrder(LEGACY_ENGINES.values()).flatMap(
-      ({ id }) => connectionStringFor(id).paste?.formats ?? [],
-    );
-    const text = pasteFormatsText(LEGACY_ENGINES.values());
-    expect(text).toBe(listed.join(", "));
-    expect(listed.toSorted()).toEqual(CONNECTION_STRING_PASTES.flatMap(({ paste }) => paste.formats).toSorted());
-    // No bundled engine names a paste format since PostgreSQL's moved into its provider package (#3177), so the list is
-    // empty; a served engine's formats join it by the picker's order, below.
-    expect(text).toBe("");
   });
 
   test("a served engine whose paste names its package's reader names its formats, since Studio's server reads it", () => {

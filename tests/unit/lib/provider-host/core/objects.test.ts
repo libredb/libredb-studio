@@ -32,7 +32,6 @@ import type { Calls, KeyScanShape, ObjectModel } from "@libredb/provider-sdk/man
 import type { HostCallPorts } from "@/lib/provider-host/core/console";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { editCall, keyScanCall, type ObjectsSession, sourceCall, treeCall } from "@/lib/provider-host/core/objects";
-import { bridgedConsole } from "@/lib/provider-host/legacy-bridge";
 import { createMockProvider } from "../../../../helpers/mock-provider";
 
 const HOUR = 3_600_000;

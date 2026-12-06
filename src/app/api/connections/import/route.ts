@@ -103,7 +103,7 @@ export async function POST(request: Request) {
 
     const engine = servedEngineRecord(type);
     const served = engine.source.package;
-    const declaration = served?.manifest.engines.find((candidate) => candidate.id === engine.id);
+    const declaration = served.manifest.engines.find((candidate) => candidate.id === engine.id);
     if (declaration === undefined || declaration.connection.import === null) return refused(400, NO_SERVER_IMPORT);
     if (utf8Bytes(text, CONNECTION_IMPORT_TEXT_MAX_BYTES) > CONNECTION_IMPORT_TEXT_MAX_BYTES) {
       return refused(413, CONNECTION_IMPORT_TEXT_TOO_LARGE);

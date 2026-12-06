@@ -1,9 +1,7 @@
 /**
  * The one open function (src/lib/provider-host/open-engine.ts): every engine opens through its record, the one ordered
  * open check first (`assertOpenable` in src/lib/db/open-check.ts) and then the record's open, a package record's through
- * its package's `open`; what it answers is read through accessors that refuse the other form as a host defect. No
- * legacy record is left since LibreDB moved into its provider package (#3182), so the legacy adapter's open is not read
- * here (backlog PP398).
+ * its package's `open`, which answers the package's connected session.
  *
  * Under tests/isolated because it admits fixture packages (tests/helpers/package-session-fixture.ts) and installs the
  * server catalog they compose, which the loader's registry and the catalog keep for the life of the process. The
@@ -24,7 +22,7 @@ import {
   installServerCatalog,
 } from "@/lib/db/server-catalog";
 import { logger } from "@/lib/logger";
-import { openedProvider, openedSession, openEngine, providerForm } from "@/lib/provider-host/open-engine";
+import { openEngine } from "@/lib/provider-host/open-engine";
 import { admitSessionPackages, setHooks } from "../helpers/package-session-fixture";
 import { removeScratch, scratchDirectory } from "../helpers/provider-artifacts";
 
@@ -86,10 +84,6 @@ async function rejection(work: Promise<unknown>): Promise<unknown> {
 }
 
 describe("the one open function", () => {
-  // The legacy record's halves of these cases (the open check before the legacy adapter's open, a legacy provider built
-  // and not connected, `openedProvider` and `providerForm` answering a legacy provider, a legacy provider handed its
-  // statement timeout as its query timeout and refused one stated twice) left with LibreDB's legacy provider, the last
-  // legacy engine (#3182): the legacy open goes with the legacy machinery (backlog PP398).
   test("openEngine runs the one ordered open check on the context it opens with before the package record's open", async () => {
     const order: string[] = [];
     const assertOpenable = openCheck.assertOpenable;
@@ -104,7 +98,6 @@ describe("the one open function", () => {
         connection: opened,
         execution: owner,
         purpose: "connect",
-        options: {},
         within: within(),
         statementTimeoutMs: 60_000,
       });
@@ -122,7 +115,6 @@ describe("the one open function", () => {
           connection: packageConnection({ readOnly: "yes" }),
           execution: {},
           purpose: "connect",
-          options: {},
           within: within(),
           statementTimeoutMs: 60_000,
         }),
@@ -143,12 +135,10 @@ describe("the one open function", () => {
       connection,
       execution: { allowExternalFileAccess: true },
       purpose: "connect",
-      options: {},
       within: bounds,
       statementTimeoutMs: 60_000,
     });
-    expect(session.form).toBe("session");
-    const opened = openedSession(session);
+    const opened = session;
     expect(opens).toHaveLength(1);
     expect([opens[0]?.engine, opens[0]?.connectionId, opens[0]?.deadline]).toEqual([
       ENGINE,
@@ -161,54 +151,18 @@ describe("the one open function", () => {
     expect(() => opened.env.get("PATH")).toThrow();
   });
 
-  test("a package record's opened session carries the socket egress service its open was handed, and openedSession keeps it", async () => {
+  test("a package record's opened session carries the socket egress service its open was handed", async () => {
     const session = await openEngine(pkg, {
       connection: packageConnection(),
       execution: {},
       purpose: "connect",
-      options: {},
       within: within(),
       statementTimeoutMs: 60_000,
     });
     const handed = opens[0]?.socketEgress;
 
     expect(typeof handed?.lookup).toBe("function");
-    expect((session as { socketEgress?: unknown }).socketEgress).toBe(handed);
-    expect(openedSession(session).socketEgress).toBe(handed as never);
-  });
-
-  test("openedSession answers a session and openedProvider and providerForm raise a host defect naming it", async () => {
-    const session = await openEngine(pkg, {
-      connection: packageConnection(),
-      execution: {},
-      purpose: "connect",
-      options: {},
-      within: within(),
-      statementTimeoutMs: 60_000,
-    });
-    expect(openedSession(session).session).toBe((session as { session: unknown }).session as never);
-
-    const asProvider = (() => {
-      try {
-        openedProvider(session);
-      } catch (error) {
-        return error;
-      }
-    })() as Error;
-    expect(asProvider.constructor).toBe(Error);
-    expect(asProvider.message).toContain("session");
-
-    const raised = (() => {
-      try {
-        providerForm(session);
-      } catch (error) {
-        return error;
-      }
-    })() as Error;
-    expect(raised.constructor).toBe(Error);
-    expect(raised.message).toBe(
-      "The engine opened to a provider package's session, and this caller reads a legacy provider of it: a host defect.",
-    );
+    expect(session.socketEgress).toBe(handed as never);
   });
 
   test("a package record's open is handed the statement timeout its caller states as its context's member", async () => {
@@ -217,7 +171,6 @@ describe("the one open function", () => {
       connection: packageConnection(),
       execution: {},
       purpose: "connect",
-      options: {},
       within: within(),
       statementTimeoutMs,
     });
@@ -233,7 +186,6 @@ describe("the one open function", () => {
           connection: packageConnection(),
           execution: {},
           purpose: "connect",
-          options: {},
           within: within(),
           statementTimeoutMs,
         }),
@@ -248,7 +200,7 @@ describe("the one open function", () => {
 
   test("a package record's open without a deadline and a signal is a host defect raised before the package's open is called", async () => {
     const error = (await rejection(
-      openEngine(pkg, { connection: packageConnection(), execution: {}, purpose: "connect", options: {} }),
+      openEngine(pkg, { connection: packageConnection(), execution: {}, purpose: "connect" }),
     )) as Error;
     expect(error.constructor).toBe(Error);
     expect(error.message).toContain("deadline");
@@ -261,7 +213,6 @@ describe("the one open function", () => {
         connection: packageConnection(),
         execution: {},
         purpose: "connect",
-        options: {},
         within: within(),
       }),
     )) as Error;
@@ -301,7 +252,6 @@ describe("the one open function", () => {
         connection,
         execution: {},
         purpose: "connect",
-        options: {},
         within: { deadline: Date.now() + 60_000, signal: stop.signal },
         statementTimeoutMs: 60_000,
       });

@@ -1,7 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { createDatabaseProvider } from "@/lib/db/factory";
 import {
-  declaredEntityOperations,
   maintenanceControl,
   type MaintenanceOperation,
   type MaintenanceType,
@@ -9,9 +7,7 @@ import {
   type ProviderLabels,
 } from "@/lib/db/types";
 import { SYNTHETIC_ENTITY_CAPABILITIES } from "../../fixtures/maintenance-entity-operations";
-import { CENSUS_CONNECTION } from "../../helpers/census-connection";
-import { censusOf, type MaintenanceExtension, type MaintenanceSurface } from "../../helpers/engine-census";
-import { legacyEngineIds } from "../../helpers/shipped-engines";
+import { type MaintenanceSurface } from "../../helpers/engine-census";
 
 /**
  * What every shipped provider's per-row maintenance controls offer, pinned before the maintenance extensions of spec
@@ -70,11 +66,6 @@ function surfacesOf(
 }
 
 describe("every shipped provider's per-row maintenance controls (R46 C3)", () => {
-  test.each([...legacyEngineIds()])("%s offers what the measured table pins", async (type) => {
-    const provider = await createDatabaseProvider(CENSUS_CONNECTION[type]);
-    expect(surfacesOf(provider.getCapabilities(), provider.getLabels())).toEqual(censusOf(type).maintenanceSurface);
-  });
-
   // The legacy engines' per-row controls had LibreDB as their last subject: no engine is served by the legacy path
   // since its move into its provider package (#3182); the planted provider below reads the offering side (backlog
   // PP398).
@@ -86,34 +77,5 @@ describe("every shipped provider's per-row maintenance controls (R46 C3)", () =>
       tree: "analyze",
       outsideMaintenanceType: "disarm,compact",
     });
-  });
-});
-
-/** What a provider that declares no maintenance extension of spec 3.11 answers. */
-const NO_EXTENSION: MaintenanceExtension = {
-  entityOperations: [],
-  previews: 0,
-  typedTargets: 0,
-  previewMaintenance: "undefined",
-  engineUser: "undefined",
-};
-
-/**
- * Each legacy engine's extension is the one its census module states (`maintenanceExtension`), or none when the census
- * states none. An engine served from its package is not asked here: its extension is its own package's claim, held by
- * that package's tests.
- */
-describe("each legacy engine's maintenance extension of spec 3.11 is the one its census states", () => {
-  test.each([...legacyEngineIds()])("%s", async (type) => {
-    const provider = await createDatabaseProvider(CENSUS_CONNECTION[type]);
-    const capabilities = provider.getCapabilities();
-    const specs = Object.values(capabilities.maintenanceOperationSpecs ?? {});
-    expect({
-      entityOperations: declaredEntityOperations(capabilities),
-      previews: specs.filter((spec) => spec?.preview === true).length,
-      typedTargets: specs.filter((spec) => spec?.confirmation === "typed-target").length,
-      previewMaintenance: typeof provider.previewMaintenance,
-      engineUser: typeof provider.engineUser,
-    }).toEqual(censusOf(type).maintenanceExtension ?? NO_EXTENSION);
   });
 });

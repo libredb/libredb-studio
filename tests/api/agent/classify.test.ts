@@ -20,7 +20,6 @@ import * as realAuth from "@/lib/auth";
 import * as realClassifier from "@/lib/agent/workflow-classifier";
 import * as realSeed from "@/lib/seed/resolve-connection";
 import { notReviewedSentence } from "@/lib/agent/agent-manifest";
-import { legacyAgentEngine } from "../../helpers/legacy-agent-engine";
 import { noAdapterSentence } from "@/lib/agent/posture";
 import {
   forgetServerCatalog,

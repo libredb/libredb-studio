@@ -63,9 +63,7 @@ import {
   clearProviderCache,
   enabledProviderTypes,
   getOrCreateEditorSession,
-  getOrCreateMetadataProvider,
   getOrCreateMetadataSession,
-  getOrCreateProvider,
   removeProvider,
 } from "@/lib/db/factory";
 import { testConnection } from "@/lib/api/test-connection";
@@ -200,8 +198,6 @@ function fakeFactory(over: Partial<BackendFactory> = {}) {
   const factory: BackendFactory = {
     getOrCreateEditorSession: async () => opensNoSession("getOrCreateEditorSession"),
     getOrCreateMetadataSession: async () => opensNoSession("getOrCreateMetadataSession"),
-    getOrCreateProvider: async () => opensNoSession("getOrCreateProvider"),
-    getOrCreateMetadataProvider: async () => opensNoSession("getOrCreateMetadataProvider"),
     removeProvider: async (...args) => {
       calls.push(["removeProvider", ...args]);
     },
@@ -1243,8 +1239,6 @@ describe("a provider package's engine", () => {
         return getOrCreateEditorSession(...args);
       },
       getOrCreateMetadataSession,
-      getOrCreateProvider,
-      getOrCreateMetadataProvider,
       removeProvider,
       clearProviderCache,
       enabledProviderTypes,
@@ -1420,8 +1414,6 @@ describe("a provider package's engine", () => {
     const real: BackendFactory = {
       getOrCreateEditorSession,
       getOrCreateMetadataSession,
-      getOrCreateProvider,
-      getOrCreateMetadataProvider,
       removeProvider,
       clearProviderCache,
       enabledProviderTypes,

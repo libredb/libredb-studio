@@ -3,7 +3,7 @@
  * connection, with a server catalog installed (src/lib/db/server-catalog.ts): an engine whose provider package was
  * refused at boot is answered `PROVIDER_UNAVAILABLE` naming the refusal code, for an inline record and a seed alike,
  * after the access decision and before any Vault reference is read; an admitted package's engine resolves with the
- * record the server catalog answers, and a bundled engine with its legacy record.
+ * record the server catalog answers.
  */
 // oxlint-disable no-await-in-loop -- each case resolves after the one before, so a failure names its case.
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
@@ -11,8 +11,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { ProviderUnavailableError } from "@/lib/db/errors";
-import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
-import { forgetServerCatalog, installServerCatalog, legacyConnection, serverEngine } from "@/lib/db/server-catalog";
+import { forgetServerCatalog, installServerCatalog, serverEngine } from "@/lib/db/server-catalog";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { resetCache } from "@/lib/seed";
@@ -96,8 +95,6 @@ describe("a package engine on a connection route", () => {
       "acmeserved",
       "acme-served",
     ]);
-    // A bundled engine's connection resolving with its legacy record had LibreDB's as its last subject: no engine is
-    // served by the legacy path since its move into its provider package (#3182), backlog PP398.
   });
 
   test("resolveServedConnection answers a package engine's connection with the record the server catalog answers, by reference", async () => {
@@ -109,20 +106,6 @@ describe("a package engine on a connection route", () => {
     const seedAnswer = await resolveServedConnection({ connectionId: "seed:served" }, ADMIN);
     expect([seedAnswer.connection.id, seedAnswer.connection.type]).toEqual(["seed:served", "acmeserved"]);
     expect(seedAnswer.engine).toBe(served.engine);
-    // The legacy record's half left with LibreDB's move into its provider package (#3182), backlog PP398.
-  });
-
-  test("every shipped engine's inline connection resolves through the served resolve to itself with its engine's legacy record, as a legacy provider takes it", async () => {
-    for (const id of SHIPPED_DATABASE_TYPES) {
-      const legacy = serverEngine(id);
-      if (legacy.kind !== "served") throw new Error(`${id} is ${legacy.kind}`);
-      const connection = inline(id);
-      const resolved = await resolveServedConnection({ connection }, ADMIN);
-      expect(resolved.connection).toEqual({ ...connection, managed: false });
-      expect(resolved.engine).toBe(legacy.engine);
-      expect(resolved.engine.offers.legacyProvider).toBe(true);
-      expect(resolved.connection).toBe(legacyConnection(resolved.engine, resolved.connection));
-    }
   });
 
   test("the served resolve is the one resolve the module exports", async () => {

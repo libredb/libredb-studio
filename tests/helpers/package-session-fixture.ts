@@ -23,7 +23,6 @@ import { readFunctionSlots } from "@libredb/provider-sdk/calls";
 import type { EngineDeclaration } from "@libredb/provider-sdk/manifest";
 import type { ComposedPackage } from "@/lib/provider-host/composed-admission";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
-import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
 import { MANIFEST_FILE_NAME } from "@/lib/provider-host/provider-artifact";
 import { MODULE_MCP_TOOLS } from "@/lib/agent/languages/mcp";
 import { bootAdmission, PROVIDER_IMPORT_DEADLINE_MS } from "@/lib/provider-host/boot";
@@ -257,7 +256,7 @@ export async function admitSessionPackages(
       .map((engine) => packageRow(entry, engine, rows[engine])),
   );
   // One register, read by the catalog's set rules at admission and by the composition.
-  const register = granted.length === 0 ? STUDIO_GRANT_REGISTER : parseGrantRegister(granted, LEGACY_ENGINE_IDS);
+  const register = granted.length === 0 ? STUDIO_GRANT_REGISTER : parseGrantRegister(granted, []);
   const answer = await bootAdmission(
     { bundled: null, operator: providers },
     PROVIDER_IMPORT_DEADLINE_MS,

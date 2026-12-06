@@ -1,8 +1,8 @@
 import "../setup-dom";
 import "../helpers/mock-sonner";
 
-import { describe, test, expect, mock, beforeEach, afterEach } from "bun:test";
-import { installStandInVocabulary, STAND_IN_TYPE, standInCatalog } from "../helpers/stand-in-vocabulary";
+import { describe, test, expect, mock, beforeEach } from "bun:test";
+import { STAND_IN_TYPE, standInClientCatalog } from "../helpers/stand-in-vocabulary";
 import { act } from "@testing-library/react";
 import { renderHookWithEngineCatalog as renderHook } from "../helpers/engine-catalog";
 import { PLANTED_GATE_IDS, plantedGateCatalog } from "../helpers/planted-gate-catalog";
@@ -574,23 +574,18 @@ describe("useQueryAdapter", () => {
     expect(params.onQueryExecute).not.toHaveBeenCalled();
   });
 
-  // A row's loosening claim counts only where the engine's register row grants it: the stand-in row decides alone and
-  // the stand-in's grants do not grant that claim, so its text is still read as SQL under the stand-in's grammar.
+  // A row's loosening claim counts only where the engine's register row grants it: the stand-in's part decides alone
+  // and the stand-in's grants do not grant that claim, so its text is still read as SQL under the stand-in's grammar.
   test("asks about a statement a row's unlisted claim would spare", async () => {
-    const remove = installStandInVocabulary({});
-    try {
-      const params = makeHookParams({ activeConnection: makeConnection({ type: STAND_IN_TYPE }) });
-      const { result } = renderHook(() => useQueryAdapter(params as never), { catalog: standInCatalog().client });
+    const params = makeHookParams({ activeConnection: makeConnection({ type: STAND_IN_TYPE }) });
+    const { result } = renderHook(() => useQueryAdapter(params as never), { catalog: standInClientCatalog() });
 
-      await act(async () => {
-        await result.current.executeQuery("DROP TABLE t");
-      });
+    await act(async () => {
+      await result.current.executeQuery("DROP TABLE t");
+    });
 
-      expect(result.current.safetyCheckQuery).toBe("DROP TABLE t");
-      expect(params.onQueryExecute).not.toHaveBeenCalled();
-    } finally {
-      remove();
-    }
+    expect(result.current.safetyCheckQuery).toBe("DROP TABLE t");
+    expect(params.onQueryExecute).not.toHaveBeenCalled();
   });
 
   // The confirmation is bound to the connection it was raised on (FND-1 slice 4 review). A host re-render can close or
@@ -1738,21 +1733,14 @@ describe("useQueryAdapter", () => {
 // is never called. `handleLoadMore` calls `onQueryExecute` itself and never re-enters `executeQuery`, so it makes the
 // check on its own, on the statement it pages.
 describe("a statement the connection type's editor refuses", () => {
-  const REFUSAL = "The stand-in dialect refuses FORBIDDEN.";
+  // The stand-in's entry bounds a statement at 16 bytes, so a longer text is refused by its size.
+  const BOUND = 16;
   const REFUSED = '{"FORBIDDEN": true}';
-  let remove: () => void = () => {};
+  const REFUSAL = consoleTextOverLimit(REFUSED, BOUND) as string;
+  const catalog = standInClientCatalog({ maxTextBytes: BOUND });
 
   beforeEach(() => {
-    remove = installStandInVocabulary({
-      refuse: (text) => (text.includes("FORBIDDEN") ? REFUSAL : undefined),
-      maxTextBytes: 64,
-    });
     mockToastError.mockClear();
-  });
-
-  afterEach(() => {
-    remove();
-    remove = () => {};
   });
 
   function mount(
@@ -1770,7 +1758,7 @@ describe("a statement the connection type's editor refuses", () => {
       setTabs,
       onQueryExecute,
     });
-    const { result } = renderHook(() => useQueryAdapter(params as never), { catalog: standInCatalog().client });
+    const { result } = renderHook(() => useQueryAdapter(params as never), { catalog });
     return { result, tabs, onQueryExecute };
   }
 
@@ -1835,12 +1823,12 @@ describe("a statement the connection type's editor refuses", () => {
   test("a text over the declared byte bound is refused with its size", async () => {
     const { result, tabs, onQueryExecute } = mount();
     await act(async () => {
-      await result.current.executeQuery("x".repeat(65));
+      await result.current.executeQuery("x".repeat(17));
     });
     expectRefused(
       tabs,
       onQueryExecute,
-      "The statement is 65 bytes in UTF-8, over the 64-byte limit for this connection type. Shorten it to run it.",
+      "The statement is 17 bytes in UTF-8, over the 16-byte limit for this connection type. Shorten it to run it.",
     );
   });
 
@@ -1889,7 +1877,7 @@ describe("a statement the connection type's editor refuses", () => {
       setTabs,
       onQueryExecute,
     });
-    const { result } = renderHook(() => useQueryAdapter(params as never), { catalog: standInCatalog().client });
+    const { result } = renderHook(() => useQueryAdapter(params as never), { catalog });
 
     await act(async () => {
       await result.current.executeQuery(REFUSED);

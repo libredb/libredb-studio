@@ -194,7 +194,6 @@ describe("runAgentReading", () => {
         ],
       }),
     );
-    if (statements.form !== "session") throw new Error("not a session target");
     // One open serves the run's statements and its readings.
     expect(opens()).toBe(1);
     expect(agent.session as unknown).toBe(statements.session);

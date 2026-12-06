@@ -1407,7 +1407,7 @@ describe("the out-of-tree acceptance's checks over captured output", () => {
       expect((thrown as Error).message).toBe(refused.packageWords);
       // Only what `packageFailureAnswer` reads of a record: no legacy provider, and no words granted.
       const codeOnly = {
-        offers: { legacyProvider: false },
+        offers: {},
         grants: { ownWords: "code-only" },
       } as unknown as EngineRecord;
       const answer = packageFailureAnswer(

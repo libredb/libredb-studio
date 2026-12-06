@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
 import * as COMPOSED_SQL from "@/lib/agent/composed-sql";
 import type { AgentToolContext } from "@/lib/agent/tools";
-import type { DatabaseProvider, ProviderCapabilities } from "@/lib/db/types";
+import type { ProviderCapabilities } from "@/lib/db/types";
 import type { DatabaseConnection, DatabaseType } from "@/lib/types";
 import { TABLE_LABELS } from "../../../fixtures/provider-labels";
 import { LEGACY_RUN_SESSIONS } from "../../../helpers/agent-engine-sessions";
@@ -67,7 +67,6 @@ afterAll(forgetServerCatalog);
 
 function contextFor(type: DatabaseType): { context: AgentToolContext; queryReadOnly: ReturnType<typeof mock> } {
   const queryReadOnly = mock(async () => ({ rows: [], fields: [], rowCount: 0, executionTime: 1 }));
-  const provider = { queryReadOnly } as unknown as DatabaseProvider;
   const connection: DatabaseConnection = { id: "conn-1", name: "Orders", type, createdAt: new Date(0) };
   return {
     queryReadOnly,
@@ -90,7 +89,6 @@ function contextFor(type: DatabaseType): { context: AgentToolContext; queryReadO
       ),
       repairs: new AgentRepairLedger(),
       sessions: LEGACY_RUN_SESSIONS,
-      acquireProvider: mock(async () => provider),
       clock: frozenClock,
     },
   };

@@ -231,11 +231,10 @@ async function contextOf(
   engine: string,
   language: string,
   workflowType: AgentRunWorkflowType = "database-assessment",
-): Promise<{ context: AgentToolContext; record: EngineRecord; acquired: () => number }> {
+): Promise<{ context: AgentToolContext; record: EngineRecord }> {
   const record = servedEngineRecord(engine);
   const connection = connectionOf(engine);
-  const { capabilities, labels } = await agentEngineDeclarations(record, connection, {});
-  let acquired = 0;
+  const { capabilities, labels } = agentEngineDeclarations(record);
   const context: AgentToolContext = {
     runId: `run-${randomUUID()}`,
     modelId: "unmeasured-model-for-tests",
@@ -259,13 +258,9 @@ async function contextOf(
       composedStatements: () => Promise.reject(new Error("a reading opens no composed session: a test defect")),
       readOnlyStatements: () => readOnlyStatementSession({ role: "user" }, connection, record),
     },
-    acquireProvider: () => {
-      acquired += 1;
-      return Promise.reject(new Error("a package engine's run acquires no provider: a test defect"));
-    },
     clock: () => 1_000,
   };
-  return { context, record, acquired: () => acquired };
+  return { context, record };
 }
 
 /** The reading tool of `language` named `sample_widgets`, which every planted language here states. */
@@ -282,7 +277,7 @@ async function drive(turns: readonly ScriptedTurn[]) {
   dataDirs.push(dataDir);
   const record = servedEngineRecord(ENGINE);
   const connection = connectionOf(ENGINE);
-  const { capabilities, labels } = await agentEngineDeclarations(record, connection, {});
+  const { capabilities, labels } = agentEngineDeclarations(record);
   const store = new AgentRunStore({ world: createLocalWorld({ dataDir, recoverActiveRuns: false }) });
   const tracker = new ExecutionBudgetTracker();
   const artifacts = new ExecutionArtifactStore<QueryResult>({ ttlMs: 60_000, maxArtifacts: 16 });
@@ -317,7 +312,6 @@ async function drive(turns: readonly ScriptedTurn[]) {
         composedStatements: () => Promise.reject(new Error("no composed session in this drive")),
         readOnlyStatements: () => readOnlyStatementSession({ role: "user" }, connection, record),
       },
-      acquireProvider: () => Promise.reject(new Error("a package engine's run acquires no provider")),
     },
   }).catch(() => undefined);
   const view = await store.read(run.runId);
@@ -473,13 +467,12 @@ describe("a package engine's declared curated reading", () => {
 
   test("the reading is made only on the engine's read-only statement session", async () => {
     const seen = hooksOf(ENGINE, () => rowsAnswer(1));
-    const { context, acquired } = await contextOf(ENGINE, LANGUAGE);
+    const { context } = await contextOf(ENGINE, LANGUAGE);
     const outcome = await sampleTool(LANGUAGE).run(context, { space: "w1" });
     expect(outcome.kind).toBe("completed");
     expect(seen.opens).toHaveLength(1);
     expect(seen.opens[0]?.policy).toMatchObject({ readOnly: true, sendsStatements: true });
     expect(seen.readings).toHaveLength(1);
-    expect(acquired()).toBe(0);
   });
 
   test("the reading's rows reach the model inside the database content fence, its column names with them", async () => {
@@ -630,7 +623,7 @@ describe("a package engine's declared curated reading", () => {
   test("the cited bar counts a card citing the reading, and a card citing none falls short", () => {
     // The gauge reading is judged on the cited bar, and the language's card names it.
     const languages = declaredAgentLanguages([acmereadCardData("acmeexeccited", "run_acmeexeccited_read")], []);
-    const [declared] = composeDeclaredReadings(languages, () => true);
+    const [declared] = composeDeclaredReadings(languages);
     if (declared === undefined) throw new Error("the carded language states no reading");
     const rule = composeDeclaredGoalRules([declared], () => false).get(declared.verifier);
     if (rule === undefined) throw new Error("the cited reading composed no rule");

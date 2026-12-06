@@ -69,8 +69,6 @@ mock.module("@/lib/db/factory", () => ({
     return openEditorSession(...args);
   },
 }));
-const realDb = { ...(await import("@/lib/db")) };
-mock.module("@/lib/db", () => ({ ...realDb, getOrCreateProvider: unreached }));
 
 /*
  * The query events the route records, captured in place of the sink's recording. Governance is off in this file, where

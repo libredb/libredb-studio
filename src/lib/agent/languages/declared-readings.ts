@@ -3,7 +3,7 @@
  * (`statementLanguageData.agent.readings`), read back by the run's language: the one resolver of what a stored spelling
  * of a reading is, and of the words a resumed run is told it in.
  *
- * Server only: it reads the installed server catalog (`servedLanguageData` and `servedLanguageByPackage` in
+ * Server only: it reads the installed server catalog (`servedLanguageData` in
  * src/lib/db/operations/served-language-data.ts), composing once per installed catalog. Its readers are the declared
  * goal rules (`./declared-verifiers.ts`), the run loop's account of what a run already did (`describePriorProgress`
  * in src/lib/agent/investigation.ts, through the shared entry `./server.ts`) and the notice it answers a held report
@@ -28,7 +28,7 @@ import type {
   AgentReadingRefusalEvent,
   AgentRecommendationCard,
 } from "@libredb/provider-sdk/manifest";
-import { servedLanguageByPackage, servedLanguageData } from "@/lib/db/operations/served-language-data";
+import { servedLanguageData } from "@/lib/db/operations/served-language-data";
 import type { AgentDeclaredLanguageId } from "../agent-manifest";
 import type { AgentDeclaredShortfall, AgentDeclaredVerifierId } from "../goal-verifier";
 import type { AgentDeclaredCardChange, AgentDeclaredEvidenceKind, AgentRunEvent } from "../types";
@@ -98,22 +98,11 @@ function declaredReading(
 
 /**
  * The curated readings `languages` state, in their order, each with its stored spellings branded.
- *
- * @throws {Error} Naming the language, where a language that states readings is one `servedByPackage` answers no
- *   provider package serves: a reading is answered by its package's call alone, so this is a host defect.
  */
-export function composeDeclaredReadings(
-  languages: readonly DeclaredAgentLanguage[],
-  servedByPackage: (language: string) => boolean,
-): readonly DeclaredReading[] {
+export function composeDeclaredReadings(languages: readonly DeclaredAgentLanguage[]): readonly DeclaredReading[] {
   const readings: DeclaredReading[] = [];
   for (const { id, agent } of languages) {
     if (agent.readings === undefined) continue;
-    if (!servedByPackage(id)) {
-      throw new Error(
-        `The statement language ${JSON.stringify(id)} states curated readings, and no provider package serves its engine: a curated reading is read through its package's call.`,
-      );
-    }
     for (const reading of agent.readings) readings.push(declaredReading(id, reading, agent.card));
   }
   return Object.freeze(readings);
@@ -133,7 +122,7 @@ export function servedDeclaredReadings(): readonly DeclaredReading[] {
   const languages = composeDeclaredLanguages(servedLanguageData());
   let readings = SERVED.get(languages);
   if (readings === undefined) {
-    readings = composeDeclaredReadings(languages, servedLanguageByPackage);
+    readings = composeDeclaredReadings(languages);
     SERVED.set(languages, readings);
   }
   return readings;

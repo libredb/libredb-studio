@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import type { DestructiveVocabulary } from "@/lib/db/destructive-vocabulary";
 import { confirmationReadByServer } from "@/lib/db/destructive-commands";
 import type { ProviderCapabilities, TypedConfirmationAsk } from "@/lib/db/types";
@@ -55,7 +55,8 @@ import { plantedSqlEngine, type PlantedSqlEngineOptions } from "../../helpers/pl
 import { confirmationCatalog, DROP_CONFIRMATION, namingDrop } from "../../helpers/planted-confirmation-readers";
 import { answering } from "../../helpers/planted-redaction-readers";
 import { counting } from "../../helpers/planted-request-readers";
-import { installStandInVocabulary, STAND_IN_TYPE, standInCatalog } from "../../helpers/stand-in-vocabulary";
+import { standInRecord } from "../../helpers/stand-in-record";
+import { STAND_IN_TYPE, standInCatalog } from "../../helpers/stand-in-vocabulary";
 
 /**
  * One row per acceptance case of #2204, section 5 (the HTTP rows aside), with its expected answer as the issue states
@@ -107,10 +108,11 @@ const TWO = "SELECT 1;\nDELETE FROM t;";
 const NESTED = "/* a /* b */ ; DROP TABLE users; -- */ SELECT 1";
 const NOTE = "SELECT 1;\n-- note";
 /**
- * The texts of the stand-in vocabulary row (tests/helpers/stand-in-vocabulary.ts), installed for the whole file so
- * every `readingOfType(STAND_IN_TYPE)` below reads it: the row asks about one operation, `wipe`, a text ask of `/App/`
- * before `WIPE_PREFIX`, a text ask of `/a` before `WIPE_TWO`, and the connection's name before `WIPE_ALL`, a delete of
- * every key. PostgreSQL's grammar reads each of them as no write, so the row's asks are the whole answer.
+ * The texts of the stand-in's row on its record (tests/helpers/stand-in-record.ts), which every reading of the stand-in
+ * below reads (`readingOf`): the row asks about one operation, `wipe`, a text ask of `/App/` before `WIPE_PREFIX`, a
+ * text ask of `/a` before `WIPE_TWO`, and the connection's name before `WIPE_ALL`, a delete of every key. A typed ask is
+ * a package's own reader's, which runs on the server, so the row is read on the stand-in's record, as the server reads
+ * it. PostgreSQL's grammar reads each text as no write, so the row's asks are the whole answer.
  */
 const WIPE_PREFIX = "wipe-prefix /App/";
 const WIPE_TWO = "wipe-two /a/ /b/";
@@ -316,11 +318,11 @@ const ALL_CASES: readonly Case[] = [...CASES, ...MORE_CASES, ...STAND_IN_CASES];
 const NO_CODE_TARGETS: readonly string[] = ["N1", "N2", "N3", "N4", "N5", "M2", "M3"];
 
 /**
- * The case the two answer in different words: a name-typed confirmation on a connection whose name is empty.
- * `analyzeStatement` refuses it; the web's safety dialog opens with its own sentence in place of the typed field and
- * keeps Proceed disabled (`tests/components/QuerySafetyDialog.test.tsx` pins that sentence). Neither sends it.
+ * The cases the web editor's own composition is compared on: every case but the stand-in's, whose row is read on the
+ * stand-in's record, as the server reads a package's own reader; the browser holds no package code, so the web editor
+ * has no typed ask of that row to compose and sends the run to the server's gate instead.
  */
-const NAME_MISSING: readonly string[] = ["S3"];
+const WEB_CASES: readonly Case[] = ALL_CASES.filter((c) => c.type !== STAND_IN_TYPE);
 
 /**
  * The editor language every case analyses its text in: each case pins the analysis under SQL. A target read in another
@@ -334,13 +336,9 @@ const SQL_EDITOR = "sql" as const;
  * it, so no fixture here can drift from a shipped declaration.
  */
 const capabilitiesOf = new Map<DatabaseType, ProviderCapabilities>();
-let removeStandIn: () => void = () => {};
-/**
- * Installs this file's stand-in row; a test that reads the stand-in's type without its row removes it and calls this
- * again.
- */
-function installFileStandIn(): void {
-  removeStandIn = installStandInVocabulary({
+/** The server's reading of the stand-in's record with this file's row. */
+const STAND_IN_READING = readingOfRecord(
+  standInRecord({
     operations: new Set(["wipe"]),
     read: (text) => (text.startsWith("wipe") ? ["wipe"] : []),
     typedConfirmation: (text) => {
@@ -349,10 +347,11 @@ function installFileStandIn(): void {
       if (text === WIPE_ALL) return { type: "connection-name", targets: ["every key"] };
       return undefined;
     },
-  });
-}
-beforeAll(installFileStandIn);
-afterAll(() => removeStandIn());
+  }),
+);
+/** The reading of `type`: the stand-in's record's with this file's row, or the browser's reading of its entry. */
+const readingOf = (type: DatabaseType): StatementReading =>
+  type === STAND_IN_TYPE ? STAND_IN_READING : readingOfType(type);
 /**
  * PostgreSQL's record as the server serves it from its provider package's committed manifest (#3177), and the stand-in's
  * as the stand-in's catalog serves it (tests/helpers/stand-in-vocabulary.ts): each case reads its record's reading and
@@ -382,7 +381,7 @@ function inputOf(c: Case): StatementAnalysisInput {
     text: c.text,
     selection: c.selection,
     cursor: c.cursor,
-    reading: c.type === "postgres" ? readingOfRecord(POSTGRES_RECORD) : readingOfType(c.type),
+    reading: c.type === "postgres" ? readingOfRecord(POSTGRES_RECORD) : readingOf(c.type),
     capabilities,
     editorLanguage: SQL_EDITOR,
     connectionName: c.name ?? "census",
@@ -631,23 +630,9 @@ describe("analyzeStatement and the web editor's own composition", () => {
     expect(ALL_CASES.filter((c) => c.expected.decision === "nothing").map((c) => c.id)).toEqual([...NO_CODE_TARGETS]);
   });
 
-  test.each(ALL_CASES.map((c) => [c.id, c] as const))("%s decides as the web editor does", (id, c) => {
+  test.each(WEB_CASES.map((c) => [c.id, c] as const))("%s decides as the web editor does", (id, c) => {
     const input = inputOf(c);
     const web = webDecision(c, input.capabilities);
-    if (NAME_MISSING.includes(id)) {
-      // Neither sends it: a refusal here, a dialog whose Proceed stays disabled there, about the same statement.
-      const analysis = analyzeStatement(input);
-      expect(analysis).toStrictEqual(c.expected);
-      expect(analysis.decision === "refuse" && analysis.refusal).toBe(TYPED_NAME_MISSING_REFUSAL);
-      expect(web).toStrictEqual({
-        decision: "confirm-disabled",
-        statement: c.text,
-        range: { start: 0, end: c.text.length },
-        route: "query",
-        unreadable: false,
-      });
-      return;
-    }
     if (!NO_CODE_TARGETS.includes(id)) {
       expect<WebDecision>(analyzeStatement(input)).toStrictEqual(web);
       return;
@@ -755,12 +740,12 @@ describe("confirmationVerdict", () => {
   });
 
   test("carries the row's typed confirmation", () => {
-    expect(confirmationVerdict(WIPE_PREFIX, readingOfType(STAND_IN_TYPE), ORDERS)).toStrictEqual({
+    expect(confirmationVerdict(WIPE_PREFIX, STAND_IN_READING, ORDERS)).toStrictEqual({
       decision: "confirm",
       unreadable: false,
       typedConfirmation: { type: "text", expected: "/App/" },
     });
-    expect(confirmationVerdict(WIPE_ALL, readingOfType(STAND_IN_TYPE), ORDERS)).toStrictEqual({
+    expect(confirmationVerdict(WIPE_ALL, STAND_IN_READING, ORDERS)).toStrictEqual({
       decision: "confirm",
       unreadable: false,
       typedConfirmation: { type: "connection-name", expected: ORDERS, targets: ["every key"] },
@@ -768,11 +753,11 @@ describe("confirmationVerdict", () => {
   });
 
   test("refuses a connection-name ask on a nameless connection", () => {
-    expect(confirmationVerdict(WIPE_ALL, readingOfType(STAND_IN_TYPE), "")).toStrictEqual({
+    expect(confirmationVerdict(WIPE_ALL, STAND_IN_READING, "")).toStrictEqual({
       decision: "refuse",
       refusal: TYPED_NAME_MISSING_REFUSAL,
     });
-    expect(confirmationVerdict(WIPE_ALL, readingOfType(STAND_IN_TYPE), undefined)).toStrictEqual({
+    expect(confirmationVerdict(WIPE_ALL, STAND_IN_READING, undefined)).toStrictEqual({
       decision: "refuse",
       refusal: TYPED_NAME_MISSING_REFUSAL,
     });
@@ -785,46 +770,40 @@ describe("confirmationVerdict", () => {
       read: (text) => [text.trim().split(/\s+/)[0].toUpperCase()],
       decidesAlone: false,
     };
-    // The stand-in row sits under the embedded store's type, so this test reads with the row taken away.
-    removeStandIn();
-    try {
-      // PostgreSQL's reading as the browser reads its entry, served from its provider package since #3177: a package
-      // engine's explain claim is read under either value, so the declared reading below is the record's grammar
-      // read as declared (answer change postgres/explainAnalyzeConfirmation).
-      const served = readingOfType("postgres");
-      expect(served.row).toBeNull();
-      expect(served.grammar).toEqual(grammarOf("postgres"));
-      expect(served.explainReading).toBe("either");
-      const postgres: StatementReading = { ...served, explainReading: "declared" };
-      const reading: StatementReading = { ...postgres, row: firstWord };
+    // PostgreSQL's reading as the browser reads its entry, served from its provider package since #3177: a package
+    // engine's explain claim is read under either value, so the declared reading below is the record's grammar
+    // read as declared (answer change postgres/explainAnalyzeConfirmation).
+    const served = readingOfType("postgres");
+    expect(served.row).toBeNull();
+    expect(served.grammar).toEqual(grammarOf("postgres"));
+    expect(served.explainReading).toBe("either");
+    const postgres: StatementReading = { ...served, explainReading: "declared" };
+    const reading: StatementReading = { ...postgres, row: firstWord };
 
-      // The engine's type has no row and reads a SELECT as a read; the reading's row asks about it.
-      expect(isDangerousQuery("SELECT 1", "postgres")).toBe(false);
-      expect(confirmationVerdict("SELECT 1", postgres, "census")).toStrictEqual({ decision: "run" });
-      expect(confirmationVerdict("SELECT 1", reading, "census")).toStrictEqual({
-        decision: "confirm",
-        unreadable: false,
-        typedConfirmation: null,
-      });
-      // A statement the row names no listed operation of runs, and a SQL write still asks beside the row.
-      expect(confirmationVerdict("VALUES (1)", reading, "census")).toStrictEqual({ decision: "run" });
-      expect(confirmationVerdict("DELETE FROM t", reading, "census")).toMatchObject({ decision: "confirm" });
+    // The engine's type has no row and reads a SELECT as a read; the reading's row asks about it.
+    expect(isDangerousQuery("SELECT 1", "postgres")).toBe(false);
+    expect(confirmationVerdict("SELECT 1", postgres, "census")).toStrictEqual({ decision: "run" });
+    expect(confirmationVerdict("SELECT 1", reading, "census")).toStrictEqual({
+      decision: "confirm",
+      unreadable: false,
+      typedConfirmation: null,
+    });
+    // A statement the row names no listed operation of runs, and a SQL write still asks beside the row.
+    expect(confirmationVerdict("VALUES (1)", reading, "census")).toStrictEqual({ decision: "run" });
+    expect(confirmationVerdict("DELETE FROM t", reading, "census")).toMatchObject({ decision: "confirm" });
 
-      // The explain claim is read as the reading says: PostgreSQL's grammar declares that EXPLAIN ANALYZE executes, so a
-      // planned write runs under the declared value and asks where the reading takes either value.
-      expect(grammarOf("postgres").explainExecutesWithAnalyze).toBe(true);
-      expect(confirmationVerdict("EXPLAIN UPDATE t SET x = 1", postgres, "census")).toStrictEqual({ decision: "run" });
-      expect(
-        confirmationVerdict("EXPLAIN UPDATE t SET x = 1", { ...postgres, explainReading: "either" }, "census"),
-      ).toStrictEqual({ decision: "confirm", unreadable: false, typedConfirmation: null });
-      for (const explainReading of ["declared", "either"] as const) {
-        expect([
-          explainReading,
-          confirmationVerdict("EXPLAIN ANALYZE DELETE FROM t", { ...postgres, explainReading }, "census"),
-        ]).toMatchObject([explainReading, { decision: "confirm" }]);
-      }
-    } finally {
-      installFileStandIn();
+    // The explain claim is read as the reading says: PostgreSQL's grammar declares that EXPLAIN ANALYZE executes, so a
+    // planned write runs under the declared value and asks where the reading takes either value.
+    expect(grammarOf("postgres").explainExecutesWithAnalyze).toBe(true);
+    expect(confirmationVerdict("EXPLAIN UPDATE t SET x = 1", postgres, "census")).toStrictEqual({ decision: "run" });
+    expect(
+      confirmationVerdict("EXPLAIN UPDATE t SET x = 1", { ...postgres, explainReading: "either" }, "census"),
+    ).toStrictEqual({ decision: "confirm", unreadable: false, typedConfirmation: null });
+    for (const explainReading of ["declared", "either"] as const) {
+      expect([
+        explainReading,
+        confirmationVerdict("EXPLAIN ANALYZE DELETE FROM t", { ...postgres, explainReading }, "census"),
+      ]).toMatchObject([explainReading, { decision: "confirm" }]);
     }
   });
 
@@ -837,7 +816,7 @@ describe("confirmationVerdict", () => {
     for (const c of compared) {
       const analysis = analyzeStatement(inputOf(c));
       if (analysis.decision === "nothing") throw new Error(`${c.id} has nothing to run`);
-      const verdict = confirmationVerdict(analysis.statement, readingOfType(c.type), c.name ?? "census");
+      const verdict = confirmationVerdict(analysis.statement, readingOf(c.type), c.name ?? "census");
       if (analysis.decision === "run") expect(verdict).toStrictEqual({ decision: "run" });
       else if (analysis.decision === "refuse") {
         expect(verdict).toStrictEqual({ decision: "refuse", refusal: analysis.refusal });
@@ -885,7 +864,7 @@ describe("the connection's environment", () => {
 
   test("a row's text ask becomes the name on production, its text the one target", () => {
     const name = crypto.randomUUID();
-    expect(confirmationVerdict(WIPE_TWO, readingOfType(STAND_IN_TYPE), name, "production")).toStrictEqual({
+    expect(confirmationVerdict(WIPE_TWO, STAND_IN_READING, name, "production")).toStrictEqual({
       decision: "confirm",
       unreadable: false,
       typedConfirmation: { type: "connection-name", expected: name, targets: ["/a"] },
@@ -894,7 +873,7 @@ describe("the connection's environment", () => {
 
   test("a row's name ask keeps its targets on production", () => {
     const name = crypto.randomUUID();
-    expect(confirmationVerdict(WIPE_ALL, readingOfType(STAND_IN_TYPE), name, "production")).toStrictEqual({
+    expect(confirmationVerdict(WIPE_ALL, STAND_IN_READING, name, "production")).toStrictEqual({
       decision: "confirm",
       unreadable: false,
       typedConfirmation: { type: "connection-name", expected: name, targets: ["every key"] },
@@ -922,8 +901,8 @@ describe("the connection's environment", () => {
     for (const environment of OTHER_ENVIRONMENTS) {
       for (const [statement, type] of statements) {
         for (const name of [ORDERS, "", undefined]) {
-          expect(confirmationVerdict(statement, readingOfType(type), name, environment)).toStrictEqual(
-            confirmationVerdict(statement, readingOfType(type), name),
+          expect(confirmationVerdict(statement, readingOf(type), name, environment)).toStrictEqual(
+            confirmationVerdict(statement, readingOf(type), name),
           );
         }
       }
@@ -974,12 +953,7 @@ describe("the connection's environment", () => {
       targets: [],
     });
     expect(typedConfirmationFor("DELETE FROM t", "postgres", name, "development")).toBeNull();
-    expect(typedConfirmationFor(WIPE_TWO, STAND_IN_TYPE, name, undefined)).toStrictEqual({
-      type: "text",
-      expected: "/a",
-    });
     expect(typedConfirmationFor("DELETE FROM t", "postgres", "", "production")).toBeUndefined();
-    expect(typedConfirmationFor(WIPE_ALL, STAND_IN_TYPE, undefined, "development")).toBeUndefined();
   });
 });
 

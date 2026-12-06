@@ -1,6 +1,5 @@
 import type { DialectRequests } from "@libredb/provider-sdk/manifest";
 import { BUNDLED_QUERY_DIALECTS } from "@/lib/db/engine-catalog/query-editor.generated";
-import type { ProviderCapabilities } from "@/lib/db/types";
 import type { QueryTab } from "@/lib/types";
 
 /**
@@ -24,7 +23,6 @@ import type { QueryTab } from "@/lib/types";
  * generators read a dialect's row from the engine's catalog entry instead (`DialectOffers` in src/lib/db/types.ts,
  * `dialectGeneratorsOf` in src/lib/db/query-generators/index.ts). Not published: `src/exports/` does not name it.
  */
-export type QueryDialect = NonNullable<ProviderCapabilities["queryDialect"]>;
 
 /** A dialect the bundled engine declarations state: a key of the generated query editor module's dialect record. */
 export type BundledQueryDialect = keyof typeof BUNDLED_QUERY_DIALECTS;

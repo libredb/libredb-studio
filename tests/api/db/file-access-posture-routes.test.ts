@@ -25,7 +25,6 @@ import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import * as actualDb from "@/lib/db";
 import * as actualFactory from "@/lib/db/factory";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
 import { resetCache as resetSeedCache } from "@/lib/seed";
@@ -57,6 +56,8 @@ const OPENED = await SESSIONS.entryOf(mockProvider);
 /** The factory's cache entry of that session, as its editor and metadata opens answer one. */
 const SESSION_ENTRY: CachedSession = {
   ...OPENED.entry,
+  // The statement timeout `entryOf` opened the session under.
+  statementTimeoutMs: 60_000,
   connectionId: OPENED.connection.id,
   frame: OPENED.connection.id,
 };
@@ -96,14 +97,6 @@ const mockOpenEngineOnce = mock(
     throw new Error("this file's one-shot open records what it was handed and opens nothing");
   },
 );
-const mockReadProviderDeclarations = mock(async (...args: unknown[]) => {
-  void args;
-  return { capabilities: mockProvider.getCapabilities(), labels: mockProvider.getLabels(), supportsQueryCancel: false };
-});
-const mockFindOpenSingleWriterProvider = mock((...args: unknown[]) => {
-  void args;
-  return null;
-});
 
 let role = "user";
 const mockGetSession = mock(async () => ({ role, username: role }));
@@ -118,26 +111,15 @@ mock.module("@/lib/auth", () => ({
     return s ? { kind: "authenticated", session: s } : { kind: "anonymous" };
   }),
 }));
-mock.module("@/lib/db", () => ({
-  ...actualDb,
-  getOrCreateProvider: mockGetOrCreateProvider,
-  createDatabaseProvider: mockCreateDatabaseProvider,
-  readProviderDeclarations: mockReadProviderDeclarations,
-}));
 mock.module("@/lib/db/factory", () => ({
   ...actualFactory,
-  getOrCreateProvider: mockGetOrCreateProvider,
   getOrCreateEditorSession: mockGetOrCreateEditorSession,
-  getOrCreateMetadataProvider: mockGetOrCreateMetadataProvider,
   // The tree routes' open of any record's metadata session: the metadata stand-in records the connection and execution
   // context, and the entry is the file's one package session, so each case reads what each route handed.
   getOrCreateMetadataSession: async (connection: unknown, _engine: unknown, execution: unknown) => {
     await mockGetOrCreateMetadataProvider(connection, {}, execution);
     return SESSION_ENTRY;
   },
-  createDatabaseProvider: mockCreateDatabaseProvider,
-  readProviderDeclarations: mockReadProviderDeclarations,
-  findOpenSingleWriterProvider: mockFindOpenSingleWriterProvider,
   isSingleWriterFileOpen: mock(() => false),
   openEngineOnce: mockOpenEngineOnce,
 }));
@@ -288,8 +270,6 @@ beforeEach(() => {
   mockGetOrCreateEditorSession.mockClear();
   mockGetOrCreateMetadataProvider.mockClear();
   mockCreateDatabaseProvider.mockClear();
-  mockReadProviderDeclarations.mockClear();
-  mockFindOpenSingleWriterProvider.mockClear();
 });
 
 afterAll(() => {
@@ -328,17 +308,9 @@ describe("each handle-opening route passes the posture the session and the conne
     expect(await postureFrom(route, { connectionId: "seed:store-admin" })).toEqual({ allowExternalFileAccess: true });
   });
 
-  test("test-connection asks the single-writer borrow under the same posture", async () => {
-    role = "user";
-    await postureFrom("test-connection", INLINE);
-    expect(mockFindOpenSingleWriterProvider.mock.calls[0]?.[1]).toBe(false);
-
-    mockFindOpenSingleWriterProvider.mockClear();
-    mockCreateDatabaseProvider.mockClear();
-    role = "admin";
-    await postureFrom("test-connection", INLINE);
-    expect(mockFindOpenSingleWriterProvider.mock.calls[0]?.[1]).toBe(true);
-  });
+  // "test-connection asks the single-writer borrow under the same posture" went with the borrow of an open legacy
+  // provider (`findOpenSingleWriterProvider`) in M18a (#3204): Test Connection now asks only whether the file is open
+  // (`isSingleWriterFileOpen`), which reads no posture.
 });
 
 /**

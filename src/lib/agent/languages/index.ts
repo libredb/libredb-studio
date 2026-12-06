@@ -5,9 +5,7 @@
  * `tools.ts`, and only the run loop imports it. `tools.ts` reads the server facet alone, through `languageServerPack`
  * in `server.ts`, which returns the very object a pack here holds.
  *
- * The record holds every module language (`AgentModuleLanguageId`): SQL's pack, and every other module language's
- * composed from the generated indexes of its facets, whose rows `bun run engines:generate` writes from the declarations
- * and each language's own modules, so a module language's move edits nothing here; and then every language the
+ * The record holds every module language (`AgentModuleLanguageId`): SQL's pack; and then every language the
  * installed server catalog grants a served engine as data
  * (`servedLanguageData` in src/lib/db/operations/served-language-data.ts), whole: the client facet the server reads
  * for it (`serverLanguageClientPack`) and the server facet `server.ts` holds, and an execution facet with no tool arm
@@ -26,40 +24,18 @@ import { mergeDisjointMembers } from "../disjoint-merge";
 import type { DeclaredAgentLanguage } from "./declared-client";
 export { type DeclaredReadingTool, declaredReadingTool } from "./declared-execution";
 import { composeDeclaredLanguages } from "./declared-registry";
-import { LEGACY_LANGUAGE_CLIENT_PACKS } from "./engines/legacy-language-client-packs.generated";
-import { LEGACY_LANGUAGE_EXECUTIONS } from "./engines/legacy-language-executions.generated";
-import type { LegacyModuleLanguageId } from "./engines/legacy-language-families.generated";
-import { LEGACY_LANGUAGE_SERVER_PACKS } from "./engines/legacy-language-server-packs.generated";
 import type { AgentLanguageExecutionPack, AgentLanguagePack, LanguageToolArms } from "./pack";
 import { languageServerPack, serverLanguageClientPack } from "./server";
 import { SQL_PACK } from "./sql/index";
 
-/**
- * Each module language's execution facet: SQL's, and every other module language's from the generated execution facets
- * index, the shared one with no tool where the language has no `execution.ts`.
- */
+/** Each module language's execution facet: SQL's. */
 const MODULE_EXECUTIONS = Object.freeze({
   sql: SQL_PACK.execution,
-  ...LEGACY_LANGUAGE_EXECUTIONS,
 } satisfies Record<AgentModuleLanguageId, AgentLanguageExecutionPack>);
 
-/**
- * Each module language's whole pack: SQL's, and every other module language's composed from the generated indexes of
- * its client, server and execution facets, so each facet is the very object its tier's accessor returns.
- */
+/** Each module language's whole pack: SQL's, each facet the very object its tier's accessor returns. */
 const MODULE_PACKS: Readonly<Record<AgentModuleLanguageId, AgentLanguagePack>> = Object.freeze({
   sql: SQL_PACK,
-  ...(Object.fromEntries(
-    (Object.keys(LEGACY_LANGUAGE_EXECUTIONS) as LegacyModuleLanguageId[]).map((id): [string, AgentLanguagePack] => [
-      id,
-      Object.freeze({
-        id,
-        client: LEGACY_LANGUAGE_CLIENT_PACKS[id],
-        server: LEGACY_LANGUAGE_SERVER_PACKS[id],
-        execution: LEGACY_LANGUAGE_EXECUTIONS[id],
-      }),
-    ]),
-  ) as Record<LegacyModuleLanguageId, AgentLanguagePack>),
 });
 
 /** The packs of one installed catalog, and their tool arms by language. */

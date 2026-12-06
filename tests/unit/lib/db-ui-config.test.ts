@@ -22,13 +22,10 @@ import {
 import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { requiredSecretOf } from "@/lib/db/connection-field-rules";
 import { servedEngine } from "@/lib/catalog/client-catalog";
-import type { EngineRecord } from "@/lib/db/server-catalog";
-import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import { UnknownProviderError } from "@/lib/db/errors";
 import type { DatabaseConnection, DatabaseType } from "@/lib/types";
 import { CONNECTION_FIELDS as FIELD_CLASS } from "@/lib/storage/secret-fields";
 import { CREDENTIAL_WARNINGS } from "@/lib/db/credential-warnings";
-import { legacyRegisterTable } from "../../helpers/legacy-register";
 import { censusOf } from "../../helpers/engine-census";
 import { legacyEngineIds, shippedEngines } from "../../helpers/shipped-engines";
 import { SASL_MECHANISM_GRANTS, SASL_MECHANISMS, withSaslMechanismField } from "../../helpers/package-catalog";
@@ -45,14 +42,8 @@ import { enginePresentation, PACKAGE_ENGINE_COLOR, PACKAGE_ENGINE_ICON } from "@
 import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 import { legacyRows } from "../../helpers/legacy-rows";
 
-const sshTunnel = legacyRegisterTable("sshTunnel");
 /** The browser's copy of the published catalog, the one GET /api/engines answers for the distribution's packages. */
 const CATALOG = publishedClientCatalog();
-
-/** The legacy adapter's record of `type`, whose field rules the open check reads a required secret from. */
-function recordOf(type: DatabaseType): EngineRecord {
-  return LEGACY_ENGINES.get(type) as EngineRecord;
-}
 
 const ALL_TYPES: readonly BundledEngineId[] = legacyEngineIds();
 
@@ -165,14 +156,8 @@ describe("db-ui-config", () => {
 
     test("offersSshTunnel answers the core row for every engine, so the dialog offers a tunnel exactly where core takes one", () => {
       // One fact, two readers (FND-2 slice 5): core refuses a connection whose tunnel is on for an engine whose
-      // legacy register row of the tunnel claim names a reason, and the dialog offers the panel, and writes
-      // `sshTunnel`, exactly where that row is null. The refused set is each engine's census (`sshTunnelRefusal`,
-      // tests/helpers/engine-census/), so a change to either reader fails here by name.
-      for (const type of ALL_TYPES) {
-        expect({ type, offered: offersSshTunnel(CATALOG, type) }).toEqual({ type, offered: sshTunnel[type] === null });
-      }
-      // No engine is bundled since LibreDB's move, so the census holds no engine; every published engine is offered a
-      // tunnel exactly where its served record, the row core reads, grants one.
+      // record's tunnel grant names a reason, and the dialog offers the panel, and writes `sshTunnel`, exactly where
+      // that grant is null, so a change to either reader fails here by name.
       const records = publishedServerCatalog().engines;
       for (const { id } of CATALOG.engines) {
         expect({ id, offered: offersSshTunnel(CATALOG, id) }).toEqual({
@@ -723,19 +708,6 @@ describe("an entry whose sign-in select shows one secret at a time", () => {
     expect(requiredSecretOf(signin, connection({ authMethod: "pat", password: null }))).toBe(SENTENCES.tokenEmpty);
     // Core reads only the required secrets: a blank user or role is the provider's to refuse at connect.
     expect(requiredSecretOf(signin, connection({ user: "", role: undefined }))).toBeUndefined();
-  });
-
-  test("core's reading answers nothing for an engine that declares no required secret", () => {
-    for (const type of ALL_TYPES) {
-      expect(
-        requiredSecretOf(recordOf(type).fieldRules, {
-          id: type,
-          name: type,
-          type,
-          createdAt: new Date(0),
-        } as DatabaseConnection),
-      ).toBeUndefined();
-    }
   });
 
   test("every bundled engine that takes a host takes its port, as its declaration states, so every host row keeps its Port box", () => {

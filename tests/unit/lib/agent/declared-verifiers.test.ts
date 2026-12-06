@@ -18,7 +18,7 @@ import { AgentLanguageCompositionOrderError } from "@/lib/db/operations/served-l
 import { beginServerCatalogBoot, forgetServerCatalog } from "@/lib/db/server-catalog";
 import { acmereadCardData, acmereadGauge, acmereadReading } from "../../../helpers/declared-agent-language";
 import { mcpPackageLanguageCatalog } from "../../../helpers/agent-package-catalog";
-import { withCatalog, withEngineRecord } from "../../../helpers/package-catalog";
+import { withCatalog } from "../../../helpers/package-catalog";
 
 /**
  * The goal rule a provider package's curated reading states (`goal` of the reading), composed by Studio from the
@@ -205,22 +205,10 @@ describe("the goal rule a provider package's curated reading states", () => {
       const [sample] = agent.readings as NonNullable<typeof agent.readings>;
       const crafted = { ...sample, goal: { ...sample.goal, verifier } } as typeof sample;
       const languages = declaredAgentLanguages([{ ...data, agent: { ...agent, readings: [crafted] } }], []);
-      const readings = composeDeclaredReadings(languages, () => true);
+      const readings = composeDeclaredReadings(languages);
       expect(() => composeDeclaredGoalRules(readings, hasGoalRule)).toThrow(
         `The curated reading "sample" of the statement language "${LANGUAGE}" names the goal rule "${verifier}", which is a rule of LibreDB Studio's own: a declared rule never takes the place of one.`,
       );
     }
-  });
-
-  test("a reading stated by a language no provider package serves is refused by name", async () => {
-    const unpackaged = withEngineRecord(CATALOG, ENGINE, (engine) => ({
-      ...engine,
-      source: { ...engine.source, package: null },
-    }));
-    await withCatalog(unpackaged, () => {
-      expect(() => hasGoalRule(HELD)).toThrow(
-        `The statement language "${LANGUAGE}" states curated readings, and no provider package serves its engine: a curated reading is read through its package's call.`,
-      );
-    });
   });
 });

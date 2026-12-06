@@ -20,7 +20,7 @@ import {
 } from "@libredb/provider-sdk/calls";
 import type { SessionState } from "@libredb/provider-sdk/errors";
 import type { Calls } from "@libredb/provider-sdk/manifest";
-import { EXECUTE_SLACK_MS, executeDeadline, runEditorQuery } from "@/lib/api/editor-query";
+import { EXECUTE_SLACK_MS, executeDeadlineFor, runEditorQuery } from "@/lib/api/editor-query";
 import {
   beginInTransaction,
   CREDENTIAL_CHANGE_ROLLBACK_MS,
@@ -59,7 +59,7 @@ import type { HostCore } from "@/lib/provider-host/core/host-core";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, hostCore, installHostCore } from "@/lib/provider-host/instance";
 import type { DatabaseConnection, QueryResult } from "@/lib/types";
-import { createMockProvider, mockProviderSessions } from "../../../helpers/mock-provider";
+import { createMockProvider, mockProviderSessions, statementTimeoutOf } from "../../../helpers/mock-provider";
 import { withHostPaging } from "../../../helpers/package-catalog";
 import { plantedSqlEngine } from "../../../helpers/planted-sql-engine";
 
@@ -213,7 +213,7 @@ describe("the transaction facade's calls", () => {
       },
     );
 
-    const execute = executeDeadline(fx.provider, now);
+    const execute = executeDeadlineFor(statementTimeoutOf(fx.provider), now);
     expect(execute).toBe(now + 2_000 + EXECUTE_SLACK_MS);
     expect(deadlines).toEqual([
       ["begin", execute],
@@ -741,7 +741,7 @@ describe("the transaction facade on a provider package's session", () => {
       },
     };
     const entry = {
-      opened: { form: "session", session, env, socketEgress },
+      opened: { session, env, socketEgress },
       engine,
       running: 0,
       lastUsed: 0,

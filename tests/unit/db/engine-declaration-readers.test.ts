@@ -20,9 +20,7 @@
  * middle or the tail of a template literal with substitutions; when it reaches the SDK's `EngineDeclaration` type, by
  * importing or re-exporting it by name, naming it through a namespace import of the SDK, naming it in an inline import
  * type, or re-exporting with `export *` an SDK entry that exports it; when it lies under
- * `src/lib/db/engine-catalog/`, where the projection is built and generated; or when it is a module the catalog
- * generator writes elsewhere, the legacy agent overlay index under `src/lib/agent/languages/engines/`, whose paths
- * scripts/legacy-module-index.ts exports. A comment is trivia the parser attaches to
+ * `src/lib/db/engine-catalog/`, where the projection is built and generated. A comment is trivia the parser attaches to
  * no node, so a path written in a comment is passed over whatever its quoting. The scan finds a reader, not what it
  * reads: each listed reader's members are declared here by hand.
  */
@@ -31,7 +29,6 @@ import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import ts from "typescript";
 import { AUTHORED_MEMBERS } from "../../../scripts/generate-engine-declarations";
-import { LEGACY_CLIENT_OVERLAYS_MODULE, LEGACY_SERVER_OVERLAYS_MODULE } from "../../../scripts/legacy-module-index";
 import { CONFIRMATION_GATE_CLAIMS, SEGMENT_CLAIMS } from "./engine-declarations/claims";
 import { claim, ENGINE_TABLE_INVENTORY, type InventoryEntry } from "./engine-declarations/inventory";
 
@@ -200,29 +197,6 @@ const DECLARATION_READERS: readonly DeclarationReader[] = [
       "the agent's view of a provider package's engine, read from its admitted declaration: the object model its grounding walks and whose foreign key claim it states, the name list of its completion table its model names as its grounding's address spelling, the query language its prose names, and its first relation kind's noun, its explain answer composed from the record as provider-meta composes it; none a claim, and each name held to Studio's tables",
   },
   {
-    path: "src/lib/agent/languages/engines/legacy-client-overlays.generated.ts",
-    members: [
-      "id",
-      "agent.overlay.dialect.catalogRead.compose",
-      "agent.overlay.dialect.planEstimate",
-      "agent.overlay.dialect.catalogCapture",
-    ],
-    reason:
-      "the legacy agent overlay index: each legacy engine's client row, keyed by its declaration's id, saying which of its catalog read's composition, its plan estimate and its catalog capture its declared dialect states; its family is the language directory of its agent leg, never its declared statement language",
-  },
-  {
-    path: "src/lib/agent/languages/engines/legacy-server-overlays.generated.ts",
-    members: ["id"],
-    reason:
-      "the legacy agent overlay index: each legacy engine's server overlay, keyed by its declaration's id and imported from its agent leg, whose language directory is its family",
-  },
-  {
-    path: "src/lib/agent/languages/pack.ts",
-    members: ["id"],
-    reason:
-      "the engines whose generated claim request names a module language, keyed by the bundled engines' ids, `BundledEngineId`, read as a type only",
-  },
-  {
     path: "src/lib/db-ui-config.ts",
     members: ["id"],
     reason:
@@ -338,12 +312,6 @@ const DECLARATION_READERS: readonly DeclarationReader[] = [
     members: ["id", ...MIGRATION_DDL_MEMBERS],
     reason:
       "the legacy module index: each legacy engine's own migration DDL functions, at each slot its declaration names by the slot's own name",
-  },
-  {
-    path: "src/lib/db/engine-catalog/legacy-providers.generated.ts",
-    members: ["id"],
-    reason:
-      "the legacy provider index: each legacy engine's provider build, keyed by its declaration's id and loaded on demand from its entry module",
   },
   {
     path: "src/lib/db/engine-catalog/migration-ddl.generated.ts",
@@ -511,34 +479,6 @@ const DECLARATION_READERS: readonly DeclarationReader[] = [
       "the check that each name a declaration states only Studio's tables give meaning to is one of the names it is handed, which admission and the declaration generator run",
   },
   {
-    path: "src/lib/provider-host/legacy-adapter/identity.ts",
-    members: ["id"],
-    reason:
-      "the ids of the engines the legacy adapter serves, typed as the bundled engines' ids, `BundledEngineId`, read as a type only; the ids themselves it reads through compatibility.ts",
-  },
-  {
-    path: "src/lib/provider-host/legacy-adapter/open.ts",
-    members: ["id"],
-    reason:
-      "the legacy adapter's open, which builds a legacy engine's provider through the legacy provider index, keyed by the record's bundled id",
-  },
-  {
-    path: "src/lib/provider-host/legacy-adapter/records.ts",
-    members: [
-      ...CATALOG_MEMBERS,
-      ...CONNECTION_TABLE_MEMBERS,
-      ...CONNECTION_FLAG_MEMBERS,
-      "connection.tls",
-      ...STATEMENT_LANGUAGE_MEMBERS,
-      ...SQL_GENERATOR_MEMBERS,
-      ...SQL_WRITING_MEMBERS,
-      ...MIGRATION_DDL_MEMBERS,
-      ...SQL_TEXT_MEMBERS,
-    ],
-    reason:
-      "composes the legacy adapter's record of each of Studio's own engines from the generated catalog, connection tables and flags, its declared TLS modes, its statement language data, its declared SQL text and, for its client facts, its SQL generator forms, SQL writing and migration DDL, the members the server catalog's composer projects or holds of a package's declaration; its field rules, grants, grammar and its record's SQL writing row it reads from Studio's composed tables, never from a projection, the server's agent registries compose its language data only where its grants grant that language, and its SQL text is declared data the record hands on, which the gate never counts as a claim: it counts the record's grants",
-  },
-  {
     path: "src/lib/provider-host/sql-writing-names.ts",
     members: SQL_WRITING_MEMBERS,
     reason:
@@ -670,15 +610,9 @@ function reachesTheDeclarationType(node: ts.Node, namespaces: ReadonlySet<string
   );
 }
 
-/**
- * The modules the catalog generator writes outside `CATALOG_DIRECTORY`, each a projection of the declarations that names
- * neither declaration directory: the legacy agent overlay index, which lives beside the agent registries that read it.
- */
-const GENERATED_OUTSIDE_CATALOG: readonly string[] = [LEGACY_CLIENT_OVERLAYS_MODULE, LEGACY_SERVER_OVERLAYS_MODULE];
-
-/** Whether `file` reads a declaration or a projection of the declarations, by the four rules of the docblock. */
+/** Whether `file` reads a declaration or a projection of the declarations, by the three rules of the docblock. */
 function readsADeclaration(file: SourceText): boolean {
-  if (file.path.startsWith(CATALOG_DIRECTORY) || GENERATED_OUTSIDE_CATALOG.includes(file.path)) return true;
+  if (file.path.startsWith(CATALOG_DIRECTORY)) return true;
   const kind = file.path.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
   const source = ts.createSourceFile(file.path, file.text, ts.ScriptTarget.Latest, false, kind);
   const namespaces = sdkNamespaces(source);
@@ -975,8 +909,7 @@ describe("engine declaration readers", () => {
     // two composers of the server's engine records, the server catalog's composition, which hands an admitted
     // package's grammar to the gate, which counts only the claims the engine's record grants (statementAsks in
     // src/lib/sql/dangerous-query.ts), and hands its SQL text request to the grant reader, which grants each claim
-    // against the engine's register row, and the legacy records, each of which states its declared SQL text as data
-    // the record hands on, never as a grant.
+    // against the engine's register row.
     const readers = [
       ...new Set(claimReaders(DECLARATION_READERS, CONFIRMATION_GATE_CLAIMS).map((problem) => problem.split(" ")[0])),
     ];
@@ -986,12 +919,10 @@ describe("engine declaration readers", () => {
       "src/lib/db/engine-catalog/sql-text.generated.ts",
       "src/lib/db/server-catalog-compose.ts",
       "src/lib/db/sql-grammar/index.ts",
-      "src/lib/provider-host/legacy-adapter/records.ts",
     ]);
     // The gate counts each as its engine's grant: the server's gate reads it from the engine's record and the browser's
-    // from the engine's catalog entry, which the record's grants compose. A legacy engine's grants are read by id
-    // (`legacyEngineGrants`) only where the legacy records are composed. No module imports a review record of the
-    // gate's claims.
+    // from the engine's catalog entry, which the record's grants compose. No engine's grants are read by id, and no
+    // module imports a review record of the gate's claims.
     const vscodeFiles = readdirSync(path.join(ROOT, "vscode-extension/src"), { recursive: true, withFileTypes: true })
       .filter((entry) => entry.isFile() && /\.tsx?$/.test(entry.name))
       .map((entry) => path.relative(ROOT, path.join(entry.parentPath, entry.name)).split(path.sep).join("/"))
@@ -1013,7 +944,7 @@ describe("engine declaration readers", () => {
         .filter((entry) => entry.names.includes("legacyEngineGrants"))
         .map((entry) => entry.path)
         .sort(),
-    ).toEqual(["src/lib/provider-host/legacy-adapter/records.ts"]);
+    ).toEqual([]);
     expect(vscodeFiles.length).toBeGreaterThan(0);
     expect(importsOf("@/lib/db/confirmation-claim-review")).toEqual([]);
   }, 60_000);

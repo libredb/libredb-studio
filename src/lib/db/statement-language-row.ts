@@ -14,8 +14,7 @@ import type { TypedConfirmationAsk } from "@/lib/db/types";
  * statements are SQL, or it states no SQL text and no statement language data, and the gate reads them under its
  * grammar or asks about every one.
  * `statementLanguageRow` is the one answer to which row an engine has: the row compiled from the statement language
- * data its declaration states, else Studio's code row of a legacy engine whose language is still a module of Studio's,
- * else none. Both composers of the server's engine records call it, so a record holds its row (`EngineRecord` in
+ * data its declaration states, else none. Both composers of the server's engine records call it, so a record holds its row (`EngineRecord` in
  * `./server-catalog.ts`), and the browser's gate compiles its own copy from the engine's catalog entry. A language
  * whose reader is its package's own (`package-function`) is read by that reader on the server only: the server's
  * composer hands the row the bound reader, and the browser, which holds no package code, compiles a row that cannot
@@ -202,33 +201,22 @@ function compiledRow(
  * Engine `engine`'s statement language row: the row compiled from `declared`, the confirmation part of the statement
  * language data its declaration states, with `console`, the console the same declaration states as data or null
  * (`statedConsole`), and `packageReader`, its package's bound confirmation reader or null, where that is not null; else
- * `codeRow`, Studio's code row of a legacy engine whose language is still a module of Studio's
- * (`codeStatementLanguageRow` in `./destructive-commands.ts`); else null, where the engine's statements are SQL or it
- * states no SQL text.
+ * null, where the engine's statements are SQL or it states no SQL text.
  *
- * The legacy composer hands its declared data, projected, its client facts' console, Studio's code row of its id and no
- * package reader; the package composer, its declaration's console, no code row and, for a `package-function` language
- * whose register row reviewed its data, the package's reader; the browser's gate, the confirmation part and the console
- * the engine's catalog entry carries and no package reader (`engineStatementLanguageRow` in
- * `./destructive-commands.ts`). What the row's claims count for is the engine's grants (`rowDecidesAlone`).
+ * The package composer hands its declaration's console and, for a `package-function` language whose register row
+ * reviewed its data, the package's reader; the browser's gate, the confirmation part and the console the engine's
+ * catalog entry carries and no package reader (`engineStatementLanguageRow` in `./destructive-commands.ts`). What the
+ * row's claims count for is the engine's grants (`rowDecidesAlone`).
  *
- * @throws {Error} Naming the engine, a host defect, where both data and a code row are present: Studio holds a code row
- * only for an engine whose declaration states no data. `readerOf`'s host defects.
+ * @throws {Error} `readerOf`'s host defects.
  */
 export function statementLanguageRow(
   engine: string,
   declared: ConfirmationPart | null,
   console: StatedConsole | null,
-  codeRow: DestructiveVocabulary | null,
   packageReader: PackageConfirmationReader | null,
 ): DestructiveVocabulary | null {
-  if (declared !== null && codeRow !== null) {
-    throw new Error(
-      `The engine ${JSON.stringify(engine)} declares its statement language as data and Studio also holds a code row for it: a host defect, since the change that writes a language as data deletes its code row.`,
-    );
-  }
-  if (declared !== null) return compiledRow(engine, declared, console, packageReader);
-  return codeRow;
+  return declared === null ? null : compiledRow(engine, declared, console, packageReader);
 }
 
 /**

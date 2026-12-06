@@ -8,14 +8,13 @@
  * a session opened while a case's double was current keeps reading that double. `packageEntryOf` opens a session of a
  * case's own double through the factory's one open function and the host core, and answers the editor cache's entry of
  * it, for a case that states which entry the editor's open answers (a stand-in of `getOrCreateEditorSession` resolving
- * it once). It is kept apart from ./mock-provider.ts and ./editor-session-entry.ts because it imports the provider
- * factory, which several files that import those helpers replace with a module of their own.
+ * it once). It is kept apart from ./mock-provider.ts because it imports the provider factory, which several files
+ * that import that helper replace with a module of their own.
  */
 import type { ProviderImpl } from "@libredb/provider-sdk/calls";
 import { type CachedSession, openEngineOnce } from "@/lib/db/factory";
 import type { EngineRecord } from "@/lib/db/server-catalog";
 import type { DatabaseProvider } from "@/lib/db/types";
-import { openedSession } from "@/lib/provider-host/open-engine";
 import type { DatabaseConnection } from "@/lib/types";
 import { mockProviderImpl } from "./mock-provider";
 
@@ -53,10 +52,11 @@ export async function packageEntryOf(
   slot.current = provider;
   try {
     const within = { deadline: Date.now() + 60_000, signal: new AbortController().signal };
-    const opened = openedSession(await openEngineOnce(connection, engine, {}, within, {}, 60_000));
+    const opened = await openEngineOnce(connection, engine, {}, within, 60_000);
     return {
-      opened: { form: "session", ...opened },
+      opened,
       engine,
+      statementTimeoutMs: 60_000,
       connectionId: connection.id,
       frame: connection.id,
       lastUsed: Date.now(),

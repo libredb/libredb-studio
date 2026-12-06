@@ -171,9 +171,6 @@ function stub(options: Stub = {}) {
     deadline: new AgentRunDeadline(AGENT_WORKFLOW_BUDGETS.investigation.policy.budgets.maxTotalRunMs * 2, frozenClock),
     repairs: new AgentRepairLedger(),
     sessions,
-    acquireProvider: mock(async () => {
-      throw new Error("a package engine's run acquires no provider: a test defect");
-    }),
     clock: frozenClock,
   };
   return { context, listObjects, countObjects, listContainers, describeObjects, inventoryNeedsConfiguration };

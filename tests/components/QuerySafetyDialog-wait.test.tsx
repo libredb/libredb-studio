@@ -6,8 +6,7 @@ import React from "react";
 import { describe, test, expect, beforeEach, afterEach, mock } from "bun:test";
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { renderWithEngineCatalog as render } from "../helpers/engine-catalog";
-import type { TypedConfirmationAsk } from "@/lib/db/types";
-import { installStandInVocabulary, STAND_IN_TYPE, standInCatalog } from "../helpers/stand-in-vocabulary";
+import { STAND_IN_TYPE, standInClientCatalog } from "../helpers/stand-in-vocabulary";
 
 /*
   How long the dialog waits for the AI analysis, shortened so a test can outlast it. Its own file because
@@ -80,10 +79,14 @@ describe("QuerySafetyDialog: a slow or hung AI analysis", () => {
   });
 
   /**
-   * The dialog rendered with `props` over its defaults, in the published catalog with the stand-in planted beside it
+   * The dialog rendered with `props` over its defaults, in `catalog`: by default the published catalog with the stand-in
+   * planted beside it, its entry carrying a confirmation part that names no operation
    * (tests/helpers/stand-in-vocabulary.ts), so a case reads PostgreSQL's package and the stand-in alike.
    */
-  function renderDialog(props: Partial<React.ComponentProps<typeof QuerySafetyDialog>> = {}) {
+  function renderDialog(
+    props: Partial<React.ComponentProps<typeof QuerySafetyDialog>> = {},
+    catalog = standInClientCatalog(),
+  ) {
     return render(
       <QuerySafetyDialog
         isOpen
@@ -94,7 +97,7 @@ describe("QuerySafetyDialog: a slow or hung AI analysis", () => {
         onProceed={onProceed}
         {...props}
       />,
-      { catalog: standInCatalog().client },
+      { catalog },
     );
   }
 
@@ -209,42 +212,37 @@ describe("QuerySafetyDialog: a slow or hung AI analysis", () => {
   // The dialog stays mounted between openings (the editor renders it closed), so a run cut short by closing must
   // not leave its spinner behind for the next opening, which may post nothing at all.
   test("closed mid-analysis and reopened on an engine that keeps statements local, it does not wait", async () => {
-    const remove = installStandInVocabulary({ safetyAnalysis: false });
-    try {
-      globalThis.fetch = hangingFetch() as unknown as typeof fetch;
-      // The stand-in row keeps its statements local, so the first opening, which analyzes, is on PostgreSQL, served from
-      // its provider package (#3177).
-      const view = renderDialog({ databaseType: "postgres" });
-      expect(screen.getByText("Analyzing query safety...")).toBeTruthy();
-      const closed = (
-        <QuerySafetyDialog
-          isOpen={false}
-          query="UPDATE users SET price = 9.99 WHERE id = 1"
-          schemaContext=""
-          databaseType="postgres"
-          onClose={onClose}
-          onProceed={onProceed}
-        />
-      );
-      view.rerender(closed);
-      await new Promise((resolve) => setTimeout(resolve, 20));
-      view.rerender(
-        <QuerySafetyDialog
-          isOpen
-          query="wipe everything"
-          schemaContext=""
-          databaseType={STAND_IN_TYPE}
-          onClose={onClose}
-          onProceed={onProceed}
-        />,
-      );
-      await new Promise((resolve) => setTimeout(resolve, 20));
-      expect(screen.queryByText("Analyzing query safety...")).toBeNull();
-      expect(screen.queryByRole("button", { name: "Skip analysis" })).toBeNull();
-      expect(execute().disabled).toBe(false);
-    } finally {
-      remove();
-    }
+    globalThis.fetch = hangingFetch() as unknown as typeof fetch;
+    // The stand-in's entry keeps its statements local, so the first opening, which analyzes, is on PostgreSQL, served
+    // from its provider package (#3177).
+    const view = renderDialog({ databaseType: "postgres" }, standInClientCatalog({ safetyAnalysis: false }));
+    expect(screen.getByText("Analyzing query safety...")).toBeTruthy();
+    const closed = (
+      <QuerySafetyDialog
+        isOpen={false}
+        query="UPDATE users SET price = 9.99 WHERE id = 1"
+        schemaContext=""
+        databaseType="postgres"
+        onClose={onClose}
+        onProceed={onProceed}
+      />
+    );
+    view.rerender(closed);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    view.rerender(
+      <QuerySafetyDialog
+        isOpen
+        query="wipe everything"
+        schemaContext=""
+        databaseType={STAND_IN_TYPE}
+        onClose={onClose}
+        onProceed={onProceed}
+      />,
+    );
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(screen.queryByText("Analyzing query safety...")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Skip analysis" })).toBeNull();
+    expect(execute().disabled).toBe(false);
   });
 
   test("when the wait runs out with focus on Skip, focus moves to Cancel", async () => {
@@ -353,22 +351,16 @@ describe("QuerySafetyDialog: a slow or hung AI analysis", () => {
   });
 
   describe("a typed confirmation", () => {
-    let remove: () => void = () => {};
-
-    afterEach(() => {
-      remove();
-      remove = () => {};
-    });
-
-    const asks = (text: string): TypedConfirmationAsk | undefined =>
-      text.startsWith("wipe-prefix ") ? { type: "text", text: text.slice("wipe-prefix ".length) } : undefined;
-
     // Skipping the AI's opinion is not skipping the confirmation the engine's vocabulary asks for.
     test.each(["skip", "timeout"])("still holds Execute after the analysis ends by %s", async (how) => {
-      // No `safetyAnalysis: false`: this row sends its statements to the model, so there is an analysis to wait on.
-      remove = installStandInVocabulary({ typedConfirmation: asks });
+      // No `safetyAnalysis: false`: the stand-in's entry sends its statements to the model, so there is an analysis to
+      // wait on; the typed value is the one a caller hands over, as the server's verdict states it.
       globalThis.fetch = hangingFetch() as unknown as typeof fetch;
-      renderDialog({ query: "wipe-prefix /App/", databaseType: STAND_IN_TYPE });
+      renderDialog({
+        query: "wipe-prefix /App/",
+        databaseType: STAND_IN_TYPE,
+        typedConfirmation: { type: "text", expected: "/App/" },
+      });
 
       if (how === "skip") fireEvent.click(screen.getByRole("button", { name: "Skip analysis" }));
       await waitFor(() => expect(screen.queryByText(how === "skip" ? SKIPPED : TIMED_OUT)).not.toBeNull());

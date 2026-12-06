@@ -20,7 +20,6 @@ import { MCP_RESULT_CAP_BYTES } from "@/lib/mcp/output";
 import { agentLanguageMcpFacets } from "@/lib/agent/languages/mcp";
 import { LIST_CONNECTIONS_DESCRIPTION, registerListConnections } from "@/lib/mcp/tools/list-connections";
 import { mcpStatementToolFor, mcpWithholdsDatabase, servingStatementArms } from "@/lib/mcp/tools/statement-arms";
-import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
 import { resetCache } from "@/lib/seed";
@@ -37,11 +36,6 @@ import {
   packageRow,
 } from "../../helpers/package-catalog";
 import {
-  legacyRegisterEngines,
-  legacyRegisterTable,
-  legacyStatementLanguageTable,
-} from "../../helpers/legacy-register";
-import {
   type PlantedMcpSqlSeeds,
   plantedRows,
   plantMcpSqlSeeds,
@@ -49,13 +43,7 @@ import {
 } from "../../helpers/mcp-planted-sql-seed";
 import { removeScratch, scratchDirectory } from "../../helpers/provider-artifacts";
 
-/** The engines whose legacy row of the grant register grants agent execution, in catalog order. */
-const AGENT_EXECUTION = legacyRegisterEngines("agentExecution");
-
-const exposable = legacyRegisterTable("exposable");
 import { committedPackagesWithFunctions } from "../../helpers/committed-package-catalog";
-const statementRead = legacyRegisterTable("statementRead");
-const statementLanguage = legacyStatementLanguageTable();
 
 pinMcpTestEnvironment();
 
@@ -523,7 +511,7 @@ describe("a connection of an engine an admitted provider package serves", () => 
           deniedFileAccessRefusal: null,
         }),
       ],
-      LEGACY_ENGINE_IDS,
+      [],
     );
     installServerCatalog(composeServerCatalog([rowed, bare], [], register));
     expect(await listed([record("acmelistbare"), record("acmelistrowed")])).toEqual([
@@ -557,7 +545,7 @@ describe("a connection of an engine an admitted provider package serves", () => 
           deniedFileAccessRefusal: null,
         }),
       ],
-      LEGACY_ENGINE_IDS,
+      [],
     );
     installServerCatalog(composeServerCatalog([pkg], [], register));
     // Through a seed file, so the entry is the one the seed loader parses by its engine's record.

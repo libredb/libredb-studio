@@ -32,8 +32,6 @@ import { assertDatabaseType } from "@/lib/db/type-id";
 import { withheldErrorMessage, withheldProviderError } from "@/lib/db/operations/provider-text";
 import { secretForms } from "@/lib/db/utils/server-text";
 import * as realResolveConnection from "@/lib/seed/resolve-connection";
-import { executionContextFor } from "@/lib/db/factory";
-import { editorExecutionContext } from "@/lib/api/execution-context";
 import { agentEngineDeclarations } from "@/lib/agent/engine-view";
 import type { AgentToolResources } from "@/lib/agent/investigation";
 import { forgetServerCatalog, installServerCatalog, servedEngineRecord } from "@/lib/db/server-catalog";
@@ -194,11 +192,7 @@ describe("driveAgentRun", () => {
     expect(resources.connection).toEqual(CONNECTION);
     // The engine's declarations, read from its record without connecting, under the agent-mode context and the run
     // actor's editor posture.
-    const declared = await agentEngineDeclarations(
-      servedEngineRecord(CONNECTION.type),
-      CONNECTION,
-      executionContextFor("agent-operations", editorExecutionContext(ACTOR, CONNECTION)),
-    );
+    const declared = agentEngineDeclarations(servedEngineRecord(CONNECTION.type));
     expect(resources.capabilities).toEqual(declared.capabilities);
     // And the engine's own vocabulary beside them (#414), which is what lets the
     // prompt layer name a Redis inventory's rows without asking the connection's type.

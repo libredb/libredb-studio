@@ -1,7 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { engineStatementLanguageRow } from "@/lib/db/destructive-commands";
-import { rowRefusal, rowTextByteLimit, rowTypedAsk } from "@/lib/db/statement-language-row";
-import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import type { ClientEngine } from "@/lib/catalog/client-catalog";
 import {
   isDangerousQuery as gateAsks,
@@ -16,7 +13,6 @@ import { resolveSqlGrammar } from "@/lib/sql/grammar";
 import { findCodeWord } from "@/lib/sql/words";
 import type { DatabaseType } from "@/lib/types";
 import { hasUnreadableRun, isDangerousQuery } from "../../helpers/browser-gate-by-type";
-import { bundledClientCatalog } from "../../helpers/bundled-client-catalog";
 import { PLANTED_GATE_IDS, plantedGateCatalog, SQL_REVIEWED_EXEMPT_FORM } from "../../helpers/planted-gate-catalog";
 import { committedPackageEngine } from "../../helpers/committed-package-catalog";
 import { plantedSqlEngine } from "../../helpers/planted-sql-engine";
@@ -414,41 +410,6 @@ describe("the gate's cost on an engine that declares a form of every kind", () =
 });
 
 describe("the browser's reading of an engine's catalog entry", () => {
-  test("the browser's reading of every bundled engine's entry answers each statement as the reading of its record", () => {
-    const catalog = bundledClientCatalog();
-    expect(catalog.engines.map(({ id }) => id)).toEqual([...LEGACY_ENGINES.keys()]);
-    for (const entry of catalog.engines) {
-      const record = LEGACY_ENGINES.get(entry.id);
-      if (record === undefined) throw new Error(`the legacy adapter serves no ${entry.id}`);
-      const browser = readingOfEngine(entry);
-      const server = readingOfRecord(record);
-      expect([entry.id, browser.engine, browser.explainReading]).toEqual([
-        entry.id,
-        server.engine,
-        server.explainReading,
-      ]);
-      expect([entry.id, browser.grammar]).toEqual([entry.id, server.grammar]);
-      const { reviewedGrammar, readsSqlText, confirmExemptForms, decidesAlone } = server.grants;
-      expect([entry.id, browser.grants]).toEqual([
-        entry.id,
-        { reviewedGrammar, readsSqlText, confirmExemptForms, decidesAlone },
-      ]);
-      for (const statement of GATE_CORPUS) {
-        const at = [entry.id, statement.slice(0, 40)];
-        expect([...at, statementAsks(statement, browser)]).toEqual([...at, statementAsks(statement, server)]);
-        expect([...at, unreadableRun(statement, browser)]).toEqual([...at, unreadableRun(statement, server)]);
-        expect([...at, rowTypedAsk(browser.row, statement)]).toEqual([...at, rowTypedAsk(server.row, statement)]);
-        expect([...at, rowRefusal(browser.row, statement)]).toEqual([...at, rowRefusal(server.row, statement)]);
-      }
-      expect([entry.id, rowTextByteLimit(browser.row), browser.row?.safetyAnalysis]).toEqual([
-        entry.id,
-        rowTextByteLimit(server.row),
-        server.row?.safetyAnalysis,
-      ]);
-      expect(browser.row).toBe(engineStatementLanguageRow(entry));
-    }
-  });
-
   test("the browser's gate reads a package engine's statements under its served grammar, and asks about every statement where none is served", () => {
     const planted = plantedGateCatalog();
     const roles = ["sql", "sqlReviewed", "sqlLoose", "language", "languageNoRow", "languageSql"] as const;

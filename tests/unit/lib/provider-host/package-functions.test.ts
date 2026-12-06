@@ -346,8 +346,6 @@ describe("callPackageFunction", () => {
         return "SELECT 1";
       },
     });
-    const legacy = { ...engine, source: { ...engine.source, package: null } } as EngineRecord;
-    expect(() => callPackageFunction(legacy, COLUMNS, [{}, quote])).toThrow(TypeError);
     const unbound = "/agent/overlay/dialect/catalogRead/mapRows" as typeof COLUMNS;
     expect(() => callPackageFunction(engine, unbound, [{}, quote])).toThrow(TypeError);
     expect(calls).toBe(0);
@@ -647,8 +645,6 @@ describe("readPackageRequest", () => {
       const unreviewed = readingEngine(ungranted.reader as ProviderFunction, false).engine;
       expect(unreviewed.grants.statementLanguage).toBeNull();
       expect(() => readPackageRequest(unreviewed, "get sysname")).toThrow(TypeError);
-      const legacy = { ...engine, source: { ...engine.source, package: null } } as EngineRecord;
-      expect(() => readPackageRequest(legacy, "get sysname")).toThrow(TypeError);
       expect(ungranted.calls).toEqual([]);
     } finally {
       logged.mockRestore();
@@ -759,11 +755,6 @@ describe("checkPackageSeed", () => {
       expect(checkPackageSeed(engine, SEED_ENTRY, SEED_MEMBERS)).toEqual({ kind: "read", refusals });
       expect(counted.calls).toEqual([{ self: undefined, args: [SEED_ENTRY] }]);
       expect(logged).not.toHaveBeenCalled();
-
-      // An engine no package serves is a host defect, and no check is called.
-      const legacy = { ...engine, source: { ...engine.source, package: null } } as EngineRecord;
-      expect(() => checkPackageSeed(legacy, SEED_ENTRY, SEED_MEMBERS)).toThrow(TypeError);
-      expect(counted.calls).toHaveLength(1);
     } finally {
       logged.mockRestore();
     }
@@ -908,14 +899,11 @@ describe("readPackageKeptStatement", () => {
         ...engine,
         grants: Object.freeze({ ...engine.grants, redaction: redaction as EngineRecord["grants"]["redaction"] }),
       });
-    // A record granted no command redaction, one whose grant names another reader than its manifest states, and an
-    // engine no package serves.
+    // A record granted no command redaction, and one whose grant names another reader than its manifest states.
     expect(() => readPackageKeptStatement(regranted({ kind: "none" }), "GET k")).toThrow(TypeError);
     expect(() =>
       readPackageKeptStatement(regranted({ kind: "command", reader: `${PLANTED_REDACTION_READER}Other` }), "GET k"),
     ).toThrow(TypeError);
-    const legacy = { ...engine, source: { ...engine.source, package: null } } as EngineRecord;
-    expect(() => readPackageKeptStatement(legacy, "GET k")).toThrow(TypeError);
     expect(counted.calls).toEqual([]);
   });
 });
@@ -1052,10 +1040,7 @@ describe("readPackageConfirmation", () => {
   test("a host defect is thrown before the reader is called", () => {
     const counted = counting(namingDrop as ProviderFunction);
     const engine = confirmationEngine(counted.reader as ProviderFunction);
-    // An engine no package serves, one whose language names another reader, and one whose row did not review its
-    // language data.
-    const legacy = { ...engine, source: { ...engine.source, package: null } } as EngineRecord;
-    expect(() => readPackageConfirmation(legacy, "drop x")).toThrow(TypeError);
+    // An engine whose language names another reader, and one whose row did not review its language data.
     const data = engine.statementLanguageData;
     if (data === null) throw new Error("the planted engine states no language data");
     const otherReader = {
@@ -1201,10 +1186,7 @@ describe("readPackageConnectionImport", () => {
 
   test("a host defect is thrown before the importer is called", () => {
     const counted = counting(importing([]) as ProviderFunction);
-    const engine = importEngine(counted.reader as ProviderFunction);
-    // An engine no package serves, and a package engine stating no import.
-    const legacy = { ...engine, source: { ...engine.source, package: null } } as EngineRecord;
-    expect(() => readPackageConnectionImport(legacy, "text")).toThrow(TypeError);
+    // A package engine stating no import.
     const silent = importEngine(counted.reader as ProviderFunction, (declaration) => {
       declaration.connection.import = null;
     });
@@ -1363,9 +1345,7 @@ describe("readPackageCardCheck", () => {
   test("a host defect is thrown by name before the check is called", () => {
     const counted = counting((() => ({ accepted: true })) as ProviderFunction);
     const { engine } = cardEngine(counted.reader as ProviderFunction);
-    // An engine no package serves, a language its grant did not review, and a granted language stating no card.
-    const legacy = { ...engine, source: { ...engine.source, package: null } } as EngineRecord;
-    expect(() => readPackageCardCheck(legacy, CARD_VALUES)).toThrow("is served by no provider package");
+    // A language its grant did not review, and a granted language stating no card.
     const unreviewed = cardEngine(counted.reader as ProviderFunction, false).engine;
     expect(unreviewed.grants.statementLanguage).toBeNull();
     expect(() => readPackageCardCheck(unreviewed, CARD_VALUES)).toThrow("is granted no statement language it declares");
@@ -1461,10 +1441,6 @@ describe("readPackageDiscoveredConnection", () => {
       const unmatched = discoveryEngine((() => ({ kind: "not-matched" })) as ProviderFunction);
       expect(readPackageDiscoveredConnection(unmatched, container)).toEqual({ kind: "not-matched" });
       expect(logged).not.toHaveBeenCalled();
-
-      // An engine no package serves is a host defect, and no function is called.
-      const legacy = { ...engine, source: { ...engine.source, package: null } } as EngineRecord;
-      expect(() => readPackageDiscoveredConnection(legacy, container)).toThrow(TypeError);
       expect(counted.calls).toHaveLength(2);
     } finally {
       logged.mockRestore();

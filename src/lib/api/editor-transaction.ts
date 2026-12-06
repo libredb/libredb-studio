@@ -326,7 +326,7 @@ export async function endTransaction(
  * write a page into, which the target refuses as `StudioOffsetRefusal` when it builds the form, is answered not-sent
  * before anything is sent, and any other refusal of Studio's while it builds the form, such as the limiter's
  * `QueryError` for a statement that ends in more clauses than it reads, is a failed statement marked not-sent, with the
- * session state read after it, as the legacy bridge answers the same refusal from inside its execute. A host defect
+ * session state read after it. A host defect
  * there stays a rejection.
  */
 export async function runInTransaction(

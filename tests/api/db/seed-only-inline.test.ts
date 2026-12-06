@@ -11,11 +11,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as actualFactory from "@/lib/db/factory";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
-import { createMockProvider } from "../../helpers/mock-provider";
 import { createMockRequest, parseResponseJSON } from "../../helpers/mock-next";
 import { parseGrantRegister } from "@libredb/grant-register";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
-import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
 import { servingCommittedPackages } from "../../helpers/committed-package-catalog";
 import { PACKAGE_STAND_IN } from "../../helpers/fake-package-provider";
 import {
@@ -29,10 +27,10 @@ import {
   withHostPathFields,
 } from "../../helpers/package-catalog";
 
-/** Test Connection's one-shot open, answering a legacy record's provider built and not connected. */
+/** Test Connection's one-shot open, counting its calls and refusing by name, so nothing is dialled. */
 const mockOpenEngineOnce = mock(async (...args: unknown[]) => {
   void args;
-  return { form: "provider", provider: createMockProvider() };
+  throw new Error("Test Connection's open is stood in for here, so nothing is dialled.");
 });
 
 const realAuth = await import("@/lib/auth");
@@ -117,7 +115,7 @@ describe("Test Connection refuses a provider package's engine's host path field 
     const catalog = composeServerCatalog(
       [pkg, other],
       [],
-      parseGrantRegister([packageRow(pkg, "acmehostgranted", hostPathGrants())], LEGACY_ENGINE_IDS),
+      parseGrantRegister([packageRow(pkg, "acmehostgranted", hostPathGrants())], []),
     );
     for (const field of PLANTED_HOST_PATH_FIELDS) {
       const connection = {

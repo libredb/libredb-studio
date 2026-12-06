@@ -1,25 +1,6 @@
-import { describe, test, expect, mock, beforeEach, spyOn } from "bun:test";
+import { describe, test, expect, mock, beforeEach } from "bun:test";
 import { createMockRequest, parseResponseJSON } from "../../helpers/mock-next";
-import { createMockProvider } from "../../helpers/mock-provider";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
-import {
-  QueryError,
-  TimeoutError,
-  DatabaseError,
-  DatabaseConfigError,
-  ConnectionError,
-  AuthenticationError,
-  PoolExhaustedError,
-  isDatabaseError,
-  isConnectionError,
-  isQueryError,
-  isTimeoutError,
-  isAuthenticationError,
-} from "@/lib/db/errors";
-import { mapDatabaseError } from "@/lib/db/map-database-error";
-import { withheldErrorMessage } from "@/lib/db/operations/provider-text";
-import type { DatabaseProvider, ProviderCapabilities } from "@/lib/db/types";
-import type { DatabaseConnection } from "@/lib/types";
 import { declaredSessionModel, servedEngineRecord, servedPackage } from "@/lib/db/server-catalog";
 import { recordCapabilities } from "@/lib/db/client-capabilities";
 import { randomUUID } from "node:crypto";
@@ -39,21 +20,7 @@ import {
   plantedRecord,
 } from "../../helpers/package-engine-capabilities";
 
-const { createDatabaseProvider, readProviderDeclarations: realReadProviderDeclarations } = await import(
-  "@/lib/db/factory"
-);
-
 // ─── Mock declarations ──────────────────────────────────────────────────────
-// The route reads a provider's declarations through readProviderDeclarations, which hands back data: the mock's
-// answer is what the real one reads off `provider`, with supportsQueryCancel off the provider's surface.
-const mockProvider = createMockProvider();
-const declarationsOf = (provider: ReturnType<typeof createMockProvider>) => ({
-  capabilities: provider.getCapabilities(),
-  labels: provider.getLabels(),
-  supportsQueryCancel: typeof (provider as { cancelQuery?: unknown }).cancelQuery === "function",
-});
-const mockReadProviderDeclarations = mock(async () => declarationsOf(mockProvider));
-
 const mockGetSession = mock(
   async (): Promise<{ role: string; username: string } | null> => ({ role: "admin", username: "admin" }),
 );
@@ -93,29 +60,6 @@ mock.module("@/lib/seed/resolve-connection", () => {
   };
 });
 
-// ─── Mock @/lib/db BEFORE importing the route ───────────────────────────────
-mock.module("@/lib/db", () => ({
-  getOrCreateProvider: mock(),
-  readProviderDeclarations: mockReadProviderDeclarations,
-  removeProvider: mock(),
-  clearProviderCache: mock(),
-  getProviderCacheStats: mock(),
-  QueryError,
-  TimeoutError,
-  DatabaseError,
-  DatabaseConfigError,
-  ConnectionError,
-  AuthenticationError,
-  PoolExhaustedError,
-  isDatabaseError,
-  isConnectionError,
-  isQueryError,
-  isTimeoutError,
-  isAuthenticationError,
-  mapDatabaseError,
-  BaseDatabaseProvider: class {},
-}));
-
 // ─── Import route handler AFTER mocking ─────────────────────────────────────
 const { POST } = await import("@/app/api/db/provider-meta/route");
 
@@ -135,8 +79,6 @@ const validConnection = {
 describe("POST /api/db/provider-meta", () => {
   beforeEach(() => {
     clearRateLimitState();
-    mockReadProviderDeclarations.mockClear();
-    mockReadProviderDeclarations.mockImplementation(async () => declarationsOf(mockProvider));
     mockGetSession.mockClear();
     mockGetSession.mockImplementation(
       async (): Promise<{ role: string; username: string } | null> => ({ role: "admin", username: "admin" }),
@@ -231,7 +173,6 @@ describe("POST /api/db/provider-meta", () => {
         supportsObjectTree: false,
       },
     });
-    expect(mockReadProviderDeclarations).not.toHaveBeenCalled();
   });
 
   test("a package engine's connection with no id answers the declared calls", async () => {
@@ -288,7 +229,6 @@ describe("POST /api/db/provider-meta", () => {
     ]);
     expect([plain[0], plain[1], plain[2].capabilities]).toStrictEqual(["db.internal", 200, declared]);
     expect(Object.hasOwn(plain[2].capabilities as object, "resumesBilledCompute")).toBe(false);
-    expect(mockReadProviderDeclarations).not.toHaveBeenCalled();
   });
 
   test("a package engine's declared labels are answered, and none where it declares none", async () => {
@@ -335,7 +275,6 @@ describe("POST /api/db/provider-meta", () => {
         ["capabilities", "engine", "objectModel", "runControls"],
       ]);
     }
-    expect(mockReadProviderDeclarations).not.toHaveBeenCalled();
   });
 
   test("returns 400 when body is empty", async () => {
@@ -367,7 +306,6 @@ describe("POST /api/db/provider-meta", () => {
       "PROVIDER_UNKNOWN",
       "This connection names no type, so no provider in this LibreDB Studio can open it.",
     ]);
-    expect(mockReadProviderDeclarations).not.toHaveBeenCalled();
   });
 
   // The three failures of a legacy provider's declarations read ("returns 503 for ConnectionError", "returns 500 for

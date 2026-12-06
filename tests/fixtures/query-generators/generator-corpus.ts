@@ -9,17 +9,14 @@
  *
  *   bun tests/fixtures/query-generators/generator-corpus.ts > tests/fixtures/query-generators/generator-corpus.json
  *
- * The declarations are every shipped legacy provider's own, built unconnected through the real factory (none is left
- * since LibreDB, the last legacy engine, moved into its provider package, #3182), and synthetic ones that reach each
- * SQL engine row, language and declared-quoting arm alone and in combination, as a host's own declaration to
- * `StudioWorkspace` may.
- * Each provider's declaration is read under its own type id.
+ * The declarations are synthetic ones that reach each SQL engine row, language and declared-quoting arm alone and in
+ * combination, as a host's own declaration to `StudioWorkspace` may. The shipped legacy providers' own declarations
+ * were read beside them until LibreDB, the last legacy engine, moved into its provider package (#3182); the factory
+ * that built them went in M18a (#3204).
  * Each synthetic one is read under `TYPE_OF_PORT[port]`, the type whose SQL engine row its port selected when the
  * generators still keyed those rows by port, so the committed digests hold across the move to type ids.
  */
 import { createHash } from "node:crypto";
-import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
-import { createDatabaseProvider } from "@/lib/db/factory";
 import type { ProviderCapabilities } from "@/lib/db/types";
 import {
   generateCountQuery,
@@ -31,7 +28,6 @@ import {
   quoteTypedName,
 } from "@/lib/query-generators";
 import type { ColumnSchema, DatabaseType } from "@/lib/types";
-import { CENSUS_CONNECTION } from "../../helpers/census-connection";
 import { generatorEngine } from "../../helpers/generator-engine";
 
 export const PATHS: readonly (readonly string[])[] = [
@@ -215,26 +211,14 @@ function answers(type: DatabaseType | undefined, caps: ProviderCapabilities): un
 const digest = (value: unknown): string => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 
 /** The oracle: one digest per declaration, keyed by its label, as one JSON object with a final newline. */
-export async function generatorCorpusDigests(): Promise<string> {
+export function generatorCorpusDigests(): string {
   const out: Record<string, string> = {};
-  const realLog = console.log;
-  console.log = () => undefined;
-  try {
-    const providers = await Promise.all(
-      SHIPPED_DATABASE_TYPES.map((type) => createDatabaseProvider(CENSUS_CONNECTION[type])),
-    );
-    for (const [index, type] of SHIPPED_DATABASE_TYPES.entries()) {
-      out[`provider ${type}`] = digest(answers(type, providers[index].getCapabilities()));
-    }
-  } finally {
-    console.log = realLog;
-  }
   for (const [label, { type, caps }] of Object.entries(syntheticDeclarations()))
     out[label] = digest(answers(type, caps));
   return `${JSON.stringify(out, null, 1)}\n`;
 }
 
 if (import.meta.main) {
-  process.stdout.write(await generatorCorpusDigests());
+  process.stdout.write(generatorCorpusDigests());
   process.exit(0);
 }

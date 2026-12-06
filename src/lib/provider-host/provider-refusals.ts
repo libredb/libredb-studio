@@ -92,7 +92,6 @@ export const PROVIDER_REFUSAL_RULES = Object.freeze({
     "entry",
   ] as const),
   PROVIDER_ID_COLLISION: Object.freeze([
-    "bundled-engine",
     "bundled-package",
     "bundled-package-name",
     "shared-engine",
@@ -174,14 +173,13 @@ export interface LockRefusal {
 
 /** Why a package is refused for an engine id or a name it collides on, by rule. */
 const PACKAGE_SENTENCES: Readonly<Record<string, string>> = {
-  "bundled-engine": "it serves an engine id Studio's bundled catalog serves",
   "bundled-package": "it serves an engine id a package of Studio's bundled providers directory serves",
   "bundled-package-name": "a package of its name is in Studio's bundled providers directory",
   "shared-engine": "it serves an engine id another entry of the lock serves too",
   "registered-engine": "it serves an engine id a package admitted earlier in this process serves",
   "registered-package": "a package of its name was admitted earlier in this process",
   "inherited-name": "it serves an engine id that names a member every JavaScript object inherits",
-  "legacy-package": "its name is the name LibreDB Studio serves its bundled engines under",
+  "legacy-package": "its name is the name LibreDB Studio itself is published under",
 };
 
 /** Why a package is refused at admission, by code and rule, for the rules whose sentence is fixed. */
@@ -212,17 +210,6 @@ const ADMISSION_SENTENCES: Readonly<Record<string, Readonly<Record<string, strin
   },
 };
 
-/** The refusal of a package that serves an engine id the bundled catalog serves. */
-export function bundledEngineRefusal(pkg: PackageName): PackageRefusal {
-  return Object.freeze({
-    code: "PROVIDER_ID_COLLISION",
-    rule: "bundled-engine",
-    name: pkg.name,
-    version: pkg.version,
-    sentence: `PROVIDER_ID_COLLISION: ${pkg.name} ${pkg.version}: ${PACKAGE_SENTENCES["bundled-engine"]}`,
-  });
-}
-
 /**
  * The refusal of a package that serves an engine id `others` serve too: `shared-engine` when they are other entries of
  * its lock, `bundled-package` when they are packages of Studio's bundled providers directory; or, as
@@ -247,7 +234,7 @@ export function sharedEngineRefusal(
 
 /**
  * The refusal of a package of a collision found at admission: `registered-*`, `inherited-name`, or `legacy-package`, a
- * package named as LibreDB Studio's legacy adapter serves its bundled engines.
+ * package named as LibreDB Studio itself is published (`STUDIO_PACKAGE_NAME` in ./admission-record).
  */
 export function admittedCollisionRefusal(
   pkg: PackageName,

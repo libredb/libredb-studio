@@ -2,27 +2,11 @@ import { afterAll, beforeAll, describe, test, expect, mock, beforeEach } from "b
 import { createMockRequest, parseResponseJSON } from "../../helpers/mock-next";
 import { createMockProvider } from "../../helpers/mock-provider";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
-import type { DatabaseProvider, MaintenanceOperation, MaintenancePreview } from "@/lib/db/types";
+import type { MaintenanceOperation, MaintenancePreview } from "@/lib/db/types";
 import { forgetServerCatalog, installServerCatalog, servedEngineRecord } from "@/lib/db/server-catalog";
 import { withEngineRecord } from "../../helpers/package-catalog";
 import { STAND_IN_TYPE } from "../../helpers/stand-in-vocabulary";
 import { publishedPlantedClientCatalog } from "../../helpers/planted-client-catalog";
-import { editorEntryOf } from "../../helpers/editor-session-entry";
-import {
-  QueryError,
-  DatabaseError,
-  DatabaseConfigError,
-  ConnectionError,
-  TimeoutError,
-  AuthenticationError,
-  PoolExhaustedError,
-  isDatabaseError,
-  isConnectionError,
-  isQueryError,
-  isTimeoutError,
-  isAuthenticationError,
-} from "@/lib/db/errors";
-import { mapDatabaseError } from "@/lib/db/map-database-error";
 import { SYNTHETIC_ENTITY_CAPABILITIES, SYNTHETIC_PREVIEW } from "../../fixtures/maintenance-entity-operations";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
@@ -62,15 +46,6 @@ const mockPreviewMaintenance = mock(
   async (_type: MaintenanceOperation, _path: readonly string[]): Promise<MaintenancePreview> => SYNTHETIC_PREVIEW,
 );
 const mockGetOrCreateProvider = mock(async () => mockProvider as never);
-/**
- * The provider the factory stand-in last built, whose capabilities the declarations read answers: a route's connected
- * checks and the session's maintenance then agree, as they do for every shipped provider.
- */
-let lastBuilt: { getCapabilities(): unknown } = mockProvider;
-const mockReadProviderDeclarations = mock(async (...args: unknown[]) => {
-  void args;
-  return { capabilities: lastBuilt.getCapabilities(), labels: {}, supportsQueryCancel: false };
-});
 const mockGetSession = mock(
   async (): Promise<{ role: string; username: string } | null> => ({ role: "admin", username: "admin" }),
 );
@@ -123,50 +98,16 @@ mock.module("@/lib/audit", () => ({
   saveAuditToStorage: () => {},
 }));
 
-mock.module("@/lib/db", () => ({
-  getOrCreateProvider: async (...args: unknown[]) => {
-    const built = await (mockGetOrCreateProvider as (...given: unknown[]) => Promise<{ getCapabilities(): unknown }>)(
-      ...args,
-    );
-    lastBuilt = built;
-    return built;
-  },
-  readProviderDeclarations: mockReadProviderDeclarations,
-  createDatabaseProvider: mock(async () => mockProvider),
-  removeProvider: mock(async () => {}),
-  clearProviderCache: mock(async () => {}),
-  getProviderCacheStats: mock(() => ({ size: 0, connections: [] })),
-  QueryError,
-  DatabaseError,
-  DatabaseConfigError,
-  ConnectionError,
-  TimeoutError,
-  AuthenticationError,
-  PoolExhaustedError,
-  isDatabaseError,
-  isConnectionError,
-  isQueryError,
-  isTimeoutError,
-  isAuthenticationError,
-  mapDatabaseError,
-}));
-
 /**
- * The editor's session the preview is read on, opened through `getOrCreateEditorSession`, whose stand-in answers the
- * entry a legacy record's open answers for the provider the barrel's `getOrCreateProvider` stand-in answers with the
- * same arguments, recorded as the last one built, so the declarations read agrees.
+ * The editor's session the preview would be read on, opened through `getOrCreateEditorSession`, whose stand-in counts the
+ * open on `mockGetOrCreateProvider` and opens nothing: every case here is refused before any open.
  */
 mock.module("@/lib/db/factory", () => ({
   // src/lib/api/editor-provider.ts imports it, and the route loads that module; this route reads no cached entry.
   findCachedEditorEntry: mock(() => null),
   getOrCreateEditorSession: async (connection: unknown, _engine: unknown, execution: unknown) => {
-    const provider = (await (mockGetOrCreateProvider as (...given: unknown[]) => Promise<unknown>)(
-      connection,
-      {},
-      execution,
-    )) as DatabaseProvider;
-    lastBuilt = provider;
-    return editorEntryOf(provider);
+    await (mockGetOrCreateProvider as (...given: unknown[]) => Promise<unknown>)(connection, {}, execution);
+    throw new Error("no case of this route opens an editor session");
   },
   // src/lib/api/editor-provider.ts imports it, and the route loads that module; a preview opens no metadata session.
   getOrCreateMetadataSession: mock(async () => {
@@ -343,29 +284,6 @@ describe("POST /api/db/maintenance/preview", () => {
     expect(calledMethods()).toEqual([]);
   });
 
-  test("an engine with no maintenance answers 400 and previews nothing", async () => {
-    (mockProvider.getCapabilities as ReturnType<typeof mock>).mockImplementation(() => ({
-      ...declaredCapabilities,
-      supportsMaintenance: false,
-    }));
-
-    const res = await preview({ type: "compact", target: "orders", connection: validConnection });
-
-    // The installed record offers compact, so the refusal comes from the connected server, after connect.
-    expect(res.status).toBe(400);
-    expect(
-      await parseResponseJSON<{ error: string; code: string; statusCode: number; kind: string; outcome: string }>(res),
-    ).toEqual({
-      error: `"compact" is not a maintenance operation the ${servedEngineRecord(STAND_IN_TYPE).displayName} server this connection reaches accepts, which accepts none; nothing was run.`,
-      code: "FACET_NOT_OFFERED",
-      statusCode: 400,
-      kind: "not-offered",
-      outcome: "not-sent",
-    });
-    expect(mockGetOrCreateProvider).toHaveBeenCalledTimes(1);
-    expect(mockPreviewMaintenance).not.toHaveBeenCalled();
-  });
-
   test.each<[string, unknown]>([
     ["the number 5", 5],
     ["true", true],
@@ -385,43 +303,9 @@ describe("POST /api/db/maintenance/preview", () => {
     },
   );
 
-  test("a whole-database operation answers the placement 400 in the provider's words", async () => {
-    const res = await preview({ type: "defragment", target: "orders", connection: validConnection });
-
-    expect(res.status).toBe(400);
-    expect(await errorOf(res)).toBe(
-      "Defragment takes no target on this database: it runs over the whole database. Omit 'target'.",
-    );
-    expect(calledMethods()).toEqual(["getCapabilities"]);
-  });
-
-  test.each<[string, string, string]>([
-    ["a typed-target operation", "disarm", STAND_IN_TYPE],
-    // The case of an operation with no confirmation posted `analyze` on a second legacy engine's record, and LibreDB,
-    // the stand-in, is the one legacy engine left since PostgreSQL's and DuckDB's moves (backlog PP398).
-  ])("%s whose spec declares no preview answers 400", async (_label, type, engine) => {
-    const res = await preview({ type, target: "orders", connection: { ...validConnection, type: engine } });
-
-    expect(res.status).toBe(400);
-    expect(await errorOf(res)).toBe("This operation has no preview");
-    expect(calledMethods()).toEqual(["getCapabilities"]);
-  });
-
-  test("a preview declared on an operation no row offers answers 400 and previews nothing", async () => {
-    const specs = declaredCapabilities.maintenanceOperationSpecs ?? {};
-    const compact = specs.compact;
-    if (compact === undefined) throw new Error("the fixture declares no compact spec");
-    (mockProvider.getCapabilities as ReturnType<typeof mock>).mockImplementation(() => ({
-      ...declaredCapabilities,
-      maintenanceOperationSpecs: { ...specs, compact: { ...compact, perEntity: false, global: false } },
-    }));
-
-    const res = await preview({ type: "compact", target: "orders", connection: validConnection });
-
-    expect(res.status).toBe(400);
-    expect(await errorOf(res)).toBe("This operation has no preview");
-    expect(mockPreviewMaintenance).not.toHaveBeenCalled();
-  });
+  // The cases read after the open, a server that accepts no maintenance, a whole-database operation's placement, an
+  // operation whose spec declares no preview and a preview no row offers, read a legacy provider's opening, deleted in
+  // M18a (backlog PP398).
 
   test("a missing connection answers 400", async () => {
     const res = await preview({ type: "compact", target: "orders" });

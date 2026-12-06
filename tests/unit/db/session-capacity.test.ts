@@ -18,7 +18,6 @@ import { sessionCapacity } from "@/lib/db/session-capacity";
 import { unknownTypeSentence } from "@/lib/db/type-id";
 import { ADMITTED_FILE, type DatabaseConnection, type DatabaseType, type WithAdmittedFile } from "@/lib/types";
 import { PACKAGE_STAND_IN } from "../../helpers/fake-package-provider";
-import { legacyRegisterTable } from "../../helpers/legacy-register";
 import {
   admittedFor,
   admittedManifest,
@@ -29,8 +28,6 @@ import {
 } from "../../helpers/package-catalog";
 import { publishedServerCatalog } from "../../helpers/planted-client-catalog";
 import { nonEmptySubjects } from "../../helpers/served-subjects";
-
-const opensLocalFile = legacyRegisterTable("opensLocalFile");
 
 /**
  * The host's session capacity class (docs/providers/CONTRACT.md, clause C-66): whether a connection's object tree reads
@@ -64,14 +61,15 @@ afterAll(() => {
   rmSync(scratch, { recursive: true, force: true });
 });
 
-/** A connection of `type`: a file where the engine opens a local file, a host otherwise, with `overrides` on top. */
+/** A connection of `type` on a host, with `overrides` on top. */
 function connection(type: DatabaseType, overrides: Partial<DatabaseConnection> = {}): DatabaseConnection {
-  const opensFile = opensLocalFile[type];
   return {
     id: `capacity-${type}`,
     name: `Capacity ${type}`,
     type,
-    ...(opensFile ? { database: "orders.db" } : { host: "db.example.com", port: 1, database: "orders" }),
+    host: "db.example.com",
+    port: 1,
+    database: "orders",
     createdAt: new Date(0),
     ...overrides,
   } as DatabaseConnection;
@@ -212,7 +210,7 @@ describe("sessionCapacity", () => {
     await withCatalog(catalog, () => {
       const filedEngine = servedEngineRecord("acmecapfiled");
       // Vacuity: the plant is a package engine granted a local file that accepts a connection string.
-      expect(filedEngine.offers.legacyProvider).toBe(false);
+      expect(filedEngine.source.package).not.toBeNull();
       expect(filedEngine.grants.opensLocalFile).toBe(true);
       expect(filedEngine.grants.servesOneSession).toBeNull();
       expect(filedEngine.connection.connectionStringAccepted).toBe(true);

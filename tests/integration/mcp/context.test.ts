@@ -22,7 +22,7 @@ import {
   UnknownProviderError,
 } from "@/lib/db/errors";
 import { typeIdRefusal, unknownTypeSentence } from "@/lib/db/type-id";
-import { clearProviderCache, getOrCreateProvider } from "@/lib/db/factory";
+import { clearProviderCache } from "@/lib/db/factory";
 import { forgetServerCatalog, installServerCatalog, servedEngineRecord } from "@/lib/db/server-catalog";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
@@ -56,10 +56,7 @@ import {
 } from "../../helpers/package-catalog";
 import { admitSessionPackages, setHooks } from "../../helpers/package-session-fixture";
 import { removeScratch, scratchDirectory } from "../../helpers/provider-artifacts";
-import { legacyRegisterTable } from "../../helpers/legacy-register";
 import { type PlantedMcpSqlSeeds, plantMcpSqlSeeds } from "../../helpers/mcp-planted-sql-seed";
-
-const agentCredentialRequired = legacyRegisterTable("agentCredentialRequired");
 
 const STAND_IN_PASSWORD = ["not", "a", "real", "password"].join("-");
 const STAND_IN_AGENT_PASSWORD = ["not", "a", "real", "agent", "password"].join("-");
@@ -627,10 +624,10 @@ describe("an engine MCP reads only beneath read roots", () => {
     });
   });
 
-  test("an acquisition refuses it before anything is resolved or opened", async () => {
+  test("an open refuses it before anything is resolved or opened", async () => {
     const context = new McpConnectionContext(mcpCaller({ extra: { role: "admin", username: "alice" } } as never));
     const refused = await withCatalog(ROOTED, () =>
-      context.acquire(listed(), "agent-read-only", noWait()).then(
+      context.statementTarget(listed(), noWait()).then(
         () => null,
         (error: unknown) => error,
       ),
@@ -651,7 +648,7 @@ describe("an engine MCP reads only under an agent credential", () => {
     ...fields,
   });
   const required = (type: DatabaseType) => ({
-    agentCredentialRequired: type === "postgres" || agentCredentialRequired[type],
+    agentCredentialRequired: type === "postgres",
   });
 
   // PostgreSQL (#3177) and LibreDB (#3182) are served from their provider packages: a check that reads a record reads
@@ -959,7 +956,7 @@ describe("a connection whose type names no provider (FND-1)", () => {
     }
   });
 
-  test("an acquisition refuses a connection whose type names no provider before any secret is read", async () => {
+  test("an open refuses a connection whose type names no provider before any secret is read", async () => {
     const realFetch = globalThis.fetch;
     const vaultCalls: string[] = [];
     process.env.VAULT_ADDR = "http://127.0.0.1:8200";
@@ -972,7 +969,7 @@ describe("a connection whose type names no provider (FND-1)", () => {
     try {
       const context = new McpConnectionContext(alice);
       const refusal = await context
-        .acquire(listed("acmefoo", { password: "${vault:secret/data/acme#password}" }), "agent-read-only", noWait())
+        .statementTarget(listed("acmefoo", { password: "${vault:secret/data/acme#password}" }), noWait())
         .catch((error: unknown) => error);
       expect(refusal).toBeInstanceOf(UnknownProviderError);
       expect((refusal as UnknownProviderError).message).toBe(unknownTypeSentence("acmefoo"));

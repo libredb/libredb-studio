@@ -75,7 +75,6 @@ import {
 } from "../../helpers/fake-package-provider";
 import { admittedFor, admittedManifest, type EditableEngine, packageRow } from "../../helpers/package-catalog";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
-import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
 import type { DatabaseType } from "@/lib/types";
 import { plantMcpSqlSeeds } from "../../helpers/mcp-planted-sql-seed";
 import { setHooks } from "../../helpers/package-session-fixture";
@@ -233,7 +232,7 @@ const fileCatalog = composeServerCatalog(
   standInPackage.withRows(
     parseGrantRegister(
       PLANTED_MODELS.map(({ row }) => row),
-      LEGACY_ENGINE_IDS,
+      [],
     ),
   ),
 );
@@ -1181,12 +1180,14 @@ describe("the host core", () => {
 
   test("inspect_schema called before the host core is installed throws by name, writes no audit record and opens nothing", async () => {
     const resolve = mock(async () => null);
-    const acquire = mock(async () => ({}) as DatabaseProvider);
+    const metadataTarget = mock(async () => {
+      throw new Error("this case opened a read-only metadata session: a test defect");
+    });
     const context = {
       caller: { username: "alice", role: "admin" },
       resolve,
       textScrub: fakeTextScrub,
-      acquire,
+      metadataTarget,
     } as unknown as McpConnectionContext;
     const connects = countMethod(FakePackageProvider.prototype, "connect");
     const real = hostCore();
@@ -1199,7 +1200,7 @@ describe("the host core", () => {
       expect(thrown).toBeInstanceOf(HostCoreBootOrderError);
       expect(mcpEvents()).toEqual([]);
       expect(resolve).not.toHaveBeenCalled();
-      expect(acquire).not.toHaveBeenCalled();
+      expect(metadataTarget).not.toHaveBeenCalled();
 
       // Through the MCP handler, the SDK answers the throw with its message, and no provider is built.
       const answered = await inspect({ connection_id: "seed:shop" });
