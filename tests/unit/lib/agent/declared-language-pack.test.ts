@@ -29,6 +29,7 @@ import { fillAgentText } from "@/lib/agent/languages/declared-words";
 import { declaredReadingInput } from "@/lib/db/operations/declared-reading";
 import { composeDeclaredMcpFacet, declaredMcpFacets } from "@/lib/agent/languages/declared-mcp";
 import { composeDeclaredCard } from "@/lib/agent/languages/declared-card";
+import { composeDeclaredInventoryCheck } from "@/lib/agent/languages/declared-inventory-check";
 import { composeDeclaredServerPack } from "@/lib/agent/languages/declared-server";
 import { composeDeclaredAdmission } from "@/lib/db/operations/declared-language-read";
 import { agentLanguageMcpFacets, type AgentLanguageMcpFacet, MODULE_MCP_TOOLS } from "@/lib/agent/languages/mcp";
@@ -39,6 +40,7 @@ import { OPERATIONS_VARIANT } from "@/lib/agent/workflow-tool-sets";
 import { BUNDLED_STATEMENT_LANGUAGE_DATA } from "@/lib/db/engine-catalog/statement-language.generated";
 import { admitDeclaredRequest, declaredRequestIdentity } from "@libredb/provider-sdk/manifest";
 import {
+  acmecheckData,
   acmereadCardData,
   acmereadData,
   acmereadDataAnalysis,
@@ -387,6 +389,40 @@ describe("the composer of a data-declared language", () => {
     ).toThrow('The statement language "acmeread" states no recommendation card and was handed one: a host defect.');
     expect(offeredDeclaredReadings(agent)).toEqual([reading]);
     expect(offeredDeclaredReadings({ ...agent, readings: undefined })).toEqual([]);
+  });
+
+  test("a language whose request form states an inventory check composes both adapter functions, and one composed without its check fails by name", () => {
+    const checked = acmecheckData("acmechecked", "run_acmechecked_read");
+    const checkedAgent = checked.agent as NonNullable<typeof checked.agent>;
+    const admission = composeDeclaredAdmission(checkedAgent.request, () => ({ admitted: true, identity: "get:x" }));
+    const check = composeDeclaredInventoryCheck(() => ({ kind: "answered", answer: { kind: "unread" } }));
+    const server = composeDeclaredServerPack(
+      "acmechecked",
+      checkedAgent,
+      "x",
+      AGENT_ANSWER_CONTRACT,
+      admission,
+      undefined,
+      check,
+    );
+    expect(server.adapter.inventoryProblem).toBe(check.inventoryProblem);
+    expect(server.adapter.planDraftIdentifiers).toBe(check.planDraftIdentifiers);
+    // The check is handed in exactly where the language's request form states one: either way round is a host defect.
+    expect(() => composeDeclaredServerPack("acmechecked", checkedAgent, "x", AGENT_ANSWER_CONTRACT, admission)).toThrow(
+      'The statement language "acmechecked" states an inventory check and was handed none: a host defect.',
+    );
+    const plain = acmereadData().agent as NonNullable<ReturnType<typeof acmereadData>["agent"]>;
+    expect(() =>
+      composeDeclaredServerPack(
+        "acmeread",
+        plain,
+        "x",
+        AGENT_ANSWER_CONTRACT,
+        composeDeclaredAdmission(plain.request, null),
+        undefined,
+        check,
+      ),
+    ).toThrow('The statement language "acmeread" states no inventory check and was handed one: a host defect.');
   });
 
   test("a declared data-analysis rule is the declared rule, then Studio's presentation contract and report rules", () => {

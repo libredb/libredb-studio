@@ -9,7 +9,8 @@
  * parts. Its text states no data analysis group; `acmereadDataAnalysis` answers one, and `acmeanalysisData` a
  * language whose text states it. `acmereadReading` is a curated reading of it, which `acmereadReadingData` states, for
  * the tests of the host's agent reading call. `acmereadCardData` states a curated reading under the cited bar,
- * `acmereadGauge`, and the recommendation card its workflow offers, `acmereadCard`.
+ * `acmereadGauge`, and the recommendation card its workflow offers, `acmereadCard`. `acmecheckData` states a text form
+ * that names the package's inventory check.
  */
 import { randomUUID } from "node:crypto";
 import type {
@@ -221,6 +222,20 @@ export function acmetextData(name: string, tool: string): NonNullable<StatementL
     refusals: { tooLong: refusal("too-long"), empty: refusal("empty") },
     reader: "readAcmeText",
     readerRefusals: { failed: refusal("reader-failed"), answered: [refusal("not-a-get")] },
+  };
+  return { ...data, agent: { ...agent, request: form } };
+}
+
+/**
+ * The statement language data `name` states with `acmetextData`'s text form, its MCP statement tool named `tool`, that
+ * also names the package's inventory check `checkAcmeInventory` at the function table.
+ */
+export function acmecheckData(name: string, tool: string): NonNullable<StatementLanguageData> {
+  const data = acmetextData(name, tool);
+  const agent = data.agent as NonNullable<NonNullable<StatementLanguageData>["agent"]>;
+  const form: AgentRequestTextForm = {
+    ...(agent.request as AgentRequestTextForm),
+    inventoryCheck: "checkAcmeInventory",
   };
   return { ...data, agent: { ...agent, request: form } };
 }

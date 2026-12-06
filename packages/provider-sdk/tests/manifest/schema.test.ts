@@ -373,6 +373,7 @@ describe("the manifest schema", () => {
       "agentRequestObjectForm.reader",
       "agentRequestObjectForm.readerRefusals",
       "agentRequestRefusedNames.contains",
+      "agentRequestTextForm.inventoryCheck",
       "agentTextDataAnalysis.planStatement",
       "agentTextGrounding.ungroundedPlanning",
       "agentTextInvestigation.planDeliverable",

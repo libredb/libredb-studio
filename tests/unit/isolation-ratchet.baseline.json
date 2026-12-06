@@ -18,7 +18,7 @@
     "engineKeyedTypePositions": 7,
     "nonEnginePackages.linesNamingAnEngine": 0,
     "grantRegister.legacyRows": 0,
-    "parity.openGaps": 2,
+    "parity.openGaps": 1,
     "coreSource.filesWithEngineInPath": 25,
     "contract.singleConsumerMembers": 90,
     "legacyForks.offersLegacyProvider": 0,
@@ -102,7 +102,6 @@
     ],
     "nonEnginePackages.engineIdsNamed": [],
     "parity.openGapIds": [
-      "mongodb/agentInventoryCheck",
       "postgres/serverLevelCatalogs"
     ],
     "parity.closedGapIds": [
@@ -152,6 +151,7 @@
       "kubernetes/agentReadingWorkflows",
       "kubernetes/confirmationOnServer",
       "mongodb/agentDatabaseAssessment",
+      "mongodb/agentInventoryCheck",
       "mongodb/agentQueryOptimization",
       "mongodb/columnProfile",
       "mongodb/completionOffers",

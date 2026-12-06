@@ -25,21 +25,26 @@
  * `declared-registry.ts` from the languages the installed catalog grants, so a language only a provider package declares
  * is known on the server.
  *
- * It is also the core's entry to the readings a provider package's statement language states (`./declared-readings.ts`),
- * each read from the same installed catalog: what a resumed run is told of an event a reading wrote,
- * `declaredPriorProgress`, and the notice a report held for a declared shortfall is answered in,
+ * It is also the core's entry to the readings a provider package's statement language states
+ * (`./declared-readings.ts`), each read from the same installed catalog: what a resumed run is told of an event a
+ * reading wrote, `declaredPriorProgress`, and the notice a report held for a declared shortfall is answered in,
  * `declaredShortfallNotice`, both read by the run's language; and the run store's read of a stored event in the flat
  * form a module language wrote before its language moved into a package, `readFlatDeclaredEvidence`. A served declared
  * language's recommendation card is composed here (`composeDeclaredCard` in `./declared-card.ts`) and handed to its
- * server facet, and what a resumed run is told of a stored card is `declaredCardPriorProgress`, read by the run's
- * language.
+ * server facet, as is its inventory check where its text request form states one (`composeDeclaredInventoryCheck` in
+ * `./declared-inventory-check.ts`, over `servedLanguageInventoryCheck`), and what a resumed run is told of a stored
+ * card is `declaredCardPriorProgress`, read by the run's language.
  *
  * And it answers the server facet one run reads, `runServerPack`: the family pack of the run's language, with the
  * planning a provider package engine's overlay states as data (`packageServerFacet` in ../package-dialect.ts) where the
  * engine speaks that family.
  */
 import { packageServerDialect, packageServerFacet } from "../package-dialect";
-import { servedLanguageAdmission, servedLanguageData } from "@/lib/db/operations/served-language-data";
+import {
+  servedLanguageAdmission,
+  servedLanguageData,
+  servedLanguageInventoryCheck,
+} from "@/lib/db/operations/served-language-data";
 import { servedEngineRecord, servedEngines } from "@/lib/db/server-catalog";
 import {
   AGENT_REQUIREMENT_ENGINES,
@@ -54,6 +59,7 @@ import { type AgentClientPacks, grantedAgentStatementLanguage, statementFamilyOf
 import type { DeclaredAgentLanguage } from "./declared-client";
 import { clientPacksOf, composeDeclaredLanguages } from "./declared-registry";
 import { composeDeclaredCard } from "./declared-card";
+import { composeDeclaredInventoryCheck } from "./declared-inventory-check";
 import { composeDeclaredServerPack } from "./declared-server";
 import type { AgentLanguageClientPack, AgentLanguageServerAdapter, AgentLanguageServerPack } from "./pack";
 import { SQL_STATEMENT_DEFINITIONS } from "./sql/definitions";
@@ -105,17 +111,21 @@ function servedServerPacks(): ServedServerPacks {
   let served = SERVED_SERVER_PACKS.get(declared);
   if (served === undefined) {
     const packs: Readonly<Record<string, AgentLanguageServerPack>> = Object.fromEntries(
-      declared.map(({ id, agent }) => [
-        id,
-        composeDeclaredServerPack(
+      declared.map(({ id, agent }) => {
+        const inventoryCheck = servedLanguageInventoryCheck(id);
+        return [
           id,
-          agent,
-          UNAVAILABLE_TEXT.ANSWER_NOT_A_DATA_READ,
-          AGENT_ANSWER_CONTRACT,
-          servedLanguageAdmission(id),
-          agent.card === undefined ? undefined : composeDeclaredCard(agent.card),
-        ),
-      ]),
+          composeDeclaredServerPack(
+            id,
+            agent,
+            UNAVAILABLE_TEXT.ANSWER_NOT_A_DATA_READ,
+            AGENT_ANSWER_CONTRACT,
+            servedLanguageAdmission(id),
+            agent.card === undefined ? undefined : composeDeclaredCard(agent.card),
+            inventoryCheck === null ? undefined : composeDeclaredInventoryCheck(inventoryCheck),
+          ),
+        ];
+      }),
     );
     const clientPacks = clientPacksOf(declared);
     served = Object.freeze({

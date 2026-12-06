@@ -1616,6 +1616,39 @@ describe("the function table", () => {
     ).toEqual([refusal("function-undeclared", "/functions/exampledb/checkResize", { key: "checkResize" })]);
   });
 
+  test("a text form's inventory check is held to the function table both ways", () => {
+    const CHECK_AT = "/manifest/engines/0/statementLanguageData/agent/request/inventoryCheck";
+    const withCheck = (change: (draft: Json) => void = () => {}): Json =>
+      record((r) => {
+        r.manifest = manifest((m) => {
+          m.engines[0].statementLanguageData = {
+            confirmation: { reader: "names-no-operation" },
+            agent: { request: { kind: "text", reader: "readRequest", inventoryCheck: "checkInventory" } },
+          };
+        });
+        r.functions = {
+          exampledb: {
+            readRequest: () => ({ admitted: true, identity: "x" }),
+            checkInventory: () => ({ kind: "unread" }),
+          },
+        };
+        change(r);
+      });
+
+    expect(checkProviderModule(withCheck())).toEqual([]);
+    expect(checkProviderModule(withCheck((r) => delete r.functions.exampledb.checkInventory))).toEqual([
+      refusal("function-missing", CHECK_AT),
+    ]);
+    expect(checkProviderModule(withCheck((r) => (r.functions.exampledb.checkInventory = "checkInventory")))).toEqual([
+      refusal("function-not-a-function", "/functions/exampledb/checkInventory"),
+    ]);
+    expect(
+      checkProviderModule(
+        withCheck((r) => delete r.manifest.engines[0].statementLanguageData.agent.request.inventoryCheck),
+      ),
+    ).toEqual([refusal("function-undeclared", "/functions/exampledb/checkInventory", { key: "checkInventory" })]);
+  });
+
   test("a function inherited from an object's prototype is never the export of a name the manifest states", () => {
     const named = sqlRecord((r) => {
       r.manifest.engines[0].agent.overlay.dialect.catalogRead.declaredSchema = "toString";

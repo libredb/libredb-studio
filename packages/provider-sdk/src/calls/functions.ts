@@ -4,8 +4,9 @@
  * answers.
  *
  * A record's `functions` is a plain record keyed by engine id, each value a plain record keyed by function name, each
- * value a function. The table serves exactly the thirty-seven function slots of `FUNCTION_TABLE_SLOTS`: the thirteen of
- * an engine's agent overlay, the reader of its statement language's request form, the four request functions of its
+ * value a function. The table serves exactly the thirty-eight function slots of `FUNCTION_TABLE_SLOTS`: the thirteen of
+ * an engine's agent overlay, the reader of its statement language's request form and the inventory check its text
+ * form may name, the four request functions of its
  * editor's dialect row (the tree click's, Generate Query's, a row action's and Generate Count Query's), the two request
  * functions of its SQL statement facts (the tree click's and Generate Query's), its connection string's seed check, the
  * reader of its SQL text's command redaction, the confirmation reader of its statement language, the reader of its
@@ -20,7 +21,8 @@
  * `checkFunctionAnswer` holds an answer to its slot's form and bound, for the slots whose answer form the SDK states,
  * `FUNCTION_ANSWER_FORMS`, and answers a copy Studio reads in place of the package's value where the form is a
  * container (a statistics read's estimates, a catalog capture's tables, a row mapper's catalog rows, a seed check's
- * refusals, a connection import's entries, a card check's refusals, a paste reading, a discovered connection). It reads
+ * refusals, a connection import's entries, a card check's refusals, a paste reading, a discovered connection, an
+ * inventory check's answer). It reads
  * every value by its own property descriptors, so a getter is never called but refused, and no refusal carries a value
  * of the answer.
  */
@@ -49,7 +51,8 @@ import type { ColumnSchema, ForeignKeySchema, IndexSchema, ObjectReadRange } fro
  * package's engine may name, its result export's typed literal and type read from a sample and its inline edit's bound
  * edit, then the migration DDL functions of its own it may name, a column's definition, an index's and a foreign key's
  * drop and a column added, dropped or changed, then the key clause of its result export's CREATE TABLE, then the
- * function its container discovery names. The list grows by capability, each new slot appended.
+ * function its container discovery names, then the inventory check its statement language's text request form names.
+ * The list grows by capability, each new slot appended.
  */
 export const FUNCTION_TABLE_SLOTS = Object.freeze([
   "/agent/overlay/dialect/catalogRead/compose/columns",
@@ -89,6 +92,7 @@ export const FUNCTION_TABLE_SLOTS = Object.freeze([
   "/migrationDdl/modifyColumn",
   "/sqlWriting/export/createTableKey/clause",
   "/discovery/connection",
+  "/statementLanguageData/agent/request/inventoryCheck",
 ] as const);
 
 export type FunctionTableSlot = (typeof FUNCTION_TABLE_SLOTS)[number];
@@ -806,6 +810,61 @@ const DISCOVERED_RESERVED_FIELDS: readonly string[] = Object.freeze(["host", "po
 const DISCOVERED_ENV_KEY = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/;
 
 /**
+ * One object of the inventory an inventory check is handed: an object the run's captured inventory lists that a request
+ * can name, by its `name`, its `path` where the capture states one (a nested object's names from the top, the object's
+ * own name last), its `kind` where the capture states one, and its `columns`, each by its name and type, empty where
+ * the capture lists none.
+ */
+export interface InventoryCheckObject {
+  readonly name: string;
+  readonly path: readonly string[] | null;
+  readonly kind: string | null;
+  readonly columns: readonly { readonly name: string; readonly type: string }[];
+}
+
+/**
+ * What an inventory check is handed beside the request's text: Studio's deep-frozen copy of the objects the run's
+ * captured inventory lists that a request can name, and whether that inventory claims to be complete.
+ */
+export interface InventoryCheckInventory {
+  /** False where the capture says a bound bit or a container went unread: an absence is then no evidence. */
+  readonly complete: boolean;
+  readonly objects: readonly InventoryCheckObject[];
+}
+
+/**
+ * What an inventory check answers for one text:
+ *
+ * - `unread`: the text names nothing the check can read; a plan draft is then not one the check applies to, and a
+ *   request passes.
+ * - `checked`: `notListed`, every name the text reads that the inventory does not list, whether or not the inventory is
+ *   complete, each as the text writes it, of any character; and `problem`, a sentence in the package's words where it
+ *   can decide from the inventory that the read would answer nothing, null otherwise. A package states a problem only
+ *   where it honours `complete`, since an absence from an incomplete inventory is no evidence. Studio refuses the
+ *   request with the sentence, shown as the provider's text, before anything is sent.
+ */
+export type InventoryCheckAnswer =
+  | { readonly kind: "unread" }
+  | { readonly kind: "checked"; readonly notListed: readonly string[]; readonly problem: string | null };
+
+/**
+ * The form of a function at a statement language's inventory check slot
+ * (`statementLanguageData.agent.request.inventoryCheck`): handed a request or a plan draft's text and the run's
+ * inventory, it answers the names the text reads that the inventory does not list and whether the read would answer
+ * nothing. It is called synchronously in Studio's process with `this` undefined, so it reads nothing but its arguments.
+ */
+export type InventoryCheckFunction = (text: string, inventory: InventoryCheckInventory) => InventoryCheckAnswer;
+
+/** The most names an inventory check may answer as not listed for one text. */
+export const INVENTORY_CHECK_NAMES_MAX = 256;
+
+/** The most UTF-16 code units of one name an inventory check answers as not listed, as `String.length` counts them. */
+export const INVENTORY_CHECK_NAME_MAX_CHARACTERS = 512;
+
+/** The most UTF-16 code units of the problem an inventory check answers, as `String.length` counts them. */
+export const INVENTORY_CHECK_PROBLEM_MAX_CHARACTERS = 4_096;
+
+/**
  * The answer form of each slot whose answer the SDK states: a composed statement, a retry's match (whether a database
  * error is the one the retry answers, a boolean) and its rewrite (the statement to send instead, a composed
  * statement), a shape test's fragment, a schema name, the catalog rows a row mapper turns a catalog read's rows into, the estimates of a statistics read, the tables
@@ -815,7 +874,7 @@ const DISCOVERED_ENV_KEY = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/;
  * object it was handed, a seed check's refusals, the text the query event log keeps of a statement, a confirmation
  * reading, a connection import's entries, a card check, a paste reading, a typed literal, a type read from a sample, a
  * bound edit's right-hand side, a column definition, one migration statement, the statements of a column change, a
- * CREATE TABLE's key clause, or a discovered connection.
+ * CREATE TABLE's key clause, a discovered connection, or an inventory check's answer.
  */
 export const FUNCTION_ANSWER_FORMS = Object.freeze({
   "/agent/overlay/dialect/catalogRead/compose/columns": "statement",
@@ -854,6 +913,7 @@ export const FUNCTION_ANSWER_FORMS = Object.freeze({
   "/migrationDdl/modifyColumn": "ddl-statements",
   "/sqlWriting/export/createTableKey/clause": "ddl-fragment",
   "/discovery/connection": "discovered-connection",
+  "/statementLanguageData/agent/request/inventoryCheck": "inventory-check",
 } as const satisfies Partial<Record<FunctionTableSlot, string>>);
 
 /** A slot whose answer form the SDK states. */
@@ -883,6 +943,7 @@ interface AnswerForms {
   readonly "ddl-statement": string;
   readonly "ddl-statements": readonly string[];
   readonly "discovered-connection": DiscoveredConnection;
+  readonly "inventory-check": InventoryCheckAnswer;
 }
 
 /** The answer of a function at `Slot`, once held to its form. */
@@ -1821,6 +1882,61 @@ function discoveredConnectionOf(answer: unknown): DiscoveredConnection | Functio
   return Object.freeze({ kind: "connection", fields: Object.freeze(Object.fromEntries(copy)) });
 }
 
+/** The answer of an inventory check that reads nothing of the text, one frozen value. */
+const UNREAD_INVENTORY: InventoryCheckAnswer = Object.freeze({ kind: "unread" });
+
+/**
+ * An inventory check's problem held to its rules: a text of 1 to `INVENTORY_CHECK_PROBLEM_MAX_CHARACTERS` code units
+ * holding no control character, no format character and no line or paragraph separator, since Studio shows it on one
+ * line as the package wrote it. A name not listed is held to its length alone (`inventoryCheckOf`).
+ */
+function inventoryProblemRefusal(value: unknown): FunctionAnswerRefusal | undefined {
+  const refusal = textRefusal(value, INVENTORY_CHECK_PROBLEM_MAX_CHARACTERS, true);
+  if (refusal !== undefined) return refusal;
+  if (SENTENCE_CONTROL_CHARACTER.test(value as string)) return "control-character";
+  return REQUEST_FORMAT_CHARACTER.test(value as string) ? "format-character" : undefined;
+}
+
+/**
+ * An inventory check's answer, held to its form and bounds and copied into Studio's own frozen record: a plain record
+ * whose own `kind` is `unread` alone, or `checked` beside exactly `notListed`, a plain list of at most
+ * `INVENTORY_CHECK_NAMES_MAX` names of 1 to `INVENTORY_CHECK_NAME_MAX_CHARACTERS` code units, its length read before
+ * any item, and `problem`, null or a text of 1 to `INVENTORY_CHECK_PROBLEM_MAX_CHARACTERS` code units holding no
+ * control character, no format character and no line or paragraph separator. A name is data and may hold any
+ * character, as a catalog capture's table name may: a name a request writes with a zero width non-joiner, ordinary in
+ * Persian, is one the database can hold, and Studio quotes every name it shows. Every member is read by its own data
+ * descriptor, so a getter is refused and never called.
+ */
+function inventoryCheckOf(answer: unknown): InventoryCheckAnswer | FunctionAnswerRefusal {
+  if (!isPlainRecord(answer)) return "wrong-form";
+  const kind = readOwn(answer, "kind");
+  if (kind.kind !== "data") return "wrong-form";
+  if (kind.value === "unread") return hasExactKeys(answer, ["kind"]) ? UNREAD_INVENTORY : "wrong-form";
+  if (kind.value !== "checked" || !hasExactKeys(answer, ["kind", "notListed", "problem"])) return "wrong-form";
+  const listed = readOwn(answer, "notListed");
+  const stated = readOwn(answer, "problem");
+  if (listed.kind !== "data" || stated.kind !== "data" || !isPlainList(listed.value)) return "wrong-form";
+  const list: unknown[] = listed.value;
+  if (list.length > INVENTORY_CHECK_NAMES_MAX) return "over-bound";
+  const notListed: string[] = [];
+  for (let index = 0; index < list.length; index += 1) {
+    const item = readOwn(list, String(index));
+    if (item.kind !== "data") return "wrong-form";
+    const refusal = textRefusal(item.value, INVENTORY_CHECK_NAME_MAX_CHARACTERS, true);
+    if (refusal !== undefined) return refusal;
+    notListed.push(item.value as string);
+  }
+  if (stated.value !== null) {
+    const refusal = inventoryProblemRefusal(stated.value);
+    if (refusal !== undefined) return refusal;
+  }
+  return Object.freeze({
+    kind: "checked",
+    notListed: Object.freeze(notListed),
+    problem: stated.value as string | null,
+  });
+}
+
 /**
  * `answer`, what the function at `slot` answered when it was called with copies of `args`, held to the slot's form and
  * bound: a composed statement, a retry's rewrite among them, a text of at least one and at most
@@ -1832,7 +1948,8 @@ function discoveredConnectionOf(answer: unknown): DiscoveredConnection | Functio
  * as `seedRefusalsOf` reads them; the text a command redaction reader keeps of a statement, a text of at least one
  * and at most `KEPT_STATEMENT_MAX_BYTES` UTF-8 bytes; a confirmation reading as `confirmationReadingOf` reads it; a
  * connection import's entries as `connectionImportOf` reads them; a card check as `cardCheckOf` reads it; a paste
- * reading as `pasteReadingOf` reads it; and a discovered connection as `discoveredConnectionOf` reads it.
+ * reading as `pasteReadingOf` reads it; a discovered connection as `discoveredConnectionOf` reads it; and an inventory
+ * check's answer as `inventoryCheckOf` reads it.
  * `args` are the caller's own arguments,
  * never the copies the function held: a function can write into a map it was handed, so a bound read from that map
  * would be the function's to move. A promise is refused as `thenable`, whatever the slot. Calls no function of the
@@ -1886,6 +2003,11 @@ export function checkFunctionAnswer<Slot extends AnsweredFunctionSlot>(
     const connection = discoveredConnectionOf(answer);
     if (typeof connection === "string") return { kind: "refused", refusal: connection };
     return { kind: "read", answer: connection as FunctionAnswer<Slot> };
+  }
+  if (form === "inventory-check") {
+    const check = inventoryCheckOf(answer);
+    if (typeof check === "string") return { kind: "refused", refusal: check };
+    return { kind: "read", answer: check as FunctionAnswer<Slot> };
   }
   if (form === "card-check") {
     const check = cardCheckOf(answer);

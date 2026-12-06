@@ -48,6 +48,12 @@ import {
   ESTIMATE_NAME_MAX_CHARACTERS,
   FUNCTION_ANSWER_FORMS,
   FUNCTION_TABLE_SLOTS,
+  INVENTORY_CHECK_NAME_MAX_CHARACTERS,
+  INVENTORY_CHECK_NAMES_MAX,
+  INVENTORY_CHECK_PROBLEM_MAX_CHARACTERS,
+  type InventoryCheckAnswer,
+  type InventoryCheckFunction,
+  type InventoryCheckInventory,
   KEPT_STATEMENT_MAX_BYTES,
   type ObjectReadRange,
   REQUEST_IDENTITY_MAX_CHARACTERS,
@@ -95,6 +101,7 @@ const DROP_COLUMN = "/migrationDdl/dropColumn";
 const MODIFY_COLUMN = "/migrationDdl/modifyColumn";
 const CREATE_TABLE_KEY_CLAUSE = "/sqlWriting/export/createTableKey/clause";
 const DISCOVERED_CONNECTION = "/discovery/connection";
+const INVENTORY_CHECK = "/statementLanguageData/agent/request/inventoryCheck";
 
 /** Rows of two kinds, three rows in all, as Studio hands a capture builder. */
 function captureRows(): Map<string, readonly Record<string, unknown>[]> {
@@ -116,9 +123,9 @@ function verdict(slot: AnsweredFunctionSlot, answer: unknown, handed: readonly u
 }
 
 describe("readFunctionSlots", () => {
-  test("reads the names an engine states at the table's thirty-seven slots in their order, once at each slot", () => {
-    expect(FUNCTION_TABLE_SLOTS).toHaveLength(37);
-    expect(FUNCTION_TABLE_SLOTS.slice(-24)).toEqual([
+  test("reads the names an engine states at the table's thirty-eight slots in their order, once at each slot", () => {
+    expect(FUNCTION_TABLE_SLOTS).toHaveLength(38);
+    expect(FUNCTION_TABLE_SLOTS.slice(-25)).toEqual([
       READER,
       TREE_CLICK,
       GENERATE_QUERY,
@@ -143,6 +150,7 @@ describe("readFunctionSlots", () => {
       MODIFY_COLUMN,
       CREATE_TABLE_KEY_CLAUSE,
       DISCOVERED_CONNECTION,
+      INVENTORY_CHECK,
     ]);
     const engine = {
       agent: {
@@ -163,7 +171,10 @@ describe("readFunctionSlots", () => {
       },
       statementLanguageData: {
         confirmation: { reader: "package-function", function: "readConfirmation" },
-        agent: { request: { reader: "readRequest" }, card: { check: "checkCard" } },
+        agent: {
+          request: { reader: "readRequest", inventoryCheck: "checkInventory" },
+          card: { check: "checkCard" },
+        },
       },
       editor: {
         dialect: {
@@ -243,6 +254,7 @@ describe("readFunctionSlots", () => {
         { slot: MODIFY_COLUMN, name: "acmeModifyColumn" },
         { slot: CREATE_TABLE_KEY_CLAUSE, name: "acmeKeyClause" },
         { slot: DISCOVERED_CONNECTION, name: "acmeDiscovered" },
+        { slot: INVENTORY_CHECK, name: "checkInventory" },
       ],
       unread: [],
     });
@@ -1355,7 +1367,7 @@ describe("checkFunctionAnswer", () => {
       expect({ name, verdict: verdict(BUILD, answer, [rows]) }).toEqual({ name, verdict: refusal });
     }
     expect(calls).toBe(0);
-    expect(Object.keys(FUNCTION_ANSWER_FORMS)).toHaveLength(36);
+    expect(Object.keys(FUNCTION_ANSWER_FORMS)).toHaveLength(37);
   });
 
   test("a capture builder's answer is held to its form: tables by name, each with columns, indexes and foreign keys, within the bounds", () => {
@@ -1903,5 +1915,159 @@ describe("a discovered connection answer", () => {
     expect(discovered(connection({ password: "x".repeat(1_024) }))).toBe("read");
     const refused = checkFunctionAnswer(DISCOVERED_CONNECTION, connection({ host: marker }), [container]);
     expect(JSON.stringify(refused)).not.toContain(marker);
+  });
+});
+
+describe("an inventory check's answer", () => {
+  const inventory: InventoryCheckInventory = Object.freeze({
+    complete: true,
+    objects: Object.freeze([
+      Object.freeze({
+        name: "orders",
+        path: Object.freeze(["orders"]),
+        kind: "collection",
+        columns: Object.freeze([]),
+      }),
+    ]),
+  });
+  const checked = (answer: unknown) => verdict(INVENTORY_CHECK, answer, ["{}", inventory]);
+
+  test("an inventory check's answer is held to its form and bounds, and Studio reads its own frozen copy", () => {
+    expect(FUNCTION_ANSWER_FORMS[INVENTORY_CHECK]).toBe("inventory-check");
+    expect([
+      INVENTORY_CHECK_NAMES_MAX,
+      INVENTORY_CHECK_NAME_MAX_CHARACTERS,
+      INVENTORY_CHECK_PROBLEM_MAX_CHARACTERS,
+    ]).toEqual([256, 512, 4_096]);
+    const answers: InventoryCheckAnswer[] = [
+      { kind: "unread" },
+      { kind: "checked", notListed: [], problem: null },
+      {
+        kind: "checked",
+        notListed: ["orderz", "Orders"],
+        problem: 'No collection "orderz" is listed. Nothing was sent.',
+      },
+      { kind: "checked", notListed: [], problem: "The comparison reads a text field as a number." },
+    ];
+    for (const answer of answers) {
+      const read = checkFunctionAnswer(INVENTORY_CHECK, answer, ["{}", inventory]);
+      expect(read).toEqual({ kind: "read", answer });
+      if (read.kind !== "read") throw new Error("the inventory check was refused");
+      expect(read.answer).not.toBe(answer);
+      expect(Object.isFrozen(read.answer)).toBe(true);
+      if (read.answer.kind === "checked") {
+        expect(read.answer.notListed).not.toBe((answer as { notListed: unknown }).notListed);
+        expect(Object.isFrozen(read.answer.notListed)).toBe(true);
+      }
+    }
+    const most = Array.from({ length: INVENTORY_CHECK_NAMES_MAX }, (_, index) => `c${index}`);
+    expect(checked({ kind: "checked", notListed: most, problem: null })).toBe("read");
+    const longest = "n".repeat(INVENTORY_CHECK_NAME_MAX_CHARACTERS);
+    expect(checked({ kind: "checked", notListed: [longest], problem: null })).toBe("read");
+    const longestProblem = "p".repeat(INVENTORY_CHECK_PROBLEM_MAX_CHARACTERS);
+    expect(checked({ kind: "checked", notListed: [], problem: longestProblem })).toBe("read");
+    // The form a package types its function with reads the text and the inventory as handed.
+    const check: InventoryCheckFunction = (text, { complete, objects }) =>
+      text.includes("orderz") && complete && !objects.some(({ name }) => name === "orderz")
+        ? { kind: "checked", notListed: ["orderz"], problem: "No collection is named so. Nothing was sent." }
+        : { kind: "unread" };
+    expect(checked(check('{"collection": "orderz"}', inventory))).toBe("read");
+  });
+
+  test("a name not listed is data: one holding a format or control character, a separator or a lone surrogate is read as written, while the problem keeps the strict rule", () => {
+    // A zero width non-joiner is ordinary in Persian names and a zero width joiner in emoji sequences; a catalog
+    // capture admits a table name of any character, so a name the inventory could list is one a check may name.
+    const names = [
+      "orders\u200carchive",
+      "team\u200dname",
+      "orders\u202e",
+      "orders\u0007",
+      "orders\nlines",
+      "orders\u2028",
+      "orders\u0000",
+      "orders\ud800",
+    ];
+    for (const name of names) {
+      const read = checkFunctionAnswer(INVENTORY_CHECK, { kind: "checked", notListed: [name], problem: null }, [
+        "{}",
+        inventory,
+      ]);
+      expect({ name, read }).toEqual({
+        name,
+        read: { kind: "read", answer: { kind: "checked", notListed: [name], problem: null } },
+      });
+    }
+    for (const name of names.slice(0, -1)) {
+      expect(checked({ kind: "checked", notListed: [], problem: `Not listed: ${name}` })).not.toBe("read");
+    }
+  });
+
+  test("an inventory check answering outside its form, past a bound or holding an invisible character is refused, its getter never called, and no refusal carries a value", () => {
+    let calls = 0;
+    const getterKind = Object.defineProperty({}, "kind", {
+      enumerable: true,
+      get() {
+        calls += 1;
+        return "unread";
+      },
+    });
+    const getterList = Object.defineProperty({ kind: "checked", problem: null }, "notListed", {
+      enumerable: true,
+      get() {
+        calls += 1;
+        return [];
+      },
+    });
+    const getterName: unknown[] = [];
+    Object.defineProperty(getterName, "0", {
+      enumerable: true,
+      get() {
+        calls += 1;
+        return "orders";
+      },
+    });
+    const holed: unknown[] = [];
+    holed[1] = "orders";
+    const marker = randomUUID();
+    const answer = (notListed: unknown, problem: unknown = null) => ({ kind: "checked", notListed, problem });
+    const cases: [string, unknown, string][] = [
+      ["a promise", Promise.resolve({ kind: "unread" }), "thenable"],
+      ["null", null, "wrong-form"],
+      ["a text", "unread", "wrong-form"],
+      ["no kind", { notListed: [], problem: null }, "wrong-form"],
+      ["an unknown kind", { kind: "refused" }, "wrong-form"],
+      ["unread with an extra member", { kind: "unread", notListed: [marker] }, "wrong-form"],
+      ["checked lacking its problem", { kind: "checked", notListed: [] }, "wrong-form"],
+      ["checked lacking its names", { kind: "checked", problem: null }, "wrong-form"],
+      ["checked with an extra member", { ...answer([]), note: marker }, "wrong-form"],
+      ["names that are no list", answer({ 0: marker }), "wrong-form"],
+      ["a name that is no text", answer([5]), "wrong-form"],
+      ["a hole", answer(holed), "wrong-form"],
+      ["a problem that is no text", answer([], 5), "wrong-form"],
+      ["a kind behind a getter", getterKind, "wrong-form"],
+      ["names behind a getter", getterList, "wrong-form"],
+      ["a name behind a getter", answer(getterName), "wrong-form"],
+      ["an empty name", answer([""]), "empty"],
+      ["an empty problem", answer([], ""), "empty"],
+      [
+        "names past their bound",
+        answer(Array.from({ length: INVENTORY_CHECK_NAMES_MAX + 1 }, () => "x")),
+        "over-bound",
+      ],
+      ["a name past its bound", answer(["n".repeat(INVENTORY_CHECK_NAME_MAX_CHARACTERS + 1)]), "over-bound"],
+      ["a problem past its bound", answer([], "p".repeat(INVENTORY_CHECK_PROBLEM_MAX_CHARACTERS + 1)), "over-bound"],
+      ["a problem holding a bell", answer([], `Not listed.\u0007${marker}`), "control-character"],
+      ["a problem holding a line feed", answer([], `Not listed.\n${marker}`), "control-character"],
+      ["a problem holding a paragraph separator", answer([], "Not listed.\u2029" + marker), "format-character"],
+      ["a problem holding a right-to-left override", answer([], "Not listed.\u202e" + marker), "format-character"],
+      ["a problem holding a zero width space", answer([], "Not\u200blisted " + marker), "format-character"],
+    ];
+    for (const [name, value, refusal] of cases) {
+      expect({ name, verdict: checked(value) }).toEqual({ name, verdict: refusal });
+    }
+    expect(calls).toBe(0);
+    for (const [, value] of cases) {
+      expect(JSON.stringify(checkFunctionAnswer(INVENTORY_CHECK, value, ["{}", inventory]))).not.toContain(marker);
+    }
   });
 });

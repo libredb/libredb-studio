@@ -100,6 +100,7 @@ describe("the manifest", () => {
     expect(reasons).toEqual(legacyRow.reasons);
     expect(why).toContain("FIRESTORE_SERVER_CREDENTIALS=true");
     expect(reviewed).toStartWith("Firestore: the provider's structural closed request table (src/requests.ts)");
+    expect(reviewed).toContain("src/inventory-check.ts");
     // No legacy reason names a module of Studio's, so none is restated.
     for (const reason of Object.values(reasons)) {
       expect([reason, reason.includes("src/")]).toEqual([reason, false]);

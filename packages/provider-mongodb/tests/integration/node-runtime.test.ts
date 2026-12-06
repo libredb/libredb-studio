@@ -139,6 +139,7 @@ describe("the built bundle", () => {
           engines: ["mongodb"],
           functions: [
             "discoveredConnection",
+            "inventoryCheck",
             "mongoAgentRequest",
             "mongoConfirmation",
             "mongoIndexCardCheck",

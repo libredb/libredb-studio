@@ -122,6 +122,7 @@ describe("the manifest", () => {
     const { languageSha256: languageReason, ...rowReasons } = stated.reasons as Record<string, string>;
     expect(rowReasons).toEqual(legacyRow.reasons);
     expect(languageReason).toContain("src/agent-request.ts");
+    expect(languageReason).toContain("src/inventory-check.ts");
     for (const reason of Object.values(stated.reasons as Record<string, string>)) {
       expect(reason).not.toContain("src/lib");
       expect(reason).not.toContain("docs/");

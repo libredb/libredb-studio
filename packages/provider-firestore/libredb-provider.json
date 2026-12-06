@@ -195,6 +195,7 @@
               }
             },
             "reader": "fsqueryAgentRequest",
+            "inventoryCheck": "inventoryCheck",
             "readerRefusals": {
               "failed": {
                 "code": "unreadable",
@@ -1778,7 +1779,7 @@
           "confirmExemptForms": [],
           "decidesAlone": true,
           "grammarSha256": "7d16c13b865d95eaf352ec9957fd47046d2ffb41fae75d54d2c999eb67b1e1ed",
-          "languageSha256": "90f394d848343dd25f050b4133bfa9c1246d76594950f9747a645b94f1152652",
+          "languageSha256": "9b9f99145a084117eddc4c1f08f252a3988c6d6da06e795f8103e7664d2f15f6",
           "connectionFieldClasses": [],
           "metadataEndpoint": true
         },
@@ -1789,7 +1790,7 @@
           "agentCredential": "Null although the granted agent credential form is the pair: this engine signs in with a secret and no user, so a user and a password cannot open it.",
           "readsSqlText": "A Firestore console statement is read by the console's own guard with the parser the provider runs (spec 3.2).",
           "decidesAlone": "The console's guard reads a statement with the parser the provider runs and refuses every write method before anything is sent (spec 3.2).",
-          "languageSha256": "Firestore: the provider's structural closed request table (src/requests.ts), every request a read, sent only through the package's transport (src/transport.ts), and the console's parser and compiler refuse every write method, a second statement and the modular API before anything is sent (src/console/parser.ts, src/console/compile.ts), as the confirmation reader answers (src/language.ts). Agent mode reads one metadata statement, read before anything is sent by the package's reader (src/agent-statement.ts), over an agent client that holds a collection id listing, a whole collection's count and a named document's times alone (src/agent-client.ts), each request charged to the run's read allowance; a result past the row budget is refused, never cut.",
+          "languageSha256": "Firestore: the provider's structural closed request table (src/requests.ts), every request a read, sent only through the package's transport (src/transport.ts), and the console's parser and compiler refuse every write method, a second statement and the modular API before anything is sent (src/console/parser.ts, src/console/compile.ts), as the confirmation reader answers (src/language.ts). Agent mode reads one metadata statement, read before anything is sent by the package's reader (src/agent-statement.ts), over an agent client that holds a collection id listing, a whole collection's count and a named document's times alone (src/agent-client.ts), each request charged to the run's read allowance; a result past the row budget is refused, never cut. The inventory check reads a statement of one root collection against the run's captured inventory alone and, where that inventory is complete, refuses one it does not list before anything is sent (src/inventory-check.ts).",
           "metadataEndpoint": "The server's own identity asks the metadata server last, in Application Default Credentials order, as the legacy provider's metadata lane did with the link-local refusal off (src/lib/db/auth/lanes.ts at 99045ca7a); Studio hands the open its metadata egress only for an operator-seeded connection whose operator set FIRESTORE_SERVER_CREDENTIALS=true, and it answers only the one host GCE_METADATA_HOST or metadata.google.internal names."
         }
       },
