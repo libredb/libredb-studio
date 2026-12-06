@@ -16,12 +16,16 @@
  * - `requireDriverChunk`: exactly one output reached only through a dynamic import holds mssql, at `MSSQL_VERSION`
  *   exactly, read from the package.json in the directory its inputs name, and src/session.ts beside it.
  *
- * One fact of the driver makes the bundle one the pack step, the lock and admission take, measured when the build was
- * first made (`mssql` 12.7.14, tedious 20.3.0, esbuild 0.28.2): the driver and the packages it reaches are CommonJS,
- * and a CommonJS `require()` of a Node built-in becomes a static ES import of it, through two virtual modules, so
- * esbuild writes no `__require` shim that would need `createRequire` at run time. The driver has no optional run-time
- * load the build must remove: every `require()` it reaches names a module the install holds, which the build test
- * holds.
+ * Two facts of the driver make the bundle one the pack step, the lock and admission take, each measured when the build
+ * was first made (`mssql` 12.7.14, tedious 20.3.0, `debug` 4.4.3, esbuild 0.28.2):
+ * 1. The driver and the packages it reaches are CommonJS, and a CommonJS `require()` of a Node built-in becomes a
+ *    static ES import of it, through two virtual modules, so esbuild writes no `__require` shim that would need
+ *    `createRequire` at run time.
+ * 2. The driver's one optional run-time load, `debug`'s load of `supports-color` (src/node.js, in a try), is removed
+ *    from its source by exact text: the constant it assigns becomes null, so debug keeps its basic colour list, which
+ *    matters only with `DEBUG` set, and the bundle carries neither `supports-color` nor the `has-flag` it reads the
+ *    environment and argv through, whatever the install holds. The text must be found exactly once, or the build
+ *    throws naming the file, so a debug upgrade that moves it fails the build instead of shipping the load.
  *
  * The TypeScript the build compiles is read under the package's own compile settings, `tsconfigRaw` below, never a
  * tsconfig.json esbuild would otherwise find above the package: class fields are defined (`useDefineForClassFields`),
@@ -61,7 +65,20 @@ export function parseBuildArgs(argv) {
   return { outdir: values.outdir, ...(values.metafile === undefined ? {} : { metafile: values.metafile }) };
 }
 
-/** A CommonJS `require` of a built-in becomes a static import of it. */
+/** Where `marker` is in `text`; throws, naming `file`, unless it occurs exactly once. */
+function indexOfExactlyOnce(text, marker, file) {
+  const found = text.split(marker).length - 1;
+  if (found !== 1) throw new Error(`${file}: expected exactly one ${JSON.stringify(marker)}, found ${found}`);
+  return text.indexOf(marker);
+}
+
+/** `text` with the one occurrence of `from` replaced by `to`; throws, naming `file`, unless `from` occurs exactly once. */
+export function removeExactlyOnce(text, from, to, file) {
+  const at = indexOfExactlyOnce(text, from, file);
+  return `${text.slice(0, at)}${to}${text.slice(at + from.length)}`;
+}
+
+/** Fact 1: a CommonJS `require` of a built-in becomes a static import of it. */
 const builtinRequires = {
   name: "builtin-require-to-import",
   setup(esbuild) {
@@ -80,6 +97,22 @@ const builtinRequires = {
       contents: `import m from ${JSON.stringify(`node:${args.path}`)};\nexport default m;\n`,
       loader: "js",
     }));
+  },
+};
+
+/** Fact 2: debug's optional load of supports-color, removed from its source by exact text. */
+const optionalLoads = {
+  name: "leave-out-optional-loads",
+  setup(esbuild) {
+    esbuild.onLoad({ filter: /[\\/]debug[\\/]src[\\/]node\.js$/ }, (args) => {
+      const text = removeExactlyOnce(
+        readFileSync(args.path, "utf8"),
+        "const supportsColor = require('supports-color');",
+        "const supportsColor = null;",
+        args.path,
+      );
+      return { contents: text, loader: "js" };
+    });
   },
 };
 
@@ -210,7 +243,7 @@ export async function buildPackage({ outdir, metafile }) {
     entryNames: "[name]",
     chunkNames: "chunks/[name]-[hash]",
     outExtension: { ".js": ".mjs" },
-    plugins: [builtinRequires],
+    plugins: [builtinRequires, optionalLoads],
     // The notices and the checks read the metafile, so it is always made; it is written out only for `--metafile`.
     metafile: true,
     logLevel: "warning",

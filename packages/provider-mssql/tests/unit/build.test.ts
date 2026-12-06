@@ -17,7 +17,14 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { build } from "esbuild";
-import { buildPackage, MSSQL_VERSION, refuseEntryClosure, requireDriverChunk, USAGE } from "../../build-steps.mjs";
+import {
+  buildPackage,
+  MSSQL_VERSION,
+  refuseEntryClosure,
+  removeExactlyOnce,
+  requireDriverChunk,
+  USAGE,
+} from "../../build-steps.mjs";
 import { renderNotices } from "../../notices.mjs";
 
 const PACKAGE = path.resolve(import.meta.dir, "../..");
@@ -357,6 +364,29 @@ describe("the build", () => {
     },
     BUILD_BOUND_MS,
   );
+
+  test(
+    "the bundle carries no supports-color: debug's optional load is left out",
+    () => {
+      // tedious reaches debug, whose src/node.js loads supports-color in a try; the build replaces that load by null.
+      expect(inputs.some((input) => /(^|\/)node_modules\/debug\/src\/node\.js$/.test(input))).toBe(true);
+      expect(inputs.filter((input) => /(^|\/)node_modules\/(supports-color|has-flag)\//.test(input))).toEqual([]);
+      expect(bundle).not.toContain("supports-color");
+      expect(notices).not.toContain("\nsupports-color@");
+      expect(notices).not.toContain("\nhas-flag@");
+    },
+    BUILD_BOUND_MS,
+  );
+
+  test("an exact removal whose text is absent or repeated fails the build, naming the file", () => {
+    expect(removeExactlyOnce("a-b-c", "-b-", "+", "x.js")).toBe("a+c");
+    expect(() => removeExactlyOnce("a-c", "-b-", "+", "debug/src/node.js")).toThrow(
+      'debug/src/node.js: expected exactly one "-b-", found 0',
+    );
+    expect(() => removeExactlyOnce("-b--b-", "-b-", "+", "debug/src/node.js")).toThrow(
+      'debug/src/node.js: expected exactly one "-b-", found 2',
+    );
+  });
 
   test(
     "the build reads the package's own compile settings, never a tsconfig.json above it",
