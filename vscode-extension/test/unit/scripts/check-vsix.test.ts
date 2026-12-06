@@ -146,6 +146,15 @@ describe("vsixViolations", () => {
     assert.match(one(passing(entries)), /extension\/dist\/backend\.js/);
   });
 
+  it("passes the unpacked content measured at 05978d406 with room for one more package as large as the largest bundled one", () => {
+    const entries = totalling(passing().entries, "extension/readme.md", 26_308_352 + 3_031_592);
+    assert.deepEqual(vsixViolations(passing(entries)), []);
+  });
+
+  it("keeps the unpacked budget within what the VSIX budget admits at the packing ratio measured at 05978d406", () => {
+    assert.ok(BUDGET.unpackedBytes * 7_146_241 <= BUDGET.vsixBytes * 26_308_352);
+  });
+
   for (const path of [
     "extension/dist/backend.js.map",
     "extension/node_modules/pg/package.json",

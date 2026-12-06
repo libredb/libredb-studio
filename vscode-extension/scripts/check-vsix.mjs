@@ -7,7 +7,18 @@ import { isDirectExecution } from "./direct-execution.mjs";
 
 const MIB = 1024 * 1024;
 
-export const BUDGET = { vsixBytes: 8 * MIB, unpackedBytes: 24 * MIB, backendBytes: 16 * MIB };
+/**
+ * The byte budgets a VSIX is held to: `vsixBytes` bounds the packed file, `unpackedBytes` the sum of its entries' sizes,
+ * and `backendBytes` the backend child bundle extension/dist/backend.js.
+ * The unpacked budget rests on the content measured at 05978d406.
+ * There the VSIX held 26,308,352 bytes unpacked, packed into 7,146,241.
+ * Of those, 23,318,241 were the bundled providers directory of 41 packages, the largest @libredb/provider-opcua at 3,031,592.
+ * Below, the budget admits that content plus one more package as large as the largest, 29,339,944 bytes.
+ * Above, it stays within what the VSIX budget admits at that packing ratio, 30,882,033 bytes, so content that compresses
+ * better than today's meets this check first.
+ * The earlier 24 MiB dated from #1882, before the engines moved into self-contained packages (#3240).
+ */
+export const BUDGET = { vsixBytes: 8 * MIB, unpackedBytes: 29 * MIB, backendBytes: 16 * MIB };
 
 /**
  * Entries every VSIX must hold, the results webview's script and stylesheet and the bundled providers directory's lock
