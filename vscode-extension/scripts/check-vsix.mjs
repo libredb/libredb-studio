@@ -1,5 +1,6 @@
 // Holds a packed VSIX to part 5 "Packaging": its budget, its allowlist and its pre-release flag.
-// Run as `node scripts/check-vsix.mjs <file>`: prints each violation and exits 1, or prints the size and entry count.
+// Run as `node scripts/check-vsix.mjs <file>`: prints each violation and exits 1, or prints the packed, unpacked and
+// backend bytes beside their budgets and the entry count.
 
 import { statSync } from "node:fs";
 import yauzl from "yauzl";
@@ -70,11 +71,11 @@ export function vsixViolations(vsix) {
   if (vsix.vsixBytes > BUDGET.vsixBytes) {
     violations.push(`The VSIX is ${vsix.vsixBytes} bytes, above its budget of ${BUDGET.vsixBytes}.`);
   }
-  const unpacked = vsix.entries.reduce((sum, entry) => sum + entry.size, 0);
+  const unpacked = unpackedBytes(vsix.entries);
   if (unpacked > BUDGET.unpackedBytes) {
     violations.push(`The unpacked content is ${unpacked} bytes, above its budget of ${BUDGET.unpackedBytes}.`);
   }
-  const backend = vsix.entries.find((entry) => entry.path === "extension/dist/backend.js");
+  const backend = backendEntry(vsix.entries);
   if (backend && backend.size > BUDGET.backendBytes) {
     violations.push(`extension/dist/backend.js is ${backend.size} bytes, above its budget of ${BUDGET.backendBytes}.`);
   }
@@ -96,6 +97,16 @@ export function vsixViolations(vsix) {
     );
   }
   return violations;
+}
+
+/** The VSIX's unpacked content, the sum of its entries' sizes: the number the unpacked budget checks and the pass line prints. */
+function unpackedBytes(entries) {
+  return entries.reduce((sum, entry) => sum + entry.size, 0);
+}
+
+/** The backend child bundle's entry, or undefined when the VSIX lacks it (REQUIRED then reports it missing). */
+function backendEntry(entries) {
+  return entries.find((entry) => entry.path === "extension/dist/backend.js");
 }
 
 function matches(rule, path) {
@@ -135,7 +146,10 @@ export async function readVsix(file) {
   return { entries, vsixBytes: statSync(file).size, version, preRelease };
 }
 
-/** Prints each violation and exits 1, or prints the VSIX's size and entry count. */
+/**
+ * Prints each violation and exits 1, or prints the packed, unpacked and backend bytes beside their budgets and the entry
+ * count, so every passing run records the headroom; a passing VSIX holds the backend bundle, since REQUIRED names it.
+ */
 async function main(file) {
   if (!file) throw new Error("Usage: node scripts/check-vsix.mjs <file.vsix>");
   const vsix = await readVsix(file);
@@ -144,7 +158,10 @@ async function main(file) {
     for (const violation of violations) console.error(violation);
     process.exit(1);
   }
-  console.log(`${file}: ${vsix.vsixBytes} bytes, ${vsix.entries.length} entries, within budget.`);
+  const packed = `${vsix.vsixBytes} of ${BUDGET.vsixBytes} bytes packed`;
+  const unpacked = `${unpackedBytes(vsix.entries)} of ${BUDGET.unpackedBytes} unpacked`;
+  const backend = `${backendEntry(vsix.entries).size} of ${BUDGET.backendBytes} in extension/dist/backend.js`;
+  console.log(`${file}: ${packed}, ${unpacked}, ${backend}, ${vsix.entries.length} entries, within budget.`);
 }
 
 // No top-level await: the unit leg loads this module through tsx's CommonJS transform.

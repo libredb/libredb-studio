@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -306,4 +306,22 @@ describe("check-vsix.mjs as a program", () => {
       assert.equal(run.status, 1);
     });
   }
+
+  it("prints the packed, unpacked and backend bytes beside their budgets for a VSIX within them", () => {
+    const file = join(dir, "within.vsix");
+    const files = Object.fromEntries(REQUIRED_PATHS.map((path) => [path, "x"]));
+    writeFileSync(file, storedZip({ "extension.vsixmanifest": PRE_RELEASE_MANIFEST, ...files }));
+    const run = spawnSync(process.execPath, [CHECK_VSIX, file], { encoding: "utf8" });
+    const packed = statSync(file).size;
+    // The manifest's bytes plus one byte for each required path, extension/dist/backend.js among them.
+    const unpacked = Buffer.byteLength(PRE_RELEASE_MANIFEST) + REQUIRED_PATHS.length;
+    // console.log ends the line with LF on every platform, Windows included.
+    assert.equal(
+      run.stdout,
+      `${file}: ${packed} of ${BUDGET.vsixBytes} bytes packed, ${unpacked} of ${BUDGET.unpackedBytes} unpacked, ` +
+        `1 of ${BUDGET.backendBytes} in extension/dist/backend.js, ${REQUIRED_PATHS.length + 1} entries, within budget.\n`,
+    );
+    assert.equal(run.stderr, "");
+    assert.equal(run.status, 0);
+  });
 });
