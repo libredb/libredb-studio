@@ -23,6 +23,7 @@ import {
   installedBindingsPackages,
   USAGE,
 } from "../../build-steps.mjs";
+import { isSdkInput } from "../../notices.mjs";
 import manifest from "../../libredb-provider.json" with { type: "json" };
 
 const PACKAGE = path.resolve(import.meta.dir, "../..");
@@ -174,7 +175,7 @@ describe("the build", () => {
       const statics = imported.filter((edge) => edge.kind === "import-statement").map((edge) => edge.path);
       expect(statics.filter((name) => !BUILTINS.has(name.replace(/^node:/, "")))).toEqual([]);
       // The driver is bundled apart, never into the entry.
-      expect(entryInputs.filter((input) => /(^|\/)node_modules\//.test(input))).toEqual([]);
+      expect(entryInputs.filter((input) => /(^|\/)node_modules\//.test(input) && !isSdkInput(input))).toEqual([]);
     },
     BUILD_BOUND_MS,
   );

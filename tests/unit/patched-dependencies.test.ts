@@ -10,8 +10,8 @@
  * build that installs from a partial file set must copy the patches in first (Bun itself refuses an install whose
  * patch file is missing or does not apply).
  *
- * A provider package that ships a patched driver keeps its own copy of the patch under its patches/ directory, since
- * its build reads it there, while the root install applies the root's. The two must not drift, so every package copy
+ * A provider package that ships a patched driver keeps its own copy of the patch under its patches/ directory, which
+ * its build or its build test reads, while the root install applies the root's. The two must not drift, so every package copy
  * must be a byte copy of the root's patch of the same name, and that patch an entry of patchedDependencies.
  */
 import { describe, expect, test } from "bun:test";

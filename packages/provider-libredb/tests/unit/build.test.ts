@@ -15,6 +15,7 @@ import { builtinModules } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { buildPackage, DRIVER_PACKAGE, refuseDependencies, USAGE } from "../../build-steps.mjs";
+import { isSdkInput } from "../../notices.mjs";
 import manifest from "../../libredb-provider.json" with { type: "json" };
 
 const PACKAGE = path.resolve(import.meta.dir, "../..");
@@ -97,7 +98,7 @@ describe("the build", () => {
     () => {
       const carried = new Set(
         inputs
-          .filter((input) => input.includes("node_modules/") && !input.includes("@libredb/provider-sdk"))
+          .filter((input) => input.includes("node_modules/") && !isSdkInput(input))
           .map((input) =>
             input
               .slice(input.lastIndexOf("node_modules/") + "node_modules/".length)

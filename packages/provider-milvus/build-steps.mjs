@@ -40,7 +40,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { build } from "esbuild";
-import { renderNotices } from "./notices.mjs";
+import { isSdkInput, renderNotices } from "./notices.mjs";
 
 export const USAGE = "Usage: node build.mjs --outdir <absolute directory> [--metafile <absolute file>]";
 
@@ -121,8 +121,12 @@ const CHUNK_MODULES = ["src/grpc-client.ts", "src/connection-options.ts", "src/p
 /** The package's modules every bundle must carry: the route table, the gRPC client and the read-only gate. */
 const READ_ONLY_MODULES = ["src/routes.ts", "src/grpc-client.ts", "src/write-policy.ts"];
 
-/** The SDK's gRPC entry, by the path an input of it has, from the workspace or from `node_modules`. */
-const SDK_GRPC = /(^|\/)(provider-sdk|@libredb\/provider-sdk)\/src\/grpc\//;
+/**
+ * The SDK's gRPC entry, by the path an input of it has: `src/grpc/` in the workspace form, `dist/grpc/` in the
+ * published form, where the SDK's pack writes every module only the gRPC entry imports. A gRPC module the pack put
+ * in a shared chunk would still reach `@grpc/grpc-js`, an input from under `node_modules` the same check refuses.
+ */
+const SDK_GRPC = /(^|\/)(provider-sdk|@libredb\/provider-sdk)\/(src|dist)\/grpc\//;
 
 /** The `node_modules` package an input belongs to, by its last `node_modules/<name>` or `@scope/<name>`, or undefined. */
 function packageOf(input) {
@@ -155,14 +159,14 @@ function inputsOf(metafile, outputs) {
 }
 
 /**
- * Whether the outputs `entryOutput` reaches by static imports hold no input from under `node_modules` (the SDK's own
- * inputs come by their workspace path) and no input of the SDK's gRPC entry.
+ * Whether the outputs `entryOutput` reaches by static imports hold no input from under `node_modules` other than the
+ * SDK's published form (`isSdkInput`) and no input of the SDK's gRPC entry.
  *
  * @throws {Error} Naming each such input and the output that holds it, when there is one.
  */
 export function refuseEntryClosure(metafile, entryOutput) {
   const found = inputsOf(metafile, closure(metafile, [entryOutput], "import-statement")).filter(
-    ({ input }) => input.includes("node_modules/") || SDK_GRPC.test(input),
+    ({ input }) => (input.includes("node_modules/") && !isSdkInput(input)) || SDK_GRPC.test(input),
   );
   if (found.length > 0) {
     throw new Error(
@@ -215,8 +219,8 @@ export function requireDriverChunk(metafile, entryOutput, workingDir = here) {
 }
 
 /**
- * Whether the packages from under `node_modules` the bundle carries are exactly `DRIVER_PACKAGES`, the workspace's SDK
- * aside.
+ * Whether the packages from under `node_modules` the bundle carries are exactly `DRIVER_PACKAGES`, the SDK, in
+ * either form, aside.
  *
  * @throws {Error} Naming each package outside the set and each package of the set the bundle no longer carries.
  */

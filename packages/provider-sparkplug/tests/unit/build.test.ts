@@ -14,7 +14,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { build } from "esbuild";
 import { buildPackage, refuseWriterModules, removeExactlyOnce, USAGE } from "../../build-steps.mjs";
-import { renderNotices } from "../../notices.mjs";
+import { isSdkInput, renderNotices } from "../../notices.mjs";
 
 const PACKAGE = path.resolve(import.meta.dir, "../..");
 const BUILTINS = new Set(builtinModules);
@@ -167,7 +167,7 @@ describe("the build", () => {
       for (const input of inputs) {
         const segments = input.split("/");
         const at = segments.lastIndexOf("node_modules");
-        if (at === -1) continue;
+        if (at === -1 || isSdkInput(input)) continue;
         const scoped = (segments[at + 1] as string).startsWith("@");
         directories.add(path.resolve(PACKAGE, ...segments.slice(0, at + (scoped ? 3 : 2))));
       }

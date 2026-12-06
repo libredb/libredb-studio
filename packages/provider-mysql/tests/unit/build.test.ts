@@ -24,7 +24,7 @@ import {
   requireDriverChunk,
   USAGE,
 } from "../../build-steps.mjs";
-import { renderNotices } from "../../notices.mjs";
+import { isSdkInput, renderNotices } from "../../notices.mjs";
 
 const PACKAGE = path.resolve(import.meta.dir, "../..");
 const BUILTINS = new Set(builtinModules);
@@ -233,7 +233,7 @@ describe("the real build", () => {
       const entryInputs = [...statics].flatMap((output) => Object.keys(written.outputs[output]?.inputs ?? {}));
       expect(entryInputs).toContain("src/provider.ts");
       expect(entryInputs).toContain("src/overlay.ts");
-      expect(entryInputs.filter((input) => input.includes("node_modules/"))).toEqual([]);
+      expect(entryInputs.filter((input) => input.includes("node_modules/") && !isSdkInput(input))).toEqual([]);
       expect(entryInputs).not.toContain("src/session.ts");
       const lazyInputs = lazy.flatMap((output) => Object.keys(written.outputs[output]?.inputs ?? {}));
       expect(lazyInputs).toContain("src/session.ts");
@@ -406,7 +406,7 @@ describe("the build", () => {
       for (const input of inputs) {
         const segments = input.split("/");
         const at = segments.lastIndexOf("node_modules");
-        if (at === -1) continue;
+        if (at === -1 || isSdkInput(input)) continue;
         const scoped = (segments[at + 1] as string).startsWith("@");
         directories.add(path.resolve(PACKAGE, ...segments.slice(0, at + (scoped ? 3 : 2))));
       }

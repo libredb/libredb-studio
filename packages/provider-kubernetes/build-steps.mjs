@@ -127,8 +127,8 @@ function isBuiltin(specifier) {
 }
 
 /**
- * Whether the packages from under `node_modules` the bundle carries are exactly `BUNDLED_PACKAGES`, the workspace's
- * SDK aside.
+ * Whether the packages from under `node_modules` the bundle carries are exactly `BUNDLED_PACKAGES`, the SDK, in
+ * either form, aside.
  *
  * @throws {Error} Naming each package outside the set, and yaml when the bundle no longer carries it.
  */

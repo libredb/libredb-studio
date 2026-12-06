@@ -94,7 +94,7 @@ describe("the build", () => {
     ).toThrow(
       "The bundle would carry a dependency, which this package has none of: ../../node_modules/left-pad/index.js.",
     );
-    // The SDK is the workspace's own, so a bundle of it passes.
+    // The SDK is LibreDB's own code in either form, so a bundle of it passes.
     expect(() =>
       refuseDependencies({
         inputs: { "src/index.ts": {}, "../../node_modules/@libredb/provider-sdk/src/calls/index.ts": {} },
@@ -118,8 +118,8 @@ describe("the build", () => {
   });
 
   test("the notices name the bundled MIB modules as the provider states them", () => {
-    // The workspace's SDK is read from its own directory, outside any `node_modules`, as a real build's metafile
-    // names it.
+    // The workspace's SDK is read from its own directory, outside any `node_modules`, as a real build's metafile in
+    // the repository names it.
     const inputs = { "src/index.ts": {}, "src/valve.ts": {}, "../provider-sdk/src/calls/index.ts": {} };
     const owner = { name: "@libredb/provider-snmp", license: "MIT" };
     const notices = renderNotices({ inputs: { ...inputs, "src/mib-objects.ts": {} } }, PACKAGE, owner);

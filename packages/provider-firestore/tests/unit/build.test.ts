@@ -16,7 +16,7 @@ import { builtinModules } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { buildPackage, refuseDependencies, requireReadOnlyModules, USAGE } from "../../build-steps.mjs";
-import { renderNotices } from "../../notices.mjs";
+import { isSdkInput, renderNotices } from "../../notices.mjs";
 
 const PACKAGE = path.resolve(import.meta.dir, "../..");
 const BUILTINS = new Set(builtinModules);
@@ -171,9 +171,7 @@ describe("the real build", () => {
   test(
     "the real bundle carries no dependency, and carries the request table and the transport",
     () => {
-      expect(
-        inputs.filter((input) => input.includes("node_modules/") && !input.includes("@libredb/provider-sdk")),
-      ).toEqual([]);
+      expect(inputs.filter((input) => input.includes("node_modules/") && !isSdkInput(input))).toEqual([]);
       // The two checks the build ran before it wrote, over the real metafile.
       expect(inputs).toContain("src/requests.ts");
       expect(inputs).toContain("src/transport.ts");

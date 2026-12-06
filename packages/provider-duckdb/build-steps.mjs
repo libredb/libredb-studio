@@ -22,8 +22,11 @@
  * version, os, cpu and libc against the manifest's `runtime.native` and copies the addon and the library of its
  * target, unchanged, to the `file` and `libraries` the target names; an install holding a bindings package the
  * manifest does not declare, or another version or platform of one, fails the build naming it. A declared target whose
- * bindings package the install does not hold is left out (npm and bun install a host's own), which admission admits as
- * an absent declared file; a channel that ships other platforms builds on them, or prunes to its own.
+ * bindings package the install does not hold is left out, which admission admits as an absent declared file; a channel
+ * that ships other platforms builds on them, or prunes to its own. What an install holds depends on the installer: npm
+ * installs the one bindings package whose os, cpu and libc match the host, while bun (1.4.4) selects by os and cpu
+ * alone, because bun.lock records no libc, so on a glibc Linux host it installs the musl bindings package beside the
+ * glibc one and the build copies both targets.
  *
  * The TypeScript the build compiles is read under the package's own compile settings, `tsconfigRaw` below, never a
  * tsconfig.json esbuild would otherwise find above the package: class fields are defined (`useDefineForClassFields`),

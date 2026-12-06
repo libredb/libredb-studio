@@ -13,6 +13,7 @@ import { builtinModules } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { buildPackage, refuseDependencies, USAGE } from "../../build-steps.mjs";
+import { isSdkInput } from "../../notices.mjs";
 
 const PACKAGE = path.resolve(import.meta.dir, "../..");
 const BUILTINS = new Set(builtinModules);
@@ -75,11 +76,16 @@ describe("the build", () => {
   test(
     "the bundle carries nothing from under node_modules, and a build that would is refused naming each input",
     () => {
+      expect(inputs.filter((input) => input.includes("node_modules/") && !isSdkInput(input))).toEqual([]);
+      // The request the package dials with is the SDK's text transport: its module from the workspace, or its
+      // published net entry in a build outside the repository.
       expect(
-        inputs.filter((input) => input.includes("node_modules/") && !input.includes("@libredb/provider-sdk")),
-      ).toEqual([]);
-      // The SDK is bundled from the workspace, and the request the package dials with is its text transport.
-      expect(inputs.some((input) => input.endsWith("provider-sdk/src/net/text-transport.ts"))).toBe(true);
+        inputs.some(
+          (input) =>
+            input.endsWith("provider-sdk/src/net/text-transport.ts") ||
+            input.endsWith("node_modules/@libredb/provider-sdk/dist/net/index.js"),
+        ),
+      ).toBe(true);
       expect(() =>
         refuseDependencies({
           inputs: { "src/index.ts": {}, "../../node_modules/left-pad/index.js": {} },

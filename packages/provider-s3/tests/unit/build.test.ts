@@ -25,7 +25,7 @@ import {
   requireReadOnlyModules,
   USAGE,
 } from "../../build-steps.mjs";
-import { renderNotices } from "../../notices.mjs";
+import { isSdkInput, renderNotices } from "../../notices.mjs";
 
 const PACKAGE = path.resolve(import.meta.dir, "../..");
 
@@ -302,7 +302,7 @@ describe("the real build", () => {
       const entryInputs = [...statics].flatMap((output) => Object.keys(built.outputs[output]?.inputs ?? {}));
       for (const held of ["src/provider.ts", "src/client.ts", "src/console/commands.ts", "src/preview-parquet.ts"])
         expect(entryInputs).toContain(held);
-      expect(entryInputs.filter((input) => input.includes("node_modules/"))).toEqual([]);
+      expect(entryInputs.filter((input) => input.includes("node_modules/") && !isSdkInput(input))).toEqual([]);
       // The two chunks the entry's closure imports dynamically hold the driver, one package set each.
       const dynamics = [
         ...new Set(
@@ -318,10 +318,12 @@ describe("the real build", () => {
         .filter((output) => !statics.has(output))
         .flatMap((output) => Object.keys(built.outputs[output]?.inputs ?? {}));
       const packages = new Set(
-        lazyInputs.flatMap((input) => {
-          const match = /node_modules\/((?:@[^/]+\/)?[^/]+)\//.exec(input);
-          return match === null ? [] : [match[1]];
-        }),
+        lazyInputs
+          .filter((input) => !isSdkInput(input))
+          .flatMap((input) => {
+            const match = /node_modules\/((?:@[^/]+\/)?[^/]+)\//.exec(input);
+            return match === null ? [] : [match[1]];
+          }),
       );
       expect([...packages].sort()).toEqual([...DRIVER_PACKAGES]);
       for (const [name, version] of Object.entries(DRIVER_VERSIONS)) {

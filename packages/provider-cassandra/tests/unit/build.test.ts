@@ -42,7 +42,7 @@ import {
   USAGE,
 } from "../../build-steps.mjs";
 import driverManifest from "cassandra-driver/package.json" with { type: "json" };
-import { renderNotices } from "../../notices.mjs";
+import { isSdkInput, renderNotices } from "../../notices.mjs";
 
 const PACKAGE = path.resolve(import.meta.dir, "../..");
 const DRIVER = path.dirname(Bun.resolveSync("cassandra-driver/package.json", PACKAGE));
@@ -474,7 +474,7 @@ describe("the package's build", () => {
       const entryInputs = [...statics].flatMap((output) => Object.keys(meta.outputs[output]?.inputs ?? {}));
       expect(entryInputs).toContain("src/provider.ts");
       expect(entryInputs).toContain("src/overlay.ts");
-      expect(entryInputs.filter((input) => input.includes("node_modules/"))).toEqual([]);
+      expect(entryInputs.filter((input) => input.includes("node_modules/") && !isSdkInput(input))).toEqual([]);
       expect(entryInputs).not.toContain("src/session.ts");
       expect(entryInputs).not.toContain("src/driver-transport.ts");
       const lazyInputs = lazy.flatMap((output) => Object.keys(meta.outputs[output]?.inputs ?? {}));
@@ -546,20 +546,23 @@ describe("the package's build", () => {
   );
 
   test(
-    "the bundle carries the package's own files, the SDK from the workspace and, from under node_modules, only the driver and the two packages it brings",
+    "the bundle carries the package's own files, the SDK in one of its forms and, from under node_modules, only the driver and the two packages it brings",
     () => {
       const packages = new Set<string>();
-      const workspace = new Set<string>();
+      // The SDK's form: `../provider-sdk/src` from the workspace, `node_modules/@libredb/provider-sdk/dist` published.
+      const sdk = new Set<string>();
       for (const input of inputs) {
         if (/^builtin-(esm|cjs):/.test(input)) continue;
         const segments = input.split("/");
         const at = segments.lastIndexOf("node_modules");
-        if (at !== -1) packages.add(segments[at + 1] as string);
-        else if (input.startsWith("../")) workspace.add(segments.slice(0, 3).join("/"));
+        if (isSdkInput(input)) sdk.add(segments.slice(at, at + 4).join("/"));
+        else if (at !== -1) packages.add(segments[at + 1] as string);
+        else if (input.startsWith("../")) sdk.add(segments.slice(0, 3).join("/"));
         else expect(input === "libredb-provider.json" || /^src\/[\w-]+\.ts$/.test(input)).toBe(true);
       }
       expect([...packages].sort()).toEqual(["adm-zip", "cassandra-driver", "long"]);
-      expect([...workspace]).toEqual(["../provider-sdk/src"]);
+      expect([...sdk]).toHaveLength(1);
+      expect(["../provider-sdk/src", "node_modules/@libredb/provider-sdk/dist"]).toContain([...sdk][0] as string);
       expect(inputs).toContain("src/index.ts");
     },
     BUILD_BOUND_MS,
