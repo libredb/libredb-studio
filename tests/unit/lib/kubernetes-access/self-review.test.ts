@@ -12,11 +12,11 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { REFUSED_LOOPBACK_PORT } from "@libredb/provider-sdk/testing";
 import * as http from "@/lib/openshift-auth/http";
 import { requestAccessReview, type ResourceAttributes } from "@/lib/kubernetes-access/review";
 import {
   ACCESS_TOKEN,
-  closedPort,
   type FakeCluster,
   SELF_REVIEW_PATH,
   startFakeCluster,
@@ -287,7 +287,7 @@ describe("trust", () => {
   });
 
   test("an address nothing listens on fails as network", async () => {
-    process.env.OPENSHIFT_API_URL = `https://127.0.0.1:${await closedPort()}`;
+    process.env.OPENSHIFT_API_URL = `https://127.0.0.1:${REFUSED_LOOPBACK_PORT}`;
     expect(await requestAccessReview(DEV_A, ORDERS)).toEqual({ kind: "failed", reason: "network" });
   });
 });

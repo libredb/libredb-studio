@@ -10,6 +10,7 @@ import { readFileSync } from "node:fs";
 import http from "node:http";
 import https from "node:https";
 import { join } from "node:path";
+import { REFUSED_LOOPBACK_PORT } from "@libredb/provider-sdk/testing";
 import { DatabaseConfigError } from "@/lib/db/errors";
 import { endpointUrl, httpOrigin } from "@/lib/db/http/endpoint";
 import {
@@ -494,10 +495,7 @@ describe("bounded, stoppable and never resent", () => {
   });
 
   test("a refused connection is a network failure naming the runtime's code and no URL", async () => {
-    const listener = await httpListener(jsonAnswer(200, "{}"));
-    const { port } = listener;
-    await listener.close();
-    const origin = httpOrigin("http", "127.0.0.1", port, ALLOWS_PRIVATE_HOSTS);
+    const origin = httpOrigin("http", "127.0.0.1", REFUSED_LOOPBACK_PORT, ALLOWS_PRIVATE_HOSTS);
     const transport = createNodeTransport({
       origin,
       tls: null,

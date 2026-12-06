@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { writeFileSync } from "node:fs";
 import { calculatePKCECodeChallenge } from "openid-client";
+import { REFUSED_LOOPBACK_PORT } from "@libredb/provider-sdk/testing";
 import { openShiftCallbackUrl } from "@/lib/openshift-auth/config";
 import { exchangeOpenShiftCode, grantedScopeAccepted, openShiftAuthorizationUrl } from "@/lib/openshift-auth/flow";
 import { checkOpenShiftMetadata, type OpenShiftServerMetadata } from "@/lib/openshift-auth/metadata";
@@ -8,7 +9,6 @@ import {
   ACCESS_TOKEN,
   CLIENT_ID,
   CLIENT_SECRET,
-  closedPort,
   type FakeCluster,
   startFakeCluster,
   TOKEN_PATH,
@@ -176,7 +176,7 @@ describe("exchangeOpenShiftCode", () => {
   });
 
   test("an OAuth server nobody answers on is unreachable", async () => {
-    const origin = `https://localhost:${await closedPort()}`;
+    const origin = `https://localhost:${REFUSED_LOOPBACK_PORT}`;
     const closed = { ...metadata, issuer: origin, token_endpoint: `${origin}/oauth/token` };
     const { url, state } = await openShiftAuthorizationUrl(metadata, null);
     expect(await exchangeOpenShiftCode(closed, cluster.authorize(url), state)).toEqual({
