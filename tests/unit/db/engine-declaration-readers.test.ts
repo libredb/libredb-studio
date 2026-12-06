@@ -494,11 +494,6 @@ const DECLARATION_READERS: readonly DeclarationReader[] = [
       "the type-id check's admitted type, the bundled engines' ids, `BundledEngineId`, read as a type only; the ids themselves it reads through compatibility.ts",
   },
   {
-    path: "src/lib/editor/dialect-editors.ts",
-    members: QUERY_EDITOR_MEMBERS,
-    reason: "each tab type's editor language, read from the generated tab type editor record",
-  },
-  {
     path: "src/lib/engine-presentation.ts",
     members: ["id"],
     reason:

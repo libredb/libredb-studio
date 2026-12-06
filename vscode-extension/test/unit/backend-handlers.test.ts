@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -74,6 +75,7 @@ import { admitBundledProvidersAtBoot } from "@/lib/provider-host/boot";
 import { forgetProvidersDirectory } from "@/lib/provider-host/providers-dir";
 import { RESERVED_PROVIDERS_PATH } from "@/lib/db/provider-files";
 import { servedEditorLanguageOf } from "@/lib/catalog/served-editor-language";
+import type { EditorLanguage } from "@/lib/db/editor-language";
 import { engineCatalog } from "../../src/backend/engine-catalog";
 import {
   type BackendFactory,
@@ -1442,30 +1444,6 @@ describe("a provider package's engine", () => {
   const sessionMethods = (calls: unknown[][]) =>
     calls.map(([method]) => method).filter((method) => method !== "enabledProviderTypes");
 
-  /**
-   * Runs `body` with MongoDB's record, composed from its committed manifest, served beside the served catalog, and
-   * puts that catalog back after. The child reads a connection's editor language off its capabilities' tab type
-   * (`servedEditorLanguageOf`), and the tab type ladder reads a json dialect Studio holds no row of as the tab type
-   * MongoDB's record states (`resolveTabType`), so a json engine's whole text is read as json only where that record
-   * is served, as every release serves it.
-   */
-  async function besideJsonTabType<T>(body: () => Promise<T>): Promise<T> {
-    const record = committedPackageCatalog("provider-mongodb").engines.get("mongodb");
-    assert.ok(record !== undefined, "MongoDB's provider package composes no record of its engine");
-    assert.equal(record.client.editor.tabEditor.monacoId, "json");
-    const served = Object.freeze({ engines: servedEngines(), unavailable: unavailableEngines() });
-    const engines = new Map(served.engines);
-    engines.set(record.id, record);
-    forgetServerCatalog();
-    installServerCatalog(Object.freeze({ engines, unavailable: served.unavailable }));
-    try {
-      return await body();
-    } finally {
-      forgetServerCatalog();
-      installServerCatalog(served);
-    }
-  }
-
   /** A promise and the function that settles it, for a hook that must wait or tell the case it was reached. */
   function deferred(): { promise: Promise<void>; settle: () => void } {
     let settle: () => void = () => {};
@@ -1520,7 +1498,7 @@ describe("a provider package's engine", () => {
     assert.deepEqual(description, {
       capabilities: { ...capabilities, supportsQueryCancel: false },
       labels: null,
-      editorLanguage: servedEditorLanguageOf(capabilities),
+      editorLanguage: servedEditorLanguageOf(engine),
       commitKeyword: planted.commitKeyword,
       // No register row reviewed the grammar its manifest declares.
       spanGrammar: null,
@@ -1733,7 +1711,7 @@ describe("a provider package's engine", () => {
       text,
       selection: { start: 0, end: 0 },
       cursor: text.length,
-      editorLanguage: servedEditorLanguageOf(capabilities),
+      editorLanguage: servedEditorLanguageOf(engine),
       statementTerminator: capabilities.statementTerminator,
       grammar: engine.statementGrammar,
     });
@@ -2298,14 +2276,12 @@ describe("a provider package's engine", () => {
     it("answers the whole text with no range in an editor language other than sql, whatever the cursor", async () => {
       // The engine that speaks json keeps its SQL text, so its record holds a grammar; its copy's grants say a row
       // reviewed it, so the gate reads the text and asks nothing of a read.
-      await besideJsonTabType(() =>
-        withRecord(speaking.engine, granting({ reviewedGrammar: true }), async () => {
-          const { handlers } = await on("t-json", plantedWire("t-json", speaking.engine));
-          const text = "get user:1 and more";
-          assert.deepEqual(await target(handlers, "t-json", text, 0), { statement: text, confirmation: null });
-          assert.deepEqual(await target(handlers, "t-json", text, 12), { statement: text, confirmation: null });
-        }),
-      );
+      await withRecord(speaking.engine, granting({ reviewedGrammar: true }), async () => {
+        const { handlers } = await on("t-json", plantedWire("t-json", speaking.engine));
+        const text = "get user:1 and more";
+        assert.deepEqual(await target(handlers, "t-json", text, 0), { statement: text, confirmation: null });
+        assert.deepEqual(await target(handlers, "t-json", text, 12), { statement: text, confirmation: null });
+      });
     });
 
     it("offers a confirmation for a target the gate asks about, and only that one", async () => {
@@ -2413,24 +2389,22 @@ describe("a provider package's engine", () => {
       const row = rowOf(["detach delete"], (text) => (text.includes("DETACH DELETE") ? ["detach delete"] : []), {
         decidesAlone: true,
       });
-      await besideJsonTabType(() =>
-        withRecord(
-          speaking.engine,
-          (record) => ({
-            ...granting({ readsSqlText: false, decidesAlone: true })(record),
-            statementLanguageRow: row,
-          }),
-          async () => {
-            const { handlers } = await on("t-vocabulary", plantedWire("t-vocabulary", speaking.engine));
-            const drop = "MATCH (n) DETACH DELETE n";
-            assert.deepEqual(shaped(await target(handlers, "t-vocabulary", drop, 0)), {
-              statement: drop,
-              confirmation: ASKED,
-            });
-            const find = "MATCH (n) RETURN n";
-            assert.deepEqual(await target(handlers, "t-vocabulary", find, 0), { statement: find, confirmation: null });
-          },
-        ),
+      await withRecord(
+        speaking.engine,
+        (record) => ({
+          ...granting({ readsSqlText: false, decidesAlone: true })(record),
+          statementLanguageRow: row,
+        }),
+        async () => {
+          const { handlers } = await on("t-vocabulary", plantedWire("t-vocabulary", speaking.engine));
+          const drop = "MATCH (n) DETACH DELETE n";
+          assert.deepEqual(shaped(await target(handlers, "t-vocabulary", drop, 0)), {
+            statement: drop,
+            confirmation: ASKED,
+          });
+          const find = "MATCH (n) RETURN n";
+          assert.deepEqual(await target(handlers, "t-vocabulary", find, 0), { statement: find, confirmation: null });
+        },
       );
     });
 
@@ -3193,18 +3167,42 @@ describe("a provider package's engine", () => {
       });
     });
 
-    it("answers the editor language of the provider it opened, read from its capabilities", async () => {
-      await besideJsonTabType(async () => {
-        const engine = servedEngineRecord(speaking.engine);
-        const capabilities = recordCapabilities(engine, declaredSessionModel(engine), servedPackage(engine).session);
-        assert.deepEqual([capabilities.queryDialect, capabilities.queryLanguage], [speaking.engine, "json"]);
+    it("answers the editor language of the engine it opened, read from its record", async () => {
+      const engine = servedEngineRecord(speaking.engine);
+      const capabilities = recordCapabilities(engine, declaredSessionModel(engine), servedPackage(engine).session);
+      assert.deepEqual([capabilities.queryDialect, capabilities.queryLanguage], [speaking.engine, "json"]);
+      const { handlers } = recordedHandlers();
+      const { description } = await handlers.openConnection({
+        connection: plantedWire("o-language", speaking.engine),
+        posture: POSTURE,
+      });
+      assert.equal(description.editorLanguage, "json");
+      assert.equal(description.editorLanguage, servedEditorLanguageOf(engine));
+    });
+
+    it("open answers the record's Monaco id for a package engine whose dialect and tab type are its own", async () => {
+      // A copy of the hooked engine's record stating a dialect, a tab type and a Monaco id generated here, which no
+      // other served record states, so only the record's own tab type answers it.
+      const monacoId = `m-${randomUUID()}`;
+      const owning = (record: EngineRecord): EngineRecord => ({
+        ...record,
+        client: {
+          ...record.client,
+          editor: {
+            ...record.client.editor,
+            queryDialect: `d-${randomUUID()}`,
+            tabType: `t-${randomUUID()}`,
+            tabEditor: { ...record.client.editor.tabEditor, monacoId: monacoId as EditorLanguage },
+          },
+        },
+      });
+      await withRecord(hooked.engine, owning, async () => {
         const { handlers } = recordedHandlers();
         const { description } = await handlers.openConnection({
-          connection: plantedWire("o-language", speaking.engine),
+          connection: plantedWire("o-own-language", hooked.engine),
           posture: POSTURE,
         });
-        assert.equal(description.editorLanguage, "json");
-        assert.equal(description.editorLanguage, servedEditorLanguageOf(capabilities));
+        assert.equal(description.editorLanguage, monacoId);
       });
     });
 

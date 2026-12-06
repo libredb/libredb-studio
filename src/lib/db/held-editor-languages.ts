@@ -14,9 +14,9 @@ import { BUNDLED_DIALECT_EDITORS, BUNDLED_EDITOR_LANGUAGES } from "@/lib/db/engi
 
 /**
  * The editor languages Studio holds of its own: Monaco's built-in `json`, the language of every JSON request, which no
- * one engine owns (its code is src/lib/db/editor-language/json.ts), and `sql`, the language a tab of a type this
- * release has no record for renders in (`editorLanguageForTabType`), whose code is src/lib/db/editor-language/sql.ts.
- * Their facts are the ones every declaration speaking them states, so Studio holds them whether or not a bundled
+ * one engine owns (its code is src/lib/db/editor-language/json.ts), and `sql`, the language a tab of a type no served
+ * engine states renders in (`editorLanguageOfTabType` in src/lib/catalog/editor-facts.ts), whose code is
+ * src/lib/db/editor-language/sql.ts. Their facts are the ones every declaration speaking them states, so Studio holds them whether or not a bundled
  * declaration speaks them, as none speaks `sql` since PostgreSQL's and DuckDB's moves into their provider packages
  * (#3177), and a provider package's engine stating one is admitted.
  */
@@ -50,8 +50,8 @@ export const HELD_EDITOR_LANGUAGES = composeHeldEditorLanguages(BUNDLED_EDITOR_L
 
 /**
  * Every tab type's editor Studio holds, by tab type: the bundled declarations' and Studio's own `sql` tab, which renders
- * in Studio's own `sql` language and is the tab type a connection whose capabilities name no other takes
- * (`resolveTabType`). No bundled declaration states it since PostgreSQL's and DuckDB's moves into their provider
+ * in Studio's own `sql` language and is the tab type no connection opens (`tabTypeOf` in
+ * src/lib/catalog/editor-facts.ts). No bundled declaration states it since PostgreSQL's and DuckDB's moves into their provider
  * packages (#3177), so Studio holds it here, and the server catalog's `tab-type` set rule (./server-catalog-compose.ts)
  * refuses a package stating it in another editor rather than every package stating it.
  *

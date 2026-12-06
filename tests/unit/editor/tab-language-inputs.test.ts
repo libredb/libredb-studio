@@ -1,93 +1,13 @@
 /**
- * The inputs the dialect registries did not exist for, each answered as before them (vector-family spec 3.8):
- * a tab type a later release saved, and a dialect with no record of Studio's, which a host's own declaration or a
- * provider package's own dialect names. The capability ladder stays the server's reading; the browser reads each
- * editor fact from the served engine's catalog entry (src/lib/catalog/editor-facts.ts), and the last two describes
- * hold that reading: a package engine's facts are its entry's, and every bundled engine's entry equals what the ladder
- * and the generated records answer today.
+ * The editor's facts read from the served engine's catalog entry (src/lib/catalog/editor-facts.ts): a package engine's
+ * tab type, Monaco id, accent and execution UI are its entry's. A tab restored with a type no served engine states is
+ * held in tests/unit/lib/catalog/editor-facts.test.ts, and the server's reading of the same entry in
+ * tests/unit/lib/catalog/served-editor-language.test.ts.
  */
 import { describe, expect, test } from "bun:test";
-import { randomUUID } from "node:crypto";
-import type { ClientCatalog } from "@/lib/catalog/client-catalog";
 import { editorLanguageOfTabType, executionUiOf, languageAccent, tabTypeOf } from "@/lib/catalog/editor-facts";
-import { EDITOR_LANGUAGES } from "@/lib/db/editor-language";
-import { BUNDLED_EDITOR_LANGUAGES } from "@/lib/db/engine-catalog/query-editor.generated";
-import { executionUiFor } from "@/lib/db/execution-ui";
-import { dialectSpec } from "@/lib/db/query-dialects";
-import type { ProviderCapabilities } from "@/lib/db/types";
-import { DIALECT_EDITORS } from "@/lib/editor/dialect-editors";
-import { editorLanguageForTabType, resolveTabType } from "@/lib/editor/tab-language";
-import { historyMaskOf } from "@/lib/history-mask";
 import type { QueryTab } from "@/lib/types";
-import { readCensusCapabilities } from "../../helpers/census-capabilities";
-import { bundledClientCatalog } from "../../helpers/engine-catalog";
-import { craftedCatalog, engineIn, plantedEditorEngine } from "../../helpers/planted-editor-engine";
-
-function makeCaps(overrides: Partial<ProviderCapabilities> = {}): ProviderCapabilities {
-  return {
-    queryLanguage: "json",
-    supportsExplain: false,
-    supportsExternalQueryLimiting: false,
-    supportsInlineRowEdit: false,
-    supportsMaintenance: false,
-    maintenanceOperations: [],
-    supportsConnectionString: false,
-    schemaRefreshPattern: "",
-    defaultPort: null,
-    ...overrides,
-  };
-}
-
-describe("a tab restored from storage with a type this release has no record for", () => {
-  test("renders in sql, as it did before the registry, and never throws", () => {
-    // A later release persists tabs of a type this one lacks; a host on this package version may restore them.
-    for (const type of ["a-later-engine", "another-later-engine", "", "constructor", "toString", "__proto__"]) {
-      expect(editorLanguageForTabType(type as QueryTab["type"])).toBe("sql");
-    }
-  });
-});
-
-describe("a host declaring a dialect this release has no record for", () => {
-  test("gets the tab type its language gives, as before the registry", () => {
-    for (const dialect of ["a-later-engine", "constructor", "__proto__"]) {
-      const caps = makeCaps({ queryDialect: dialect as ProviderCapabilities["queryDialect"] });
-      expect(resolveTabType(caps)).toBe("mongodb");
-      expect(resolveTabType({ ...caps, queryLanguage: "promql" })).toBe("promql");
-      expect(resolveTabType({ ...caps, queryLanguage: "influxql" })).toBe("influxql");
-      expect(resolveTabType({ ...caps, queryLanguage: "sql" })).toBe("sql");
-    }
-  });
-});
-
-describe("a value that is not a string where a tab type or a dialect is expected", () => {
-  // A restored tab's type is whatever JSON localStorage holds, and a host's capabilities whatever its code passes,
-  // so neither is checked against the union at run time. Before the registries every such value missed every
-  // `===` comparison; an own-key lookup would instead coerce it to a key, read `["libredb"]` as `libredb`, and throw on
-  // an object whose `toString` is not callable, inside a render.
-  const NOT_STRINGS: readonly unknown[] = [{ toString: 0 }, ["libredb"], 42, true, null];
-
-  test("renders a restored tab in sql and never throws", () => {
-    for (const type of NOT_STRINGS) {
-      expect(editorLanguageForTabType(type as QueryTab["type"])).toBe("sql");
-    }
-  });
-
-  test("gives the tab type its language gives, as a dialect with no record does", () => {
-    for (const dialect of NOT_STRINGS) {
-      const caps = makeCaps({ queryDialect: dialect as ProviderCapabilities["queryDialect"] });
-      expect(resolveTabType(caps)).toBe("mongodb");
-      expect(resolveTabType({ ...caps, queryLanguage: "sql" })).toBe("sql");
-    }
-  });
-});
-
-describe("capabilities that have not arrived", () => {
-  test("open an SQL tab that renders in sql, while provider-meta is in flight or after it failed", () => {
-    expect(resolveTabType(undefined)).toBe("sql");
-    expect(resolveTabType(null)).toBe("sql");
-    expect(editorLanguageForTabType(resolveTabType(undefined))).toBe("sql");
-  });
-});
+import { plantedEditorEngine } from "../../helpers/planted-editor-engine";
 
 describe("the editor's facts from the served engine's catalog entry", () => {
   test("a package engine's tab type, Monaco id and accent come from its catalog entry", () => {
@@ -110,53 +30,6 @@ describe("the editor's facts from the served engine's catalog entry", () => {
     // last bundled engine rendering a language other than SQL and LibreDB's (backlog PP383).
   });
 });
-
-/** What a fact read two ways answered for one engine: today's reading, and the entry's. */
-type FactPair = readonly [unknown, unknown];
-
-/**
- * Each editor fact of `id`, as today's reading answers it (the provider's pre-connect capabilities through the
- * capability ladder and the generated records) and as the entry readers answer it over `catalog`'s copy of the entry.
- * Neither side is computed from the other.
- */
-function editorFactPairs(
-  catalog: ClientCatalog,
-  id: string,
-  capabilities: ProviderCapabilities,
-): Readonly<Record<string, FactPair>> {
-  const engine = catalog.engines.find((served) => served.id === id);
-  if (engine === undefined) throw new Error(`the catalog serves no ${id}`);
-  const { editor } = engine.client;
-  const tabType = resolveTabType(capabilities);
-  const monacoId = editorLanguageForTabType(tabType);
-  const dialect = dialectSpec(capabilities) ?? null;
-  return {
-    "tab type": [tabType, tabTypeOf(engine)],
-    "Monaco id": [monacoId, editorLanguageOfTabType(catalog, tabTypeOf(engine))],
-    accent: [EDITOR_LANGUAGES[monacoId].accent, languageAccent(catalog, editor.tabEditor.monacoId)],
-    console: [EDITOR_LANGUAGES[monacoId].console !== undefined, editor.language.console],
-    "dialect row": [dialect, editor.dialect],
-    "query dialect": [capabilities.queryDialect ?? null, editor.queryDialect],
-    "dialect tab type": [capabilities.queryDialect ?? null, editor.dialect === null ? null : editor.tabType],
-    "query language": [capabilities.queryLanguage, editor.queryLanguage],
-    "history mask": [dialect?.historyMask ?? undefined, historyMaskOf(editor.dialect)],
-    "execution UI": [executionUiFor(id), executionUiOf(engine)],
-    "explain format": [capabilities.explainFormat ?? null, editor.explainFormat],
-    "explain support": [capabilities.supportsExplain, editor.explainFormat !== null],
-  };
-}
-
-/** Every engine and fact of `catalog` whose two readings differ, as `<id>: <fact>`. */
-function editorFactDifferences(
-  catalog: ClientCatalog,
-  capabilities: Readonly<Record<string, ProviderCapabilities>>,
-): string[] {
-  return catalog.engines.flatMap(({ id }) =>
-    Object.entries(editorFactPairs(catalog, id, capabilities[id] as ProviderCapabilities))
-      .filter(([, [today, entry]]) => !Bun.deepEquals(today, entry, true))
-      .map(([fact]) => `${id}: ${fact}`),
-  );
-}
 
 // "every bundled engine's editor facts from its entry equal the generated records" compared the bundled entries with the
 // generated editor records: neither holds an engine since LibreDB, the last bundled engine, moved into its provider

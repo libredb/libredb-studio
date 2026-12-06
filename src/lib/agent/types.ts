@@ -50,7 +50,7 @@ import type { PolicyDenyCode } from "@/lib/db/operations/policy";
 import type { AgentStatementViolation } from "@/lib/db/operations/statement-guard";
 import type { AgentChartSpec, ColumnSchema, ForeignKeySchema, IndexSchema } from "@/lib/types";
 import type { ObjectRole } from "@/lib/db/types";
-import type { editorLanguageForTabType } from "@/lib/editor/tab-language";
+import type { EditorLanguage } from "@/lib/db/editor-language";
 import type { AgentStatementLanguageId } from "./agent-manifest";
 import type { AgentContextCharge, AgentContextRowBudget, AgentContextUnavailableCode } from "./context-snapshot";
 import type { AgentPackEvidenceEvent, AgentPackReadingDenyCode } from "./languages/pack";
@@ -1562,14 +1562,14 @@ export type AgentRunEvent =
       /** The engine it was written for, the connection this drive was given, by its id in the server catalog. */
       readonly dialect: string;
       /**
-       * The editor language this connection's statements render in, resolved from the drive's
-       * capabilities by the ladder `tab-language.ts` walks (#1089).
+       * The editor language this connection's statements render in: the Monaco id the served
+       * records state for the tab type the engine's record states (`servedEditorLanguageOf`, #1089).
        *
        * Recorded because the rail renders the answer card with no engine, so without it the
        * card had only `guardApplicable` to go on and drew every etcd or PromQL draft as "unknown".
        * OPTIONAL for the reason `guardApplicable` is: a ledger recorded before it carries none.
        */
-      readonly language?: ReturnType<typeof editorLanguageForTabType>;
+      readonly language?: EditorLanguage;
       readonly readOnly: boolean;
       /**
        * Whether the guard could read this draft's language at all (#414).

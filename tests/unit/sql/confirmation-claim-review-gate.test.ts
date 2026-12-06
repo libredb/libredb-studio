@@ -32,7 +32,6 @@ const gate = await import("@/lib/sql/dangerous-query");
 const { hasUnreadableRun, isDangerousQuery, readingOfType } = await import("../../helpers/browser-gate-by-type");
 const editorGate = await import("@/components/QuerySafetyDialog");
 const { analyzeStatement, confirmationVerdict } = await import("@/lib/editor/statement-analysis");
-const { editorLanguageOf } = await import("@/lib/editor/tab-language");
 const { createDatabaseProvider } = await import("@/lib/db/factory");
 const { censusConnection } = await import("../../helpers/census-connection");
 const { installStandInVocabulary, STAND_IN_TYPE } = await import("../../helpers/stand-in-vocabulary");

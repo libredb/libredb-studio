@@ -13,7 +13,7 @@
  * src/lib/db/execution-ui/index.ts, the legacy adapter's records and the catalog's set rules read, so no connection
  * reader loads them; and
  * src/lib/db/engine-catalog/query-editor.generated.ts, the query dialects, the tab type editors and the editor languages
- * (clause M-77), which src/lib/db/query-dialects.ts, src/lib/editor/dialect-editors.ts,
+ * (clause M-77), which src/lib/db/query-dialects.ts, src/lib/db/held-editor-languages.ts,
  * src/lib/db/editor-language/index.ts and src/lib/db/studio-held-names.ts read, so neither the server routes that read a dialect row nor the execution UI's
  * readers load another's records; and src/lib/db/engine-catalog/sql-text.generated.ts, each engine's SQL text (clause
  * M-78), which only src/lib/db/sql-grammar/index.ts reads, so no other module's readers load its grammar data; and
@@ -199,7 +199,7 @@ export const ENGINE_EDITOR_MODULE = "src/lib/db/engine-catalog/editor.generated.
 
 /**
  * The generated query editor module in the repository: the query dialects, which src/lib/db/query-dialects.ts reads,
- * the tab type editors, which src/lib/editor/dialect-editors.ts reads, and the editor languages, which
+ * the tab type editors, which src/lib/db/held-editor-languages.ts reads, and the editor languages, which
  * src/lib/db/editor-language/index.ts reads.
  */
 export const ENGINE_QUERY_EDITOR_MODULE = "src/lib/db/engine-catalog/query-editor.generated.ts";
@@ -904,9 +904,9 @@ export function renderEditorFacts(facts: EditorFacts): string {
 
 /**
  * The text of the generated query editor module for `facts`: a header and three frozen records with no annotation, the
- * query dialects, read by src/lib/db/query-dialects.ts, the tab type editors, read by src/lib/editor/dialect-editors.ts,
- * and the editor languages, read by src/lib/db/editor-language/index.ts; each reader types its record over the
- * record's own keys, and src/lib/db/studio-held-names.ts reads the editor languages' keys.
+ * query dialects, read by src/lib/db/query-dialects.ts, the tab type editors, read by
+ * src/lib/db/held-editor-languages.ts, and the editor languages, read by src/lib/db/editor-language/index.ts; each
+ * reader types its record over the record's own keys, and src/lib/db/studio-held-names.ts reads the editor languages' keys.
  */
 export function renderQueryEditorFacts(facts: QueryEditorFacts): string {
   return [
@@ -921,7 +921,7 @@ export function renderQueryEditorFacts(facts: QueryEditorFacts): string {
     "",
     ...renderedRecord(
       ENGINE_QUERY_EDITOR_MODULE,
-      "Each tab type's editor language, `editor.language.monacoId`, read by `DIALECT_EDITORS` (CONTRACT.md, M-77).",
+      "Each tab type's editor language, `editor.language.monacoId`, read by `HELD_DIALECT_EDITORS` (CONTRACT.md, M-77).",
       "export const BUNDLED_DIALECT_EDITORS =",
       facts.dialectEditors,
     ),

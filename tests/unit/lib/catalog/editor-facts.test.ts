@@ -25,12 +25,7 @@ const FACT_READERS: readonly string[] = [
 ];
 
 /** The modules that hold the editor facts as generated records, keyed by type or by tab type. */
-const EDITOR_RECORDS: readonly string[] = [
-  "src/lib/editor/tab-language.ts",
-  "src/lib/editor/dialect-editors.ts",
-  "src/lib/db/query-dialects.ts",
-  "src/lib/db/execution-ui/index.ts",
-];
+const EDITOR_RECORDS: readonly string[] = ["src/lib/db/query-dialects.ts", "src/lib/db/execution-ui/index.ts"];
 
 describe("the editor's entry readers", () => {
   test("the entry readers load no generated module", () => {

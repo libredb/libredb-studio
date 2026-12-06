@@ -29,7 +29,6 @@ import { engineLanguageSha256 } from "@/lib/db/language-digest";
 import type { ExplainFormat } from "@/lib/db/types";
 import { EXPLAIN_FORMATS, getExplainStrategy } from "@/lib/explain";
 import { hostManifestValidator } from "@/lib/provider-host/admission";
-import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import {
   type EngineRecord,
   forgetServerCatalog,
@@ -1075,43 +1074,5 @@ export function plantedAgentCredential(form: PlantedAgentCredentialForm): {
       engine.policy = { ...engine.policy, agentCredentialForm: agentCredentialForm ?? "pair" };
     },
     row: { agentCredentialForm, agentCredential, agentCredentialRequired: false },
-  };
-}
-
-/**
- * The bundled engine that lends a planted package its editor language: the first legacy record, in catalog order, that
- * states no query dialect and renders its tab type in a Monaco language other than SQL, read by what its entry states,
- * never by its id. A package speaking its language opens tabs of that tab type, whose row Studio's bundled tab type
- * table holds only while a legacy declaration states it.
- *
- * @throws {Error} By name, once no bundled engine renders such a tab type: every such engine has moved into a package,
- * and the tests that read the lender are rewritten then.
- */
-export function nonSqlTabLender(): EngineRecord {
-  const lender = [...LEGACY_ENGINES.values()].find(
-    ({ client }) => client.editor.queryDialect === null && client.editor.tabEditor.monacoId !== "sql",
-  );
-  if (lender === undefined) throw new Error("no bundled engine renders a non-SQL tab type with no dialect");
-  return lender;
-}
-
-/**
- * The edit that makes an engine speak `lender`'s editor language: its query language, Monaco id, accent and console,
- * with no query dialect, so its tabs open under `lender`'s tab type; its SQL text is kept, so a statement of it is read
- * under the SQL grammar it declares.
- */
-export function speakingLanguageOf(lender: EngineRecord): (engine: EditableEngine) => void {
-  const { editor } = lender.client;
-  return (engine) => {
-    engine.editor = {
-      ...engine.editor,
-      dialect: null,
-      language: {
-        queryLanguage: editor.queryLanguage,
-        monacoId: editor.tabEditor.monacoId,
-        accent: editor.language.accent,
-        console: editor.language.console,
-      },
-    };
   };
 }

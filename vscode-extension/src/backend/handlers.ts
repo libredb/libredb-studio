@@ -565,7 +565,7 @@ export function createHandlers(
             description: {
               capabilities,
               labels,
-              editorLanguage: servedEditorLanguageOf(capabilities),
+              editorLanguage: servedEditorLanguageOf(engine),
               // The engine's record's execution UI facts, as the browser reads them (`executionUiOf`).
               commitKeyword: engine.client.editor.executionUi.commitKeyword,
               spanGrammar: openAnswerSpanGrammar(engine),
@@ -885,7 +885,7 @@ export function createHandlers(
       const grammar = engine.statementGrammar;
       if (grammar === null) throw new Error(noGrammarDefect(engine.id));
       const rule = {
-        editorLanguage: servedEditorLanguageOf(capabilities),
+        editorLanguage: servedEditorLanguageOf(engine),
         statementTerminator: capabilities.statementTerminator,
         grammar,
       };

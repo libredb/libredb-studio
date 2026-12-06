@@ -19,7 +19,7 @@ import type { ConnectionEnvironment } from "@/lib/types";
  * `typedConfirmationExpected` and `hasUnreadableRun`. `analyzeStatement` composes the same parts, in the same order,
  * into one answer, over the reading of the connection's engine it is handed (`StatementReading`), which
  * `POST /api/db/statement/analyze` takes from the engine's record and never from the type, with the editor language
- * the route reads from the capabilities and the served catalog, so this module loads no capability ladder.
+ * the route reads from the engine's record and the served catalog.
  */
 
 /** A `[start, end)` pair of UTF-16 code unit offsets into the analysed text. */
@@ -80,7 +80,7 @@ export interface StatementAnalysisInput {
   capabilities: ProviderCapabilities;
   /**
    * The connection's editor language, which the run target reads: the analysis route and the VS Code extension's child
-   * read it from the capabilities and the served catalog (`servedEditorLanguageOf` in
+   * read it from the engine's record and the served catalog (`servedEditorLanguageOf` in
    * src/lib/catalog/served-editor-language.ts), the web editor's tab from its tab type in the browser's catalog
    * (`editorLanguageOfTabType` in src/lib/catalog/editor-facts.ts), one reader over the same records.
    */

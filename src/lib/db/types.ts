@@ -1028,8 +1028,8 @@ export type WritePathReach =
 export interface ProviderCapabilities {
   /**
    * The language this engine's statements are written in: what its editor tabs are typed and
-   * highlighted as (`src/lib/editor/tab-language.ts`), and the arm the query generators take for a
-   * tree click and for "Generate Query" (`src/lib/query-generators.ts`).
+   * highlighted as (its engine entry's tab type, src/lib/catalog/editor-facts.ts), and the arm the
+   * query generators take for a tree click and for "Generate Query" (`src/lib/query-generators.ts`).
    *
    * A CLOSED union, and a member added to it is not neutral: a reader written `=== "json"` sends
    * the new member into its SQL branch, and one written `!== "sql"` sends it into its JSON
@@ -1103,8 +1103,8 @@ export interface ProviderCapabilities {
    * the Admin SDK's query chain per run, `db.collection(...)` and the rest of its chain.
    *
    * Those arms are now records keyed by the dialects the bundled declarations state: a dialect a bundled declaration
-   * states has its row in `QUERY_DIALECTS` (`src/lib/db/query-dialects.ts`) and `DIALECT_EDITORS`
-   * (`src/lib/editor/dialect-editors.ts`) by construction, and does not compile until its row states request templates
+   * states has its row in `QUERY_DIALECTS` (`src/lib/db/query-dialects.ts`) by construction, and does not compile until
+   * its row states request templates
    * or Studio holds its generator functions for `DIALECT_GENERATORS` (`src/lib/db/query-generators/index.ts`); every
    * other reader of this field and of `queryLanguage` is held to a closed list by
    * `tests/unit/lib/dialect-reader-allowlist.test.ts`.
