@@ -173,7 +173,9 @@ describe("copySampleAsset", () => {
         const error = await failure(copySampleAsset(pinned, target));
         expect({ reason: error.reason, code: error.code }).toEqual({ reason: "asset-unreadable", code: "EACCES" });
         expect(error.message).toContain(pinned.asset);
-        expect(fs.readdirSync(targetDir)).toEqual([]);
+        // On macOS the asset check before the copy already refuses the unreadable asset, so the target's directory is
+        // never created; on Linux the read refuses it after the directory exists. No temp is left either way.
+        expect(fs.existsSync(targetDir) ? fs.readdirSync(targetDir) : []).toEqual([]);
       } finally {
         fs.chmodSync(pinned.asset, 0o600);
       }
