@@ -221,7 +221,8 @@ const SHARED_ENTRIES = new Set(
  *   (`src/lib/db/claim-grants.ts`), outside the agent core, so it holds no entry here;
  * - `postgres` as the `@workflow` durable world, which is no engine of Studio's but is spelled as PostgreSQL's id;
  * - `libredb` as the MCP server's name in each client's configuration snippet, and as the first word of the MCP server's
- *   name, its token type and its VS Code input id, each of which names the product, not the engine.
+ *   name, its token type, its VS Code input id and the agent runtime's process-global key, each of which names the
+ *   product, not the engine.
  *
  * The operation and verifier ids a family owns are its rows in `AgentFamilyOperationIds` and `AgentFamilyVerifierIds`
  * in `languages/pack.ts`: SQL's there, and a module language's in its `family.ts`, or `<language>.query.read` alone by
@@ -261,6 +262,7 @@ const ALLOWLIST: Readonly<Record<string, number>> = Object.freeze({
   [`${AGENT}/config.ts#AgentDurableBackend: R8a "postgres"`]: 1,
   [`${AGENT}/config.ts#SANCTIONED_WORLD_TARGETS: R8a "postgres"`]: 1,
   [`${AGENT}/config.ts#resolveAgentAvailability: R8a "postgres"`]: 1,
+  [`${AGENT}/runtime.ts#RESOURCES_KEY: R8d "libredb-studio.agent-process-resources"`]: 1,
   [`${MCP}/client-config.ts#mcpClientConfigs: R8b libredb`]: 5,
   [`${MCP}/client-config.ts#MCP_VSCODE_INPUT_ID: R8d "libredb-mcp-token"`]: 1,
   [`${MCP}/server.ts#MCP_SERVER_NAME: R8d "libredb-studio-mcp"`]: 1,
