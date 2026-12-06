@@ -232,11 +232,6 @@ export const ENGINE_TABLE_INVENTORY: readonly InventoryEntry[] = [
       "engine declaration: sqlWriting, authored in each declaration and composed with Studio's SQL writing function table",
   },
   {
-    module: "src/lib/seed/samples.ts",
-    name: "SAMPLES",
-    destination: "core-owned: the sample databases are Studio's own, whichever provider serves them",
-  },
-  {
     module: "src/lib/sql/read-query-forms.ts",
     name: "READ_QUERY_FORMS",
     destination:

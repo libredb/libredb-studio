@@ -1754,7 +1754,7 @@ describe("Studio", () => {
           seedId: "sqlite-embedded-sample",
           name: "Sample (Employees)",
           reason: "asset-missing",
-          sentence: "This sample's file is not in the seed assets directory (SEED_ASSETS_DIR), so it was not copied.",
+          sentence: "This sample's file is not in its provider package, so it was not copied.",
         },
       ];
       connMgrOverride = { unavailableSamples };

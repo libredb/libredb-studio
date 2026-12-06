@@ -1,7 +1,7 @@
 /**
  * The verified copy of one pinned sample asset to one target: the only thing the built-in samples do at boot
- * (src/lib/seed/samples.ts holds the table, the policy and the state; this module holds neither), whether the asset is a
- * row's in the seed assets directory or a declared sample's in its provider package's artifact.
+ * (src/lib/seed/samples.ts holds the policy and the state; this module holds neither), the asset being a declared
+ * sample's in its provider package's artifact.
  *
  * No engine opens anything: the bytes are copied as they are, and no `-wal`, `-shm` or `.lock` file is created.
  */
@@ -17,17 +17,16 @@ export interface PinnedAsset {
   readonly sha256: string;
   readonly bytes: number;
   /**
-   * The real path of the directory the asset must lie inside, for an asset a provider package's artifact holds: the
-   * asset itself is then checked with `lstat`, so a link at it is not followed, and its real path must lie inside this
-   * directory. Absent for an asset of the seed assets directory, which is read as `stat` finds it.
+   * The real path of the directory the asset must lie inside, its provider package's artifact: the asset itself is
+   * checked with `lstat`, so a link at it is not followed, and its real path must lie inside this directory.
    */
-  readonly within?: string;
+  readonly within: string;
 }
 
 /** The reasons a copy itself can fail, a subset of the reasons a sample is listed unavailable. */
 export type SampleCopyFailure = Extract<
   SampleUnavailableReason,
-  "asset-directory-unset" | "asset-missing" | "asset-unreadable" | "digest-mismatch" | "copy-failed"
+  "asset-missing" | "asset-unreadable" | "digest-mismatch" | "copy-failed"
 >;
 
 /** A copy that failed, with its reason, the errno code of the error underneath when it has one, and that error. */
@@ -68,15 +67,13 @@ async function targetPresent(target: string): Promise<boolean> {
 
 /**
  * Copy `pinned.asset` to `target` and resolve "copied", or resolve "present" when the target already exists; reject
- * with a SampleCopyError otherwise. `pinned` is null when the server has no seed assets directory (SEED_ASSETS_DIR
- * unset or blank).
+ * with a SampleCopyError otherwise.
  *
- * 1. An existing target is never touched: "present". With `pinned` null, any other target is
- *    `asset-directory-unset`, and nothing is read or created.
+ * 1. An existing target is never touched: "present".
  * 2. The asset must be a regular file (else `asset-missing`) of the pinned size (else `digest-mismatch`), checked
- *    before any byte is written. An asset that cannot be checked for another reason is `asset-unreadable`. With
- *    `pinned.within`, the asset is checked by `lstat`, so a link at it is `asset-missing`, and its real path must lie
- *    inside `within` (else `asset-missing`), so a linked directory above it never leads out of its artifact. A link
+ *    before any byte is written. An asset that cannot be checked for another reason is `asset-unreadable`. The asset
+ *    is checked by `lstat`, so a link at it is `asset-missing`, and its real path must lie inside `pinned.within`
+ *    (else `asset-missing`), so a linked directory above it never leads out of its artifact. A link
  *    swapped in between that check and the read in step 4 is not recognised; only bytes of the pinned digest are ever
  *    published, whatever is read.
  * 3. The target's directory is created, and the temp `<target>.<pid>.<random UUID>.seeding` is opened exclusively
@@ -99,26 +96,16 @@ async function targetPresent(target: string): Promise<boolean> {
  * hard links (FAT, exFAT, some SMB and FUSE mounts, Docker Desktop bind mounts) would turn a working copy into a
  * failure, so the rename is kept.
  */
-export async function copySampleAsset(pinned: PinnedAsset | null, target: string): Promise<"copied" | "present"> {
+export async function copySampleAsset(pinned: PinnedAsset, target: string): Promise<"copied" | "present"> {
   try {
     if (await targetPresent(target)) return "present";
   } catch (error) {
     throw new SampleCopyError("copy-failed", `Could not check the sample target ${target}: ${messageOf(error)}`, error);
   }
 
-  if (pinned === null) {
-    throw new SampleCopyError(
-      "asset-directory-unset",
-      `No seed assets directory is set (SEED_ASSETS_DIR is unset or blank), so nothing is copied to ${target}.`,
-    );
-  }
-
   let assetStats: fs.Stats;
   try {
-    assetStats =
-      pinned.within === undefined
-        ? await fs.promises.stat(pinned.asset)
-        : await assetWithin(pinned.asset, pinned.within);
+    assetStats = await assetWithin(pinned.asset, pinned.within);
   } catch (error) {
     if (error instanceof SampleCopyError) throw error;
     const code = errnoCode(error);
@@ -165,7 +152,7 @@ export async function copySampleAsset(pinned: PinnedAsset | null, target: string
 }
 
 /**
- * Step 2 for an `asset` that must lie inside the directory `within`: its `lstat`, once it is found to be no link and
+ * Step 2 for an `asset`, which must lie inside the directory `within`: its `lstat`, once it is found to be no link and
  * its real path inside that directory. Throws `asset-missing` for a link or a path outside, and what `lstat` or
  * `realpath` throws otherwise.
  */

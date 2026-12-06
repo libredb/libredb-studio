@@ -14,11 +14,10 @@
  * (src/lib/governance/preflight.ts, verifyGovernanceCatalogAtBoot),
  * then run the credential re-seal and check when STORAGE_ENCRYPTION_RESEAL or
  * STORAGE_ENCRYPTION_REQUIRE_V2 asks for them, and
- * start copying the built-in samples (src/lib/seed/samples.ts), the table's
- * rows and the samples the bundled provider packages declare, read from the
- * installed catalog (src/lib/provider-host/declared-samples.ts), which boot
- * never waits for: a sample whose copy fails is logged once and listed
- * unavailable.
+ * start copying the built-in samples (src/lib/seed/samples.ts), the samples
+ * the bundled provider packages declare, read from the installed catalog
+ * (src/lib/provider-host/declared-samples.ts), which boot never waits for: a
+ * sample whose copy fails is logged once and listed unavailable.
  */
 export async function register(): Promise<void> {
   // Node.js server runtime only (skip the edge runtime).

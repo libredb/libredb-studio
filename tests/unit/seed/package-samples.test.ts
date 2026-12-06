@@ -1,14 +1,11 @@
 /**
  * A sample a provider package Studio's distribution bundles declares, through the sample service
  * (src/lib/seed/samples.ts): it is listed with the seed id and variables the naming rule derives, in the distribution's
- * order, under every rule a row of the sample table follows, and a listed engine whose package was refused is listed
- * unavailable to administrators.
+ * order, under every rule a sample follows, and a listed engine whose package was refused is listed unavailable to
+ * administrators.
  *
- * Every engine here is a fixture id of the `acme...` form; a row of the sample table is reached only through
- * `SAMPLES`' own keys, and every row is switched off unless a case turns one back on. The table holds no row since
- * LibreDB's sample moved into its provider package's manifest, so a row's interleaving with declared samples by the
- * order left with that row. A sample's bytes are generated at
- * run time and its digest computed here. No case copies a byte: a copy is held by
+ * Every engine here is a fixture id of the `acme...` form. A sample's bytes are generated at run time and its digest
+ * computed here. No case copies a byte: a copy is held by
  * tests/integration/seed/package-sample.test.ts, and a case that seeds awaits the promise `startSampleSeeding`
  * returns.
  */
@@ -30,7 +27,6 @@ import {
   sampleAdmissions,
   sampleConnection,
   sampleConsidered,
-  SAMPLES,
   startSampleSeeding,
   unavailableSentence,
 } from "@/lib/seed/samples";
@@ -59,9 +55,7 @@ const ENV_KEYS = [
   "KUBERNETES_ACCESS_REVIEW",
   "LIBREDB_ENABLED_PROVIDERS",
   "STORAGE_SQLITE_PATH",
-  "SEED_ASSETS_DIR",
   "NODE_ENV",
-  ...[...SAMPLES.values()].flatMap((spec) => [spec.switchVariable, spec.pathVariable]),
   ...ENGINES.flatMap((engine) => [sampleSwitchVariable(engine), samplePathVariable(engine)]),
 ];
 const saved: Record<string, string | undefined> = {};
@@ -108,8 +102,6 @@ beforeEach(() => {
     delete env[key];
   }
   process.env.STORAGE_SQLITE_PATH = path.join(temporaryDirectory(), "libredb-storage.db");
-  // Every row of the sample table is off: a case about a row turns it back on.
-  for (const spec of SAMPLES.values()) process.env[spec.switchVariable] = "false";
   resetSampleSeedStates();
   forgetStorageLocation();
 });
@@ -157,7 +149,14 @@ describe("a declared sample's listing", () => {
           artifact,
           refusal,
         }));
+      /** The real directory of the bundled package at `index`, which its declared sample is read from. */
+      const artifactOf = (index: number): string => {
+        const directory = packages[index]?.directory;
+        if (typeof directory !== "string") throw new Error(`the package at ${index} has no directory`);
+        return directory;
+      };
       const expectedOf = (engine: string, sample: PlantedSample, roles: readonly string[], index: number) => ({
+        artifact: artifactOf(index),
         type: engine,
         seedId: `${engine}-embedded-sample`,
         name: sample.name,
@@ -166,7 +165,6 @@ describe("a declared sample's listing", () => {
         switchVariable: `${engine.toUpperCase()}_EMBEDDED_SAMPLE`,
         pathVariable: `${engine.toUpperCase()}_EMBEDDED_SAMPLE_PATH`,
         target: targets[engine],
-        artifact: packages[index]?.directory,
         refusal: null,
       });
       const oneListed = expectedOf("acmeorderone", one, ["*"], 0);
@@ -181,7 +179,7 @@ describe("a declared sample's listing", () => {
     });
   });
 
-  test("every rule of a table row runs on a declared sample: the enabled providers, governance, the access review, the switch, the path override, a reserved target and a conflict with an earlier sample", async () => {
+  test("every rule of a sample runs on a declared sample: the enabled providers, governance, the access review, the switch, the path override, a reserved target and a conflict with an earlier sample", async () => {
     const open = planted("Sample Open", "open.db");
     const guarded = planted("Sample Guarded", "guarded.db");
     const packages = [
@@ -305,11 +303,7 @@ describe("a declared sample's listing", () => {
       const warn = spyOn(logger, "warn").mockImplementation(() => {});
       try {
         await startSampleSeeding(handed, order);
-        const sentence = unavailableSentence(
-          "provider-refused",
-          "PROVIDER_LOAD_FAILED, PROVIDER_SCHEMA_INVALID",
-          "package",
-        );
+        const sentence = unavailableSentence("provider-refused", "PROVIDER_LOAD_FAILED, PROVIDER_SCHEMA_INVALID");
         expect(sentence).toContain("PROVIDER_LOAD_FAILED");
         expect(sentence).toContain("PROVIDER_SCHEMA_INVALID");
         expect(getUnavailableSamples(["admin"])).toEqual([
@@ -359,30 +353,5 @@ describe("a declared sample's listing", () => {
       // An engine the order does not list is not listed: Studio reads nothing of a refused package's manifest.
       expect(await listedAfter()).toEqual(["acmegoneone-embedded-sample"]);
     });
-  });
-
-  test("a package sample's unavailable sentences name its provider package, and a row's still name the seed assets directory", () => {
-    expect(unavailableSentence("asset-missing", undefined, "package")).toBe(
-      "This sample's file is not in its provider package, so it was not copied. The server log names the path.",
-    );
-    expect(unavailableSentence("asset-unreadable", "EACCES", "package")).toBe(
-      "This sample's file in its provider package could not be read (EACCES), so it was not copied. The server log names the path.",
-    );
-    expect(unavailableSentence("digest-mismatch", undefined, "package")).toBe(
-      "This sample's file in its provider package is not the one its manifest declares, so it was not copied.",
-    );
-    expect(unavailableSentence("provider-refused", "PROVIDER_LOAD_FAILED", "package")).toBe(
-      "This sample's provider package was refused when the server started (PROVIDER_LOAD_FAILED), so the sample is not offered. The server log names the package and the reason.",
-    );
-    for (const reason of ["asset-missing", "asset-unreadable", "digest-mismatch"] as const) {
-      const row = unavailableSentence(reason, "EACCES");
-      expect(unavailableSentence(reason, "EACCES", "seed-assets")).toBe(row);
-      expect(row).toContain("seed assets directory");
-      expect(unavailableSentence(reason, "EACCES", "package")).not.toContain("seed assets");
-    }
-    // A reason no package sample has differently reads as a row's.
-    expect(unavailableSentence("copy-failed", "ENOSPC", "package")).toBe(unavailableSentence("copy-failed", "ENOSPC"));
-    expect(unavailableSentence("target-reserved", undefined, "package")).toBe(unavailableSentence("target-reserved"));
-    expect(unavailableSentence("asset-missing")).not.toContain("provider package");
   });
 });

@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 /**
  * The bundled step: writes Studio's bundled providers directory, the `providers/` a server payload ships beside
- * `server.js` and `seed-assets/` (docs/DISTRIBUTION.md, "Bundled providers directory"). The server reads it from
+ * `server.js` (docs/DISTRIBUTION.md, "Bundled providers directory"). The server reads it from
  * `LIBREDB_BUNDLED_PROVIDERS_DIR` (src/lib/provider-host/providers-dir.ts) and admits its packages before the
  * operator's.
  *

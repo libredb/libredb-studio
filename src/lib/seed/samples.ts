@@ -1,14 +1,13 @@
 /**
- * The built-in sample databases: a core-owned Studio feature. A sample's facts come from one of two places: a row of
- * `SAMPLES`, core's own table, for an engine that has not moved into its provider package, or the manifest of a
- * provider package Studio's distribution bundles (`DeclaredSample`, its `sample` member), handed by the boot hook. Its
- * seed id and its two variables follow from its engine id by one rule (./sample-names), and the samples are listed in
- * the distribution's order (`SAMPLE_ORDER`).
+ * The built-in sample databases: a core-owned Studio feature. A sample's facts come from the manifest of a provider
+ * package Studio's distribution bundles (`DeclaredSample`, its `sample` member), handed by the boot hook; core states
+ * no sample of its own. Its seed id and its two variables follow from its engine id by one rule (./sample-names), and
+ * the samples are listed in the distribution's order (`SAMPLE_ORDER`).
  *
  * At boot (src/instrumentation.ts) `startSampleSeeding` decides once which samples are enabled, what each one's target
  * is and whether it is admitted, keeps that decision for the process, and copies each admitted sample's digest-pinned
- * asset, a row's from the seed assets directory and a package's from its admitted artifact, into the data directory,
- * asynchronously, opening no database: the copy is src/lib/seed/sample-copy.ts. A listed engine whose provider package
+ * asset from its package's admitted artifact into the data directory, asynchronously, opening no database: the copy is
+ * src/lib/seed/sample-copy.ts. A listed engine whose provider package
  * boot refused gets a withheld sample, listed unavailable to administrators as `provider-refused`. The managed
  * connections route lists a sample once its file exists, lists its seed id in `pendingSeeds` while it copies, and lists
  * it unavailable, with a named reason, when its copy failed, its target was refused, its package was refused or its
@@ -48,7 +47,7 @@ export interface SampleSpec {
   readonly roles: readonly string[];
   /** The target's file name in the data directory, when no path override is set. */
   readonly fileName: string;
-  /** The committed asset, relative to the seed assets directory, with `/` between segments. */
+  /** The asset's package-relative POSIX path inside its artifact. */
   readonly asset: string;
   /** The asset's SHA-256 digest, in lowercase hex, and its size: a copy of any other bytes is refused. */
   readonly sha256: string;
@@ -100,19 +99,7 @@ export interface PackageSamples {
 export const SAMPLE_ORDER: readonly string[] = readSampleOrder(sampleOrderFile);
 
 /**
- * The built-in samples core states itself, one row per engine that has not moved into its provider package; a sample
- * of a package Studio's distribution bundles is declared by its manifest instead (`DeclaredSample`). It holds no row:
- * the last one, LibreDB's, moved into its package's manifest with the engine, and the row path (the seed assets
- * directory, `sampleAssetPath`) goes with the legacy machinery. A row's seed id and variables follow the rule of
- * ./sample-names, which tests/unit/seed/sample-names.test.ts holds the rows to, and it is listed in `SAMPLE_ORDER`.
- *
- * A row's asset is the output of a committed script, held by a test that reruns it; a change to an asset is a rerun
- * and a new pin here.
- */
-export const SAMPLES: ReadonlyMap<DatabaseType, SampleSpec> = new Map<DatabaseType, SampleSpec>();
-
-/**
- * Whether a sample is on, one rule for every row. The listings read it once, at boot, through the admissions
+ * Whether a sample is on, one rule for every sample. The listings read it once, at boot, through the admissions
  * `startSampleSeeding` keeps, so what a process offers has one source for its whole life, `LIBREDB_ENABLED_PROVIDERS`
  * included. Off under governance whatever its switch says (docs/GOVERNANCE.md). Off when the enabled set
  * (`LIBREDB_ENABLED_PROVIDERS`, or the VS Code backend's in-process list) does not let the provider factory open its
@@ -148,29 +135,6 @@ export function sampleTarget(spec: Pick<SampleSpec, "pathVariable" | "fileName">
   return path.join(getDataDir(), spec.fileName);
 }
 
-/**
- * The seed assets directory: `SEED_ASSETS_DIR`, trimmed, resolved against the working directory when relative, as every
- * other path setting is; null when it is unset or blank. Every launcher sets it to its payload's own `seed-assets` as an
- * absolute path, and `bun dev` and `bun start` to the checkout's (docs/DISTRIBUTION.md, "Built-in sample assets"). The
- * server never takes it from its working directory: with none, a sample whose file is not in place yet is listed
- * unavailable as `asset-directory-unset`.
- */
-export function seedAssetsDirectory(): string | null {
-  const configured = (process.env.SEED_ASSETS_DIR ?? "").trim();
-  return configured === "" ? null : path.resolve(configured);
-}
-
-/** The sample's asset file in the seed assets directory, or null when there is no seed assets directory. */
-export function sampleAssetPath(spec: SampleSpec): string | null {
-  const directory = seedAssetsDirectory();
-  return directory === null ? null : path.join(directory, ...spec.asset.split("/"));
-}
-
-/** The directory an admitted sample's asset is read from: its artifact for a package's, else the seed assets directory. */
-function assetsOf({ artifact }: SampleAdmission): string | null {
-  return artifact ?? seedAssetsDirectory();
-}
-
 /** Why an enabled sample's target is refused before any copy, or null when it is admitted. */
 export type SampleAdmissionRefusal = Extract<
   SampleUnavailableReason,
@@ -179,14 +143,11 @@ export type SampleAdmissionRefusal = Extract<
 
 /** An enabled sample, its target, and whether that target is admitted. */
 export interface SampleAdmission {
-  /** Its engine id: a row's `SAMPLES` key, or the engine a bundled package's manifest declares it for. */
+  /** Its engine id: the engine a bundled package's manifest declares it for. */
   readonly type: string;
   readonly spec: SampleSpec;
-  /**
-   * The real directory of the admitted provider package artifact its asset is read from, for a package's declared
-   * sample; null for a row, whose asset is read from the seed assets directory.
-   */
-  readonly artifact: string | null;
+  /** The real directory of the admitted provider package artifact its asset is read from. */
+  readonly artifact: string;
   readonly target: string;
   readonly refusal: SampleAdmissionRefusal | null;
   /** With `target-unreadable` only: the errno code and message of the error the path check threw. */
@@ -213,7 +174,7 @@ export interface WithheldSample {
 /** A sample a listing considers, in the sample order: an admission, or a withheld sample. */
 export type ListedSample = SampleAdmission | WithheldSample;
 
-/** No package sample: what a process whose boot hook hands none seeds, the rows alone. */
+/** No package sample: what a process whose boot hook hands none seeds, which is nothing. */
 const NO_PACKAGE_SAMPLES: PackageSamples = Object.freeze({ declared: Object.freeze([]), refused: new Map() });
 
 /** The sample `declared` states, its seed id and variables named by the rule of ./sample-names. */
@@ -242,26 +203,18 @@ function withheldIdentity(engine: string): SampleIdentity {
   });
 }
 
-/** One sample before its admission: a row's or a declared one's spec and asset directory, or a withheld sample's. */
+/** One sample before its admission: a declared one's spec and artifact, or a withheld sample's. */
 type SampleCandidate =
-  | { readonly type: string; readonly spec: SampleSpec; readonly artifact: string | null; readonly codes?: undefined }
+  | { readonly type: string; readonly spec: SampleSpec; readonly artifact: string; readonly codes?: undefined }
   | { readonly type: string; readonly spec: SampleIdentity; readonly codes: readonly string[] };
 
 /**
- * Every sample `packages` and the table give, in `order`: each row of `SAMPLES`, each declared sample in the order
- * handed, and a withheld sample for each refused engine `order` lists.
- *
- * @throws {Error} A defect: when a declared sample's engine is also a row's, which the change that moves an engine's
- * sample into its package deletes in the same change.
+ * Every sample `packages` gives, in `order`: each declared sample in the order handed, and a withheld sample for each
+ * refused engine `order` lists.
  */
 function sampleCandidates(packages: PackageSamples, order: readonly string[]): SampleCandidate[] {
-  const candidates: SampleCandidate[] = [...SAMPLES].map(([type, spec]) => ({ type, spec, artifact: null }));
+  const candidates: SampleCandidate[] = [];
   for (const declared of packages.declared) {
-    if (candidates.some(({ type }) => type === declared.engine)) {
-      throw new Error(
-        `The engine ${JSON.stringify(declared.engine)} has a row of the built-in sample table and a sample its provider package declares: the change that moves a sample into its package deletes its row.`,
-      );
-    }
     candidates.push({ type: declared.engine, spec: declaredSpec(declared), artifact: declared.artifact });
   }
   for (const [engine, codes] of packages.refused) {
@@ -309,8 +262,7 @@ function inSampleOrder<T extends { readonly type: string }>(candidates: readonly
 
 /**
  * The enabled samples, in `order` (`SAMPLE_ORDER` unless given), each with its target and admission, computed from the
- * environment and the filesystem as they are now, from the rows of `SAMPLES` and the samples `packages` declares (none
- * unless given), and a withheld sample (`WithheldSample`) for each engine `packages` names refused that `order` lists;
+ * environment and the filesystem as they are now, from the samples `packages` declares (none unless given), and a withheld sample (`WithheldSample`) for each engine `packages` names refused that `order` lists;
  * it never throws for a target. `startSampleSeeding` computes it once, at boot, and keeps it, and the listings read
  * what it kept (`seededSamples`). A sample whose target's path cannot be checked (an error other
  * than ENOENT, such as EACCES, ENOTDIR or ELOOP, from resolving it or checking its family) is refused
@@ -365,8 +317,8 @@ function isAdmission(listed: ListedSample): listed is SampleAdmission {
 }
 
 /**
- * The enabled samples' admissions, in `order` (`SAMPLE_ORDER` unless given), from the rows of `SAMPLES` and the samples
- * `packages` declares (none unless given): `listedSamples` without its withheld samples.
+ * The enabled samples' admissions, in `order` (`SAMPLE_ORDER` unless given), from the samples `packages` declares (none
+ * unless given): `listedSamples` without its withheld samples.
  */
 export function sampleAdmissions(
   packages: PackageSamples = NO_PACKAGE_SAMPLES,
@@ -379,11 +331,12 @@ function withCode(code: string | undefined): string {
   return code === undefined ? "" : ` (${code})`;
 }
 
-/** Where an unavailable sample's asset is read from: the seed assets directory for a row, its package for a declared one. */
-export type SampleSource = "seed-assets" | "package";
-
-/** The sentence a client shows for a package sample's asset failure, or null for a reason a row's sentence words. */
-function packageSentence(reason: SampleUnavailableReason, code: string | undefined): string | null {
+/**
+ * The sentence a client shows for an unavailable sample: it names no path and no secret, and says where to look. A
+ * sample's asset is read from its provider package, and the asset's three failures name it. `code` is an errno code,
+ * or, for `provider-refused`, the refusal codes.
+ */
+export function unavailableSentence(reason: SampleUnavailableReason, code?: string): string {
   switch (reason) {
     case "asset-missing":
       return "This sample's file is not in its provider package, so it was not copied. The server log names the path.";
@@ -391,33 +344,6 @@ function packageSentence(reason: SampleUnavailableReason, code: string | undefin
       return `This sample's file in its provider package could not be read${withCode(code)}, so it was not copied. The server log names the path.`;
     case "digest-mismatch":
       return "This sample's file in its provider package is not the one its manifest declares, so it was not copied.";
-    default:
-      return null;
-  }
-}
-
-/**
- * The sentence a client shows for an unavailable sample: it names no path and no secret, and says where to look. A
- * sample's asset is read from `source`, the seed assets directory for a row (the default) or its provider package for
- * a declared sample, and the asset's three failures are worded by it. `code` is an errno code, or, for
- * `provider-refused`, the refusal codes.
- */
-export function unavailableSentence(
-  reason: SampleUnavailableReason,
-  code?: string,
-  source: SampleSource = "seed-assets",
-): string {
-  const fromPackage = source === "package" ? packageSentence(reason, code) : null;
-  if (fromPackage !== null) return fromPackage;
-  switch (reason) {
-    case "asset-directory-unset":
-      return "No seed assets directory is set (SEED_ASSETS_DIR), so this sample was not copied. Start the server through its launcher, or set SEED_ASSETS_DIR to the seed-assets directory of this release.";
-    case "asset-missing":
-      return "This sample's file is not in the seed assets directory (SEED_ASSETS_DIR), so it was not copied. The server log names the path.";
-    case "asset-unreadable":
-      return `This sample's file in the seed assets directory (SEED_ASSETS_DIR) could not be read${withCode(code)}, so it was not copied. The server log names the path.`;
-    case "digest-mismatch":
-      return "This sample's file in the seed assets directory is not the one this LibreDB Studio ships, so it was not copied.";
     case "copy-failed":
       return `This sample could not be copied into the server's data directory${withCode(code)}. The server log names the path.`;
     case "copy-defect":
@@ -433,11 +359,6 @@ export function unavailableSentence(
     case "provider-refused":
       return `This sample's provider package was refused when the server started${withCode(code)}, so the sample is not offered. The server log names the package and the reason.`;
   }
-}
-
-/** Where `listed`'s asset is read from, for its sentences. */
-function sourceOf(listed: ListedSample): SampleSource {
-  return isAdmission(listed) && listed.artifact === null ? "seed-assets" : "package";
 }
 
 /**
@@ -533,7 +454,7 @@ export function sampleFilePresent(admission: SampleAdmission): boolean {
       seedId: spec.seedId,
       reason: "target-lost",
       target,
-      assets: assetsOf(admission),
+      assets: admission.artifact,
       error: messageOf(error),
     });
     return false;
@@ -561,29 +482,26 @@ export function sampleConnection(type: string, spec: SampleSpec, target: string)
 /**
  * Start copying every enabled sample, for the boot hook, which hands `packages`, the samples its bundled provider
  * packages declare and the engines boot refused (`bundledPackageSamples` in src/lib/provider-host/declared-samples.ts),
- * once admission has installed the server's engine catalog; with none handed the rows alone are seeded. Samples are
+ * once admission has installed the server's engine catalog; with none handed nothing is seeded. Samples are
  * listed in `order`, `SAMPLE_ORDER` unless given. Synchronously, before it returns, it computes the listed samples
  * (`sampleAdmissions` with the withheld ones) and keeps them for the process, replacing what an earlier call kept, and
  * sets each enabled sample `failed` with its admission refusal or `provider-refused`, or `seeding`, so no request can
  * see a sample idle while its copy is about to start. The returned promise settles once every copy has, concurrently.
  * The boot hook does not wait for it.
  *
- * A row's asset is read from the seed assets directory; a declared sample's from its admitted artifact, as a regular
- * file whose real path lies inside the artifact (`within` in ./sample-copy), so a link at or above the asset is never
- * followed out of it.
+ * A sample's asset is read from its admitted artifact, as a regular file whose real path lies inside the artifact
+ * (`within` in ./sample-copy), so a link at or above the asset is never followed out of it.
  *
  * Each outcome sets the state and logs exactly one line in one synchronous step, so a state that is no longer
  * `seeding` means its line has been written: info "Embedded sample copied", debug "Embedded sample already present"
- * (every boot after the first), or warn "Embedded sample unavailable" with the reason, the target and the directory
- * its asset is read from (null when no seed assets directory is set), or, for a withheld sample, the refusal codes. A
+ * (every boot after the first), or warn "Embedded sample unavailable" with the reason, the target and the artifact
+ * its asset is read from, or, for a withheld sample, the refusal codes. A
  * failure never stops boot.
  *
  * copySampleAsset rejects with a SampleCopyError for every failure it knows. Anything else is a defect: its sample is
  * set `failed` with `copy-defect` and logged as above, so it never stays pending, and the error is rethrown, so the
  * returned promise rejects with it (with an AggregateError of them, in the sample order, when several copies met one).
  * The boot hook does not catch that rejection either: it surfaces as the process's unhandled rejection.
- *
- * @throws {Error} A defect, `sampleCandidates`': when a declared sample's engine also has a row of `SAMPLES`.
  */
 export function startSampleSeeding(
   packages: PackageSamples = NO_PACKAGE_SAMPLES,
@@ -594,13 +512,12 @@ export function startSampleSeeding(
   (globalThis as SampleSeedingHolder)[SAMPLE_SEEDING_KEY] = { listed, states };
   const copies: Promise<void>[] = [];
   for (const sample of listed) {
-    const source = sourceOf(sample);
     if (!isAdmission(sample)) {
       const code = sample.codes.join(", ");
       states.set(sample.spec.seedId, {
         phase: "failed",
         reason: "provider-refused",
-        sentence: unavailableSentence("provider-refused", code, source),
+        sentence: unavailableSentence("provider-refused", code),
       });
       logger.warn("Embedded sample unavailable", {
         route: "instrumentation",
@@ -610,13 +527,12 @@ export function startSampleSeeding(
       });
       continue;
     }
-    const { spec, target, refusal, failure } = sample;
-    const assets = assetsOf(sample);
+    const { spec, target, refusal, failure, artifact: assets } = sample;
     if (refusal !== null) {
       states.set(spec.seedId, {
         phase: "failed",
         reason: refusal,
-        sentence: unavailableSentence(refusal, failure?.code, source),
+        sentence: unavailableSentence(refusal, failure?.code),
       });
       logger.warn("Embedded sample unavailable", {
         route: "instrumentation",
@@ -651,7 +567,7 @@ export function startSampleSeeding(
           states.set(spec.seedId, {
             phase: "failed",
             reason,
-            sentence: unavailableSentence(reason, known ? error.code : undefined, source),
+            sentence: unavailableSentence(reason, known ? error.code : undefined),
           });
           logger.warn("Embedded sample unavailable", {
             route: "instrumentation",
@@ -673,16 +589,9 @@ export function startSampleSeeding(
   });
 }
 
-/**
- * The pinned asset `admission` copies: a declared sample's file in its artifact, which its real path must stay inside;
- * a row's in the seed assets directory, or null when none is set.
- */
-function pinnedOf(admission: SampleAdmission): PinnedAsset | null {
+/** The pinned asset `admission` copies: its file in its artifact, which its real path must stay inside. */
+function pinnedOf(admission: SampleAdmission): PinnedAsset {
   const { spec, artifact } = admission;
-  if (artifact !== null) {
-    const asset = path.join(artifact, ...spec.asset.split("/"));
-    return { asset, sha256: spec.sha256, bytes: spec.bytes, within: artifact };
-  }
-  const asset = sampleAssetPath(spec);
-  return asset === null ? null : { asset, sha256: spec.sha256, bytes: spec.bytes };
+  const asset = path.join(artifact, ...spec.asset.split("/"));
+  return { asset, sha256: spec.sha256, bytes: spec.bytes, within: artifact };
 }

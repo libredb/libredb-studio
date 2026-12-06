@@ -4,7 +4,7 @@
 #
 # Every distribution channel boots the same standalone payload through a
 # different launcher, cwd and STORAGE_SQLITE_PATH — a packaging bug (payload
-# missing seed-assets/, wrong data dir, dropped fileset entry) surfaces only
+# missing providers/, wrong data dir, dropped fileset entry) surfaces only
 # in the affected channel. This script boots the packaged artifact for one
 # channel, waits for health, then runs the shared Playwright spec against it
 # via playwright.channel.config.ts (no webServer; CHANNEL_E2E_BASE_URL points
@@ -162,13 +162,6 @@ default_tarball() {
 # Channels. Each returns 0 (pass) or fails the script; SKIPs return 0 after
 # recording the skip (only meaningful under 'all'; a directly requested
 # channel that cannot run is an error).
-#
-# Every channel that starts a launcher drops any inherited SEED_ASSETS_DIR
-# (env -u), so it runs on the value its launcher sets, and a wrong value fails
-# it (docs/DISTRIBUTION.md, "Built-in sample assets"); the docker channel passes
-# only -e flags, so it runs on the image's own value. A launcher that sets
-# nothing fails here too: the server never takes the assets from its working
-# directory, so both samples are listed unavailable (asset-directory-unset).
 # ------------------------------------------------------------------------------
 RESULTS=()
 record() { RESULTS+=("$1: $2"); }
@@ -191,8 +184,8 @@ channel_tarball() {
   log tarball "extracting $(basename "$tarball")"
   mkdir -p "$WORK/app" "$WORK/data"
   tar -xzf "$tarball" -C "$WORK/app" --strip-components=1
-  # No launcher here: the script sets SEED_ASSETS_DIR and the bundled providers
-  # directory itself, as a user running server.js directly would
+  # No launcher here: the script sets the bundled providers directory itself,
+  # as a user running server.js directly would
   # (docs/DISTRIBUTION.md, "Bundled providers directory"). Without the latter
   # the server serves no bundled provider package, SQLite among them, so it
   # seeds no SQLite sample.
@@ -201,7 +194,6 @@ channel_tarball() {
       NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 \
       HOSTNAME=127.0.0.1 PORT="$port" \
       STORAGE_PROVIDER=sqlite STORAGE_SQLITE_PATH="$WORK/data/storage.db" \
-      SEED_ASSETS_DIR="$WORK/app/seed-assets" \
       LIBREDB_BUNDLED_PROVIDERS_DIR="$WORK/app/providers" \
       node server.js
   ) >"$WORK/server.log" 2>&1 &
@@ -219,7 +211,7 @@ channel_npx() {
   WORK=$(mktemp -d)
   local port=$((BASE_PORT + 1)) base="http://127.0.0.1:$((BASE_PORT + 1))"
   log npx "booting via bin/studio.js --archive"
-  env -u SEED_ASSETS_DIR "${AUTH_ENV[@]}" "HOME=$WORK" \
+  env "${AUTH_ENV[@]}" "HOME=$WORK" \
     STORAGE_PROVIDER=sqlite STORAGE_SQLITE_PATH="$WORK/data/storage.db" \
     node "$ROOT_DIR/bin/studio.js" --archive "$tarball" --port "$port" --host 127.0.0.1 \
     >"$WORK/server.log" 2>&1 &
@@ -268,7 +260,7 @@ run_extracted_linux_tree() { # <channel> <tree-root> <port>
   local home="$tree/usr/lib/libredb-studio"
   [ -f "$home/server.js" ] || { echo "FAIL [$channel]: extracted package lacks $home/server.js" >&2; exit 1; }
   mkdir -p "$WORK/data"
-  env -u SEED_ASSETS_DIR "${AUTH_ENV[@]}" \
+  env "${AUTH_ENV[@]}" \
     LIBREDB_STUDIO_HOME="$home" \
     NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 \
     PORT="$port" \
@@ -293,7 +285,7 @@ channel_deb() {
     DEB_INSTALLED=true
     mkdir -p "$WORK/data"
     sudo chmod 777 "$WORK" "$WORK/data"
-    sudo env -u SEED_ASSETS_DIR "${AUTH_ENV[@]}" \
+    sudo env "${AUTH_ENV[@]}" \
       PORT="$port" HOSTNAME=127.0.0.1 \
       STORAGE_PROVIDER=sqlite STORAGE_SQLITE_PATH="$WORK/data/storage.db" \
       libredb-studio >"$WORK/server.log" 2>&1 &
@@ -359,7 +351,7 @@ channel_snap() {
   # the calling environment for vars the snap does not pin).
   sudo snap stop libredb-studio >/dev/null 2>&1 || true
   sudo rm -f /var/snap/libredb-studio/current/sample-employees.db /var/snap/libredb-studio/current/libredb-storage.db 2>/dev/null || true
-  sudo env -u SEED_ASSETS_DIR "${AUTH_ENV[@]}" snap run libredb-studio >"$WORK/server.log" 2>&1 &
+  sudo env "${AUTH_ENV[@]}" snap run libredb-studio >"$WORK/server.log" 2>&1 &
   SERVER_PID=$!
   SERVER_SUDO=true
   wait_health snap "http://127.0.0.1:3000" "$WORK/server.log"
@@ -379,7 +371,7 @@ channel_homebrew() {
   log homebrew "installing formula $(basename "$formula")"
   brew install --formula "$formula"
   BREW_INSTALLED=true
-  env -u SEED_ASSETS_DIR "${AUTH_ENV[@]}" \
+  env "${AUTH_ENV[@]}" \
     PORT="$port" \
     STORAGE_PROVIDER=sqlite STORAGE_SQLITE_PATH="$WORK/data/storage.db" \
     libredb-studio >"$WORK/server.log" 2>&1 &

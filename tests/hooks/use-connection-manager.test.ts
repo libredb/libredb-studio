@@ -3836,7 +3836,7 @@ describe("built-in samples listed unavailable", () => {
     seedId: PLANTED_SAMPLE_SEED_ID,
     name: PLANTED_SAMPLE_NAME,
     reason: "asset-missing" as const,
-    sentence: "This sample's file is not in the seed assets directory (SEED_ASSETS_DIR), so it was not copied.",
+    sentence: "This sample's file is not in its provider package, so it was not copied.",
   };
   const secondFailed = {
     seedId: SAMPLE_SEED_ID,

@@ -3,7 +3,7 @@
  * (docs/DISTRIBUTION.md, "Stopping the server"): NEXT_MANUAL_SIG_HANDLE=true, so Studio's shutdown handler ends it,
  * unless the operator set a value, which is kept as given, the empty one included. Each wrapper is exercised as a
  * real subprocess against a stub "node" binary that only echoes the variable it was started with, on the harness of
- * packaging-seed-assets-dir.test.ts - no real server ever starts.
+ * packaging-bind-address.test.ts - no real server ever starts.
  */
 import { afterEach, expect, test } from "bun:test";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";

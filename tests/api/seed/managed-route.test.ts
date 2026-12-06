@@ -66,9 +66,8 @@ import {
 /*
   A sample path that runs through a regular file is a path the admission cannot check on POSIX, which reports it as
   ENOTDIR, so the sample is refused target-unreadable. Windows reports the same path as absent (ENOENT), so the
-  admission lets it through and its copy fails at the mkdir instead, as copy-failed; the test names SEED_ASSETS_DIR, so
-  the copy gets that far rather than stopping as asset-directory-unset. Both are a failed sample listed unavailable with
-  its reason while the listing still answers, which is what the test below holds.
+  admission lets it through and its copy fails at the mkdir instead, as copy-failed. Both are a failed sample listed
+  unavailable with its reason while the listing still answers, which is what the test below holds.
 */
 const UNCHECKABLE_PATH_REASON = process.platform === "win32" ? "copy-failed" : "target-unreadable";
 
@@ -561,7 +560,7 @@ describe("GET /api/connections/managed", () => {
     // Artifacts without their asset: both copies fail as asset-missing.
     rmSync(path.join(planted.declared.artifact, "sample", "data.db"));
     rmSync(path.join(second.declared.artifact, "sample", "data.db"));
-    const sentence = unavailableSentence("asset-missing", undefined, "package");
+    const sentence = unavailableSentence("asset-missing");
     try {
       await seedSamples({ declared: [planted.declared, second.declared], refused: new Map() }, PLANTED_FIRST_ORDER);
       const admin = await (await GET()).json();
@@ -582,17 +581,12 @@ describe("GET /api/connections/managed", () => {
     }
   });
 
-  // asset-directory-unset, for a row of the sample table copied from SEED_ASSETS_DIR, had LibreDB's row as its last
-  // subject: the table holds no row since LibreDB's sample moved into its provider package (#3182), whose declared
-  // sample is read from its artifact.
-
   it("a sample whose path cannot be checked never fails the listing: the operator's connections still answer for every role", async () => {
     const dir = mkdtempSync(path.join(tmpdir(), "libredb-unreadable-sample-"));
     const blocker = path.join(dir, "a-regular-file");
     writeFileSync(blocker, "");
     const planted = plantDeclaredSample(path.join(dir, "artifact"));
     process.env[PLANTED_SAMPLE_PATH] = path.join(blocker, PLANTED_SAMPLE_FILE);
-    process.env.SEED_ASSETS_DIR = path.resolve(__dirname, "../../../seed-assets");
     try {
       await seedSamples(planted.packages, PLANTED_FIRST_ORDER);
       const admin = await GET();
@@ -610,7 +604,6 @@ describe("GET /api/connections/managed", () => {
     } finally {
       resetSampleSeedStates();
       delete process.env[PLANTED_SAMPLE_PATH];
-      delete process.env.SEED_ASSETS_DIR;
       rmSync(dir, { recursive: true, force: true });
     }
   });

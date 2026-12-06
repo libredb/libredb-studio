@@ -26,18 +26,27 @@ function temporaryDirectory(): string {
   return directory;
 }
 
-/** An asset file of `content` with its pin, and a target in a directory of its own that does not exist yet. */
+/**
+ * An asset file of `content` with its pin, inside the real path of its own directory as a package's artifact holds it,
+ * and a target in a directory of its own that does not exist yet.
+ */
 function fixture(content: Buffer = Buffer.from("a pinned sample asset, several bytes long")): {
   pinned: PinnedAsset;
   target: string;
   targetDir: string;
 } {
-  const assets = temporaryDirectory();
+  // realpath: on macOS the temporary directory is a symlink, and the copy compares the asset's real path with it.
+  const assets = fs.realpathSync(temporaryDirectory());
   const asset = path.join(assets, "sample.db");
   fs.writeFileSync(asset, content);
   const targetDir = path.join(temporaryDirectory(), "data");
   return {
-    pinned: { asset, sha256: createHash("sha256").update(content).digest("hex"), bytes: content.length },
+    pinned: {
+      asset,
+      sha256: createHash("sha256").update(content).digest("hex"),
+      bytes: content.length,
+      within: assets,
+    },
     target: path.join(targetDir, "sample.db"),
     targetDir,
   };
@@ -76,24 +85,6 @@ describe("copySampleAsset", () => {
     expect(fs.readFileSync(target, "utf8")).toBe("the user's edits");
   });
 
-  test("with no seed assets directory the copy is asset-directory-unset, names the target, and creates nothing", async () => {
-    const { target, targetDir } = fixture();
-    const error = await failure(copySampleAsset(null, target));
-    expect(error.reason).toBe("asset-directory-unset");
-    expect(error.code).toBeUndefined();
-    expect(error.message).toContain(target);
-    expect(error.message).toContain("SEED_ASSETS_DIR");
-    expect(fs.existsSync(targetDir)).toBe(false);
-  });
-
-  test("an existing target is present before the seed assets directory is consulted", async () => {
-    const { target, targetDir } = fixture();
-    fs.mkdirSync(targetDir);
-    fs.writeFileSync(target, "the user's edits");
-    expect(await copySampleAsset(null, target)).toBe("present");
-    expect(fs.readFileSync(target, "utf8")).toBe("the user's edits");
-  });
-
   test("refuses an asset of another size before writing anything", async () => {
     const { pinned, target } = fixture();
     const open = spyOn(fs.promises, "open");
@@ -120,20 +111,20 @@ describe("copySampleAsset", () => {
 
   test("refuses an asset that grows past the pin while it is copied", async () => {
     const { pinned, target, targetDir } = fixture(Buffer.alloc(200_000, 1));
-    // The stat answers the pinned size, as it would have before the file grew; the stream then carries more.
+    // The lstat answers the pinned size, as it would have before the file grew; the stream then carries more.
     fs.appendFileSync(pinned.asset, Buffer.alloc(100_000, 2));
-    const realStat = fs.promises.stat;
-    const stat = spyOn(fs.promises, "stat").mockImplementation((async (file: fs.PathLike) => {
-      const stats = await realStat(file);
+    const realLstat = fs.promises.lstat;
+    const lstat = spyOn(fs.promises, "lstat").mockImplementation((async (file: fs.PathLike) => {
+      const stats = await realLstat(file);
       return file === pinned.asset ? Object.assign(stats, { size: pinned.bytes }) : stats;
-    }) as typeof fs.promises.stat);
+    }) as typeof fs.promises.lstat);
     try {
       const error = await failure(copySampleAsset(pinned, target));
       expect(error.reason).toBe("digest-mismatch");
       expect(error.message).toContain("more than");
       expect(fs.readdirSync(targetDir)).toEqual([]);
     } finally {
-      stat.mockRestore();
+      lstat.mockRestore();
     }
   });
 
@@ -161,16 +152,15 @@ describe("copySampleAsset", () => {
 
   test("an asset that cannot be checked for another reason is asset-unreadable naming its code", async () => {
     const { pinned, target } = fixture();
-    const stat = spyOn(fs.promises, "stat").mockImplementation((async (file: fs.PathLike) => {
-      if (file === pinned.asset) throw Object.assign(new Error("EACCES: simulated"), { code: "EACCES" });
-      throw Object.assign(new Error("ENOENT: simulated"), { code: "ENOENT" });
-    }) as typeof fs.promises.stat);
+    const lstat = spyOn(fs.promises, "lstat").mockImplementation((async () => {
+      throw Object.assign(new Error("EACCES: simulated"), { code: "EACCES" });
+    }) as typeof fs.promises.lstat);
     try {
       const error = await failure(copySampleAsset(pinned, target));
       expect({ reason: error.reason, code: error.code }).toEqual({ reason: "asset-unreadable", code: "EACCES" });
       expect(error.message).toContain(pinned.asset);
     } finally {
-      stat.mockRestore();
+      lstat.mockRestore();
     }
   });
 

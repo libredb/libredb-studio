@@ -363,7 +363,7 @@ jobs:
           grep -q "first run: generated admin credentials" /tmp/win-smoke.log
           # Both built-in samples are copied asynchronously into the storage
           # directory (the launcher's %LOCALAPPDATA% default) - an absent one
-          # means the zip shipped without seed-assets/.
+          # means the zip shipped without a sample's provider package under providers/.
           SAMPLE_SEEDED=false
           for _ in $(seq 1 30); do
             if [ -f "${LOCALAPPDATA}/LibreDB/Studio/sample-employees.db" ] && [ -f "${LOCALAPPDATA}/LibreDB/Studio/sample.libredb" ]; then SAMPLE_SEEDED=true; break; fi

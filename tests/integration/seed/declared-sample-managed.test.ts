@@ -188,7 +188,7 @@ describe("getManagedConnections: a declared sample", () => {
         seedId: PLANTED_SAMPLE_SEED_ID,
         name: PLANTED_SAMPLE_NAME,
         reason: UNCHECKABLE_PATH.reason,
-        sentence: unavailableSentence(UNCHECKABLE_PATH.reason, UNCHECKABLE_PATH.code, "package"),
+        sentence: unavailableSentence(UNCHECKABLE_PATH.reason, UNCHECKABLE_PATH.code),
       },
     ]);
     expect(getUnavailableSamples(["user"])).toEqual([]);

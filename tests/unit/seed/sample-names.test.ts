@@ -2,8 +2,7 @@
  * The one naming rule of a built-in sample (src/lib/seed/sample-names.ts): its seed id and the two variables that
  * switch it and override its path follow from its engine id, so neither a package nor core states them by hand.
  *
- * Fixture ids are of the `acme...` form. The sample table (`SAMPLES`) holds no row since LibreDB's sample moved into its
- * provider package's manifest, so the rule's agreement with the names a row states has no row left to hold.
+ * Fixture ids are of the `acme...` form.
  */
 import { describe, expect, test } from "bun:test";
 import {

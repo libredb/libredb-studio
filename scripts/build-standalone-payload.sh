@@ -20,10 +20,6 @@
 #                                      db2-node's addons, which the Db2
 #                                      provider package under providers/
 #                                      carries
-#   - seed-assets/                  -> the built-in samples' assets (read at
-#                                      runtime from SEED_ASSETS_DIR, which
-#                                      every launcher sets; not seen by file
-#                                      tracing)
 #   - providers/                    -> Studio's bundled providers directory:
 #                                      the packages
 #                                      distribution/bundled-providers.json
@@ -213,28 +209,6 @@ cp -R "node_modules/better-sqlite3" "$PAYLOAD_DIR/node_modules/better-sqlite3"
 # LICENSE (prune-standalone-payload.sh keeps both).
 cp THIRD_PARTY_NOTICES.txt "$PAYLOAD_DIR/THIRD_PARTY_NOTICES.txt"
 
-# The built-in sample assets (seed-assets/): read at runtime from
-# SEED_ASSETS_DIR, which every launcher sets to this directory of its payload
-# (docs/DISTRIBUTION.md, "Built-in sample assets"), so output file tracing
-# never includes them: copy explicitly (mirrors the Dockerfile runner stage
-# COPY). Every file the repository tracks under seed-assets/, the assets the
-# sample table (src/lib/seed/samples.ts) pins among them, must be here; no
-# asset is named, so a sample that moves into its provider package, whose
-# asset ships in its artifact under providers/, leaves this step as it is.
-TRACKED_SEED_ASSETS="$(git ls-files seed-assets)"
-if [ -z "$TRACKED_SEED_ASSETS" ]; then
-  echo "git lists no tracked file under seed-assets - the repo checkout is incomplete" >&2
-  exit 1
-fi
-while IFS= read -r asset; do
-  if [ ! -f "$asset" ]; then
-    echo "$asset not found - the repo checkout is incomplete" >&2
-    exit 1
-  fi
-done <<< "$TRACKED_SEED_ASSETS"
-rm -rf "$PAYLOAD_DIR/seed-assets"
-cp -R seed-assets "$PAYLOAD_DIR/seed-assets"
-
 # Studio's bundled providers directory (providers/): the provider packages
 # distribution/bundled-providers.json lists, packed and locked by the bundled
 # step straight into the payload, which is staged outside the checkout as the
@@ -334,16 +308,14 @@ if [ "$RUN_SMOKE" = "true" ]; then
   mkdir -p "$SMOKE_DIR" "$STORAGE_DIR"
   # The native node.exe on Windows cannot resolve Git Bash's POSIX-style
   # mktemp paths (/tmp/... would land on the current drive root), so every
-  # path handed to node goes through cygpath there; NODE_STORAGE_DIR,
-  # NODE_SEED_ASSETS_DIR and NODE_BUNDLED_PROVIDERS_DIR stay the plain POSIX
+  # path handed to node goes through cygpath there; NODE_STORAGE_DIR and
+  # NODE_BUNDLED_PROVIDERS_DIR stay the plain POSIX
   # paths everywhere else. The server boots through the payload's own bundled
   # providers lock, so a payload whose lock is refused fails the health wait.
   NODE_STORAGE_DIR="$STORAGE_DIR"
-  NODE_SEED_ASSETS_DIR="$SMOKE_DIR/seed-assets"
   NODE_BUNDLED_PROVIDERS_DIR="$SMOKE_DIR/providers"
   if [ "$OS" = "win32" ]; then
     NODE_STORAGE_DIR="$(cygpath -w "$STORAGE_DIR")"
-    NODE_SEED_ASSETS_DIR="$(cygpath -w "$SMOKE_DIR/seed-assets")"
     NODE_BUNDLED_PROVIDERS_DIR="$(cygpath -w "$SMOKE_DIR/providers")"
     # Flat zip: nothing to strip. Use the System32 bsdtar explicitly - it
     # reads zip natively, while Git Bash's own `tar` is GNU tar (no zip).
@@ -380,7 +352,6 @@ if [ "$RUN_SMOKE" = "true" ]; then
       PORT="$PORT" \
       STORAGE_PROVIDER=sqlite \
       STORAGE_SQLITE_PATH="$NODE_STORAGE_DIR/storage.db" \
-      SEED_ASSETS_DIR="$NODE_SEED_ASSETS_DIR" \
       LIBREDB_BUNDLED_PROVIDERS_DIR="$NODE_BUNDLED_PROVIDERS_DIR" \
       node server.js
   ) >"$STAGE_DIR/server.log" 2>&1 &

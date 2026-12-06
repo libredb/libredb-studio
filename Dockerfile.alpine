@@ -308,12 +308,6 @@ COPY --chown=nextjs:nodejs --from=builder /usr/src/app/node_modules/better-sqlit
 # tarball does not carry (keep scripts/build-standalone-payload.sh in sync).
 COPY --chown=nextjs:nodejs --from=builder /usr/src/app/THIRD_PARTY_NOTICES.txt ./THIRD_PARTY_NOTICES.txt
 
-# The built-in samples' committed assets (src/lib/seed/samples.ts). Output file
-# tracing never sees them, so they are copied explicitly (keep
-# scripts/build-standalone-payload.sh in sync), and SEED_ASSETS_DIR names them
-# for the server, so finding them does not depend on the working directory.
-COPY --chown=nextjs:nodejs --from=builder /usr/src/app/seed-assets ./seed-assets
-ENV SEED_ASSETS_DIR=/app/seed-assets
 # Studio's bundled providers directory, packed and locked in the bundled-providers
 # stage above; LIBREDB_BUNDLED_PROVIDERS_DIR names it for the server, and the Helm
 # chart and the OpenShift operator inherit this ENV (docs/DISTRIBUTION.md,

@@ -2,8 +2,8 @@
  * The order the built-in samples are listed in (src/lib/seed/sample-order.ts): distribution data, not engine knowledge,
  * stated by distribution/sample-order.json, so no package orders itself and core names no engine to order them.
  *
- * The first case reads planted values; the second reads the committed file, the sample table and the manifests of the
- * packages distribution/bundled-providers.json lists; the third composes those packages as boot admits them and reads
+ * The first case reads planted values; the second reads the committed file and the manifests of the packages
+ * distribution/bundled-providers.json lists; the third composes those packages as boot admits them and reads
  * which sample the sample service lists first under the committed order, after a planted order it refuses.
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
@@ -19,7 +19,7 @@ import { forgetStorageLocation } from "@/lib/data-dir";
 import { bundledPackageSamples } from "@/lib/provider-host/declared-samples";
 import { samplePathVariable, sampleSeedId, sampleSwitchVariable } from "@/lib/seed/sample-names";
 import { readSampleOrder, SAMPLE_ORDER_FILE, SampleOrderError } from "@/lib/seed/sample-order";
-import { resetSampleSeedStates, SAMPLE_ORDER, SAMPLES, sampleAdmissions } from "@/lib/seed/samples";
+import { resetSampleSeedStates, SAMPLE_ORDER, sampleAdmissions } from "@/lib/seed/samples";
 import { bundledProviderPackages } from "../../../scripts/bundled-providers";
 import { admittedFor, admittedManifest, packageRow, withCatalog, withSample } from "../../helpers/package-catalog";
 import { publishedPackagesAdmitted } from "../../helpers/planted-client-catalog";
@@ -50,12 +50,9 @@ describe("the sample order", () => {
     }
   });
 
-  test("the committed sample order lists every row of the sample table in the table's order and every sample a bundled package's manifest states", () => {
+  test("the committed sample order lists every sample a bundled package's manifest states", () => {
     const committed = readSampleOrder(JSON.parse(readFileSync(path.join(REPOSITORY_ROOT, SAMPLE_ORDER_FILE), "utf8")));
     expect(SAMPLE_ORDER).toEqual(committed);
-
-    const rows = [...SAMPLES.keys()];
-    expect(committed.filter((engine) => rows.includes(engine as never))).toEqual(rows);
 
     const listed = bundledProviderPackages(REPOSITORY_ROOT);
     if (!listed.ok) throw new Error(listed.refusal);
@@ -77,7 +74,6 @@ const ENV_KEYS = [
   "GOVERNANCE_SOURCE",
   "KUBERNETES_ACCESS_REVIEW",
   "LIBREDB_ENABLED_PROVIDERS",
-  "SEED_ASSETS_DIR",
   "STORAGE_SQLITE_PATH",
   ...new Set(
     [...SAMPLE_ORDER, PLANTED_ENGINE].flatMap((engine) => [sampleSwitchVariable(engine), samplePathVariable(engine)]),

@@ -28,7 +28,7 @@ import { MANIFEST_FILE_NAME } from "@/lib/provider-host/provider-artifact";
 import { forgetProvidersDirectory } from "@/lib/provider-host/providers-dir";
 import { getManagedConnections, getPendingSeeds, getUnavailableSamples } from "@/lib/seed";
 import { samplePathVariable, sampleSeedId, sampleSwitchVariable } from "@/lib/seed/sample-names";
-import { resetSampleSeedStates, SAMPLES, startSampleSeeding, unavailableSentence } from "@/lib/seed/samples";
+import { resetSampleSeedStates, startSampleSeeding, unavailableSentence } from "@/lib/seed/samples";
 import { rawManifest, withSample, type EditableEngine, type PlantedSample } from "../../helpers/package-catalog";
 import {
   artifactDirectoryOf,
@@ -42,13 +42,7 @@ import {
 const scratch = scratchDirectory("libredb-package-sample-");
 let counter = 0;
 
-const ENV_KEYS = [
-  "LIBREDB_BUNDLED_PROVIDERS_DIR",
-  "LIBREDB_PROVIDERS_DIR",
-  "STORAGE_SQLITE_PATH",
-  "SEED_ASSETS_DIR",
-  ...[...SAMPLES.values()].map((spec) => spec.switchVariable),
-];
+const ENV_KEYS = ["LIBREDB_BUNDLED_PROVIDERS_DIR", "LIBREDB_PROVIDERS_DIR", "STORAGE_SQLITE_PATH"];
 const saved: Record<string, string | undefined> = {};
 const planted: string[] = [];
 
@@ -59,9 +53,6 @@ afterAll(() => {
 beforeEach(() => {
   for (const key of ENV_KEYS) saved[key] = process.env[key];
   delete process.env.LIBREDB_PROVIDERS_DIR;
-  delete process.env.SEED_ASSETS_DIR;
-  // Every row of the sample table is off: this file is about a package's sample.
-  for (const spec of SAMPLES.values()) process.env[spec.switchVariable] = "false";
   counter += 1;
   process.env.STORAGE_SQLITE_PATH = path.join(scratch, `data-${counter}`, "libredb-storage.db");
   forgetServerCatalog();
@@ -227,7 +218,7 @@ describe("a bundled package's sample, seeded from its admitted artifact", () => 
     expect(user.map(({ seedId }) => seedId)).not.toContain(sampleSeedId(copied.id));
 
     // Other bytes, by digest or by size, publish nothing and are listed with the package's sentence.
-    const mismatch = unavailableSentence("digest-mismatch", undefined, "package");
+    const mismatch = unavailableSentence("digest-mismatch");
     for (const pkg of [otherDigest, otherSize]) {
       expect(unavailableOf(pkg)).toEqual(["digest-mismatch", mismatch]);
       expect(fs.existsSync(pkg.target)).toBe(false);
@@ -257,7 +248,7 @@ describe("a bundled package's sample, seeded from its admitted artifact", () => 
       }
     });
 
-    const absent = unavailableSentence("asset-missing", undefined, "package");
+    const absent = unavailableSentence("asset-missing");
     for (const pkg of [missing, linked, outside]) {
       if (pkg === undefined) continue;
       expect(unavailableOf(pkg)).toEqual(["asset-missing", absent]);
