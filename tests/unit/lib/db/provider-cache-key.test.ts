@@ -11,7 +11,7 @@ import {
   SSH_TUNNEL_FIELDS,
   SSL_FIELDS,
 } from "@/lib/storage/connection-secrets";
-import { type DatabaseConnection, type DatabaseType, LITERAL_SEED_FILE, type WithLiteralSeedFile } from "@/lib/types";
+import { type DatabaseConnection, LITERAL_SEED_FILE, type WithLiteralSeedFile } from "@/lib/types";
 import { PACKAGE_STAND_IN } from "../../../helpers/fake-package-provider";
 import { OUTSIDE_THE_UNION, refusalOf, refusalThrownBy, shapeOfRefusal } from "../../../helpers/outside-the-union";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
@@ -542,7 +542,7 @@ describe("providerCacheKey frames each field a package engine declares that the 
 });
 
 describe("a type outside the union is refused by name, never read as another engine's row (FND-1)", () => {
-  const typed = (value: unknown): DatabaseConnection => ({ ...base, type: value as DatabaseType });
+  const typed = (value: unknown): DatabaseConnection => ({ ...base, type: value as string });
 
   /** The shape of the `UnknownProviderError` `call` rejects with, or "returned" when it settles with a key. */
   const refusalRejectedBy = async (call: () => Promise<unknown>) => {

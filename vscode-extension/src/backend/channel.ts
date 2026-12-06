@@ -2,15 +2,14 @@ import { MODULE_MCP_TOOLS } from "@/lib/agent/languages/mcp";
 import { setEnabledProviders } from "@/lib/db/enabled-providers";
 import { type EngineRecord, servedEngines } from "@/lib/db/server-catalog";
 import { admitBundledProvidersAtBoot } from "@/lib/provider-host/boot";
-import type { DatabaseType } from "@/lib/types";
 
 /**
  * The VS Code channel's packing policy: the external engines whose driver the VSIX does not carry yet, each with the
- * reason, a policy default held by the guard's `REGISTRIES`. Every other external engine the backend serves is enabled,
+ * reason, a policy default, not engine behaviour. Every other external engine the backend serves is enabled,
  * so a new type id joins the extension unless it is listed here, and the README test fails until the Marketplace README
  * names it. The backend's start reads it once through `channelEnabledEngines`, defined here and called by `admitChannelEngines`.
  */
-export const HELD_BACK: Readonly<Partial<Record<DatabaseType, string>>> = Object.freeze({
+export const HELD_BACK: Readonly<Record<string, string>> = Object.freeze({
   duckdb:
     "its provider package loads a native addon per platform, and the VSIX carries none: its bundled step keeps no native addon.",
   db2: "its provider package loads a native addon per platform, and the VSIX carries none: its bundled step keeps no native addon.",

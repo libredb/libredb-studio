@@ -16,14 +16,13 @@ import { resolveColumns } from "@/lib/export/csv";
 import { sqlExportWrittenOnServer } from "@/lib/export/sql-export-chunks";
 import { UnwritableValue } from "@/lib/export/typed-literals";
 import { writeEngineSql } from "@/lib/provider-host/server-sql-writing";
-import type { DatabaseType } from "@/lib/types";
 import { servingCommittedPackagesWithFunctions } from "../../../helpers/committed-package-catalog";
 import { plantedEngineId } from "../../../helpers/generator-engine";
 import { plantedClientCatalog, publishedClientCatalog } from "../../../helpers/planted-client-catalog";
 import { plantedSqlEngine } from "../../../helpers/planted-sql-engine";
 
 /** The bundled engine a case exports from, by its id, or undefined for no connection. */
-type Dialect = DatabaseType | undefined;
+type Dialect = string | undefined;
 
 /**
  * The browser's copy of the published catalog: the bundled engines and the provider packages Studio ships, so a case

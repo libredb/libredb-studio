@@ -9,7 +9,7 @@ import { ConnectionModal as AppConnectionModal } from "@/components/ConnectionMo
 import { ConnectionModal as PackagedConnectionModal } from "@/exports/components";
 import { EngineCatalogValue } from "@/hooks/use-client-catalog";
 import { LIBRARY_CATALOG } from "@/workspace/library-catalog";
-import type { DatabaseConnection, DatabaseType } from "@/lib/types";
+import type { DatabaseConnection } from "@/lib/types";
 import { withGrants } from "../helpers/planted-client-catalog";
 
 /**
@@ -29,17 +29,17 @@ const TOGGLE_HINT =
 const FIXED_HINT = "Studio has no write path on this engine, so every connection to it is read-only.";
 
 /** The engines the published catalog grants `reach`, read at run time. */
-const byReach = (reach: string): DatabaseType[] =>
+const byReach = (reach: string): string[] =>
   defaultClientCatalog()
     .engines.filter((engine) => engine.grants.writeReach === reach)
-    .map((engine) => engine.id as DatabaseType);
+    .map((engine) => engine.id);
 
 /**
  * The stand-in a crafted grant guards: LibreDB, served by its provider package in the published catalog with an open
  * write reach (the first test below holds it). The first bundled engine granted an open reach stood here before LibreDB,
  * the last bundled engine, moved into its provider package (#3182).
  */
-const OPEN_STAND_IN: DatabaseType = "libredb";
+const OPEN_STAND_IN: string = "libredb";
 
 /** The published catalog with `OPEN_STAND_IN` granted a guarded write reach. */
 const GUARDED = withGrants(defaultClientCatalog(), OPEN_STAND_IN, { writeReach: "guarded" });
@@ -51,7 +51,7 @@ const GUARDED = withGrants(defaultClientCatalog(), OPEN_STAND_IN, { writeReach: 
 const NO_WRITE_PATH = withGrants(defaultClientCatalog(), OPEN_STAND_IN, { writeReach: "none" });
 
 /** A seed copy of a connection of type `type`. */
-function seed(type: DatabaseType): DatabaseConnection {
+function seed(type: string): DatabaseConnection {
   return {
     id: `seed:prod-${type}`,
     seedId: `prod-${type}`,
@@ -63,7 +63,7 @@ function seed(type: DatabaseType): DatabaseConnection {
 }
 
 /** Picks `type` in the dialog by the display name its published catalog entry states. */
-function choose(type: DatabaseType): void {
+function choose(type: string): void {
   const engine = defaultClientCatalog().engines.find(({ id }) => id === type);
   if (engine === undefined) throw new Error(`the published catalog serves no ${type}`);
   const [button] = screen.getAllByRole("button", { name: engine.client.displayName });

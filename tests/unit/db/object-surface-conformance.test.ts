@@ -1,6 +1,5 @@
 import { describe, test, expect } from "bun:test";
 import { QueryError } from "@/lib/db/errors";
-import type { DatabaseType } from "@/lib/types";
 import { applySourceBound, sourceBoundTruncationReason } from "@libredb/provider-sdk/calls";
 import { callerBoundTruncationReason } from "@/lib/db/object-kinds";
 import { assertObjectSurface, SOURCE_PART_FALLBACK_LANGUAGE } from "../../helpers/object-surface-conformance";
@@ -2379,8 +2378,7 @@ describe("assertObjectSurface and a kind the Keys panel enumerates", () => {
   // Every document this double answers, and the absent key raising the way a provider raises for a
   // key that does not exist, because the helper drives the absence arm on every provider it certifies.
   function answer(path: readonly string[], kind: string, limit?: number) {
-    if (path[0] === absentKey)
-      throw new QueryError(`no key ${absentKey} in the key space`, keyValueType as DatabaseType);
+    if (path[0] === absentKey) throw new QueryError(`no key ${absentKey} in the key space`, keyValueType);
     return {
       path,
       kind,
@@ -2410,8 +2408,7 @@ describe("assertObjectSurface and a kind the Keys panel enumerates", () => {
       // The key kind is left out, as a provider that declares it leaves it out (#1089 4.3).
       countObjects: async () => ({ prefix: { count: 2 }, member: { count: 1 } }),
       listObjects: async (_c: readonly string[], kind: string) => {
-        if (kind === "key")
-          throw new QueryError('the kind "key" is listed by the Keys panel', keyValueType as DatabaseType);
+        if (kind === "key") throw new QueryError('the kind "key" is listed by the Keys panel', keyValueType);
         return kind === "member"
           ? [{ path: ["8e9e05c52164694d"], name: "member-1 (8e9e05c52164694d)", kind }]
           : [

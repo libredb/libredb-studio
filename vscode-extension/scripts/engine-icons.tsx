@@ -43,7 +43,7 @@ export function writeEngineIcons(
   const unknown = given.filter((type) => !expected.includes(type));
   if (missing.length > 0 || unknown.length > 0) {
     throw new Error(
-      `engine-icons: every DatabaseType needs a logo and a label; missing: ${listed(missing)}; unknown: ${listed(unknown)}.`,
+      `engine-icons: every served engine needs a logo and a label; missing: ${listed(missing)}; unknown: ${listed(unknown)}.`,
     );
   }
   rmSync(outDir, { recursive: true, force: true });

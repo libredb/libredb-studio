@@ -1,7 +1,7 @@
 import { type EngineRecord, servedEngineRecord } from "@/lib/db/server-catalog";
 import { storedFieldClasses } from "@/lib/db/stored-field-classes";
 import { withoutSecretFields } from "@/lib/storage/secret-fields";
-import type { DatabaseType, SSLConfig } from "@/lib/types";
+import type { SSLConfig } from "@/lib/types";
 import { KUBERNETES_REVIEWED_ROLE } from "./roles";
 import {
   type ManagedConnection,
@@ -149,7 +149,7 @@ function projectPackageSeedConnection(
     name: conn.name,
     // `DatabaseConnection.type` says a listed record may carry any value there, and every reader checks it: the server resolves it through the engine record its type
     // names (resolveServedConnection), as `projectUnavailableSeed` documents.
-    type: conn.type as DatabaseType,
+    type: conn.type,
     environment: conn.environment,
     group: conn.group,
     color: conn.color,
@@ -185,7 +185,7 @@ export function projectUnavailableSeed(entry: UnavailableSeedEntry, userRoles: s
     // every reader checks it: the client derives Unavailable from it, the server refuses it by name wherever a route
     // opens the record (resolveServedConnection), and MCP lists it with the sentence that names why its type opens
     // nothing: no provider has it, or every package naming it was refused at boot.
-    type: entry.type as DatabaseType,
+    type: entry.type,
     environment: entry.environment,
     group: entry.group,
     color: entry.color,

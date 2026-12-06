@@ -27,7 +27,7 @@ import {
 } from "@/lib/db/server-catalog";
 import { type AdmittedForCatalog, composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { sessionCapacity } from "@/lib/db/session-capacity";
-import type { DatabaseConnection, DatabaseType } from "@/lib/types";
+import type { DatabaseConnection } from "@/lib/types";
 import {
   admittedFor,
   admittedManifest,
@@ -38,7 +38,7 @@ import {
 
 /** A connection of `type`, with `fields` beside its identity. */
 function connectionOf(type: string, fields: Partial<DatabaseConnection> = {}): DatabaseConnection {
-  return { id: `grant-${type}`, name: type, type: type as DatabaseType, createdAt: new Date(0), ...fields };
+  return { id: `grant-${type}`, name: type, type: type, createdAt: new Date(0), ...fields };
 }
 
 /** Studio's own catalog with the grants of each engine `changes` names replaced by its record's grants and the change. */

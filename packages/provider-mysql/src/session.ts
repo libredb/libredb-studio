@@ -2150,7 +2150,7 @@ const MARIADB_VERSION = /mariadb/i;
 /**
  * Which server in this family this is.
  *
- * A type id cannot answer it: `DatabaseType` has no `mariadb` entry, and choosing MySQL in
+ * A type id cannot answer it: no engine id is `mariadb`, and choosing MySQL in
  * the connection dialog is the documented way to reach a MariaDB server
  * (docs/providers/mysql.md 1.1). Branching on the type id here would be both forbidden
  * inside `src/lib/db` and unable to tell the two servers apart in the first place.

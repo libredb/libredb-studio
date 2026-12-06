@@ -13,7 +13,6 @@
 import { DatabaseConfigError } from "@/lib/db/errors";
 import { type HttpOrigin, httpOrigin } from "@/lib/db/http/endpoint";
 import type { EgressDecision } from "@/lib/db/http/egress-policy";
-import type { DatabaseType } from "@/lib/types";
 
 /** A region of the commercial partition, as parseAwsRegion returns it. */
 export interface AwsRegion {
@@ -52,7 +51,7 @@ const REGION_FORGED = "The AWS region is not one parseAwsRegion returned for the
  * in `outsidePartitions`; any other value is `notARegion`, unquoted, since a secret pasted into the wrong field must
  * not be repeated. The value is not trimmed: a padded name is not a region name.
  */
-export function parseAwsRegion(value: string | undefined, provider: DatabaseType | undefined): AwsRegion {
+export function parseAwsRegion(value: string | undefined, provider: string | undefined): AwsRegion {
   if (value === undefined || value.trim() === "") throw new DatabaseConfigError(AWS_REGION_SENTENCES.missing, provider);
   if (COMMERCIAL_REGION.test(value)) return { name: value, dnsSuffix: COMMERCIAL_DNS_SUFFIX };
   if (REGION_SHAPED.test(value)) {

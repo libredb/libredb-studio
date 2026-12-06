@@ -12,13 +12,7 @@ import { useEngineCatalog } from "@/hooks/use-client-catalog";
 import { engineOf } from "@/lib/catalog/client-catalog";
 import { enginePresentation, UNAVAILABLE_CONNECTION_ICON } from "@/lib/engine-presentation";
 import { formatBytes } from "@libredb/provider-sdk/values";
-import {
-  type DatabaseType,
-  type DatabaseConnection,
-  type QueryHistoryItem,
-  ENVIRONMENT_COLORS,
-  ENVIRONMENT_LABELS,
-} from "@/lib/types";
+import { type DatabaseConnection, type QueryHistoryItem, ENVIRONMENT_COLORS, ENVIRONMENT_LABELS } from "@/lib/types";
 import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer, RadialBarChart, RadialBar } from "recharts";
 import { format, subDays, startOfDay } from "date-fns";
 import {
@@ -1220,7 +1214,7 @@ function QuickActionsSection() {
 // as "six flavours of SQL". Every id here is an external engine of the bundled catalog
 // (tests/unit/components/overview-tab-db-types-preview.test.ts); the card names those the
 // served catalog serves, by their declared display names.
-export const DB_TYPES_PREVIEW: readonly DatabaseType[] = [
+export const DB_TYPES_PREVIEW: readonly string[] = [
   "postgres",
   "mysql",
   "mongodb",

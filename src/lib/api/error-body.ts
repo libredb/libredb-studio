@@ -27,7 +27,6 @@ import {
   type TypeIdRefusal,
 } from "@/lib/db/errors";
 import { quoteTypeId } from "@/lib/db/type-id";
-import type { DatabaseType } from "@/lib/db/types";
 
 export interface ApiErrorResponse {
   error: string;
@@ -56,7 +55,7 @@ export interface DatabaseErrorLog {
   readonly level: "info" | "warn" | "error";
   readonly message: string;
   readonly context: {
-    readonly provider?: DatabaseType;
+    readonly provider?: string;
     readonly duration?: number;
     /** On a `PROVIDER_UNKNOWN` refusal only: whether the type was absent, not text, or named no provider. */
     readonly reason?: TypeIdRefusal["reason"];

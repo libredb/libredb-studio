@@ -267,7 +267,6 @@ import type { MaintenanceType } from "@/lib/db/types";
 import { UnknownProviderError } from "@/lib/db/errors";
 import { UNTYPED_CAPABILITIES_SENTENCE } from "@/lib/db/type-id";
 import { logger } from "@/lib/logger";
-import type { DatabaseType } from "@/lib/types";
 import { OUTSIDE_THE_UNION, refusalOf, shapeOfRefusal } from "../helpers/outside-the-union";
 
 // The library's build carries the packages the distribution lists, PostgreSQL's among them, so `LIBRARY_CATALOG` serves
@@ -2150,7 +2149,7 @@ describe("QueryEditor", () => {
     const published = defaultClientCatalog();
     return {
       catalog: { engines: [...published.engines, ...catalog.engines], unavailable: published.unavailable },
-      type: engine.id as DatabaseType,
+      type: engine.id,
     };
   }
 
@@ -2418,7 +2417,7 @@ describe("QueryEditor", () => {
     window.addEventListener("execute-query", handler);
 
     const { engine, catalog } = batchScriptEngine();
-    render(React.createElement(QueryEditor, createDefaultProps({ value, databaseType: engine.id as DatabaseType })), {
+    render(React.createElement(QueryEditor, createDefaultProps({ value, databaseType: engine.id })), {
       catalog,
     });
     act(() => {
@@ -2454,7 +2453,7 @@ describe("QueryEditor", () => {
         QueryEditor,
         createDefaultProps({
           value: "DECLARE @x INT = 5; SELECT @x\nGO\nSELECT 2",
-          databaseType: engine.id as DatabaseType,
+          databaseType: engine.id,
         }),
       ),
       { catalog },
@@ -3098,7 +3097,7 @@ describe("QueryEditor on a package SQL engine", () => {
     const { engine, catalog } = plantedSqlEngine({ edit: declaring });
     expect(LANGUAGE).toBeDefined();
     const { queryByText } = render(
-      React.createElement(QueryEditor, createDefaultProps({ value: TEXT, databaseType: engine.id as DatabaseType })),
+      React.createElement(QueryEditor, createDefaultProps({ value: TEXT, databaseType: engine.id })),
       { catalog },
     );
     // Completion is registered with the row the entry composes, that row itself and not an equal copy.
@@ -3118,7 +3117,7 @@ describe("QueryEditor on a package SQL engine", () => {
     const { engine, catalog } = plantedSqlEngine({ reviewed: false, edit: declaring });
     expect(engine.sqlText).toBeNull();
     const { queryByText, queryByTestId } = render(
-      React.createElement(QueryEditor, createDefaultProps({ value: TEXT, databaseType: engine.id as DatabaseType })),
+      React.createElement(QueryEditor, createDefaultProps({ value: TEXT, databaseType: engine.id })),
       { catalog },
     );
     expect(queryByTestId("mock-monaco-editor")).not.toBeNull();
@@ -3138,10 +3137,7 @@ describe("QueryEditor on a package SQL engine", () => {
       // exactly where the entry serves no grammar.
       const { engine, catalog, capabilities } = plantedSqlEngine({ reviewed, edit: declaring });
       const { queryByText, unmount } = render(
-        React.createElement(
-          QueryEditor,
-          createDefaultProps({ value: TEXT, databaseType: engine.id as DatabaseType, capabilities }),
-        ),
+        React.createElement(QueryEditor, createDefaultProps({ value: TEXT, databaseType: engine.id, capabilities })),
         { catalog },
       );
       expect([reviewed, queryByText("Format") !== null]).toEqual([reviewed, reviewed]);
@@ -3161,7 +3157,7 @@ describe("QueryEditor on a package SQL engine", () => {
           onChange,
           value: '{"topic":"acme","limit":5}',
           language: "json",
-          databaseType: engine.id as DatabaseType,
+          databaseType: engine.id,
           capabilities,
         }),
       ),
@@ -3325,10 +3321,10 @@ describe("QueryEditor completion addresses (#1397)", () => {
   });
 });
 
-// QueryEditor is published and types `databaseType` as a DatabaseType, which only a caller outside TypeScript's checks
-// can break (FND-1, D-a). Such a value is refused by name as the editor renders, before any hook or reader runs with
+// QueryEditor is published and types `databaseType` as text, which may name no engine this Studio serves (FND-1, D-a).
+// Such a value is refused by name as the editor renders, before any hook or reader runs with
 // it, and the host's error boundary receives the error.
-describe("QueryEditor and a databaseType outside DatabaseType (FND-1)", () => {
+describe("QueryEditor and a databaseType no served engine has (FND-1)", () => {
   /** A test's own error boundary, which records what it caught. */
   class RecordingBoundary extends React.Component<
     { children?: React.ReactNode; onCaught: (error: unknown) => void },
@@ -3391,7 +3387,7 @@ describe("QueryEditor and a databaseType outside DatabaseType (FND-1)", () => {
   });
 
   test.each(ROWS)("refuses %s by name as it renders, before any completion is registered", (_label, value) => {
-    const { queryByTestId } = render(editorUnder({ databaseType: value as DatabaseType }));
+    const { queryByTestId } = render(editorUnder({ databaseType: value as string }));
     expect(caughtRefusal()).toEqual(refusalOf(value));
     expect(queryByTestId("boundary-caught")).not.toBeNull();
     expect(queryByTestId("mock-monaco-editor")).toBeNull();
@@ -3412,7 +3408,7 @@ describe("QueryEditor and a databaseType outside DatabaseType (FND-1)", () => {
       // The control: under a type id Format runs the formatter once and nothing is logged.
       fireEvent.click(queryByText("Format")!);
       expect(mockSqlFormat).toHaveBeenCalledTimes(1);
-      rerender(editorUnder({ databaseType: "acmefoo" as DatabaseType, value: "select 1" }));
+      rerender(editorUnder({ databaseType: "acmefoo", value: "select 1" }));
       expect(caughtRefusal()).toEqual(refusalOf("acmefoo"));
       expect(queryByTestId("mock-monaco-editor")).toBeNull();
       // The refused render never commits, so no Format control holds a handler that could read the refused value.
@@ -3466,7 +3462,7 @@ describe("QueryEditor and a databaseType outside DatabaseType (FND-1)", () => {
 
   test("an engine only refused packages name is refused as unavailable as it renders", () => {
     const planted = plantedClientCatalog([], ["acmegone"]);
-    const { queryByTestId } = render(editorUnder({ databaseType: "acmegone" as DatabaseType }), {
+    const { queryByTestId } = render(editorUnder({ databaseType: "acmegone" }), {
       catalog: planted.client,
     });
     expect(caught).toHaveLength(1);
@@ -3496,7 +3492,7 @@ describe("QueryEditor and a databaseType outside DatabaseType (FND-1)", () => {
     try {
       const { queryByTestId, queryByText } = render(
         editorUnder({
-          databaseType: planted.engine.id as DatabaseType,
+          databaseType: planted.engine.id,
           capabilities,
           language: "json",
           value: typed,
@@ -3527,7 +3523,7 @@ describe("QueryEditor and a databaseType outside DatabaseType (FND-1)", () => {
       React.createElement(
         RecordingBoundary,
         { onCaught: (error: unknown) => caught.push(error) },
-        React.createElement(PublishedQueryEditor, createDefaultProps({ databaseType: databaseType as DatabaseType })),
+        React.createElement(PublishedQueryEditor, createDefaultProps({ databaseType: databaseType as string })),
       );
     const served = renderBare(published("postgres"));
     expect(caught).toHaveLength(0);

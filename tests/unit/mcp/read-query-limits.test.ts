@@ -32,7 +32,6 @@ import {
 } from "@/lib/db/server-catalog";
 import { analyzeQuery } from "@/lib/db/utils/query-limiter";
 import { mcpStatementToolFor } from "@/lib/mcp/tools/statement-arms";
-import type { DatabaseType } from "@/lib/types";
 import type { EngineId } from "@/lib/db/server-catalog";
 import {
   BYTE_BUDGET_PREFIX,
@@ -201,7 +200,7 @@ describe("a package engine's read query forms", () => {
   const formed = () => mcpPackageSqlCatalog({ id: FORMED, statements: STATEMENTS, declare });
   const unformed = () => mcpPackageSqlCatalog({ id: UNFORMED, statements: null, declare });
   const NOT_PAGEABLE = "This statement's result cannot be paged. Call again without offset.";
-  const TEXTS: readonly (readonly [string, (type: DatabaseType) => unknown])[] = [
+  const TEXTS: readonly (readonly [string, (type: string) => unknown])[] = [
     ["pagesWithOffset", (type) => pagesWithOffset(type)],
     ["tooLargeTextsOf", (type) => tooLargeTextsOf(type)],
     ["inSqlPaging", (type) => inSqlPaging(type)],
@@ -212,7 +211,7 @@ describe("a package engine's read query forms", () => {
 
   test("a package engine's refusals and paging words are its declared row's, and an engine that declares none is not served the tool", async () => {
     await inPlaceOfFileCatalog(formed(), () => {
-      const type = FORMED as DatabaseType;
+      const type = FORMED;
       expect(fenceRefusalText("NON_READ_STATEMENT", type)).toBe(
         `The statement was refused before it reached the database (NON_READ_STATEMENT). On this engine run_read_query runs one read-only statement: ${STATEMENTS}.`,
       );
@@ -228,7 +227,7 @@ describe("a package engine's read query forms", () => {
       );
     });
     await inPlaceOfFileCatalog(unformed(), () => {
-      const type = UNFORMED as DatabaseType;
+      const type = UNFORMED;
       // The premise: Studio writes its pages, and its record holds no forms.
       expect(servedEngineRecord(type).paging).not.toBeNull();
       expect(servedEngineRecord(type).readQueryForms).toBeNull();
@@ -247,7 +246,7 @@ describe("a package engine's read query forms", () => {
     // The no-connection grammar reads no bound at the end of this statement.
     expect(analyzeQuery(sql).hasLimit).toBe(false);
     await inPlaceOfFileCatalog(formed(), () => {
-      expect(offsetRefusalText(sql, FORMED as DatabaseType)).toBe(OWN_LIMIT);
+      expect(offsetRefusalText(sql, FORMED)).toBe(OWN_LIMIT);
     });
   });
 
@@ -263,7 +262,7 @@ describe("a package engine's read query forms", () => {
         },
       });
     await inPlaceOfFileCatalog(limited(), () => {
-      const type = LIMITED as DatabaseType;
+      const type = LIMITED;
       expect(pagesWithOffset(type)).toBe(false);
       expect(inSqlPaging(type)).toBe(`Page it in SQL: ${KEYSET}.`);
       expect(moreRowsThanPageableHint(type)).toBe(
@@ -294,7 +293,7 @@ describe("a package engine's read query forms", () => {
         },
       });
     await inPlaceOfFileCatalog(sessionPaged(), () => {
-      const type = SESSION_PAGED as DatabaseType;
+      const type = SESSION_PAGED;
       // The premise: Studio writes none of its pages.
       expect(servedEngineRecord(type).paging).toBeNull();
       expect(pagesWithOffset(type)).toBe(true);
@@ -317,11 +316,7 @@ describe("a package engine's read query forms", () => {
   test("every text refuses a value that names no engine by name", () => {
     for (const [label, value] of OUTSIDE_THE_UNION) {
       for (const [name, text] of TEXTS) {
-        expect([label, name, refusalThrownBy(() => text(value as DatabaseType))]).toEqual([
-          label,
-          name,
-          refusalOf(value),
-        ]);
+        expect([label, name, refusalThrownBy(() => text(value as string))]).toEqual([label, name, refusalOf(value)]);
       }
     }
   });

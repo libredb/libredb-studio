@@ -116,7 +116,7 @@ const governed = <T>(read: () => T, change?: Partial<EngineGrants>): Promise<T> 
 /** The heartbeat items of a result's skips. */
 const itemsOf = (result: AdmissionResult) => result.skipped.map((skip) => skip.item);
 
-/** The engine of each admitted connection's read record: a package engine's id, which `DatabaseType` does not name. */
+/** The engine of each admitted connection's read record: a package engine's id. */
 const enginesOf = (result: AdmissionResult): string[] => result.admitted.map((connection) => connection.read.type);
 
 const ID = "3f6c2a91-0d4e-4b7a-9e15-c8a2f7d64b03";

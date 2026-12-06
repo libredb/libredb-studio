@@ -267,7 +267,7 @@ mock.module("@/lib/db-ui-config", () => ({
 
 import { CONNECTION_FORM_DEFAULTS, readOnlyControl, useConnectionForm } from "@/hooks/use-connection-form";
 import { resolveAgentRunConnectionId } from "@/hooks/use-connection-payload";
-import { ENVIRONMENT_LABELS, type DatabaseConnection, type DatabaseType } from "@/lib/types";
+import { ENVIRONMENT_LABELS, type DatabaseConnection } from "@/lib/types";
 import { providerCacheKey } from "@/lib/db/provider-cache-key";
 import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
 import { inPickerOrder } from "@/lib/catalog/engine-order";
@@ -278,16 +278,16 @@ import { BODY_CONNECTION_FIELDS, initialFieldValues } from "@/lib/db/connection-
 const guardedPostgres = (): ClientCatalog => withGrants(defaultClientCatalog(), "postgres", { writeReach: "guarded" });
 
 /** The engines the published catalog grants `reach`, read at run time. */
-const grantedReach = (reach: string): DatabaseType[] =>
+const grantedReach = (reach: string): string[] =>
   defaultClientCatalog()
     .engines.filter(({ grants }) => grants.writeReach === reach)
-    .map(({ id }) => id as DatabaseType);
+    .map(({ id }) => id);
 
 /**
  * The stand-in whose granted write reach is open, read at run time: LibreDB, served by its provider package in the
  * published catalog (#3182), whose dialog saves on its defaults.
  */
-const OPEN_OTHER_THAN_POSTGRES: DatabaseType = (() => {
+const OPEN_OTHER_THAN_POSTGRES: string = (() => {
   const type = grantedReach("open").find((candidate) => candidate === "libredb");
   if (type === undefined) throw new Error("the stand-in has no open write reach");
   return type;
@@ -367,7 +367,7 @@ describe("useConnectionForm", () => {
     const editConnection: DatabaseConnection = {
       id: "warehouse",
       name: "Warehouse",
-      type: CONSENT_ENGINE as DatabaseType,
+      type: CONSENT_ENGINE,
       host: "db2.internal",
       port: 50000,
       user: "db2inst1",
@@ -609,7 +609,7 @@ describe("useConnectionForm", () => {
     const editConn: DatabaseConnection = {
       id: "edit-first-commit",
       name: "Committed First",
-      type: CONSENT_ENGINE as DatabaseType,
+      type: CONSENT_ENGINE,
       host: "db.first-commit.example",
       port: 1521,
       createdAt: new Date(),
@@ -1083,7 +1083,7 @@ describe("useConnectionForm", () => {
     const editConn: DatabaseConnection = {
       id: "edit-closed",
       name: "Closed But Editing",
-      type: CONSENT_ENGINE as DatabaseType,
+      type: CONSENT_ENGINE,
       host: "closed.example.com",
       port: 1521,
       database: "closeddb",
@@ -1440,7 +1440,7 @@ describe("useConnectionForm", () => {
       seedId: "file-sample",
       managed: false,
       name: "Sample (Employees)",
-      type: FILE_ENGINE as DatabaseType,
+      type: FILE_ENGINE,
       database: "data/sample-employees.db",
       createdAt: new Date(0),
     };
@@ -2313,7 +2313,7 @@ describe("useConnectionForm", () => {
     const editConn: DatabaseConnection = {
       id: "edit-service",
       name: "Service DB",
-      type: SERVICE_ENGINE as DatabaseType,
+      type: SERVICE_ENGINE,
       host: "service.example.com",
       port: 1521,
       user: "sys",
@@ -2704,7 +2704,7 @@ describe("useConnectionForm", () => {
     const conn: DatabaseConnection = {
       id: "c1",
       name: "Big owner",
-      type: CONSENT_ENGINE as DatabaseType,
+      type: CONSENT_ENGINE,
       host: "db2.internal",
       port: 50000,
       database: "app",
@@ -2726,7 +2726,7 @@ describe("useConnectionForm", () => {
     const conn: DatabaseConnection = {
       id: "c1",
       name: "Big owner",
-      type: CONSENT_ENGINE as DatabaseType,
+      type: CONSENT_ENGINE,
       host: "db2.internal",
       port: 50000,
       database: "app",
@@ -2760,14 +2760,14 @@ describe("useConnectionForm", () => {
     const skipping: DatabaseConnection = {
       id: "c1",
       name: "Big owner",
-      type: CONSENT_ENGINE as DatabaseType,
+      type: CONSENT_ENGINE,
       skipObjectScan: true,
       createdAt: new Date(),
     };
     const scanning: DatabaseConnection = {
       id: "c2",
       name: "Small",
-      type: CONSENT_ENGINE as DatabaseType,
+      type: CONSENT_ENGINE,
       createdAt: new Date(),
     };
 
@@ -2911,7 +2911,7 @@ describe("useConnectionForm", () => {
     // Every engine the catalog the form renders in serves with an open reach, a provider package's included.
     const open = defaultClientCatalog()
       .engines.filter(({ grants }) => grants.writeReach === "open")
-      .map(({ id }) => id as DatabaseType);
+      .map(({ id }) => id);
     // Vacuity, by name: an empty population would draw nothing and pass.
     expect(open).toContain("postgres");
     for (const type of open) {
@@ -4577,7 +4577,7 @@ describe("a paste and the fields of the form it replaces", () => {
     // the user ticked for it.
     const url = `${CONSENT_ENGINE}://db2inst1:pw@db2.example:50000/TESTDB`;
     const same = paste(url, (form) => {
-      form.setType(CONSENT_ENGINE as DatabaseType);
+      form.setType(CONSENT_ENGINE);
       form.setHost("db2.example");
       form.setAllowInsecureAuth(true);
     });
@@ -4593,7 +4593,7 @@ describe("a paste and the fields of the form it replaces", () => {
     const fields = { host: "db.example.com", port: "5432", user: "app", database: "prod" };
     mockGlobalFetch({ "/api/connections/paste": { json: { outcome: "read", fields, notices: [], cautions: [] } } });
     const { result } = renderHook(() => useConnectionForm(defaultPasteProps), { catalog: consentCatalog });
-    act(() => result.current.setType(CONSENT_ENGINE as DatabaseType));
+    act(() => result.current.setType(CONSENT_ENGINE));
     act(() => result.current.setWarehouse("w1"));
     act(() => result.current.setPasteInput("postgres://app:pw@db.example.com:5432/prod"));
     await act(async () => {

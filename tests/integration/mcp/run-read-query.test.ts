@@ -29,7 +29,6 @@ import { mcpConnectionUnavailable } from "@/lib/mcp/availability";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, HostCoreBootOrderError, hostCore, installHostCore } from "@/lib/provider-host/instance";
 import type { ManagedConnection } from "@/lib/seed";
-import type { DatabaseType } from "@/lib/types";
 import {
   countMethod,
   fakeTextScrub,
@@ -138,7 +137,7 @@ const SERVER_LEVEL = { id: "seed:fake", name: "fake", type: "postgres", database
  */
 function fakeContext(
   provider: Partial<DatabaseProvider>,
-  type: DatabaseType = PACKAGE_STAND_IN.type,
+  type: string = PACKAGE_STAND_IN.type,
   fields: Partial<ManagedConnection> = {},
   statementTarget: () => Promise<never> = async () => {
     throw new Error("this case opened a read-only statement session: a test defect");
@@ -598,7 +597,7 @@ describe("a connection of an engine a provider package serves", () => {
     const statementTarget = mock(async (): Promise<never> => {
       throw new Error("a package engine's read-only statement session was opened");
     });
-    const context = fakeContext({}, STATEMENT_ROW_ENGINE as DatabaseType, {}, statementTarget);
+    const context = fakeContext({}, STATEMENT_ROW_ENGINE, {}, statementTarget);
     const result = await direct({ connection_id: "seed:fake", sql: `SELECT '${marker}'` }, undefined, context);
     expect(result).toEqual({ content: [{ type: "text", text: notServed(engine.displayName) }], isError: true });
     expect(statementTarget).not.toHaveBeenCalled();

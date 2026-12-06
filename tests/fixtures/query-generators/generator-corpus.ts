@@ -26,7 +26,7 @@ import {
   quoteObjectPath,
   quoteTypedName,
 } from "@/lib/query-generators";
-import type { ColumnSchema, DatabaseType } from "@/lib/types";
+import type { ColumnSchema } from "@/lib/types";
 import { generatorEngine } from "../../helpers/generator-engine";
 
 export const PATHS: readonly (readonly string[])[] = [
@@ -101,17 +101,14 @@ function base(overrides: Partial<ProviderCapabilities>): ProviderCapabilities {
  * selected before the rows were keyed by type id, and no type for no port. The label keeps the port, so each digest
  * stays under the key it was committed with.
  */
-const TYPE_OF_PORT: ReadonlyMap<number | null, DatabaseType | undefined> = new Map<
-  number | null,
-  DatabaseType | undefined
->([
+const TYPE_OF_PORT: ReadonlyMap<number | null, string | undefined> = new Map<number | null, string | undefined>([
   [null, undefined],
   [5432, "postgres"],
 ]);
 
 /** A declaration and the type it is read under. */
 interface Declaration {
-  readonly type: DatabaseType | undefined;
+  readonly type: string | undefined;
   readonly caps: ProviderCapabilities;
 }
 
@@ -178,7 +175,7 @@ function attempt(generate: () => unknown): unknown {
 }
 
 /** Every answer for one declaration read under `type`, in a fixed order. */
-function answers(type: DatabaseType | undefined, caps: ProviderCapabilities): unknown[] {
+function answers(type: string | undefined, caps: ProviderCapabilities): unknown[] {
   const engine = type === undefined ? undefined : generatorEngine(type);
   const out: unknown[] = [];
   for (const name of NAMES) {

@@ -77,10 +77,8 @@
  * - Lines of a file: the number of newlines, plus one when the text is non-empty and does not end with one.
  * - Exceptions: `EXCEPTIONS`, a closed list of reviewed lines that name an id but carry no engine knowledge, each with
  *   its file, its ids, the exact trimmed text of the line and the reason. The kinds are: a `STORAGE_PROVIDER` value
- *   (`postgres`, `sqlite`) in a file under `src/lib/storage/`; the product name `libredb` where it is not the engine;
- *   and a member of a published library union kept until the one release (`PUBLISHED_UNION`), in `src/lib/types.ts`.
- *   An entry of the last kind excepts only the ids of engines a provider package of the tree serves and no engine
- *   declaration states; one naming any other id excepts nothing and is stale. An entry removes only its ids, only
+ *   (`postgres`, `sqlite`) in a file under `src/lib/storage/`; and the product name `libredb` where it is not the
+ *   engine. An entry removes only its ids, only
  *   from lines of its file whose trimmed text equals its text, and only from the hand-written core naming counters;
  *   any other id on that line still counts. An entry that matches no line naming each of its ids is stale and fails.
  *   Lines are matched by text, not by number, so an entry never goes stale silently when the file around it moves.
@@ -183,6 +181,8 @@
  * - `engineKeyedTypePositions`: in hand-written core source, every `Record<`, `Map<`, `ReadonlyMap<` or `WeakMap<`
  *   whose first type argument is `DatabaseType`, and every mapped type `[K in DatabaseType]`, either optionally inside
  *   `Exclude<` or `Extract<`, across line breaks. A list such as `readonly DatabaseType[]` is not a key.
+ *   `DatabaseType`, the union of engine ids core once published, was deleted in M18a (#3204); the counter stays as the
+ *   guard against a return.
  * - `nonEnginePackages.linesNamingAnEngine`: lines naming an engine in non-engine package files.
  * - `grantRegister.legacyRows`: the grant register's legacy rows. A legacy row was deleted as its engine moved into a
  *   package, and the legacy adapter's deletion in M18a (#3204) left none, so the counter is 0 and stays as the guard
@@ -497,8 +497,6 @@ const MCP_SERVER = "the name of Studio's MCP server in a client configuration sn
 const SOCIAL_HANDLE = "the product's social media handle, not the engine";
 const VSCODE_SECTION = "the VS Code extension's configuration section, not the engine";
 const VSCODE_VIEW = "the VS Code extension's view container id, not the engine";
-/** The reason of a published library union's member, an exception kind of its own (see `EXCEPTIONS`). */
-export const PUBLISHED_UNION = "a member of a published library union kept until the one release (Q3)";
 
 export const EXCEPTIONS: readonly Exception[] = [
   { file: "src/lib/storage/factory.ts", ids: ["sqlite"], line: 'case "sqlite": {', reason: STORAGE_VALUE },
@@ -648,49 +646,6 @@ export const EXCEPTIONS: readonly Exception[] = [
     line: 'export const VIEW_CONTAINER = "libredb";',
     reason: VSCODE_VIEW,
   },
-  { file: "src/lib/types.ts", ids: ["kafka"], line: '| "kafka"', reason: PUBLISHED_UNION },
-  { file: "src/lib/types.ts", ids: ["mqtt"], line: '| "mqtt"', reason: PUBLISHED_UNION },
-  { file: "src/lib/types.ts", ids: ["sparkplug"], line: '| "sparkplug";', reason: PUBLISHED_UNION },
-  { file: "src/lib/types.ts", ids: ["libsql"], line: '| "libsql"', reason: PUBLISHED_UNION },
-  { file: "src/lib/types.ts", ids: ["sqlite"], line: '| "sqlite"', reason: PUBLISHED_UNION },
-  { file: "src/lib/types.ts", ids: ["clickhouse"], line: '| "clickhouse"', reason: PUBLISHED_UNION },
-  { file: "src/lib/types.ts", ids: ["couchbase"], line: '| "couchbase"', reason: PUBLISHED_UNION },
-  { file: "src/lib/types.ts", ids: ["druid"], line: '| "druid"', reason: PUBLISHED_UNION },
-  { file: "src/lib/types.ts", ids: ["spark"], line: '| "spark"', reason: PUBLISHED_UNION },
-  { file: "src/lib/types.ts", ids: ["elasticsearch"], line: '| "elasticsearch"', reason: PUBLISHED_UNION },
-  { file: "src/lib/types.ts", ids: ["opensearch"], line: '| "opensearch"', reason: PUBLISHED_UNION },
-  { file: "src/lib/types.ts", ids: ["databend"], line: '| "databend"', reason: PUBLISHED_UNION },
-  { file: "src/lib/types.ts", ids: ["weaviate"], line: '| "weaviate"', reason: PUBLISHED_UNION },
-  { file: "src/lib/types.ts", ids: ["qdrant"], line: '| "qdrant"', reason: PUBLISHED_UNION },
-  { file: "src/lib/types.ts", ids: ["mtconnect"], line: '| "mtconnect"', reason: PUBLISHED_UNION },
-  { file: "src/lib/types.ts", ids: ["modbus"], line: '| "modbus"', reason: PUBLISHED_UNION },
-  { file: "src/lib/types.ts", ids: ["milvus"], line: '| "milvus"', reason: PUBLISHED_UNION },
-  { file: "src/lib/types.ts", ids: ["rabbitmq"], line: '| "rabbitmq"', reason: PUBLISHED_UNION },
-  { file: "src/lib/types.ts", ids: ["oxia"], line: '| "oxia"', reason: PUBLISHED_UNION },
-  { file: "src/lib/types.ts", ids: ["snmp"], line: '| "snmp"', reason: PUBLISHED_UNION },
-  { file: "src/lib/types.ts", ids: ["netconf"], line: '| "netconf"', reason: PUBLISHED_UNION },
-  { file: "src/lib/types.ts", ids: ["opcua"], line: '| "opcua"', reason: PUBLISHED_UNION },
-  { file: "src/lib/types.ts", ids: ["redis"], line: '| "redis"', reason: PUBLISHED_UNION },
-  { file: "src/lib/types.ts", ids: ["prometheus"], line: '| "prometheus"', reason: PUBLISHED_UNION },
-  { file: "src/lib/types.ts", ids: ["etcd"], line: '| "etcd"', reason: PUBLISHED_UNION },
-  { file: "src/lib/types.ts", ids: ["influxdb"], line: '| "influxdb"', reason: PUBLISHED_UNION },
-  { file: "src/lib/types.ts", ids: ["influxdb3"], line: '| "influxdb3"', reason: PUBLISHED_UNION },
-  { file: "src/lib/types.ts", ids: ["s3"], line: '| "s3"', reason: PUBLISHED_UNION },
-  { file: "src/lib/types.ts", ids: ["neo4j"], line: '| "neo4j"', reason: PUBLISHED_UNION },
-  { file: "src/lib/types.ts", ids: ["bigquery"], line: '| "bigquery"', reason: PUBLISHED_UNION },
-  { file: "src/lib/types.ts", ids: ["firestore"], line: '| "firestore"', reason: PUBLISHED_UNION },
-  { file: "src/lib/types.ts", ids: ["kubernetes"], line: '| "kubernetes"', reason: PUBLISHED_UNION },
-  { file: "src/lib/types.ts", ids: ["mssql"], line: '| "mssql"', reason: PUBLISHED_UNION },
-  { file: "src/lib/types.ts", ids: ["mongodb"], line: '| "mongodb"', reason: PUBLISHED_UNION },
-  { file: "src/lib/types.ts", ids: ["trino"], line: '| "trino"', reason: PUBLISHED_UNION },
-  { file: "src/lib/types.ts", ids: ["snowflake"], line: '| "snowflake"', reason: PUBLISHED_UNION },
-  { file: "src/lib/types.ts", ids: ["cassandra"], line: '| "cassandra"', reason: PUBLISHED_UNION },
-  { file: "src/lib/types.ts", ids: ["mysql"], line: '| "mysql"', reason: PUBLISHED_UNION },
-  { file: "src/lib/types.ts", ids: ["oracle"], line: '| "oracle"', reason: PUBLISHED_UNION },
-  { file: "src/lib/types.ts", ids: ["db2"], line: '| "db2"', reason: PUBLISHED_UNION },
-  { file: "src/lib/types.ts", ids: ["duckdb"], line: '| "duckdb"', reason: PUBLISHED_UNION },
-  { file: "src/lib/types.ts", ids: ["postgres"], line: '| "postgres"', reason: PUBLISHED_UNION },
-  { file: "src/lib/types.ts", ids: ["libredb"], line: '| "libredb"', reason: PUBLISHED_UNION },
 ];
 
 const GOVERNANCE_STORE =
@@ -1844,20 +1799,8 @@ export function measure(tree: Tree, lists: MeasureLists): Measurement {
   const inPath = (file: string) =>
     [...engineIds].some((id) => new RegExp(`(^|[/_.-])${escapeRegExp(id)}([/_.-]|$)`).test(file));
 
-  // A published union member excepts only the ids of engines a provider package of the tree serves and no engine
-  // declaration states; one naming any other id is stale and excepts nothing.
-  const declared = new Set(declarations.map((file) => DECLARATION.exec(file)?.[1] as string));
-  const applied = lists.exceptions.filter((entry) => {
-    if (entry.reason !== PUBLISHED_UNION) return true;
-    const unpackaged = entry.ids.filter((id) => !packaged.has(id) || declared.has(id));
-    if (unpackaged.length === 0) return true;
-    stale.push(
-      `EXCEPTIONS: ${entry.file} excepts ${unpackaged.join(", ")} as a published union member, which only the id of an engine a provider package serves and no declaration states may be`,
-    );
-    return false;
-  });
   const used = new Set<Exception>();
-  const naming = scanNaming(tree, handwritten, pattern, applied, used);
+  const naming = scanNaming(tree, handwritten, pattern, lists.exceptions, used);
   const nonEngineFiles = files.filter((file) =>
     lists.nonEnginePackages.some(
       ({ directory }) => file.startsWith(`packages/${directory}/`) && !file.startsWith(`packages/${directory}/tests/`),
@@ -1890,7 +1833,7 @@ export function measure(tree: Tree, lists: MeasureLists): Measurement {
       (directory) =>
         `packages/${directory}/ is neither an engine package (provider-<id>), a NON_ENGINE_PACKAGES entry nor the grant register, so no counter counts it`,
     );
-  for (const entry of applied) {
+  for (const entry of lists.exceptions) {
     if (!used.has(entry)) {
       stale.push(
         `EXCEPTIONS: ${entry.file} names ${entry.ids.join(", ")} on no line that reads exactly: ${entry.line}`,

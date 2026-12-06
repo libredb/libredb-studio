@@ -9,7 +9,6 @@ import { agentRailOfRecords } from "../../helpers/bundled-agent-registry";
 import { clientCatalogOf } from "@/lib/catalog/client-catalog-of";
 import { SafetyStrip } from "@/components/agent/SafetyStrip";
 import { type AgentPosture, type AgentPostureTone, agentPosture } from "@/lib/agent/posture";
-import type { DatabaseType } from "@/lib/types";
 
 /**
  * The standing safety strip: one always-visible row saying what the SELECTED MODE does
@@ -42,7 +41,7 @@ const CATALOG = clientCatalogOf(SERVER.engines, SERVER.unavailable, agentRailOfR
  * An engine agent mode has no read-only statement path on: the planted package engine its register grants nothing,
  * since every legacy engine has one after Snowflake's move into its provider package.
  */
-const UNSUPPORTED_ENGINE = AGENT_PACKAGE_ENGINES.BARE as DatabaseType;
+const UNSUPPORTED_ENGINE = AGENT_PACKAGE_ENGINES.BARE;
 const UNSUPPORTED_LABEL = "Acme Agent Bare";
 
 /**
@@ -50,7 +49,7 @@ const UNSUPPORTED_LABEL = "Acme Agent Bare";
  * grants SQL and agent execution, whose SQL a hand-over widens. PostgreSQL stood here until its move into its provider
  * package (#3177), and LibreDB, the one legacy engine left, hands over none.
  */
-const SUPPORTED_ENGINE = AGENT_PACKAGE_ENGINES.EXECUTING as DatabaseType;
+const SUPPORTED_ENGINE = AGENT_PACKAGE_ENGINES.EXECUTING;
 const SUPPORTED_LABEL = (() => {
   const engine = CATALOG.engines.find(({ id }) => id === SUPPORTED_ENGINE);
   if (engine === undefined) throw new Error(`the planted catalog serves no ${SUPPORTED_ENGINE}`);
@@ -59,7 +58,7 @@ const SUPPORTED_LABEL = (() => {
 
 interface StripCase {
   readonly mode: "planning" | "agent";
-  readonly engine: DatabaseType | null;
+  readonly engine: string | null;
   readonly handover: boolean;
 }
 
@@ -69,7 +68,7 @@ const WIDENED: StripCase = { mode: "agent", engine: SUPPORTED_ENGINE, handover: 
 const BLOCKED: StripCase = { mode: "agent", engine: UNSUPPORTED_ENGINE, handover: false };
 const UNRESOLVED: StripCase = { mode: "agent", engine: null, handover: false };
 
-const labelFor = (engine: DatabaseType | null): string => {
+const labelFor = (engine: string | null): string => {
   if (engine === null) return "";
   if (engine === UNSUPPORTED_ENGINE) return UNSUPPORTED_LABEL;
   if (engine === SUPPORTED_ENGINE) return SUPPORTED_LABEL;

@@ -1,7 +1,6 @@
 // src/exports/types.ts
 // Re-export all public types for npm consumers
 export type {
-  DatabaseType,
   ConnectionEnvironment,
   SSLMode,
   SSLConfig,

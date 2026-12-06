@@ -36,7 +36,6 @@ import { resetCache } from "@/lib/seed";
 import { resetDiscoveryCache } from "@/lib/seed/discovery-loader";
 import { resetKubernetesDiscoveryCache } from "@/lib/seed/kubernetes-discovery-loader";
 import { resetVaultCache } from "@/lib/seed/vault-client";
-import type { DatabaseType } from "@/lib/types";
 import { postgresService, writeDiscoveryExport } from "../../helpers/discovery-fixture";
 import { writeKubernetesDiscoveryExport } from "../../helpers/kubernetes-discovery-fixture";
 import { pinMcpTestEnvironment, resetMcpTestState, type SeedEntry, writeSeedFile } from "../../helpers/mcp-fixtures";
@@ -178,7 +177,7 @@ async function listConnections(caller: Caller, era: Era): Promise<Record<string,
 const rows = async (caller: Caller, era: Era): Promise<Row[]> =>
   ((await listConnections(caller, era))?.connections as Row[] | undefined) ?? [];
 
-const reach = (...types: DatabaseType[]) => new Set<DatabaseType>(types);
+const reach = (...types: string[]) => new Set<string>(types);
 /** A seed of the planted SQL engine. */
 const shop = (roles?: readonly string[]): SeedEntry => ({
   id: "shop",
@@ -497,7 +496,7 @@ describe.each(ERAS)("a token's tools/list (%s)", (era) => {
       writeSeedFile(dir, [seed]);
       // oxlint-disable-next-line no-await-in-loop -- one seed file after the other
       const tools = await listed(alice, era);
-      expect(tools.map((tool) => tool.name)).toEqual(listedMcpToolNames(reach(seed.type as DatabaseType)));
+      expect(tools.map((tool) => tool.name)).toEqual(listedMcpToolNames(reach(seed.type)));
       for (const tool of tools) {
         const stateChanging = changesState && tool.name === "inspect_schema";
         expect(tool.annotations, `${seed.type} ${tool.name}`).toEqual(
@@ -556,9 +555,7 @@ test("a catalog installed after the MCP modules load lists a package's statement
     const displayName = servedEngineRecord(id).displayName;
     // A token's tools/list: the package's tool, its description naming the engine, beside the legacy seed's.
     const after = await listedTools();
-    expect(after.map((listedTool) => listedTool.name)).toEqual(
-      listedMcpToolNames(reach("mongodb", id as DatabaseType)),
-    );
+    expect(after.map((listedTool) => listedTool.name)).toEqual(listedMcpToolNames(reach("mongodb", id)));
     expect(after.map((listedTool) => listedTool.name)).toContain(tool);
     expect(after.find((listedTool) => listedTool.name === tool)?.description).toContain(`Runs on ${displayName}.`);
     // The full handler registers it too: a call with a key its strict schema refuses is answered by that schema, never

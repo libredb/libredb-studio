@@ -9,7 +9,7 @@ import { mockGlobalFetch, restoreGlobalFetch, type MockFetchResponse } from "../
 import { useKeyScan, HELD_KEY_LIMIT, SCAN_ALL_MAX_KEYS } from "@/components/key-browser/use-key-scan";
 import { pathKey } from "@/components/key-browser/tree";
 import { capabilityKeyScan } from "@/lib/db/client-capabilities";
-import type { DatabaseConnection, DatabaseType } from "@/lib/types";
+import type { DatabaseConnection } from "@/lib/types";
 
 /**
  * The walk a keys panel drives.
@@ -26,7 +26,7 @@ const KEY_STORE_TYPE: string = "acmekeys";
 const CONNECTION: DatabaseConnection = {
   id: "keys-1",
   name: "Local key store",
-  type: KEY_STORE_TYPE as DatabaseType,
+  type: KEY_STORE_TYPE,
   host: "127.0.0.1",
   port: 6380,
   createdAt: new Date(0),

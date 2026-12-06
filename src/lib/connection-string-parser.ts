@@ -54,18 +54,17 @@ const PARSED_MEMBERS = ["host", "port", "user", "password", "database", "connect
  * refusal of the request as its sentence. Any other shape reads as a failure.
  */
 function parsedFromServerAnswer(type: string, answer: ServerPasteAnswer): ParsedConnection | null {
-  const parsedType = type as ParsedConnection["type"];
-  if ("error" in answer) return { type: parsedType, refusal: answer.error };
+  if ("error" in answer) return { type, refusal: answer.error };
   if (answer.outcome === "unclaimed") return null;
   if (answer.outcome === "refused") {
     return {
-      type: parsedType,
+      type,
       refusal: answer.sentence,
       ...(answer.discardPaste ? { discardPaste: true as const } : {}),
     };
   }
-  if (answer.outcome !== "read") return { type: parsedType, refusal: PASTE_READ_FAILED };
-  const parsed: ParsedConnection = { type: parsedType };
+  if (answer.outcome !== "read") return { type, refusal: PASTE_READ_FAILED };
+  const parsed: ParsedConnection = { type };
   const fields: Record<string, string> = {};
   for (const [field, value] of Object.entries(answer.fields)) {
     if (field === "sslMode") parsed.sslMode = value as NonNullable<ParsedConnection["sslMode"]>;

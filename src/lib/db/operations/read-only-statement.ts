@@ -75,7 +75,6 @@ import { type ProviderTextScrub, scrubProviderText } from "@/lib/db/operations/p
 import { assertStatementsReviewed } from "@/lib/db/statement-review";
 import type { ReadOnlyStatementBudget } from "@/lib/db/types";
 import { logger } from "@/lib/logger";
-import type { DatabaseType } from "@/lib/types";
 
 /**
  * One budgeted provider read that is not a statement (`readCatalogReadOnly`), with the budget core holds the rows it
@@ -87,7 +86,7 @@ export interface ReadOnlyReadingCall<T> {
    * The connection's type, named in a refusal. It decides the review-record gate, so it must be the type of the
    * connection the read's provider was acquired for.
    */
-  readonly type: DatabaseType;
+  readonly type: string;
   /** The calling connection's scrub, applied to the provider's error class name in the late-settlement log line. */
   readonly scrub: ProviderTextScrub;
   /** The read's own label, named in a refusal where a statement would be. */
@@ -138,7 +137,7 @@ export async function runReadOnlyReading<T>(call: ReadOnlyReadingCall<T>): Promi
 /** What `holdReadOnlyRows` holds served rows to, and the refusals it raises past each bound. */
 export interface ReadOnlyRowsHold {
   /** The connection's type, named in a shared refusal; none for a provider package's engine, which has no published type. */
-  readonly type: DatabaseType | undefined;
+  readonly type: string | undefined;
   /** The statement, or a reading's label, named in a shared refusal. */
   readonly statement: string;
   /** As `ReadOnlyReadingCall.maxRows`: `null` holds the rows to the byte budget only. */
@@ -174,14 +173,11 @@ export function holdReadOnlyRows(rows: readonly Record<string, unknown>[], hold:
   }
 }
 
-function sharedRowRefusal(type: DatabaseType | undefined, statement: string): (rows: number, allowed: number) => Error {
+function sharedRowRefusal(type: string | undefined, statement: string): (rows: number, allowed: number) => Error {
   return (rows, allowed) => new StudioRowBudgetRefusal(rowBudgetSentence(rows, allowed), type, statement);
 }
 
-function sharedByteRefusal(
-  type: DatabaseType | undefined,
-  statement: string,
-): (bytes: number, allowed: number) => Error {
+function sharedByteRefusal(type: string | undefined, statement: string): (bytes: number, allowed: number) => Error {
   return (bytes, allowed) => new StudioByteBudgetRefusal(byteBudgetSentence(bytes, allowed), type, statement);
 }
 
@@ -222,7 +218,7 @@ function withinStatementTimeout<T>(
  */
 function logLateSettlement(
   answered: Promise<unknown>,
-  type: DatabaseType,
+  type: string,
   scrub: ProviderTextScrub,
   startedAt: number,
 ): void {

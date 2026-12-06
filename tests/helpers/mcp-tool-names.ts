@@ -14,7 +14,6 @@
  */
 import { mcpToolInputSchemas } from "@/lib/mcp/tools";
 import { listedStatementArms, mcpStatementSurface, servingStatementArms } from "@/lib/mcp/tools/statement-arms";
-import type { DatabaseType } from "@/lib/types";
 
 export function registeredMcpToolNames(): string[] {
   const serving = new Set<string>(servingStatementArms().map((arm) => arm.tool));
@@ -23,7 +22,7 @@ export function registeredMcpToolNames(): string[] {
 }
 
 /** The tool names a token that reaches `reached` lists, in its tools/list's order: the metadata tools, then each serving arm that serves a reached engine. */
-export function listedMcpToolNames(reached: ReadonlySet<DatabaseType>): string[] {
+export function listedMcpToolNames(reached: ReadonlySet<string>): string[] {
   const listed = new Set<string>(listedStatementArms(reached).map((arm) => arm.tool));
   const declared = new Set<string>(mcpStatementSurface().tools);
   return Object.keys(mcpToolInputSchemas()).filter((name) => !declared.has(name) || listed.has(name));

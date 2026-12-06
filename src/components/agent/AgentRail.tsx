@@ -59,7 +59,6 @@ import { AGENT_TERMINAL_STATUSES } from "@/lib/agent/types";
   bundle. The same rule `use-agent-run.ts` follows for the capability probe.
 */
 import type { AgentWorkflowClassification } from "@/lib/agent/workflow-classifier";
-import type { DatabaseType } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { AnswerCard, answerCardState } from "./AnswerCard";
 import { AgentHistory } from "./AgentHistory";
@@ -145,7 +144,7 @@ export interface AgentRailProps {
    * for one sentence only: what a long read costs is not the same fact on every
    * engine, and SQLite's is the one a user consents to when they tick auto-execute.
    */
-  readonly connectionType?: DatabaseType | null;
+  readonly connectionType?: string | null;
   /**
    * Puts a statement the RUN handed over into the host's editor and runs it there,
    * at the editor's own default row limit (§2.1). Distinct from `onApplyStatement`
@@ -244,7 +243,7 @@ type AgentWorkflowChoice = AgentRunWorkflowType | "automatic";
 interface AgentStartConnection {
   readonly id: string;
   readonly name: string | null;
-  readonly type: DatabaseType | null;
+  readonly type: string | null;
 }
 
 /** One start, entirely decided: nothing below reads a control again. */

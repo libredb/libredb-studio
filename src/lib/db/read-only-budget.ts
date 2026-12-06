@@ -11,7 +11,7 @@
  * parameters), so nothing that is not a positive integer may reach it.
  */
 
-import type { DatabaseType, ReadOnlyStatementBudget } from "./types";
+import type { ReadOnlyStatementBudget } from "./types";
 import { QueryError } from "./errors";
 
 /** PostgreSQL's statement_timeout is a 32-bit millisecond setting; the same
@@ -21,7 +21,7 @@ import { QueryError } from "./errors";
  * own timer past the budget clamps it here. */
 export const MAX_STATEMENT_TIMEOUT_MS = 2_147_483_647;
 
-export function assertReadOnlyBudget(budget: ReadOnlyStatementBudget, provider: DatabaseType | undefined): void {
+export function assertReadOnlyBudget(budget: ReadOnlyStatementBudget, provider: string | undefined): void {
   const fields: Array<[name: string, value: unknown, max: number]> = [
     ["statementTimeoutMs", budget?.statementTimeoutMs, MAX_STATEMENT_TIMEOUT_MS],
     ["maxResultRows", budget?.maxResultRows, Number.MAX_SAFE_INTEGER],

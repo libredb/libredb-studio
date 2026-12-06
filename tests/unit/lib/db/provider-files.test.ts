@@ -35,7 +35,6 @@ import { holdsSecretForm, secretForms } from "@/lib/db/utils/server-text";
 import { logger } from "@/lib/logger";
 import { forgetProvidersDirectory } from "@/lib/provider-host/providers-dir";
 import { LOCK_FILE_NAME } from "@/lib/provider-host/providers-lock-format";
-import type { DatabaseType } from "@/lib/types";
 import { fakePackageCatalog, openedOrRefused, PACKAGE_STAND_IN } from "../../../helpers/fake-package-provider";
 import {
   admittedFor,
@@ -62,7 +61,7 @@ import {
  * catalog (`FILED`, `HOSTED`) installs it in its place with `withCatalog`. No case builds a provider on it; every
  * refusal comes before the open.
  */
-const FILE_TYPES = ["libredb"] as const satisfies readonly DatabaseType[];
+const FILE_TYPES = ["libredb"] as const satisfies readonly string[];
 
 /** The package stand-in, read under `FILED` as an engine granted a local file. */
 const STAND_IN = PACKAGE_STAND_IN.type;
@@ -143,7 +142,7 @@ afterAll(() => {
  * A connection of `type` holding `fields`: core's members, and the fields an engine declares for itself, which no core
  * type names.
  */
-function connection(type: DatabaseType, fields: Readonly<Record<string, unknown>> = {}): DatabaseConnection {
+function connection(type: string, fields: Readonly<Record<string, unknown>> = {}): DatabaseConnection {
   return { id: `files-${type}`, name: `files ${type}`, type, createdAt: new Date(0), ...fields } as DatabaseConnection;
 }
 
@@ -605,7 +604,7 @@ describe("core refuses a connection naming the providers directory", () => {
     const [field] = PLANTED_HOST_PATH_FIELDS;
     for (const file of named) {
       // oxlint-disable-next-line no-await-in-loop -- each refusal is read before the next build.
-      const fileRefused = await openRefusal(connection(fileType as DatabaseType, { database: file }));
+      const fileRefused = await openRefusal(connection(fileType, { database: file }));
       expect([file, fileRefused instanceof DatabaseConfigError]).toEqual([file, true]);
       expect((fileRefused as DatabaseConfigError).message).toBe(RESERVED_PROVIDERS_PATH);
       // The host path half: the admission the open runs before any build, on the stand-in under `HOSTED`.
@@ -616,7 +615,7 @@ describe("core refuses a connection naming the providers directory", () => {
       expect((hostRefused as DatabaseConfigError).provider).toBe(STAND_IN);
     }
 
-    const sibling = connection(fileType as DatabaseType, { database: `${bundled}-old.db` });
+    const sibling = connection(fileType, { database: `${bundled}-old.db` });
     expect(admitted(sibling)).toBe(`${bundled}-old.db`);
   });
 
@@ -654,7 +653,7 @@ describe("core refuses a connection naming the providers directory", () => {
     }
 
     // A sibling of the providers directory is a file like any other.
-    const sibling = connection(fileTypes[0] as DatabaseType, { database: `${providers}-old.db` });
+    const sibling = connection(fileTypes[0], { database: `${providers}-old.db` });
     expect(admitted(sibling)).toBe(`${providers}-old.db`);
   });
 
@@ -722,7 +721,7 @@ describe("core refuses a file in a declared state directory", () => {
   }
 
   /** Holds `refused` to the state directory refusal naming `provider`. */
-  function expectStateRefusal(label: string, refused: unknown, provider: DatabaseType | undefined): void {
+  function expectStateRefusal(label: string, refused: unknown, provider: string | undefined): void {
     expect([label, refused instanceof DatabaseConfigError]).toEqual([label, true]);
     expect([label, (refused as DatabaseConfigError).message]).toEqual([label, RESERVED_STATE_DIRECTORY_PATH]);
     expect([label, (refused as DatabaseConfigError).provider]).toEqual([label, provider]);

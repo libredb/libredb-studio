@@ -4,11 +4,13 @@
  *
  * A per-engine table is a module-level variable outside the provider directory whose declared type, a `satisfies` or
  * `as` type in its initializer, or the type arguments of a `new` expression or a call in its initializer
- * (`new Map<DatabaseType, T>()`, `Object.freeze<Record<BundledEngineId, T>>({...})`), is a `Record`, a mapped type or a `Map` keyed by `DatabaseType` or by `BundledEngineId`, the ids of the
- * engines this build bundles, which the generated catalog states, or a `Map` keyed by the served record's
- * `EngineId`, which a cache of engine facts filled for engines a package may serve too is keyed by; so is the generated
- * catalog's record, whose keys `BundledEngineId` is. A table written as an
- * array of rows or as an object whose type is only inferred is not one. A new table fails here by module and name.
+ * (`new Map<DatabaseType, T>()`, `Object.freeze<Record<BundledEngineId, T>>({...})`), is a `Record`, a mapped type or
+ * a `Map` keyed by `DatabaseType` or by `BundledEngineId`, or a `Map` keyed by the served record's `EngineId`, which a
+ * cache of engine facts filled for engines a package may serve is keyed by; so is a generated catalog's record, whose
+ * keys `BundledEngineId` would be. `DatabaseType`, the union of engine ids core once published, was deleted in M18a
+ * (#3204), and the generated catalog that declared `BundledEngineId` went before it: both names stay in the pattern as
+ * the guard against a return. A table written as an array of rows or as an object whose type is only inferred is not
+ * one. A new table fails here by module and name.
  */
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
@@ -86,9 +88,12 @@ describe("the per-engine tables of src", () => {
   test("are none", () => {
     const files = sourceFiles();
 
-    // Vacuity: the scan reads the source tree, and files there name the engine id type, though none keys a type by it
-    // since the last function table's lookup was deleted; the planted case below holds that the scan finds a table.
-    expect(files.some((file) => /\bDatabaseType\b/.test(file.text))).toBe(true);
+    // Vacuity: the scan reads the source tree, which holds the module that declares the served record's `EngineId`, a
+    // type the key pattern matches, though no table is keyed by it; the planted case below holds that the scan finds
+    // one.
+    expect(
+      files.some((file) => file.path === "src/lib/db/server-catalog.ts" && /\btype EngineId\b/.test(file.text)),
+    ).toBe(true);
     expect(perEngineTables(files).map(key)).toEqual([]);
   });
 

@@ -18,7 +18,6 @@ import {
   redactRecordStatement,
   redactStatement,
 } from "@/lib/query-events/redact";
-import type { DatabaseType } from "@/lib/types";
 import type { ProviderFunction } from "@libredb/provider-sdk/calls";
 import { plantedEngineId } from "../../../helpers/generator-engine";
 import { refusalOf, refusalThrownBy } from "../../../helpers/outside-the-union";
@@ -45,7 +44,7 @@ import { withBatchScript, withHashComment, withProceduralScript } from "../../..
 
 interface RedactionVector {
   readonly name: string;
-  readonly engine: DatabaseType;
+  readonly engine: string;
   readonly form: string;
   readonly input: string;
   readonly statement: string;
@@ -73,7 +72,7 @@ const LITERAL_FORMS = [
   "block-comment",
   "hash-comment",
 ];
-const SQL_ENGINES: readonly DatabaseType[] = ["postgres"];
+const SQL_ENGINES: readonly string[] = ["postgres"];
 
 /**
  * The catalog serving PostgreSQL from its provider package's committed manifest, as boot admits it since its move
@@ -313,7 +312,7 @@ describe("redactStatement", () => {
   // refused by name (FND-1).
   test("an engine id Studio does not know is refused by name, and the refusal repeats none of the statement", () => {
     const literal = crypto.randomUUID();
-    const refusal = refusalThrownBy(() => redactStatement(`SELECT '${literal}'`, "constructor" as DatabaseType));
+    const refusal = refusalThrownBy(() => redactStatement(`SELECT '${literal}'`, "constructor"));
     expect(refusal).toEqual(refusalOf("constructor"));
     expect(JSON.stringify(refusal)).not.toContain(literal);
   });
@@ -382,7 +381,7 @@ describe("redactStatement", () => {
   });
 
   test("reading stays linear on unclosed brackets, comments and quotes, and on password words", () => {
-    const inputs: readonly [string, DatabaseType][] = [
+    const inputs: readonly [string, string][] = [
       [`SELECT ${"[".repeat(100_000)}`, "postgres"],
       [`SELECT ${"/*".repeat(50_000)}`, "postgres"],
       [`SELECT ${"'".repeat(100_001)}`, "postgres"],
@@ -440,7 +439,7 @@ describe("maskCredentials", () => {
     );
   });
 
-  test.each<[DatabaseType, string, string]>([
+  test.each<[string, string, string]>([
     ["postgres", "ALTER ROLE r PASSWORD /* new */ 'x'", "ALTER ROLE r PASSWORD /* new */ [REDACTED]"],
     ["postgres", "SELECT 5 # 3; ALTER ROLE r PASSWORD 'x'", "SELECT 5 # 3; ALTER ROLE r PASSWORD [REDACTED]"],
     [
@@ -513,7 +512,7 @@ describe("maskCredentials", () => {
     expect(maskRecordCredentials(statement, bracketBatchRecord())).toBe(masked);
   });
 
-  test.each<[DatabaseType, string]>([
+  test.each<[string, string]>([
     ["postgres", "CREATE ROLE r PASSWORD NULL"],
     ["postgres", "SELECT password FROM users"],
   ])("%s: %s names no secret and stays as written", (engine, statement) => {

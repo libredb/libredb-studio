@@ -4,7 +4,6 @@ import type { ConsoleLanguage } from "@/lib/editor/console-language";
 import type { SchemaCompletionCache } from "@/lib/editor/sql-completions";
 import type { SqlGrammarSpec } from "@/lib/db/sql-grammar/types";
 import type { SqlGrammar } from "@libredb/provider-sdk/sql";
-import type { DatabaseType } from "@/lib/types";
 
 /** One object of the editor's schema context, as the schema tree hands it to `QueryEditor` in JSON. */
 export interface EditorSchemaObject {
@@ -33,10 +32,9 @@ export interface EditorCompletionContext {
   /**
    * The connection's type as the editor was handed it. No completion source reads it: the SQL source reads `sqlText`.
    * The registry reads it to pick the completion table an engine states beside one of Studio's languages
-   * (`registerEditorCompletions`). It stays a member of this published type until the library's next major
-   * (tests/unit/exports-database-type.test.ts).
+   * (`registerEditorCompletions`). The engine's id as text.
    */
-  readonly databaseType?: DatabaseType;
+  readonly databaseType?: string;
   /**
    * The grammar row an SQL tab's completion reads, the one the connected engine's catalog entry composes (`sqlTextOf`
    * in src/lib/db/sql-grammar), Studio's no-connection row with no connection open; null where the entry serves no SQL

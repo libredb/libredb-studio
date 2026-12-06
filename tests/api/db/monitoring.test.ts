@@ -12,7 +12,7 @@ import {
   PoolExhaustedError,
   PermissionDeniedError,
 } from "@/lib/db/errors";
-import type { DatabaseProvider, DatabaseType, MonitoringOptions } from "@/lib/db/types";
+import type { DatabaseProvider, MonitoringOptions } from "@/lib/db/types";
 import { PROVIDER_TEXT_WITHHELD, withheldErrorMessage } from "@/lib/db/operations/provider-text";
 import { logger } from "@/lib/logger";
 import { createHostCore, type HostCore } from "@/lib/provider-host/core/host-core";
@@ -692,7 +692,7 @@ describe("what the monitoring route answers today, which the host core keeps", (
   const built: DatabaseProvider[] = [];
 
   /** A provider of `type` whose panel members answer, the host reading them through the bridge. */
-  function panelProvider(type: DatabaseType): DatabaseProvider {
+  function panelProvider(type: string): DatabaseProvider {
     const provider = createMockProvider({ type });
     built.push(provider);
     return provider;
@@ -703,7 +703,7 @@ describe("what the monitoring route answers today, which the host core keeps", (
     for (const member of members) (provider[member] as Mocked).mockImplementation(async () => Promise.reject(error));
   }
 
-  async function send(provider: DatabaseProvider, type: DatabaseType, options?: MonitoringOptions) {
+  async function send(provider: DatabaseProvider, type: string, options?: MonitoringOptions) {
     mockGetOrCreateMetadataProvider.mockImplementation(async () => provider as never);
     const connection = { ...validConnection, type };
     const body = options === undefined ? { connection } : { connection, options };

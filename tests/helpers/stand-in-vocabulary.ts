@@ -2,7 +2,6 @@ import type { StatementConfirmation } from "@libredb/provider-sdk/manifest";
 import { type ClientCatalog, type ClientEngine, servedEngine } from "@/lib/catalog/client-catalog";
 import type { ServerCatalog } from "@/lib/db/server-catalog";
 import type { TypedConfirmationAsk } from "@/lib/db/types";
-import type { DatabaseType } from "@/lib/types";
 import { grammarSha256 } from "@/lib/db/grammar-digest";
 import { admittedManifest } from "./package-catalog";
 import { publishedPlantedClientCatalog } from "./planted-client-catalog";
@@ -30,10 +29,9 @@ import { publishedPlantedClientCatalog } from "./planted-client-catalog";
  * stand-in's texts as SQL as well as through the row. A stand-in text is therefore one that holds no SQL write; a test
  * that needs the row to be the whole answer grants the claim on a package engine of its own.
  *
- * The id is outside the published `DatabaseType` union, as every package engine's id but the published ones is; it is
- * typed as one where a connection carries it, as a package engine's connection is.
+ * The id names no engine Studio ships.
  */
-export const STAND_IN_TYPE = "acmestandin" as DatabaseType;
+export const STAND_IN_TYPE = "acmestandin";
 
 /**
  * The published catalog with the stand-in planted after the distribution's packages, the server's and the browser's:

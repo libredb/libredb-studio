@@ -28,7 +28,6 @@ import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { logger } from "@/lib/logger";
 import { filterByRoles, withoutListedSecrets } from "@/lib/seed/connection-filter";
 import type { ManagedConnection } from "@/lib/seed/types";
-import type { DatabaseType } from "@/lib/types";
 import {
   refuseInvalidAgentCredential,
   refuseMcpWithoutAgentCredential,
@@ -77,7 +76,7 @@ import { SYNTHETIC_PAIR } from "../../helpers/synthetic-credential-warnings";
  * the read-only rules alone. LibreDB's committed grant leaves its write reach open, so the cases that read that answer
  * run under its package's own catalog (`SERVING_LIBREDB`).
  */
-const KEEPS_THE_MODE: DatabaseType = "libredb";
+const KEEPS_THE_MODE: string = "libredb";
 
 /**
  * The catalog serving LibreDB's provider package (#3182), the engine most cases seed: no engine is Studio's own since

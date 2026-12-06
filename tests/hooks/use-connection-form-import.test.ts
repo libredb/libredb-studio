@@ -10,7 +10,7 @@ import { publishedPlantedClientCatalog, withGrants } from "../helpers/planted-cl
 import { useConnectionForm } from "@/hooks/use-connection-form";
 import type { ClientCatalog } from "@/lib/catalog/client-catalog";
 import type { ImportedContext } from "@/lib/connection-import";
-import type { DatabaseConnection, DatabaseType } from "@/lib/types";
+import type { DatabaseConnection } from "@/lib/types";
 
 /**
  * `applyImported`, the one entry point an import fills the form through, run on the real form hook and the real
@@ -277,7 +277,7 @@ describe("useConnectionForm: applyImported fills a new connection", () => {
     // Warehouse and Schema are no legacy engine's fields since Snowflake's move into its provider package (PP392).
   ] as const)("%s takes %p", (type, fields, read, value) => {
     const { result } = renderForm();
-    act(() => result.current.setType(type as DatabaseType));
+    act(() => result.current.setType(type));
     act(() => result.current.applyImported(entry({ fields })));
     expect(result.current[read]).toBe(value);
     expect(result.current.testResult?.tone).toBe("success");
@@ -285,7 +285,7 @@ describe("useConnectionForm: applyImported fills a new connection", () => {
 
   test("an engine that takes core's service name field takes {serviceName}", () => {
     const { result } = renderForm(null, serviceCatalog());
-    act(() => result.current.setType(SERVICE_ENGINE as DatabaseType));
+    act(() => result.current.setType(SERVICE_ENGINE));
     act(() => result.current.applyImported(entry({ fields: { serviceName: "ORCLPDB1" } })));
     expect(result.current.serviceName).toBe("ORCLPDB1");
     expect(result.current.testResult?.tone).toBe("success");
@@ -293,7 +293,7 @@ describe("useConnectionForm: applyImported fills a new connection", () => {
 
   test("an engine that takes core's authentication database field takes {authSource}", () => {
     const { result } = renderForm(null, authDbCatalog());
-    act(() => result.current.setType(AUTH_DB_ENGINE as DatabaseType));
+    act(() => result.current.setType(AUTH_DB_ENGINE));
     act(() => result.current.applyImported(entry({ fields: { authSource: "admin" } })));
     expect(result.current.authSource).toBe("admin");
     expect(result.current.testResult?.tone).toBe("success");
@@ -302,7 +302,7 @@ describe("useConnectionForm: applyImported fills a new connection", () => {
   test("an engine that takes the API key pair takes {apiKeyId, apiKeySecret}", () => {
     const apiKeySecret = randomUUID();
     const { result } = renderForm(null, keyPairCatalog());
-    act(() => result.current.setType(KEY_PAIR_ENGINE as DatabaseType));
+    act(() => result.current.setType(KEY_PAIR_ENGINE));
     act(() => result.current.applyImported(entry({ fields: { apiKeyId: "id", apiKeySecret } })));
     expect(result.current.apiKeySecret).toBe(apiKeySecret);
     expect(result.current.testResult?.tone).toBe("success");
@@ -310,7 +310,7 @@ describe("useConnectionForm: applyImported fills a new connection", () => {
 
   test("an engine that takes core's local data centre field takes {localDataCenter}", () => {
     const { result } = renderForm(null, dataCentreCatalog());
-    act(() => result.current.setType(DATA_CENTRE_ENGINE as DatabaseType));
+    act(() => result.current.setType(DATA_CENTRE_ENGINE));
     act(() => result.current.applyImported(entry({ fields: { localDataCenter: "dc1" } })));
     expect(result.current.localDataCenter).toBe("dc1");
     expect(result.current.testResult?.tone).toBe("success");
@@ -318,7 +318,7 @@ describe("useConnectionForm: applyImported fills a new connection", () => {
 
   test("an engine that takes core's region field takes {region}", () => {
     const { result } = renderForm(null, regionCatalog());
-    act(() => result.current.setType(REGION_ENGINE as DatabaseType));
+    act(() => result.current.setType(REGION_ENGINE));
     act(() => result.current.applyImported(entry({ fields: { region: "eu-west-1" } })));
     expect(result.current.region).toBe("eu-west-1");
     expect(result.current.testResult?.tone).toBe("success");
@@ -326,7 +326,7 @@ describe("useConnectionForm: applyImported fills a new connection", () => {
 
   test("an engine that takes a select of core's takes {authMethod}", () => {
     const { result } = renderForm(null, selectCatalog());
-    act(() => result.current.setType(SELECT_ENGINE as DatabaseType));
+    act(() => result.current.setType(SELECT_ENGINE));
     act(() => result.current.applyImported(entry({ fields: { authMethod: "SCRAM-SHA-256" } })));
     expect(result.current.fieldValues.authMethod).toBe("SCRAM-SHA-256");
     expect(result.current.testResult?.tone).toBe("success");
@@ -383,7 +383,7 @@ describe("useConnectionForm: applyImported fills a new connection", () => {
 
   test("a service or instance name opens the Advanced section, as the edit load does", () => {
     const { result } = renderForm(null, serviceCatalog());
-    act(() => result.current.setType(SERVICE_ENGINE as DatabaseType));
+    act(() => result.current.setType(SERVICE_ENGINE));
     act(() => result.current.applyImported(entry({ fields: { serviceName: "ORCLPDB1" } })));
     expect(result.current.showAdvanced).toBe(true);
   });
@@ -456,7 +456,7 @@ describe("useConnectionForm: applyImported refuses an entry and fills nothing", 
 
   test("an SSL setting for a file-based type, whose dialog draws no SSL panel", () => {
     const { result } = renderForm(null, fileCatalog());
-    act(() => result.current.setType(FILE_ENGINE as DatabaseType));
+    act(() => result.current.setType(FILE_ENGINE));
     act(() =>
       result.current.applyImported(
         entry({ fields: { database: "/tmp/app.db" }, ssl: { mode: "verify-full", caCert: MARKER } }),
@@ -487,7 +487,7 @@ describe("useConnectionForm: applyImported refuses an entry and fills nothing", 
 
   test("a choice the type's select does not offer", () => {
     const { result } = renderForm(null, selectCatalog());
-    act(() => result.current.setType(SELECT_ENGINE as DatabaseType));
+    act(() => result.current.setType(SELECT_ENGINE));
     act(() => result.current.applyImported(entry({ fields: { authMethod: "GSSAPI" } })));
     expect(result.current.testResult).toEqual({ tone: "error", message: VALUE });
     // Nothing is filled: the select keeps a new form's start, its first choice, since it offers no None.
@@ -504,7 +504,7 @@ describe("useConnectionForm: applyImported refuses an entry and fills nothing", 
       },
     }).client;
     const { result } = renderForm(null, catalog);
-    act(() => result.current.setType(consenting as DatabaseType));
+    act(() => result.current.setType(consenting));
     act(() => result.current.setHost("kept.example"));
     act(() =>
       result.current.applyImported({

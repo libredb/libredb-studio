@@ -66,15 +66,14 @@ export function claimsText(claims: readonly string[], text: string): boolean {
  * function runs in a browser (docs/providers/CONTRACT.md, clause M-32): `composeServerPaste` composes that row, read on
  * Studio's server. Frozen.
  *
- * The served id is handed to the reader as the parsed connection's `type`: the published `DatabaseType` union lists no
- * provider package's engine yet, and the dialog reads a parsed type as a served id, as its `connectionType` does.
+ * The served id is handed to the reader as the parsed connection's `type`, which the dialog reads as a served id.
  *
  * @throws {Error} As `pasteReaderOf` throws, for a paste that states neither reading or both.
  */
 export function composeServedPaste(engine: PasteSource): ConnectionStringPaste | null {
   const { paste } = engine.client.connectionString;
   if (paste === null) return null;
-  const reader = pasteReaderOf(engine.id as ParsedConnection["type"], paste);
+  const reader = pasteReaderOf(engine.id, paste);
   return reader === null ? null : composedPaste(paste, reader);
 }
 

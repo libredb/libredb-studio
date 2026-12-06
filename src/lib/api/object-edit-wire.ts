@@ -501,7 +501,7 @@ const PLAN_KEYS: readonly string[] = [
  * forbids and is refused at this boundary, not tolerated one level in.
  *
  * WHAT THIS PREDICATE DOES NOT CHECK, stated so a consumer does not read the narrowing as more
- * than it is. `ObjectEditPlan.type` is `DatabaseType`, and the check here is the brief's, a filled
+ * than it is. `ObjectEditPlan.type` is an engine id as text, and the check here is the brief's, a filled
  * string: MEASURED, `isObjectEditPlanShape({ ...plan, type: "not-an-engine-at-all" })` returns
  * true. Same class and lower stakes: `path: ["", ""]` and `issuedAt: "yesterday"` both pass. So a
  * route or a dialog that takes `plan.type` to the provider factory or to a capability table is

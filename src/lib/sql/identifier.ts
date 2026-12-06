@@ -1,5 +1,4 @@
 import { sqlWritingFor } from "@/lib/db/sql-writing";
-import type { DatabaseType } from "@/lib/types";
 
 /**
  * Quote an identifier for a dialect, escaping the closing quote character.
@@ -20,7 +19,7 @@ import type { DatabaseType } from "@/lib/types";
  * standard double quote, since a generator with no connection to name one can claim only the
  * standard, and a defined one is refused by name (`sqlWritingFor`).
  */
-export function quoteIdentifier(name: string, dialect: DatabaseType | undefined): string {
+export function quoteIdentifier(name: string, dialect: string | undefined): string {
   return sqlWritingFor(dialect).quoteIdentifier(name);
 }
 

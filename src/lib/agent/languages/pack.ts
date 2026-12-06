@@ -2,7 +2,6 @@
  * The shape of a statement language's pack (#1821). Types only: nothing here is evaluated, so every tier may read it.
  */
 import type { CuratedOperationKind } from "@/lib/db/operations/descriptors";
-import type { DatabaseType } from "@/lib/types";
 import type { ClientAgentReadingWords } from "@/lib/catalog/client-catalog";
 import type { EngineRecord } from "@/lib/db/server-catalog";
 import type { AgentLanguageCopy, AgentStatementLanguageId, AgentWorkflowVariant } from "../agent-manifest";
@@ -350,7 +349,7 @@ export type AgentPackVariantRequirement = AgentFamilyVariantRequirements[keyof A
 
 /** What a pack states of one of its variant requirements: the engines it holds on, and the refusal where it does not. */
 export interface AgentVariantRequirementSpec {
-  readonly engines: readonly DatabaseType[];
+  readonly engines: readonly string[];
   /** The refusal, naming what the engine lacks and both ways forward that remain. */
   readonly sentence: string;
 }

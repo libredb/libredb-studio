@@ -1898,7 +1898,7 @@ describe("a planted package engine's connection", () => {
   test("a planted package engine's connection runs a read its granted language decides alone, and refuses a text past its bound", async () => {
     const planted = plantedGateCatalog();
     const params = makeHookParams({
-      // A package engine's id is no `DatabaseType`; a host hands it as the connection's type all the same.
+      // A package engine's id, which a host hands as the connection's type.
       activeConnection: makeConnection({
         id: "conn-planted",
         type: PLANTED_GATE_IDS.language as DatabaseConnection["type"],

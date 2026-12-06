@@ -34,7 +34,6 @@ import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { grammarSha256 } from "@/lib/db/grammar-digest";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
-import type { DatabaseType } from "@/lib/types";
 import { admittedFor, admittedManifest, type EditableEngine, packageRow } from "../helpers/package-catalog";
 
 let activeProvider: DatabaseProvider = createMockProvider();
@@ -120,7 +119,7 @@ afterAll(forgetHostCore);
  * was a legacy declaration's own defect, which admission refuses in a package's manifest, left with it, with a sentence
  * naming backlog PP398.
  */
-const STAND_IN = "acmekeywalk" as DatabaseType;
+const STAND_IN = "acmekeywalk";
 
 /** The planted engine's session: an open answers a handle, and each key scan is the active double's walk. */
 const WALK_IMPL: ProviderImpl<object> = {

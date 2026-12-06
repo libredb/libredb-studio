@@ -23,16 +23,14 @@ import type { RegisterGrants } from "@libredb/grant-register";
 import { type ExecuteAnswer, type ExecuteRequest, rowsSource, type TreeRequest } from "@libredb/provider-sdk/calls";
 import type { EngineRecord } from "@/lib/db/server-catalog";
 import type { CommittedPackages } from "./committed-package-catalog";
-import type { DatabaseType } from "@/lib/types";
 import { opensLocalFile, withHostPaging, withLoosestClaims, withReadQueryForms } from "./package-catalog";
 import { admitSessionPackages, declaredGrammarSha256, type SessionPackage, setHooks } from "./package-session-fixture";
 
 /**
- * The planted engines' ids. Typed as a `DatabaseType` once here, since Studio's type-id union names only the engines it
- * ships and the MCP readers a test calls take that type; the id names no engine Studio ships.
+ * The planted engines' ids; each names no engine Studio ships.
  */
-const PLANTED_SQL_ENGINE = "acmemcpsqlseed" as DatabaseType;
-const PLANTED_FILE_ENGINE = "acmemcpfileseed" as DatabaseType;
+const PLANTED_SQL_ENGINE = "acmemcpsqlseed";
+const PLANTED_FILE_ENGINE = "acmemcpfileseed";
 
 /** The SQL package: the loosest claims, host paging, and read query forms whose statements are a run time marker. */
 const SQL_PACKAGE: SessionPackage = {
@@ -79,7 +77,7 @@ function sqlRow(pkg: SessionPackage): Partial<RegisterGrants> {
 
 /** A planted engine as the installed catalog holds it. */
 interface PlantedEngine {
-  readonly id: DatabaseType;
+  readonly id: string;
   readonly record: EngineRecord;
 }
 
@@ -117,7 +115,7 @@ export async function plantMcpSqlSeeds(
     },
     beside,
   );
-  const record = (id: DatabaseType): PlantedEngine => {
+  const record = (id: string): PlantedEngine => {
     const engine = engines.get(id);
     if (engine === undefined) throw new Error(`the planted engine ${id} was not admitted`);
     return { id, record: engine };
@@ -147,7 +145,7 @@ export function plantedRows(columns: readonly string[], rows: readonly (readonly
  * order.
  */
 export function servePlantedSql(
-  engine: DatabaseType,
+  engine: string,
   answer: (request: ExecuteRequest) => ExecuteAnswer,
   tree?: (request: TreeRequest) => unknown,
 ): readonly ExecuteRequest[] {

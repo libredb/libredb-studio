@@ -66,7 +66,6 @@
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { logger } from "@/lib/logger";
-import type { DatabaseType } from "@/lib/types";
 import { getAgentRuntimeConfig } from "./config";
 import { AGENT_RUN_ID_PATTERN } from "./run-id";
 import {

@@ -10,7 +10,7 @@ import {
 } from "@/exports/providers";
 import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
 import { forgetHostCore } from "@/lib/provider-host/instance";
-import type { DatabaseConnection, DatabaseType } from "@/lib/types";
+import type { DatabaseConnection } from "@/lib/types";
 import { type EditableEngine, opensLocalFile, withHostPaging } from "../helpers/package-catalog";
 import {
   admitSessionPackages,
@@ -37,8 +37,8 @@ import { removeScratch, scratchDirectory } from "../helpers/provider-artifacts";
  * a denied posture is held by packages/provider-duckdb/tests/integration/file-access.test.ts.
  */
 
-/** The planted engine's id: no engine Studio ships. Typed as a `DatabaseType` once here, for the connection record. */
-const ENGINE = "acmeembedderposture" as DatabaseType;
+/** The planted engine's id: no engine Studio ships. */
+const ENGINE = "acmeembedderposture";
 
 const FILE_PACKAGE: SessionPackage = {
   name: "acme-embedder-posture",

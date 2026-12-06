@@ -103,7 +103,7 @@ describe("engine-icons", () => {
   it("refuses a missing type and writes nothing", () => {
     const dir = join(freshDir(), "out");
     assert.throws(() => writeEngineIcons({ alpha: { label: "Alpha", icon: Mark } }, ["alpha", "beta"], dir), {
-      message: "engine-icons: every DatabaseType needs a logo and a label; missing: beta; unknown: none.",
+      message: "engine-icons: every served engine needs a logo and a label; missing: beta; unknown: none.",
     });
     assert.ok(!existsSync(dir));
   });
@@ -117,7 +117,7 @@ describe("engine-icons", () => {
           ["alpha"],
           dir,
         ),
-      { message: "engine-icons: every DatabaseType needs a logo and a label; missing: none; unknown: gamma." },
+      { message: "engine-icons: every served engine needs a logo and a label; missing: none; unknown: gamma." },
     );
     assert.ok(!existsSync(dir));
   });

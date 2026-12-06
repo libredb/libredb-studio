@@ -5,7 +5,6 @@
 
 // Re-export common types from main types file
 export type {
-  DatabaseType,
   DatabaseConnection,
   ColumnSchema,
   // `ObjectDetail` below is defined over these two, so a provider implementing
@@ -18,7 +17,6 @@ export type {
 } from "../types";
 
 import type {
-  DatabaseType,
   DatabaseConnection,
   QueryResult,
   QueryWarning,
@@ -2232,8 +2230,8 @@ export function newQueryCallScope(): string {
 }
 
 export interface DatabaseProvider {
-  /** Database type identifier */
-  readonly type: DatabaseType;
+  /** The engine id this provider serves, as text. */
+  readonly type: string;
 
   /** The connection this provider was built from. */
   readonly config: DatabaseConnection;
@@ -4193,7 +4191,8 @@ export interface ObjectEditPlan {
    * server that answers on the same host and port.
    */
   readonly connectionFingerprint: string;
-  readonly type: DatabaseType;
+  /** The engine id the plan was stamped for, as text. */
+  readonly type: string;
   readonly path: readonly string[];
   readonly kind: string;
   /**

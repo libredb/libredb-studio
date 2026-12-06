@@ -35,14 +35,7 @@ import { KEY_PATTERN_LABELS, SEARCH_INDEX_LABELS, TABLE_LABELS } from "../fixtur
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
 import { LLMAuthError, LLMConfigError, LLMStreamError } from "@/lib/llm/types";
-import type {
-  ColumnSchema,
-  DatabaseConnection,
-  DatabaseType,
-  ForeignKeySchema,
-  IndexSchema,
-  QueryResult,
-} from "@/lib/types";
+import type { ColumnSchema, DatabaseConnection, ForeignKeySchema, IndexSchema, QueryResult } from "@/lib/types";
 import {
   forgetServerCatalog,
   installServerCatalog,
@@ -146,7 +139,7 @@ const ACTOR: AgentRunActor = { sessionId: "sess_1", role: "admin" };
  * session's tree reads answer what the boot's provider double answers (`Boot.walked`). A legacy engine's walk read its
  * provider through the run's acquirer until LibreDB, the last legacy engine, moved into its provider package (#3182).
  */
-const WALKED_ENGINE = WALKED_ENGINE_ID as DatabaseType;
+const WALKED_ENGINE = WALKED_ENGINE_ID;
 
 const CONNECTION: DatabaseConnection = {
   id: "conn_1",
@@ -2548,7 +2541,7 @@ describe("planning mode runs no statement of the user's", () => {
     describe("an operations plan is told which engine its readings would come from", () => {
       /** The rules of an operations plan opened on one engine, with that engine's catalog. */
       const operationsPlanRulesOn = async (
-        type: DatabaseType,
+        type: string,
         options: BootOptions = {},
         capabilities: ProviderCapabilities = CAPABILITIES,
       ): Promise<{ readonly rules: string; readonly transcript: string }> => {
@@ -5702,7 +5695,7 @@ describe("a run whose grounding the execution profile refuses", () => {
     b: Boot,
     mode: "agent" | "planning",
     workflowType: AgentRunWorkflowType,
-    type: DatabaseType,
+    type: string,
   ): Promise<AgentRunRecord> {
     const availability = workflowAvailability(mode, workflowType, servedEngineRecord(type));
     if (!availability.open) throw new Error(`${workflowType} does not open on ${type}`);

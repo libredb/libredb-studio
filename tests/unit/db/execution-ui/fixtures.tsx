@@ -14,7 +14,7 @@ import { ConsentCard } from "@/components/agent/ConsentCard";
 import { type ExplainPlanResult, VisualExplain } from "@/components/VisualExplain";
 import type { ProviderMetadata } from "@/hooks/use-provider-metadata";
 import { useQueryExecution } from "@/hooks/use-query-execution";
-import type { DatabaseConnection, DatabaseType, QueryTab } from "@/lib/types";
+import type { DatabaseConnection, QueryTab } from "@/lib/types";
 
 import { mockGlobalFetch, restoreGlobalFetch } from "../../../helpers/mock-fetch";
 
@@ -128,7 +128,7 @@ async function commitLine(engine: string | undefined): Promise<string> {
   mockGlobalFetch({
     "/api/db/query": { ok: true, json: { ...mockQueryResult, openTransaction: "rolled-back" } },
   });
-  const connection = engine === undefined ? null : { ...mockConnection, type: engine as DatabaseType };
+  const connection = engine === undefined ? null : { ...mockConnection, type: engine };
   const { result, unmount } = renderHook(() => useQueryExecution(createDefaultParams(connection)));
   try {
     await act(async () => {
@@ -150,7 +150,7 @@ function consentLine(engine: string | undefined, autoExecute: boolean): string {
       workflowType="data-analysis"
       workflowLabel="Analyze"
       connectionName="Sales"
-      engine={engine === undefined ? null : (engine as DatabaseType)}
+      engine={engine === undefined ? null : engine}
       language="sql"
       autoExecute={autoExecute}
       onAutoExecuteChange={() => {}}

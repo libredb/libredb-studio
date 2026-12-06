@@ -67,7 +67,7 @@ import type {
   ObjectSourceDocument,
   ObjectSourcePart,
 } from "@/lib/db/types";
-import type { DatabaseType, QueryResult, QueryWarning } from "@/lib/types";
+import type { QueryResult, QueryWarning } from "@/lib/types";
 
 /** Replaces a provider's text whole when it holds a credential of the calling connection; it echoes none of it. */
 export const PROVIDER_TEXT_WITHHELD =
@@ -78,7 +78,7 @@ export const PROVIDER_TEXT_WITHHELD =
  * names its provider by, where the caller names one.
  */
 export interface ProviderTextScrub {
-  readonly type: DatabaseType | undefined;
+  readonly type: string | undefined;
   readonly forms: readonly string[];
 }
 
@@ -104,7 +104,7 @@ function providerReceives(connection: SecretFieldRecord, path: string, reach: Sc
 
 /** The scrub of one connection's providers: the secret-class values they receive and their forms. */
 export function providerTextScrub(
-  connection: SecretFieldRecord & { readonly type: DatabaseType },
+  connection: SecretFieldRecord & { readonly type: string },
   reach: ScrubbedProviders,
 ): ProviderTextScrub {
   return connectionTextScrub(connection, connection.type, reach);
@@ -117,7 +117,7 @@ export function providerTextScrub(
  */
 export function connectionTextScrub(
   connection: SecretFieldRecord,
-  type: DatabaseType | undefined,
+  type: string | undefined,
   reach: ScrubbedProviders,
 ): ProviderTextScrub {
   const values: string[] = [];

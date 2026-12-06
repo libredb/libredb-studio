@@ -13,7 +13,6 @@ import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
 import * as queryEventBuild from "@/lib/query-events/build";
 import * as querySink from "@/lib/query-events/sink";
 import type { ManagedConnection } from "@/lib/seed";
-import type { DatabaseType } from "@/lib/types";
 import { mcpPackageLanguageRow, withMcpPackageLanguage } from "../../helpers/agent-package-catalog";
 import { acmereadData } from "../../helpers/declared-agent-language";
 import { admitSessionPackages, setHooks } from "../../helpers/package-session-fixture";
@@ -85,7 +84,7 @@ describe("a provider package's engine whose row reviews no grammar", () => {
       });
       const served = mcpStatementArm("run_read_query");
       const canonicalize = mock((input: unknown) => served.canonicalize(input));
-      const fence = mock((statement: string, type: DatabaseType) => served.fence(statement, type));
+      const fence = mock((statement: string, type: string) => served.fence(statement, type));
       const arm = { ...served, canonicalize, fence } as McpStatementArm;
       const connection = {
         id: "seed:acme",

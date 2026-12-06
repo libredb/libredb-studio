@@ -116,7 +116,6 @@ import { forgetHostCore, hostCore, installHostCore } from "@/lib/provider-host/i
 import { agentPackageLanguageCatalog } from "../../../helpers/agent-package-catalog";
 import { admittedFor, admittedManifest, craftedCatalog } from "../../../helpers/package-catalog";
 import { plantedSqlEngine } from "../../../helpers/planted-sql-engine";
-import type { DatabaseType } from "@/lib/types";
 import {
   packageEngineRun,
   type PlantedRun,
@@ -4059,7 +4058,7 @@ describe("inspectSchemaTool — the server composes the catalog statement", () =
   test("a dialect with no verified catalog composition is reported the same way", async () => {
     // A planted SQL package engine with no dialect: LibreDB's legacy engine was this subject until its move (#3182).
     const planted = plantedSqlEngine();
-    const h = harness({ connection: { ...connection, type: planted.record.id as DatabaseType } });
+    const h = harness({ connection: { ...connection, type: planted.record.id } });
 
     const outcome = await withPlanted(planted.server, () => inspectSchemaTool(h.context, {}));
 
@@ -5730,7 +5729,7 @@ describe("profileTableTool — the model names a table, the server decides the r
   test("an engine with no verified profile composition is refused, not composed on a guess", async () => {
     // A planted SQL package engine with no dialect: LibreDB's legacy engine was this subject until its move (#3182).
     const planted = plantedSqlEngine();
-    const h = harness({ connection: { ...connection, type: planted.record.id as DatabaseType } });
+    const h = harness({ connection: { ...connection, type: planted.record.id } });
     const outcome = await withPlanted(planted.server, () => plan(h, { table: "orders" }));
 
     if (outcome.kind !== "unavailable") throw new Error("expected unavailable");
@@ -5745,7 +5744,7 @@ describe("profileTableTool — the model names a table, the server decides the r
   */
   test("on an engine with no profile composition an inventoried table is refused for the dialect, after it is resolved", async () => {
     const planted = plantedSqlEngine();
-    const h = harness({ connection: { ...connection, type: planted.record.id as DatabaseType } });
+    const h = harness({ connection: { ...connection, type: planted.record.id } });
     const outcome = await withPlanted(planted.server, () => plan(h, { table: "orders" }));
 
     if (outcome.kind !== "unavailable") throw new Error("expected unavailable");

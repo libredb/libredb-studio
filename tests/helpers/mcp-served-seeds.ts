@@ -7,7 +7,6 @@
  */
 import { join } from "node:path";
 import { servingStatementArms } from "@/lib/mcp/tools/statement-arms";
-import type { DatabaseType } from "@/lib/types";
 import type { SeedEntry } from "./mcp-fixtures";
 
 const HOST = "127.0.0.1";
@@ -17,7 +16,7 @@ const READ_KEY = ["AKID", "READ", "STANDIN"].join("");
 
 type SeedFields = Omit<SeedEntry, "id" | "type">;
 
-function servedSeedFields(dir: string): Partial<Record<DatabaseType, SeedFields>> {
+function servedSeedFields(dir: string): Partial<Record<string, SeedFields>> {
   return {
     postgres: { host: HOST, port: 5432, database: "shop" },
     sqlite: { database: join(dir, "served.db") },

@@ -403,7 +403,7 @@ describe("LoginPage showcase (issue #425)", () => {
   test("renders every served engine label on both surfaces", () => {
     // Driven by the served records through the showcase the server composes, never by a literal
     // list: the defect this issue closes was two hand-written five-item arrays that stopped
-    // tracking DatabaseType. Each label must appear twice - once in the desktop hero, once in the
+    // tracking the engine list. Each label must appear twice - once in the desktop hero, once in the
     // mobile block - so neither surface can quietly drop an engine.
     const { getAllByText } = renderShowcase();
     for (const db of loginCatalogFacts().showcase) {

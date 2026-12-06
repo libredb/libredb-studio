@@ -29,7 +29,6 @@ import {
 } from "@/lib/sql/dangerous-query";
 import { cursorTarget, RunTargetRangeError, selectionTarget } from "@/lib/sql/run-target";
 import { countCodeStatements } from "@/lib/sql/statement-splitter";
-import type { DatabaseType } from "@/lib/types";
 import type { GrammarFacts } from "@libredb/provider-sdk/manifest";
 import {
   hasUnreadableRun,
@@ -63,7 +62,7 @@ import { STAND_IN_TYPE, standInCatalog } from "../../helpers/stand-in-vocabulary
  */
 interface Case {
   readonly id: string;
-  readonly type: DatabaseType;
+  readonly type: string;
   readonly text: string;
   readonly selection: OffsetRange;
   readonly cursor: number;
@@ -334,7 +333,7 @@ const SQL_EDITOR = "sql" as const;
  * Each engine's capabilities from its real provider, built without connecting as `POST /api/db/provider-meta` builds
  * it, so no fixture here can drift from a shipped declaration.
  */
-const capabilitiesOf = new Map<DatabaseType, ProviderCapabilities>();
+const capabilitiesOf = new Map<string, ProviderCapabilities>();
 /** The server's reading of the stand-in's record with this file's row. */
 const STAND_IN_READING = readingOfRecord(
   standInRecord({
@@ -349,8 +348,7 @@ const STAND_IN_READING = readingOfRecord(
   }),
 );
 /** The reading of `type`: the stand-in's record's with this file's row, or the browser's reading of its entry. */
-const readingOf = (type: DatabaseType): StatementReading =>
-  type === STAND_IN_TYPE ? STAND_IN_READING : readingOfType(type);
+const readingOf = (type: string): StatementReading => (type === STAND_IN_TYPE ? STAND_IN_READING : readingOfType(type));
 /**
  * PostgreSQL's record as the server serves it from its provider package's committed manifest (#3177), and the stand-in's
  * as the stand-in's catalog serves it (tests/helpers/stand-in-vocabulary.ts): each case reads its record's reading and
@@ -359,13 +357,13 @@ const readingOf = (type: DatabaseType): StatementReading =>
 const SERVED = standInCatalog().server;
 const POSTGRES_RECORD = SERVED.engines.get("postgres") as EngineRecord;
 /** The record of `type` in the stand-in's catalog. */
-const recordOf = (type: DatabaseType): EngineRecord => {
+const recordOf = (type: string): EngineRecord => {
   const record = SERVED.engines.get(type);
   if (record === undefined) throw new Error(`the stand-in's catalog serves no ${type}`);
   return record;
 };
 /** The grammar of `type`'s record. */
-const grammarOf = (type: DatabaseType) => recordOf(type).statementGrammar as SqlGrammar;
+const grammarOf = (type: string) => recordOf(type).statementGrammar as SqlGrammar;
 beforeAll(() => {
   for (const type of new Set(ALL_CASES.map((c) => c.type))) {
     const record = recordOf(type);
@@ -876,7 +874,7 @@ describe("the connection's environment", () => {
   });
 
   test("every other environment answers as before", () => {
-    const statements: ReadonlyArray<readonly [string, DatabaseType]> = [
+    const statements: ReadonlyArray<readonly [string, string]> = [
       ["SELECT 1", "postgres"],
       ["DELETE FROM t", "postgres"],
       ["SELECT E'\\'; DELETE FROM t", "postgres"],

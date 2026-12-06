@@ -45,7 +45,6 @@ import {
   mcpWithholdsDatabase,
   servingStatementArms,
 } from "@/lib/mcp/tools/statement-arms";
-import type { DatabaseType } from "@/lib/types";
 import { admittedFor, admittedManifest, type EditableEngine, withCatalog } from "../../helpers/package-catalog";
 import { publishedServerCatalog } from "../../helpers/planted-client-catalog";
 import { nonEmptySubjects, publishedEngineIds } from "../../helpers/served-subjects";
@@ -218,7 +217,7 @@ describe("the statement arms", () => {
       for (const read of [mcpStatementToolFor, mcpTablelessReadTool, mcpWithholdsDatabase]) {
         let thrown: unknown;
         try {
-          read(type as DatabaseType);
+          read(type as string);
         } catch (error) {
           thrown = error;
         }
@@ -393,8 +392,8 @@ describe("the SQL arm", () => {
       const arm = mcpStatementSurface().arms.sql;
       expect<readonly string[] | undefined>(arm?.types).toEqual([...RUN_READ_QUERY_TYPES, id]);
       expect(arm?.description).toContain(engine.displayName);
-      expect(mcpStatementToolFor(id as DatabaseType)).toBe("run_read_query");
-      expect(arm?.fence("DROP TABLE t", id as DatabaseType)).toEndWith(
+      expect(mcpStatementToolFor(id)).toBe("run_read_query");
+      expect(arm?.fence("DROP TABLE t", id)).toEndWith(
         `On this engine run_read_query runs one read-only statement: ${statements}.`,
       );
     });
@@ -419,8 +418,8 @@ describe("the SQL arm", () => {
       expect<readonly string[] | undefined>(arm?.types).toEqual([...RUN_READ_QUERY_TYPES, id]);
       expect(arm?.paging).toBe("offset");
       expect(arm?.description).toContain(engine.displayName);
-      expect(mcpStatementToolFor(id as DatabaseType)).toBe("run_read_query");
-      expect(arm?.moreRows("SELECT n FROM t", id as DatabaseType, { maxRows: 5, shown: 5, cut: "max_rows" })).toBe(
+      expect(mcpStatementToolFor(id)).toBe("run_read_query");
+      expect(arm?.moreRows("SELECT n FROM t", id, { maxRows: 5, shown: 5, cut: "max_rows" })).toBe(
         `More rows exist than this result holds, and this query cannot be paged with offset. Page it in SQL: ${paging}.`,
       );
     });
@@ -605,9 +604,7 @@ describe("listedStatementArms", () => {
       const expected = servingStatementArms().filter((arm) => arm === sql || arm === other);
       // The reach names the other arm's engine first, so a lister that kept reach order would list it first and fail.
       expect(expected).toEqual([sql, other]);
-      expect(
-        listedStatementArms(new Set<DatabaseType>([other.types[0] as DatabaseType, "postgres", "libredb"])),
-      ).toEqual(expected);
+      expect(listedStatementArms(new Set<string>([other.types[0], "postgres", "libredb"]))).toEqual(expected);
     }));
 
   test("never lists an arm that serves nothing, whatever the reach", () => {
@@ -622,13 +619,13 @@ describe("listedStatementArms", () => {
   test("lists every serving arm for a reach of every served engine", async () => {
     // Over the published catalog, every engine of which is served by a provider package.
     await withCatalog(publishedServerCatalog(), () => {
-      const served = new Set<DatabaseType>(
+      const served = new Set<string>(
         nonEmptySubjects(
           "the published engines a serving arm reads",
           publishedEngineIds().filter((type) =>
             servingStatementArms().some((arm) => arm.types.some((id) => id === type)),
           ),
-        ) as readonly DatabaseType[],
+        ) as readonly string[],
       );
       expect(listedStatementArms(served)).toEqual(servingStatementArms());
     });
@@ -682,14 +679,12 @@ describe("a provider package's own language", () => {
       // The fence is the language's own admission: a request its form refuses answers the declared sentence.
       const form = data.agent?.request;
       const topicRefusal = form?.kind === "json-object" ? form.reads[0]?.refuses[0]?.refusal : undefined;
-      expect(arm.fence('{"read":"topics","topic":"orders"}', id as DatabaseType)).toContain(
-        topicRefusal?.sentence as string,
-      );
-      expect(arm.fence('{"read":"topics"}', id as DatabaseType)).toBeNull();
+      expect(arm.fence('{"read":"topics","topic":"orders"}', id)).toContain(topicRefusal?.sentence as string);
+      expect(arm.fence('{"read":"topics"}', id)).toBeNull();
       expect(arm.holdsNoTables).toBe(true);
-      expect<string | null>(mcpStatementToolFor(id as DatabaseType)).toBe(mcp.tool);
-      expect<string | null>(mcpTablelessReadTool(id as DatabaseType)).toBe(mcp.tool);
-      expect(mcpWithholdsDatabase(id as DatabaseType)).toBe(false);
+      expect<string | null>(mcpStatementToolFor(id)).toBe(mcp.tool);
+      expect<string | null>(mcpTablelessReadTool(id)).toBe(mcp.tool);
+      expect(mcpWithholdsDatabase(id)).toBe(false);
       expect<string[]>(servingStatementArms().map((serving) => serving.tool)).toContain(mcp.tool);
     });
     // Forgotten: the bundled set, which declares no such language.
@@ -721,7 +716,7 @@ describe("a provider package's own language", () => {
       expect(arm.inputSchema.safeParse({ ...call, timeout_ms: 5000 }).success).toBe(true);
       // A call that names no timeout runs under the default, which the SDK's ceiling keeps at or above the least.
       expect(arm.inputSchema.parse(call).timeout_ms).toBe(10000);
-      expect(mcpWithholdsDatabase(id as DatabaseType)).toBe(true);
+      expect(mcpWithholdsDatabase(id)).toBe(true);
 
       let handler: ((args: unknown, ctx: unknown) => Promise<{ structuredContent?: unknown }>) | undefined;
       const registerTool = (_name: string, _config: unknown, callback: typeof handler) => {

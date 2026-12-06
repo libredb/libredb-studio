@@ -11,7 +11,7 @@ import { KeyBrowser, type KeyPatternRequest } from "@/components/key-browser";
 import { KEY_ROW_HEIGHT } from "@/components/key-browser/tree";
 import { HELD_KEY_LIMIT, SCAN_ALL_MAX_KEYS } from "@/components/key-browser/use-key-scan";
 import type { ContainerLevelSpec, KeyScanCapability, KeyScanPage } from "@/lib/db/types";
-import type { DatabaseConnection, DatabaseType } from "@/lib/types";
+import type { DatabaseConnection } from "@/lib/types";
 
 /**
  * The panel: a sampled walk drawn as the tree its names imply.
@@ -27,7 +27,7 @@ const KEY_STORE_TYPE: string = "acmekeys";
 const CONNECTION: DatabaseConnection = {
   id: "keys-1",
   name: "Local key store",
-  type: KEY_STORE_TYPE as DatabaseType,
+  type: KEY_STORE_TYPE,
   host: "127.0.0.1",
   port: 6380,
   createdAt: new Date(0),

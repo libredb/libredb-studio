@@ -30,7 +30,6 @@ import {
   mcpStatementSurface,
   mcpStatementToolFor,
 } from "@/lib/mcp/tools/statement-arms";
-import type { DatabaseType } from "@/lib/types";
 import {
   mcpPackageLanguageCatalog,
   mcpPackageSqlCatalog,
@@ -320,7 +319,7 @@ describe("mcpStatementEngines", () => {
       expect(engine?.readQueryForms).toBeNull();
       expect(servedIds("sql")).not.toContain("acmeserved");
       for (const arm of Object.values(mcpStatementSurface().arms)) expect(typesOf(arm)).not.toContain("acmeserved");
-      expect(mcpStatementToolFor("acmeserved" as DatabaseType)).toBeNull();
+      expect(mcpStatementToolFor("acmeserved")).toBeNull();
       // Vacuity: the installed catalog's PostgreSQL package's engine is served.
       expect(servedIds("sql")).toContain("postgres");
     });
@@ -334,7 +333,7 @@ describe("mcpStatementEngines", () => {
     // The premise: every condition holds, and the SQL arm serves it.
     await withCatalog(mcpPackageSqlCatalog(plant), () => {
       expect(sqlServed()).toBe(true);
-      expect(mcpStatementToolFor(id as DatabaseType)).toBe("run_read_query");
+      expect(mcpStatementToolFor(id)).toBe("run_read_query");
       // Another granted language: the SQL arm reads the grant, so it is not served there.
       const otherLanguage: McpExposure = (engine) =>
         engine.id === id ? { ...engine.grants, statementLanguage: "mongo" } : engine.grants;
@@ -353,7 +352,7 @@ describe("mcpStatementEngines", () => {
       // oxlint-disable-next-line no-await-in-loop -- each variant installs the one server catalog, one after the other
       await withCatalog(mcpPackageSqlCatalog(variant), () => {
         expect([label, sqlServed()]).toEqual([label, false]);
-        expect([label, mcpStatementToolFor(id as DatabaseType)]).toEqual([label, null]);
+        expect([label, mcpStatementToolFor(id)]).toEqual([label, null]);
         for (const arm of Object.values(mcpStatementSurface().arms)) {
           expect([label, typesOf(arm).includes(id)]).toEqual([label, false]);
         }
@@ -391,7 +390,7 @@ describe("mcpStatementEngines", () => {
       const surface = mcpStatementSurface();
       expect(typesOf(surface.arms[language])).toEqual([plant.id]);
       expect<string | undefined>(surface.arms[language]?.tool).toBe(data.agent?.mcp?.tool);
-      expect<string | null | undefined>(mcpStatementToolFor(plant.id as DatabaseType)).toBe(data.agent?.mcp?.tool);
+      expect<string | null | undefined>(mcpStatementToolFor(plant.id)).toBe(data.agent?.mcp?.tool);
       // One composition per installed catalog.
       expect(mcpStatementSurface()).toBe(surface);
       // Vacuity: the installed catalog's legacy engines are served as before.
@@ -418,7 +417,7 @@ describe("mcpStatementEngines", () => {
     await withCatalog(mcpPackageLanguageCatalog(credentialed), () => {
       expect(servedEngines().get(plant.id)?.grants).toMatchObject({ exposable: true, agentCredentialRequired: true });
       expect(servedIds(language)).toEqual([plant.id]);
-      expect<string | null>(mcpStatementToolFor(plant.id as DatabaseType)).toBe(data.agent?.mcp?.tool as string);
+      expect<string | null>(mcpStatementToolFor(plant.id)).toBe(data.agent?.mcp?.tool as string);
     });
 
     // Each other condition the served set reads of a package's record, failed alone, leaves it served by no tool.
@@ -439,7 +438,7 @@ describe("mcpStatementEngines", () => {
           }),
         ]);
         expect([label, servedIds(language)]).toEqual([label, []]);
-        expect([label, mcpStatementToolFor(plant.id as DatabaseType)]).toEqual([label, null]);
+        expect([label, mcpStatementToolFor(plant.id)]).toEqual([label, null]);
       });
     }
   });
@@ -454,10 +453,7 @@ describe("mcpStatementEngines", () => {
       await withCatalog(mcpPackageSqlCatalog({ ...sql, row: { readRootsRequired } }), () => {
         expect(servedEngines().get(id)?.grants.readRootsRequired).toBe(readRootsRequired);
         expect([readRootsRequired, servedIds("sql").includes(id)]).toEqual([readRootsRequired, true]);
-        expect([readRootsRequired, mcpStatementToolFor(id as DatabaseType)]).toEqual([
-          readRootsRequired,
-          "run_read_query",
-        ]);
+        expect([readRootsRequired, mcpStatementToolFor(id)]).toEqual([readRootsRequired, "run_read_query"]);
       });
     }
     const data = acmereadData("acmemcpservedql", "run_acmemcpserved_read");
@@ -467,7 +463,7 @@ describe("mcpStatementEngines", () => {
       await withCatalog(mcpPackageLanguageCatalog({ id: "acmemcpserved", data, row: { readRootsRequired } }), () => {
         expect(servedEngines().get("acmemcpserved")?.grants.readRootsRequired).toBe(readRootsRequired);
         expect([readRootsRequired, servedIds(language)]).toEqual([readRootsRequired, ["acmemcpserved"]]);
-        expect<unknown>(mcpStatementToolFor("acmemcpserved" as DatabaseType)).toBe(data.agent?.mcp?.tool);
+        expect<unknown>(mcpStatementToolFor("acmemcpserved")).toBe(data.agent?.mcp?.tool);
       });
     }
   });
@@ -505,7 +501,7 @@ describe("mcpStatementEngines", () => {
       expect(engine?.grants.servesOneSession).toBe("One session per connection.");
       expect(servedIds(language)).toEqual([plant.id]);
       expect(typesOf(mcpStatementSurface().arms[language])).toEqual([plant.id]);
-      expect<string | null | undefined>(mcpStatementToolFor(plant.id as DatabaseType)).toBe(data.agent?.mcp?.tool);
+      expect<string | null | undefined>(mcpStatementToolFor(plant.id)).toBe(data.agent?.mcp?.tool);
     });
     expect(serverCatalogInstalled()).toBe(false);
   });

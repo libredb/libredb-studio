@@ -4,7 +4,6 @@ import { appFetch } from "@/lib/config/base-path";
 import { useState, useCallback, useMemo } from "react";
 import {
   DatabaseConnection,
-  DatabaseType,
   ConnectionEnvironment,
   ENVIRONMENT_COLORS,
   SSLMode,
@@ -539,15 +538,12 @@ function chosenType(type: string | null): string {
 
 /**
  * Engine `id` as a built connection's `type`, once `catalog` has accepted it as a served engine's id (`servedEngine`,
- * which refuses any other value by name). `DatabaseConnection.type` is the published `DatabaseType` union, which lists
- * no provider package's engine yet, while a record may carry any value Studio checks against its catalog (that member's
- * docblock in src/lib/types.ts); so this is the one place the dialog writes a served id into it, as
- * src/lib/saved-query-import.ts does for a saved query's engine.
+ * which refuses any other value by name).
  *
  * @throws {UnknownProviderError} For a value the catalog does not serve, as `servedEngine` raises it.
  */
-function connectionType(catalog: ClientCatalog, id: string): DatabaseType {
-  return servedEngine(catalog, id).id as DatabaseType;
+function connectionType(catalog: ClientCatalog, id: string): string {
+  return servedEngine(catalog, id).id;
 }
 
 /**

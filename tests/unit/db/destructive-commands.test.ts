@@ -6,7 +6,6 @@ import {
   vocabularySendsToModel,
 } from "../../helpers/browser-gate-by-type";
 import { consoleTextOverLimit, rowDecidesAlone, rowNamesAsked } from "@/lib/db/statement-language-row";
-import type { DatabaseType } from "@/lib/types";
 import * as browserGate from "@/lib/db/destructive-commands";
 import { servedEngine } from "@/lib/catalog/client-catalog";
 import {
@@ -25,7 +24,7 @@ import { publishedServerCatalog } from "../../helpers/planted-client-catalog";
 import { nonEmptySubjects } from "../../helpers/served-subjects";
 
 /** Whether the gate's row reader asks about `query` on `type`'s row: `rowNamesAsked` over `typeStatementLanguageRow`. */
-function rowAsks(query: string, type?: DatabaseType): boolean {
+function rowAsks(query: string, type?: string): boolean {
   return rowNamesAsked(typeStatementLanguageRow(type), query);
 }
 
@@ -169,7 +168,7 @@ describe("a type outside the union (FND-1)", () => {
   // Each reader reads the row through the type-id check: `undefined` keeps the no-connection reading its docblock
   // states, a type id reads its row or none, and anything else is refused by name, so a prototype key never reaches an
   // `Object.prototype` member and a value that only spells a type id through coercion never reads that type's row.
-  const READERS: readonly (readonly [string, (databaseType: DatabaseType | undefined) => unknown])[] = [
+  const READERS: readonly (readonly [string, (databaseType: string | undefined) => unknown])[] = [
     ["typeStatementLanguageRow", (type) => typeStatementLanguageRow(type)],
     ["vocabularySendsToModel", (type) => vocabularySendsToModel(type)],
     ["consoleTextByteLimit", (type) => consoleTextByteLimit(type)],
@@ -180,7 +179,7 @@ describe("a type outside the union (FND-1)", () => {
   );
 
   test.each(ROWS)("%s refuses %s by name", (_reader, _label, read, value) => {
-    expect(refusalThrownBy(() => read(value as DatabaseType))).toEqual(refusalOf(value));
+    expect(refusalThrownBy(() => read(value as string))).toEqual(refusalOf(value));
   });
 
   test("with no type at all, each keeps the no-connection reading", () => {

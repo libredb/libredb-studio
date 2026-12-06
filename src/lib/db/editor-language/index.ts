@@ -39,7 +39,7 @@ const EDITOR_LANGUAGE_CODE = Object.freeze({
 /**
  * The Monaco language ids a query tab renders in, `QueryEditor`'s `language` prop: the keys of Studio's code, which
  * `EDITOR_LANGUAGES` composes with the facts Studio holds for each. Keying it by Studio's code keeps that code's row
- * type, and with it `EditorCompletionContext`, in the published declarations (tests/unit/exports-database-type.test.ts).
+ * type, and with it `EditorCompletionContext`, in the published declarations.
  * A served package engine's console or tokenizer stated as data registers under its own Monaco id from the page's
  * catalog, outside this type.
  */

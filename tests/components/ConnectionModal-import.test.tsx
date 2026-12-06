@@ -7,7 +7,7 @@ import { MotionGlobalConfig } from "framer-motion";
 
 import { ConnectionModal } from "@/components/ConnectionModal";
 import { CONNECTION_IMPORT_ACTION_ID } from "@/components/ConnectionImportPanel";
-import type { DatabaseConnection, DatabaseType } from "@/lib/types";
+import type { DatabaseConnection } from "@/lib/types";
 import { withDialogFacts } from "../helpers/package-catalog";
 import { plantedClientCatalog } from "../helpers/planted-client-catalog";
 import { servedEngine } from "@/lib/catalog/client-catalog";
@@ -83,7 +83,7 @@ describe("ConnectionModal: a declared connection import", () => {
     const editing: DatabaseConnection = {
       id: "c1",
       name: "saved",
-      type: "acmeform" as DatabaseType,
+      type: "acmeform",
       host: "saved.example",
       port: 443,
       createdAt: new Date(0),

@@ -10,7 +10,6 @@ import { servedEngineRecord } from "@/lib/db/server-catalog";
 import { analyzeUnderGrammar } from "@/lib/db/utils/query-limiter";
 import type { OpenWait } from "@/lib/provider-host/core/open-once";
 import type { ManagedConnection } from "@/lib/seed";
-import type { DatabaseType } from "@/lib/types";
 import type { McpToolCall } from "../context";
 
 /**
@@ -164,7 +163,7 @@ export function classifyReadQueryFailure(
  * @throws {UnknownProviderError} When `type` names no engine the server serves.
  * @throws {Error} Naming the engine, for a record that carries no read query forms (`readQueryFormsOf`).
  */
-function formsOf(type: DatabaseType): ReadQueryForms {
+function formsOf(type: string): ReadQueryForms {
   return readQueryFormsOf(servedEngineRecord(type));
 }
 
@@ -172,7 +171,7 @@ function formsOf(type: DatabaseType): ReadQueryForms {
  * Whether the statement Studio sends for a page of `type`'s SQL can be paged with an offset; where it cannot, no offset
  * is ever named or taken.
  */
-export function pagesWithOffset(type: DatabaseType): boolean {
+export function pagesWithOffset(type: string): boolean {
   return formsOf(type).pagesWithOffset;
 }
 
@@ -180,7 +179,7 @@ export function pagesWithOffset(type: DatabaseType): boolean {
  * The budget refusals in `type`'s words where they differ from the shared ones: an engine with no offset is never told
  * to page with one, and an engine with no `LIMIT` is told its own row limiting clause.
  */
-export function tooLargeTextsOf(type: DatabaseType): Partial<Record<"rows" | "bytes", string>> {
+export function tooLargeTextsOf(type: string): Partial<Record<"rows" | "bytes", string>> {
   const { rowLimit, paging } = formsOf(type);
   if (rowLimit !== undefined) {
     return {
@@ -194,11 +193,11 @@ export function tooLargeTextsOf(type: DatabaseType): Partial<Record<"rows" | "by
   };
 }
 
-export function inSqlPaging(type: DatabaseType): string {
+export function inSqlPaging(type: string): string {
   return `Page it in SQL: ${formsOf(type).paging}.`;
 }
 
-export function moreRowsThanPageableHint(type: DatabaseType): string {
+export function moreRowsThanPageableHint(type: string): string {
   return `More rows exist than this result holds, and this query cannot be paged with offset. ${inSqlPaging(type)}`;
 }
 
@@ -214,7 +213,7 @@ const NOT_PAGEABLE_TEXT = "This statement's result cannot be paged. Call again w
  * @throws {Error} Naming the engine, a host defect, for a record that carries read query forms and no statement
  *   grammar, which composition never builds.
  */
-export function offsetRefusalText(sql: string, type: DatabaseType): string {
+export function offsetRefusalText(sql: string, type: string): string {
   const engine = servedEngineRecord(type);
   const { rowLimit, paging, pagesWithOffset: offsetPages } = readQueryFormsOf(engine);
   if (engine.statementGrammar === null) {
@@ -239,7 +238,7 @@ export function nextPageHint(nextOffset: number): string {
   return `Call again with offset ${nextOffset} for the next page.`;
 }
 
-export function fenceRefusalText(code: string, type: DatabaseType): string {
+export function fenceRefusalText(code: string, type: string): string {
   return `The statement was refused before it reached the database (${code}). On this engine run_read_query runs one read-only statement: ${formsOf(type).statements}.`;
 }
 
