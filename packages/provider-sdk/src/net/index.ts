@@ -27,6 +27,8 @@
  *   `tlsIdentityOptions`, for a driver that takes its own trust and needs only the name the certificate is checked
  *   against.
  * - `IDLE_SOCKET_MS`: how long a pooled socket may sit idle before the transport closes it.
+ * - `TransportConnectionOptions`: what every transport of a connection is built with, which both transports' options
+ *   extend, so a package can name it.
  *
  * The kit (kit.ts) follows: the two names Studio's node transport binds beside the transports, which a package needs
  * neither of.
@@ -82,4 +84,4 @@ export {
   type TextTransportOptions,
 } from "./text-transport";
 export { type TlsConnectOptions, type TlsMaterial, tlsConnectOptions, tlsIdentityOptions } from "./tls";
-export { IDLE_SOCKET_MS, type LookupSource } from "./transport-core";
+export { IDLE_SOCKET_MS, type LookupSource, type TransportConnectionOptions } from "./transport-core";

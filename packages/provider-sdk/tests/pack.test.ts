@@ -157,6 +157,14 @@ export type Grammar = SqlGrammar;
 export const compile = compileManifestValidator;
 `;
 
+/**
+ * A consumer file naming the options every transport of a connection is built with, which the net entry's two
+ * transport option types extend: the type is reachable from the entry, so a consumer can name it.
+ */
+const NET_OPTIONS_SOURCE = `import type { TransportConnectionOptions } from "${SDK_NAME}/net";
+export type Options = TransportConnectionOptions;
+`;
+
 /** The consumer's compiler options: Node's own module resolution, strict, every declaration checked, no path mapping. */
 const CONSUMER_TSCONFIG = {
   compilerOptions: {
@@ -230,6 +238,8 @@ interface Packed {
   readonly packageDirectory: string;
   /** The packed manifest. */
   readonly manifest: Record<string, unknown> & { readonly exports: Record<string, unknown> };
+  /** What the pack wrote on standard error. */
+  readonly stderr: string;
 }
 
 let packedStep: Promise<Packed> | undefined;
@@ -278,6 +288,7 @@ function packed(): Promise<Packed> {
       entries: listed.stdout.split(/\r?\n/).filter((line) => line !== ""),
       packageDirectory,
       manifest: JSON.parse(readFileSync(path.join(packageDirectory, "package.json"), "utf8")),
+      stderr: pack.stderr,
     };
   })();
   return packedStep;
@@ -436,6 +447,16 @@ describe("the SDK tarball", () => {
       const report = await probe("node");
       expect(report.failures["./calls"]).toBeUndefined();
       expect(report.calls).toEqual({ defineProvider: "function", checkProviderModule: "function" });
+    },
+    TEST_TIMEOUT_MS,
+  );
+
+  test(
+    "the pack writes nothing on standard error, so every type the declarations name has a public export",
+    async () => {
+      const { stderr } = await packed();
+
+      expect(stderr).toBe("");
     },
     TEST_TIMEOUT_MS,
   );
@@ -651,6 +672,34 @@ describe("the installed SDK", () => {
         env,
         timeoutMs: 120_000,
       });
+      expect({ exitCode: result.exitCode, output: result.stdout + result.stderr }).toEqual({ exitCode: 0, output: "" });
+    },
+    TEST_TIMEOUT_MS,
+  );
+
+  test(
+    "the net entry's declarations export TransportConnectionOptions",
+    async () => {
+      const consumer = await installed();
+      const names = declaredNames(path.join(consumer, "surface.ts"), {
+        module: ts.ModuleKind.NodeNext,
+        moduleResolution: ts.ModuleResolutionKind.NodeNext,
+        types: ["node"],
+        noEmit: true,
+        skipLibCheck: true,
+      });
+      expect(names["./net"]).toContain("TransportConnectionOptions");
+
+      writeFileSync(path.join(consumer, "net-options.ts"), NET_OPTIONS_SOURCE);
+      writeFileSync(
+        path.join(consumer, "tsconfig.net-options.json"),
+        `${JSON.stringify({ ...CONSUMER_TSCONFIG, files: ["net-options.ts"] }, null, 2)}\n`,
+      );
+      const tsc = path.join(path.dirname(Bun.fileURLToPath(import.meta.resolve("typescript"))), "tsc.js");
+      const result = await runChild(
+        [nodeBinary(), "--max-old-space-size=1024", tsc, "-p", "tsconfig.net-options.json"],
+        { cwd: consumer, env, timeoutMs: 120_000 },
+      );
       expect({ exitCode: result.exitCode, output: result.stdout + result.stderr }).toEqual({ exitCode: 0, output: "" });
     },
     TEST_TIMEOUT_MS,
