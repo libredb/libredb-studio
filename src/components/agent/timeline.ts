@@ -21,7 +21,6 @@ import {
   type AgentEvidenceReference,
   type AgentReadingDenyCode,
   type AgentReportClaim,
-  type AgentResourceQuantities,
   type AgentRunEvent,
   type AgentRunFailureReason,
   type AgentRunMode,
@@ -564,35 +563,6 @@ const PLAN_ESTIMATE_CAVEAT =
 const NOT_APPLIED_CAVEAT = "Not applied: nothing here runs this statement.";
 
 /**
- * One side of a resources change, as a user would read it beside a manifest: both quantities, with the one that is
- * not set named as unset, or `unset` alone when the container sets neither.
- */
-function describeResourceSide(quantities: AgentResourceQuantities): string {
-  if (quantities.cpu === undefined && quantities.memory === undefined) return "unset";
-  return `cpu ${quantities.cpu ?? "unset"}, memory ${quantities.memory ?? "unset"}`;
-}
-
-/**
- * A document index as the mongosh helper that creates it, which is what the card offers to the clipboard.
- *
- * The helper rather than the createIndexes command because the helper names the index itself: the command with no
- * `name` in its index spec is refused by the server (FailedToParse, measured on 9.0.4 and 7.0.43), and nothing obliges
- * a run to name one. Every name is JSON-quoted and read through getCollection, so a collection named with a dot or a
- * dash pastes as written, and the database is named only where the run knew which one it read.
- */
-function documentIndexText(
-  event: Extract<AgentRunEvent, { kind: "recommendation"; change: "document-index" }>,
-): string {
-  const collection = `getCollection(${JSON.stringify(event.collection)})`;
-  const reach =
-    event.database === undefined
-      ? `db.${collection}`
-      : `db.getSiblingDB(${JSON.stringify(event.database)}).${collection}`;
-  const options = event.options === undefined ? "" : `, ${JSON.stringify(event.options)}`;
-  return `${reach}.createIndex(${JSON.stringify(event.keys)}${options})`;
-}
-
-/**
  * A recommendation's entry, told apart by its `change`: each card offers the user something different. A card the run's
  * language declares is read first, by `words`, the run's engine's reading words (`readDeclaredCardEvent`): its declared
  * headline, the rationale and its declared caveat as detail, and its declared quoted line, offered to the clipboard and
@@ -622,26 +592,6 @@ function describeRecommendation(
     };
   }
   switch (event.change) {
-    // A resources change has no statement to quote or to hand the editor: it is a change to a workload's manifest,
-    // which this runtime never writes, so the card offers nothing to apply.
-    case "resources":
-      return {
-        tone: "progress",
-        headline: "Resources recommended",
-        detail: `${event.rationale} Not applied: nothing here changes the cluster.`,
-        // The change itself, quoted rather than narrated because the owner and container names are the cluster's own
-        // text; it is what the user writes into the manifest, so it is offered to the clipboard and nowhere else.
-        quoted: `${event.ownerKind}/${event.ownerName}, container ${event.container}: requests ${describeResourceSide(event.current.requests)} to ${describeResourceSide(event.proposed.requests)}; limits ${describeResourceSide(event.current.limits)} to ${describeResourceSide(event.proposed.limits)}`,
-      };
-    // A document index is stated as data for the reason the resources card states its own: the editor's command
-    // envelope creates no index, so there is nothing to hand it, and the card offers it to the clipboard instead.
-    case "document-index":
-      return {
-        tone: "progress",
-        headline: "Index recommended",
-        detail: event.rationale === undefined ? NOT_APPLIED_CAVEAT : `${event.rationale} ${NOT_APPLIED_CAVEAT}`,
-        quoted: documentIndexText(event),
-      };
     case "index":
     case "rewrite":
       return {

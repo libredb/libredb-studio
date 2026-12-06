@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { AGENT_TERMINAL_STATUSES } from "@/lib/agent/types";
+import { AGENT_STUDIO_CARD_CHANGES } from "@libredb/provider-sdk/manifest";
+import { AGENT_TERMINAL_STATUSES, isStudioRecommendation } from "@/lib/agent/types";
 import { assertPersistableState } from "@/lib/agent/state-guard";
 import type {
   AgentArtifactReference,
@@ -464,5 +465,22 @@ describe("contract shapes", () => {
     expect([...AGENT_TERMINAL_STATUSES].sort()).toEqual(["cancelled", "failed", "succeeded"]);
     expect(AGENT_TERMINAL_STATUSES.has("queued")).toBe(false);
     expect(AGENT_TERMINAL_STATUSES.has("running")).toBe(false);
+  });
+
+  test("Studio's own card words are the words the SDK reserves for Studio's card and no other", () => {
+    // types.ts imports no SDK value, so the two lists are held equal here: a word the SDK reserves is read by Studio's
+    // statement card, and every other word, one an earlier Studio's own card recorded included, by a declared card.
+    const stored = (change: string) =>
+      ({
+        kind: "recommendation",
+        atMs: 1,
+        change,
+        rationale: "r",
+        evidence: [ARTIFACT_EVIDENCE],
+      }) as unknown as Extract<AgentRunEvent, { kind: "recommendation" }>;
+    for (const word of AGENT_STUDIO_CARD_CHANGES) expect(isStudioRecommendation(stored(word)), word).toBe(true);
+    for (const word of ["resources", "document-index", "resize"]) {
+      expect(isStudioRecommendation(stored(word)), word).toBe(false);
+    }
   });
 });

@@ -299,10 +299,21 @@ describe("a package engine's declared recommendation card", () => {
         // A word the language no longer declares, and the card's word with a member its card no longer reads.
         stored({ change: "regrow", space: "w2" }),
         stored({ change: "resize", ...RESIZE, retired: "x" }),
+        // Two words an earlier Studio's own card recorded, as it stored them: no card of this language reads either.
+        stored({
+          change: "resources",
+          namespace: "shop",
+          ownerKind: "Deployment",
+          ownerName: "web",
+          container: "app",
+          current: { requests: { cpu: "250m" }, limits: {} },
+          proposed: { requests: { cpu: "100m" }, limits: {} },
+        }),
+        stored({ change: "document-index", collection: "orders", keys: { customer: 1, status: -1 } }),
       ],
     );
     const opening = userMessagesOf(run.turns[0]).join("\n");
-    for (const word of ["regrow", "resize"]) {
+    for (const word of ["regrow", "resize", "resources", "document-index"]) {
       expect(opening).toContain(
         `A change was already recommended under the card ${word}, which its provider package no longer declares; it is recorded, so do not propose it a second time.`,
       );

@@ -24,8 +24,12 @@ import { AGENT_MAX_REPAIR_ATTEMPTS, AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/e
 import { PLAN_NO_STATEMENT_MARKER } from "@/lib/agent/plan-draft";
 import { clientPacksOf, composeDeclaredLanguages } from "@/lib/agent/languages/declared-registry";
 import { agentRailOf } from "@/lib/agent/posture";
-import type { ClientAgentRail } from "@/lib/catalog/client-catalog";
-import type { AgentCuratedReading, StatementLanguageData } from "@libredb/provider-sdk/manifest";
+import type { ClientAgentRail, ClientAgentReadingWords } from "@/lib/catalog/client-catalog";
+import type {
+  AgentCuratedReading,
+  AgentRecommendationCard,
+  StatementLanguageData,
+} from "@libredb/provider-sdk/manifest";
 import { nextStatus, type AgentLedgerEntry } from "@/lib/agent/run-store";
 import {
   DEFAULT_AGENT_WORKFLOW_READING,
@@ -36,7 +40,7 @@ import {
 } from "@/lib/agent/types";
 import type { EditorLanguage } from "@/lib/editor/tab-language";
 import { plantedEditorEngine } from "../../helpers/planted-editor-engine";
-import { acmereadCardData, acmereadReadingData } from "../../helpers/declared-agent-language";
+import { acmereadCard, acmereadCardData, acmereadReadingData } from "../../helpers/declared-agent-language";
 
 const OPENED: AgentLedgerEntry = {
   kind: "run-opened",
@@ -2672,130 +2676,186 @@ describe("a recommendation reads as a proposal, never as something that happened
   });
 });
 
-describe("a resources recommendation folds", () => {
-  test("it has an entry and offers nothing to the editor", () => {
-    const view = foldLedgerEntries([
-      OPENED,
-      event({
-        kind: "event",
-        event: {
-          kind: "recommendation",
-          atMs: 6,
-          change: "resources",
-          namespace: "shop",
-          ownerKind: "Deployment",
-          ownerName: "web",
-          container: "web",
-          current: { requests: { cpu: "500m", memory: "256Mi" }, limits: { cpu: "1", memory: "512Mi" } },
-          proposed: { requests: { cpu: "150m", memory: "128Mi" }, limits: { cpu: "500m", memory: "256Mi" } },
-          rationale: "The container uses a third of its request.",
-          evidence: [{ source: "artifact", correlationId: "u1" }],
-        },
-      } as AgentLedgerEntry & { kind: "event" }),
-    ]);
+/*
+  Studio's own cards are the statement card's two words. A card an earlier Studio's own arm recorded under another word
+  reads as any stored card does: by the card the run's engine's package declares for its word, and in Studio's sentence
+  naming the word where no card the browser holds reads it.
+*/
+describe("a stored card of a word Studio's own cards no longer hold", () => {
+  /** The card words of `card`, stated by the planted language `acmestoredcard` of the engine `acmestoredengine`. */
+  const wordsOf = (card: AgentRecommendationCard) => {
+    const packs = clientPacksOf(
+      composeDeclaredLanguages([acmereadCardData("acmestoredcard", "run_acmestoredcard_read", card)]),
+    );
+    const rail = agentRailOf({ id: "acmestoredengine", grants: { statementLanguage: "acmestoredcard" } }, packs);
+    const words = (JSON.parse(JSON.stringify(rail)) as ClientAgentRail).readings;
+    if (words?.card === undefined) throw new Error("the rail of a language that states a card carries no card words");
+    return words;
+  };
+  const text = (name: string, required: boolean, maxLength: number) =>
+    ({ name, kind: "text", required, maxLength }) as const;
+  const quantities = (name: string) =>
+    ({ name, kind: "group", fields: [text("cpu", false, 32), text("memory", false, 32)] }) as const;
+  const side = (name: string) =>
+    ({ name, kind: "group", fields: [quantities("requests"), quantities("limits")] }) as const;
 
-    expect(view.items).toHaveLength(2);
-    expect(view.items[1]).toMatchObject({
+  /** A planted card of the word `resources` reading the members a stored resources card holds. */
+  const resourcesCard = (): AgentRecommendationCard => ({
+    ...acmereadCard(),
+    change: "resources",
+    fields: [
+      text("namespace", true, 1024),
+      text("ownerKind", true, 1024),
+      text("ownerName", true, 1024),
+      text("container", true, 1024),
+      side("current"),
+      side("proposed"),
+    ],
+    text: {
+      recorded: ["Recorded new sizes for ", { fill: "container" }, "."],
+      priorProgress: ["New sizes for ", { fill: "container" }, " were already recommended."],
+    },
+    timeline: {
+      headline: "Planted sizes recommended",
+      caveat: "Not applied: nothing here changes the planted server.",
+      quoted: [
+        { fill: "ownerKind" },
+        "/",
+        { fill: "ownerName" },
+        ", container ",
+        { fill: "container" },
+        ": requests ",
+        { fill: "current.requests" },
+        " to ",
+        { fill: "proposed.requests" },
+        "; limits ",
+        { fill: "current.limits" },
+        " to ",
+        { fill: "proposed.limits" },
+      ],
+    },
+  });
+
+  /** A planted card of the word `document-index` whose fields are text, as a declared card's are. */
+  const documentIndexCard = (): AgentRecommendationCard => ({
+    ...acmereadCard(),
+    change: "document-index",
+    fields: [
+      text("collection", true, 256),
+      text("keys", true, 1024),
+      text("database", false, 256),
+      text("options", false, 1024),
+    ],
+    text: {
+      recorded: ["Recorded an index on ", { fill: "collection" }, "."],
+      priorProgress: ["An index on ", { fill: "collection" }, " was already recommended."],
+    },
+    timeline: {
+      headline: "Planted index recommended",
+      caveat: "Not applied: nothing here changes the planted server.",
+      quoted: ["index ", { fill: "keys" }, " on ", { fill: "collection" }],
+    },
+  });
+
+  const stored = (members: Record<string, unknown>): AgentLedgerEntry =>
+    event({
+      kind: "event",
+      event: {
+        kind: "recommendation",
+        atMs: 6,
+        evidence: [{ source: "artifact", correlationId: "u1" }],
+        ...members,
+      },
+    } as unknown as AgentLedgerEntry & { kind: "event" });
+  const undeclared = (word: string) => ({
+    tone: "progress" as const,
+    headline: "Change recommended",
+    detail: `A change was recommended under the card ${word}, which its provider package no longer declares. The run made no change.`,
+    quoted: undefined,
+    applySql: undefined,
+  });
+  const entryOf = (entry: AgentLedgerEntry, words?: ClientAgentReadingWords) => {
+    const item = foldLedgerEntries([OPENED, entry], words).items[1];
+    return {
+      tone: item?.tone,
+      headline: item?.headline,
+      detail: item?.detail,
+      quoted: item?.quoted,
+      applySql: item?.applySql,
+    };
+  };
+
+  test("a stored resources card reads by the card its engine's package declares, and in Studio's sentence without the package", () => {
+    const full = stored({
+      change: "resources",
+      namespace: "shop",
+      ownerKind: "Deployment",
+      ownerName: "web",
+      container: "web",
+      current: { requests: { cpu: "500m", memory: "256Mi" }, limits: { cpu: "1", memory: "512Mi" } },
+      proposed: { requests: { cpu: "150m", memory: "128Mi" }, limits: { cpu: "500m", memory: "256Mi" } },
+      rationale: "The container uses a third of its request.",
+    });
+    // A side with nothing set reads as unset, and a half-set side names the missing half, by Studio's group rule.
+    const halfSet = stored({
+      change: "resources",
+      namespace: "shop",
+      ownerKind: "StatefulSet",
+      ownerName: "db",
+      container: "postgres",
+      current: { requests: {}, limits: {} },
+      proposed: { requests: { cpu: "250m" }, limits: { memory: "1Gi" } },
+      rationale: "The container has no requests at all.",
+    });
+    const words = wordsOf(resourcesCard());
+
+    expect(entryOf(full, words)).toEqual({
       tone: "progress",
-      headline: "Resources recommended",
-      detail: "The container uses a third of its request. Not applied: nothing here changes the cluster.",
+      headline: "Planted sizes recommended",
+      detail: "The container uses a third of its request. Not applied: nothing here changes the planted server.",
       quoted:
         "Deployment/web, container web: requests cpu 500m, memory 256Mi to cpu 150m, memory 128Mi; limits cpu 1, memory 512Mi to cpu 500m, memory 256Mi",
+      applySql: undefined,
     });
-    expect(view.items[1]?.applySql).toBeUndefined();
-  });
-
-  /*
-    The document-index card (issue #1614): no statement to hand the editor, because the editor's command envelope
-    creates no index. What it quotes is the mongosh helper, which names the index itself: the createIndexes command
-    with no `name` in its index spec is refused by the server (FailedToParse, measured on 9.0.4 and 7.0.43). The names
-    are JSON-quoted and read through getCollection, so a collection named with a dot or a dash pastes as written.
-  */
-  /** A document-index card, with the fields given; a rationale of null is a card that states none, as one may. */
-  const documentIndex = ({
-    rationale = "The plan reads a COLLSCAN on a filtered customer.",
-    ...fields
-  }: {
-    readonly database?: string;
-    readonly options?: Record<string, unknown>;
-    readonly rationale?: string | null;
-  }) =>
-    foldLedgerEntries([
-      OPENED,
-      event({
-        kind: "event",
-        event: {
-          kind: "recommendation",
-          atMs: 6,
-          change: "document-index",
-          collection: "orders",
-          keys: { customer: 1, status: -1 },
-          ...fields,
-          ...(rationale === null ? {} : { rationale }),
-          evidence: [{ source: "artifact", correlationId: "p1" }],
-        },
-      } as AgentLedgerEntry & { kind: "event" }),
-    ]);
-
-  test("a document index is data the user applies in their own tool, never an editor statement", () => {
-    const view = documentIndex({ database: "app" });
-
-    expect(view.items).toHaveLength(2);
-    expect(view.items[1]).toMatchObject({
+    expect(entryOf(halfSet, words)).toEqual({
       tone: "progress",
-      headline: "Index recommended",
-      detail: "The plan reads a COLLSCAN on a filtered customer. Not applied: nothing here runs this statement.",
+      headline: "Planted sizes recommended",
+      detail: "The container has no requests at all. Not applied: nothing here changes the planted server.",
+      quoted:
+        "StatefulSet/db, container postgres: requests unset to cpu 250m, memory unset; limits unset to cpu unset, memory 1Gi",
+      applySql: undefined,
     });
-    expect(view.items[1]?.quoted).toBe(
-      'db.getSiblingDB("app").getCollection("orders").createIndex({"customer":1,"status":-1})',
-    );
-    expect(view.items[1]?.applySql).toBeUndefined();
+    expect(entryOf(full)).toEqual(undeclared("resources"));
+    expect(entryOf(halfSet)).toEqual(undeclared("resources"));
   });
 
-  test("a document index's options follow its keys, and the database is named only where the run knew it", () => {
-    expect(documentIndex({ database: "app", options: { unique: true } }).items[1]?.quoted).toBe(
-      'db.getSiblingDB("app").getCollection("orders").createIndex({"customer":1,"status":-1}, {"unique":true})',
-    );
-    expect(documentIndex({}).items[1]?.quoted).toBe(
-      'db.getCollection("orders").createIndex({"customer":1,"status":-1})',
-    );
-    expect(documentIndex({ options: { unique: true } }).items[1]?.quoted).toBe(
-      'db.getCollection("orders").createIndex({"customer":1,"status":-1}, {"unique":true})',
-    );
-  });
+  test("a stored document-index card reads by a card that declares its word, and in Studio's sentence where none does", () => {
+    const words = wordsOf(documentIndexCard());
+    const asText = stored({
+      change: "document-index",
+      collection: "orders",
+      keys: '{"customer":1}',
+      database: "app",
+      rationale: "The plan reads a COLLSCAN on a filtered customer.",
+    });
+    // As an earlier Studio's own arm stored it: its keys an object, which no text field of a card reads.
+    const legacy = stored({
+      change: "document-index",
+      collection: "orders",
+      database: "app",
+      keys: { customer: 1, status: -1 },
+      rationale: "The plan reads a COLLSCAN on a filtered customer.",
+    });
 
-  test("a document index stating no rationale reads as the caveat alone, never as an undefined one", () => {
-    // The card's schema leaves the rationale optional, where the statement card's requires one.
-    expect(documentIndex({ database: "app", rationale: null }).items[1]?.detail).toBe(
-      "Not applied: nothing here runs this statement.",
-    );
-  });
-
-  test("a side with nothing set reads as unset, and a half-set side names the missing half", () => {
-    const view = foldLedgerEntries([
-      OPENED,
-      event({
-        kind: "event",
-        event: {
-          kind: "recommendation",
-          atMs: 6,
-          change: "resources",
-          namespace: "shop",
-          ownerKind: "StatefulSet",
-          ownerName: "db",
-          container: "postgres",
-          current: { requests: {}, limits: {} },
-          proposed: { requests: { cpu: "250m" }, limits: { memory: "1Gi" } },
-          rationale: "The container has no requests at all.",
-          evidence: [{ source: "artifact", correlationId: "u1" }],
-        },
-      } as AgentLedgerEntry & { kind: "event" }),
-    ]);
-
-    expect(view.items[1]?.quoted).toBe(
-      "StatefulSet/db, container postgres: requests unset to cpu 250m, memory unset; limits unset to cpu unset, memory 1Gi",
-    );
-    expect(view.items[1]?.applySql).toBeUndefined();
+    expect(entryOf(asText, words)).toEqual({
+      tone: "progress",
+      headline: "Planted index recommended",
+      detail: "The plan reads a COLLSCAN on a filtered customer. Not applied: nothing here changes the planted server.",
+      quoted: 'index {"customer":1} on orders',
+      applySql: undefined,
+    });
+    expect(entryOf(legacy, words)).toEqual(undeclared("document-index"));
+    expect(entryOf(legacy)).toEqual(undeclared("document-index"));
   });
 });
 

@@ -79,12 +79,12 @@ describe("the resources card", () => {
         : parts.map((part) => (typeof part === "string" ? part : values[part.fill])).join("");
     expect(filled(card.tool.description)).toBe(legacy.card.tool as string);
     expect(filled(card.text.recorded)).toBe(legacy.card.recorded as string);
-    // describePriorRecommendation in Studio's src/lib/agent/investigation.ts.
+    // describePriorRecommendation in Studio's src/lib/agent/investigation.ts at be78fb0d1.
     expect(filled(card.text.priorProgress)).toBe(
       "New requests and limits for container app of Deployment/web were already recommended and are recorded. Do not propose them a second time.",
     );
-    // describeRecommendation in Studio's src/components/agent/timeline.ts: its headline, the caveat its detail wrote
-    // after the rationale, and the quoted change.
+    // describeRecommendation in Studio's src/components/agent/timeline.ts at be78fb0d1: its headline, the caveat its
+    // detail wrote after the rationale, and the quoted change.
     expect([filled(card.timeline.headline), filled(card.timeline.caveat), filled(card.timeline.quoted)]).toEqual([
       "Resources recommended",
       "Not applied: nothing here changes the cluster.",

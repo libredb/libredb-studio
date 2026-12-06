@@ -9,8 +9,8 @@
  * parts. Its text states no data analysis group; `acmereadDataAnalysis` answers one, and `acmeanalysisData` a
  * language whose text states it. `acmereadReading` is a curated reading of it, which `acmereadReadingData` states, for
  * the tests of the host's agent reading call. `acmereadCardData` states a curated reading under the cited bar,
- * `acmereadGauge`, and the recommendation card its workflow offers, `acmereadCard`. `acmecheckData` states a text form
- * that names the package's inventory check.
+ * `acmereadGauge`, and the recommendation card its workflow offers, `acmereadCard` unless another is handed.
+ * `acmecheckData` states a text form that names the package's inventory check.
  */
 import { randomUUID } from "node:crypto";
 import type {
@@ -381,10 +381,15 @@ export function acmereadCard(): AgentRecommendationCard {
 
 /**
  * The statement language data `name` states, `acmeread`'s (`acmereadData`) with its MCP statement tool named `tool`,
- * the curated reading `acmereadGauge` and the recommendation card `acmereadCard`.
+ * the curated reading `acmereadGauge` and the recommendation card `card`, `acmereadCard` unless handed: a test of a
+ * stored card's word plants a card of that word in its place.
  */
-export function acmereadCardData(name: string, tool: string): NonNullable<StatementLanguageData> {
+export function acmereadCardData(
+  name: string,
+  tool: string,
+  card: AgentRecommendationCard = acmereadCard(),
+): NonNullable<StatementLanguageData> {
   const data = acmereadData(name, tool);
   const agent = data.agent as NonNullable<NonNullable<StatementLanguageData>["agent"]>;
-  return { ...data, agent: { ...agent, readings: [acmereadGauge(name)], card: acmereadCard() } };
+  return { ...data, agent: { ...agent, readings: [acmereadGauge(name)], card } };
 }

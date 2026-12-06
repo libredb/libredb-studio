@@ -2954,10 +2954,11 @@ describe("AgentRail", () => {
     });
 
     /*
-      A resources recommendation changes a workload's manifest, which nothing here writes and no editor holds, so its
-      entry quotes the change and offers no hand-off, even to a host that takes statements.
+      A card no installed package declares, here one of a word an earlier Studio's own card recorded, is said in
+      Studio's sentence naming the word: the browser holds no card to read it by, so it quotes nothing and offers no
+      hand-off, even to a host that takes statements.
     */
-    test("a resources recommendation quotes the change and offers nothing to apply", async () => {
+    test("a recommendation under a card no installed package declares says so and offers nothing to apply", async () => {
       mockAgentFetch([
         OPENED_LINE,
         STARTED_LINE,
@@ -2979,17 +2980,17 @@ describe("AgentRail", () => {
         })}\n`,
       ]);
       const onApplyStatement = mock(() => {});
-      const { findAllByText, findByText, queryAllByTestId } = await runWith({ onApplyStatement });
+      const { findAllByText, queryAllByTestId } = await runWith({ onApplyStatement });
 
       // The headline is said twice while the run is open: by the entry, and by the answer card naming the newest step.
-      expect((await findAllByText("Resources recommended")).length).toBeGreaterThan(0);
+      expect((await findAllByText("Change recommended")).length).toBeGreaterThan(0);
       expect(
         (
-          await findByText(
-            "Deployment/web, container web: requests cpu 500m, memory 256Mi to cpu 150m, memory 128Mi; limits unset to unset",
+          await findAllByText(
+            "A change was recommended under the card resources, which its provider package no longer declares. The run made no change.",
           )
-        ).tagName,
-      ).toBe("PRE");
+        ).length,
+      ).toBeGreaterThan(0);
       expect(queryAllByTestId("agent-apply-statement")).toHaveLength(0);
       expect(onApplyStatement).not.toHaveBeenCalled();
     });
