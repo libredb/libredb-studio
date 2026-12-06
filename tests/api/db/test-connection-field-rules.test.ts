@@ -72,7 +72,7 @@ mock.module("@/lib/db/factory", () => ({
     tunnelled.push(connection);
     return await run(connection);
   },
-  isSingleWriterFileOpen: () => false,
+  singleWriterFileHolder: () => null,
   removeProvider: mock(async () => {}),
   clearProviderCache: mock(async () => {}),
   getProviderCacheStats: mock(() => ({ size: 0, connections: [] })),

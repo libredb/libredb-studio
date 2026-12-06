@@ -304,12 +304,16 @@ export async function withEngineOneShotTunnel<C extends EngineConnection, T>(
 
 /**
  * What a cache entry holds: the provider package's connected session, with the package's declared environment, as
- * `openEngine` answers it, and the file it holds open: set by `openCachedSession` for a session that may write, of an
- * engine granted a single-writer file, `null` on every other one, and absent on a session no cache holds (the published
- * library's own, src/lib/provider-host/session-backed-provider.ts). A read-only session is no writer, so it records
- * none. A package's session renders no text through a scrub: its failures are logged by kind and code.
+ * `openEngine` answers it, and the file it holds open with the file-access posture it was opened under: set by
+ * `openCachedSession` for a session that may write, of an engine granted a single-writer file, `null` on every other
+ * one, and absent on a session no cache holds (the published library's own,
+ * src/lib/provider-host/session-backed-provider.ts). A read-only session is no writer, so it records none. The posture
+ * is what Test Connection beside the session opens under (`singleWriterFileHolder`). A package's session renders no
+ * text through a scrub: its failures are logged by kind and code.
  */
-type HeldSession = OpenedPackageSession & { readonly singleWriterFile?: string | null };
+type HeldSession = OpenedPackageSession & {
+  readonly singleWriterFile?: { readonly identity: string; readonly allowExternalFileAccess: boolean } | null;
+};
 
 /**
  * An entry of the factory's caches: what its open answered and what its key, the sweep, a removal and the close read
@@ -489,21 +493,31 @@ function fileIdentity(connection: EngineConnection): string | null {
 }
 
 /**
- * Whether the writable cache holds a provider package's editor session on this connection's file, whatever file-access
- * posture it was opened under (non-admin DuckDB file access). A session in the cache holds its file: it is admitted
- * only once its open answered.
+ * The file-access posture of the provider package's editor session the writable cache holds on this connection's file,
+ * or `null` when none holds it: an in-memory or file-less connection, a file no session holds, or a session that has
+ * closed. A session in the cache holds its file: it is admitted only once its open answered. The posture is the
+ * server's record of that session's open, never a caller's request.
  *
- * A caller that would otherwise open its own read-write handle there must not: a single-writer engine serves one file
- * through one read-write handle per process (DuckDB's package shares one database per file and configuration and
+ * A caller that would otherwise open its own handle there opens under this posture: a single-writer engine serves one
+ * file through one read-write handle per process (DuckDB's package shares one database per file and configuration and
  * refuses an open under another configuration while a session holds the file; DuckDB's former legacy provider kept a
  * second handle's own copy of the catalog and checkpointed it over the file when it closed, which lost the other
- * handle's committed rows on Linux and macOS and was refused outright on Windows). Test Connection opens a read-only
- * session instead, which leaves the writer's file and write-ahead log alone (`src/lib/api/test-connection.ts`).
+ * handle's committed rows on Linux and macOS and was refused outright on Windows). Test Connection opens its own
+ * session under the holder's posture (`src/lib/api/test-connection.ts`), which a package of a single-writer file serves
+ * from the database of the session that holds the file; a read-only open beside a writer is refused on some platforms
+ * (Windows, for DuckDB's package), so the test asks for none.
  */
-export function isSingleWriterFileOpen(connection: EngineConnection): boolean {
+export function singleWriterFileHolder(
+  connection: EngineConnection,
+): { readonly allowExternalFileAccess: boolean } | null {
   const identity = fileIdentity(connection);
-  if (identity === null) return false;
-  return Array.from(providerCache.values()).some(({ opened: held }) => held.singleWriterFile === identity);
+  if (identity === null) return null;
+  for (const { opened: held } of providerCache.values()) {
+    if (held.singleWriterFile?.identity === identity) {
+      return { allowExternalFileAccess: held.singleWriterFile.allowExternalFileAccess };
+    }
+  }
+  return null;
 }
 
 /**
@@ -524,7 +538,9 @@ async function closeStaleSingleWriterEntries(
   // Not the key we are about to open under, and only this record on this file.
   const stale = [...cache].filter(
     ([key, entry]) =>
-      key !== cacheKey && entry.connectionId === connection.id && entry.opened.singleWriterFile === openFileIdentity,
+      key !== cacheKey &&
+      entry.connectionId === connection.id &&
+      entry.opened.singleWriterFile?.identity === openFileIdentity,
   );
   // All of them are closed before the open, side by side.
   await Promise.all(stale.map(([key, entry]) => teardownEntry(cache, key, entry)));
@@ -1166,9 +1182,13 @@ async function openCachedSession(
   // and configuration and refuses an open under another configuration while a session holds the file, and DuckDB's
   // former legacy provider, given a second read-write handle, checkpointed its own catalog over the file when it closed
   // and lost the first handle's committed rows. The session state on a closed handle (temporary tables, SET values)
-  // goes with it. A read-only session is no writer and does neither.
-  const singleWriterFile =
+  // goes with it. A read-only session is no writer and does neither. The record keeps the posture the session opens
+  // under, which Test Connection beside it opens under (`singleWriterFileHolder`), so the package serves the test from
+  // this session's database.
+  const identity =
     engine.grants.singleWriterFile && place.execution.readOnly !== true ? fileIdentity(connection) : null;
+  const singleWriterFile =
+    identity === null ? null : { identity, allowExternalFileAccess: execution.allowExternalFileAccess === true };
   if (singleWriterFile !== null) await closeStaleSingleWriterEntries(place.cache, flight.key, connection);
   const deadline = Date.now() + flight.meta.budget;
   let admitted: CachedSession | undefined;

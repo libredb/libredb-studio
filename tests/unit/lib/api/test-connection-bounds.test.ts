@@ -56,7 +56,7 @@ const session = {
 };
 const env = { get: () => undefined };
 export const findOpenSingleWriterProvider = () => null;
-export const isSingleWriterFileOpen = () => false;
+export const singleWriterFileHolder = () => null;
 export const withEngineOneShotTunnel = async (connection, _engine, _scrub, run) => run(connection);
 export const openEngineOnce = async () => (healthCase() ? { session, env, socketEgress: {} } : never());
 `;

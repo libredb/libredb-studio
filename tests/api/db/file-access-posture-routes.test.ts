@@ -120,7 +120,7 @@ mock.module("@/lib/db/factory", () => ({
     await mockGetOrCreateMetadataProvider(connection, {}, execution);
     return SESSION_ENTRY;
   },
-  isSingleWriterFileOpen: mock(() => false),
+  singleWriterFileHolder: mock(() => null),
   openEngineOnce: mockOpenEngineOnce,
 }));
 
@@ -309,8 +309,8 @@ describe("each handle-opening route passes the posture the session and the conne
   });
 
   // "test-connection asks the single-writer borrow under the same posture" went with the borrow of an open legacy
-  // provider (`findOpenSingleWriterProvider`) in M18a (#3204): Test Connection now asks only whether the file is open
-  // (`isSingleWriterFileOpen`), which reads no posture.
+  // provider (`findOpenSingleWriterProvider`) in M18a (#3204): Test Connection now asks which posture holds the file
+  // (`singleWriterFileHolder`), the server's record and never the request's.
 });
 
 /**

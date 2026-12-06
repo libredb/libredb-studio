@@ -38,6 +38,14 @@ const LOCK_MESSAGE =
 const MISSING_READ_ONLY_MESSAGE =
   'IO Error: Cannot open database "/tmp/duckdb-probe/missing.duckdb" in read-only mode: database does not exist';
 
+/**
+ * Windows' refusal of a read-only open of a file this process already holds read-write, measured on windows-latest
+ * (CI run 47643337025); Linux and macOS open that handle. The words after the path are the operating system's and are
+ * localized, so a test reads only DuckDB's class prefix and the sentence the package adds.
+ */
+const WINDOWS_BESIDE_WRITER_MESSAGE =
+  'IO Error: Cannot open file "C:\\data\\w.duckdb": The process cannot access the file because it is being used by another process.';
+
 describe("readLockHolderPid", () => {
   test("reads the PID DuckDB named", () => {
     expect(readLockHolderPid(LOCK_MESSAGE)).toBe(274831);
@@ -85,6 +93,29 @@ describe("describeOpenFailure", () => {
     expect(describeOpenFailure("something threw a string", "/tmp/x.duckdb", false).message).toContain(
       "something threw a string",
     );
+  });
+
+  test("a read-only open refused with an IO error while this process holds the file read-write answers why and what to do, with the engine's message", () => {
+    const error = describeOpenFailure(new Error(WINDOWS_BESIDE_WRITER_MESSAGE), "C:\\data\\w.duckdb", true, true);
+
+    expect(error).toBeInstanceOf(ConnectionError);
+    expect(error.kind).toBe("connection");
+    expect(error.message).toStartWith(
+      "DuckDB database C:\\data\\w.duckdb is open read-write in this Studio's editor session, and this platform refuses a second, read-only open of a file the Studio process already holds, so the read-only session the agent and MCP tools read through cannot open it. Disconnect this connection in the editor, or wait until Studio closes its idle session, then try again.",
+    );
+    expect(error.message).toEndWith(`Engine message: ${WINDOWS_BESIDE_WRITER_MESSAGE}`);
+  });
+
+  test("beside a writer, a lock conflict still names the holding process", () => {
+    const error = describeOpenFailure(new Error(LOCK_MESSAGE), "/tmp/warehouse.duckdb", true, true);
+
+    expect(error.message).toContain("locked by process 274831");
+  });
+
+  test("an IO error with no writer held answers the generic failure", () => {
+    const error = describeOpenFailure(new Error(WINDOWS_BESIDE_WRITER_MESSAGE), "C:\\data\\w.duckdb", true, false);
+
+    expect(error.message).toBe(`Failed to open DuckDB database C:\\data\\w.duckdb: ${WINDOWS_BESIDE_WRITER_MESSAGE}`);
   });
 });
 

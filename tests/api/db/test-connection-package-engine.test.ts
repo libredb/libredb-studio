@@ -110,9 +110,9 @@ mock.module("@/lib/db/factory", () => ({
     factoryCalls.push("findOpenSingleWriterProvider");
     return lent;
   },
-  isSingleWriterFileOpen: () => {
-    factoryCalls.push("isSingleWriterFileOpen");
-    return false;
+  singleWriterFileHolder: () => {
+    factoryCalls.push("singleWriterFileHolder");
+    return null;
   },
   getOrCreateProvider: recorded("getOrCreateProvider"),
   removeProvider: recorded("removeProvider"),

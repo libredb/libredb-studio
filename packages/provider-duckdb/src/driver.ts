@@ -49,6 +49,11 @@
  *   opening a SQLite file made the engine fetch the ~34 MB `sqlite_scanner` extension from
  *   extensions.duckdb.org, attach the file and checkpoint its WAL (#1404). Both are off on
  *   every handle, and a file without DuckDB's header is refused before the engine sees it.
+ * - A read-only open of a file this process already holds read-write opens on Linux and macOS
+ *   and is refused on Windows (`IO Error: Cannot open file "<path>": The process cannot access
+ *   the file because it is being used by another process.`, windows-latest, CI run 47643337025).
+ *   The read-only handle is never handed the writer instead; its refusal is answered in a plain
+ *   sentence (`describeOpenFailure`, fed by the shared writers `openDuckDBClient` counts).
  */
 
 import type { DuckDBConnection, DuckDBInstance } from "@duckdb/node-api";
@@ -354,6 +359,22 @@ interface SharedTempDirectory {
  */
 const SHARED_TEMP_DIRECTORIES = new Map<string, SharedTempDirectory>();
 
+/**
+ * The shared-writer handles this process holds open, counted per file as admitted: one more once a shared writer's
+ * `fromCache` and `connect` succeeded, one fewer once its instance closed, the entry gone at zero. A read-only open of
+ * a file listed here is one Windows refuses (see `openDuckDBClient`), so its failure is answered in the sentence
+ * `describeOpenFailure` gives it. Keyed by the path string, so another spelling of the same file (a link, a short name)
+ * misses it and its refusal reads as the generic open failure, still a refusal.
+ */
+const SHARED_WRITERS = new Map<string, number>();
+
+/** One fewer shared writer held on `path`, the entry gone once none is. */
+function releaseSharedWriter(path: string): void {
+  const held = (SHARED_WRITERS.get(path) ?? 0) - 1;
+  if (held > 0) SHARED_WRITERS.set(path, held);
+  else SHARED_WRITERS.delete(path);
+}
+
 /** A private temp directory of one handle's own, removed at its release. */
 async function ownTempDirectory(path: string): Promise<HeldTempDirectory> {
   const made = await makePrivateTempDirectory(path);
@@ -486,6 +507,15 @@ function openConfig(options: DuckDBOpenOptions, privateTempDir: string | null): 
  * is part of the configuration the cache compares. An open that is read-only, and `:memory:`,
  * which is its own database per open, keep `create` and a directory of their own.
  *
+ * A read-only open is never handed the writer: it is its own `READ_ONLY` handle with external
+ * access off. Linux and macOS open it beside this process's writer; Windows refuses it
+ * (`IO Error: Cannot open file "<path>": The process cannot access the file because it is being
+ * used by another process.`, measured on windows-latest, CI run 47643337025). This function
+ * counts the shared writers it holds per file (`SHARED_WRITERS`), so a read-only open that
+ * fails with an `IO Error` while one is held is answered in the plain sentence
+ * `describeOpenFailure` gives that refusal: the file is open read-write in the editor, and the
+ * read-only session can open it once that session is disconnected or closed.
+ *
  * So the handle has three editor postures and the agent one:
  *
  * - AGENT READ-ONLY (`readOnly`): both options. The database is read-only and no statement
@@ -533,8 +563,9 @@ export async function openDuckDBClient(
   } catch (error) {
     // The open failed, so nothing will ever close this handle: release its private temp directory here.
     tempDirectory?.release();
-    throw describeOpenFailure(error, path, options.readOnly);
+    throw describeOpenFailure(error, path, options.readOnly, options.readOnly && SHARED_WRITERS.has(path));
   }
+  if (sharedWriter) SHARED_WRITERS.set(path, (SHARED_WRITERS.get(path) ?? 0) + 1);
 
   return {
     path,
@@ -574,6 +605,7 @@ export async function openDuckDBClient(
     close(): void {
       connection.disconnectSync();
       instance.closeSync();
+      if (sharedWriter) releaseSharedWriter(path);
       // Release the private temp directory this handle opened with (if any), which removes it once no
       // handle holds it. `force` makes an already-gone directory a no-op; anything else is raised
       // rather than swallowed.

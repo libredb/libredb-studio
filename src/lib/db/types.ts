@@ -2854,9 +2854,7 @@ export interface ProviderExecutionContext {
    *
    * A provider without `queryReadOnly` may read it too, to refuse its own writes for the
    * life of the handle, as etcd, Oxia, Milvus, Qdrant and S3 do. Whatever the engine, an
-   * open never changes what the server holds. Test Connection also passes it for a test
-   * handle of a single-writer engine opened beside a writer of the other file-access posture, where only a
-   * read-only handle is safe.
+   * open never changes what the server holds.
    */
   readOnly?: boolean;
   /**

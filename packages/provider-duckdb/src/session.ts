@@ -23,7 +23,8 @@
  *   and a second read-write handle inside THIS process keeps its own catalog over the same
  *   file. So every read-write session of this process on one file shares one database
  *   through DuckDB's instance cache (`openDuckDBClient` in ./driver.ts says how); the
- *   agent's read-only handle opens the file read-only beside it.
+ *   agent's read-only handle opens the file read-only beside it on Linux and macOS, and
+ *   Windows refuses that open, answered in a plain sentence (`describeOpenFailure`).
  * - **`access_mode: 'READ_ONLY'` is not a filesystem sandbox.** It refuses every write
  *   to the attached database and it does NOT refuse `COPY ... TO '<path>'`,
  *   `EXPORT DATABASE`, `INSTALL`, `LOAD` or `read_text('/etc/hostname')` - all measured
@@ -388,6 +389,11 @@ export class DuckDBSession {
    * An in-memory target is refused outright. A read-only open of `:memory:` yields a
    * fresh, empty, anonymous database - there is nothing in it to read - so vending it
    * would hand the agent a silently useless target rather than an error.
+   *
+   * It is its own handle, never the writer an editor session of this process holds on the
+   * file: Linux and macOS open it beside that writer, and Windows refuses the open, which
+   * `driver.ts` answers in a plain sentence (`describeOpenFailure`) saying the file is open
+   * read-write in the editor and what to do.
    */
   private async connectReadOnly(dbPath: string): Promise<DuckDBClient> {
     if (dbPath === MEMORY_TARGET) {

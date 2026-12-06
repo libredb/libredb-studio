@@ -43,6 +43,9 @@ export const DENIED_EDITOR: OpenPolicy = { ...EDITOR, allowExternalFileAccess: f
 /** The agent read-only profile's statement session. */
 export const AGENT_STATEMENTS: OpenPolicy = { ...EDITOR, readOnly: true, sendsStatements: true };
 
+/** The read-only metadata session the agent's grounding walk and the MCP tools read through. */
+export const READ_ONLY_METADATA: OpenPolicy = { ...EDITOR, readOnly: true, sendsStatements: false };
+
 /** The package's npm dependency, the driver the build bundles. */
 export const NPM_DRIVER = (): Promise<DuckDBDriver> => import("@duckdb/node-api");
 

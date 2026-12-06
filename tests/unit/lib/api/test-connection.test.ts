@@ -23,8 +23,8 @@ let steps: string[] = [];
 let created: unknown[][] = [];
 /** The recording double each one-shot open's session reads its health from and closes. */
 let built: DatabaseProvider;
-/** Whether a handle of any posture holds the file. */
-let fileOpen = false;
+/** The posture of the editor session that holds the file, or null when none does. */
+let holder: { readonly allowExternalFileAccess: boolean } | null = null;
 /** What the one-shot open waits for before it answers; settled unless a case holds the build. */
 let building: Promise<void> = Promise.resolve();
 
@@ -42,7 +42,7 @@ mock.module("@/lib/db/factory", () => ({
       steps.push("tunnel close");
     }
   },
-  isSingleWriterFileOpen: () => fileOpen,
+  singleWriterFileHolder: () => holder,
   // Test Connection opens every engine through it, and every engine is a provider package's since LibreDB, the last
   // legacy engine, moved into its provider package (#3182): the open answers a package's session over `built`.
   openEngineOnce: async (
@@ -149,7 +149,7 @@ const callsOf = (fn: unknown) => (fn as ReturnType<typeof mock>).mock.calls;
 beforeEach(() => {
   steps = [];
   created = [];
-  fileOpen = false;
+  holder = null;
   building = Promise.resolve();
 });
 
@@ -466,16 +466,17 @@ describe("testConnection", () => {
   // (#3182); it went with the legacy machinery in M18a (#3204). A package's cautions and its check are held
   // by test-connection-check.test.ts.
 
-  test("beside a writer of the other posture the test handle opens read-only", async () => {
+  test("beside a held single-writer file the test opens under the holder's posture", async () => {
     built = recording();
-    fileOpen = true;
-    await testConnection(singleWriter, execution, route);
-    expect(created[0][1]).toEqual({ readOnly: true });
+    holder = { allowExternalFileAccess: true };
+    const denied = { allowExternalFileAccess: false, owner: "tester" } as EditorExecutionContext;
+    await testConnection(singleWriter, denied, route);
+    expect(created[0][1]).toEqual({ ...denied, allowExternalFileAccess: true });
   });
 
   test("an engine whose record grants no single-writer file opens under the caller's context beside an open file", async () => {
     built = recording();
-    fileOpen = true;
+    holder = { allowExternalFileAccess: false };
     // PostgreSQL's record grants none; the embedded store's legacy record crafted to grant none stood here before
     // LibreDB, the last legacy engine, moved into its provider package (#3182).
     expect(servedEngineRecord(connection.type).grants.singleWriterFile).toBe(false);
