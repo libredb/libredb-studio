@@ -192,6 +192,19 @@ function differingFromRow(
 }
 
 /**
+ * Each published engine whose server level grants differ from its register row's `serverLevelWithoutDatabase`, as
+ * `<id>.<member>`: every published engine requests the server level exactly where its row grants it, so each gate's
+ * grant is non-null exactly where the row grants the level.
+ */
+function serverLevelDifferingFromRow() {
+  return PUBLISHED.flatMap(({ record, row }) =>
+    (["serverLevelAtAdmission", "serverLevelAtCatalogChoice"] as const)
+      .filter((member) => (record.grants[member] !== null) !== row.serverLevelWithoutDatabase)
+      .map((member) => `${record.id}.${member}`),
+  );
+}
+
+/**
  * The grants of one engine `engine` requesting `requested` against the register row `row`, its legacy row by default
  * and none for an id with none, with `sqlTextOf(engine)` as its SQL text request,
  * `languageDataOf(engine)` as its statement language data request, `connectionFields` as the fields it declares for
@@ -539,8 +552,7 @@ describe("Studio's grant of each connection claim", () => {
     expect([
       ...differingFromRow("opensLocalFile"),
       ...differingFromRow("hostPathFields"),
-      ...differingFromRow("serverLevelAtAdmission", "serverLevelWithoutDatabase"),
-      ...differingFromRow("serverLevelAtCatalogChoice", "serverLevelWithoutDatabase"),
+      ...serverLevelDifferingFromRow(),
       ...differingFromRow("sshTunnel"),
       ...differingFromRow("agentCredential"),
     ]).toEqual([]);
@@ -693,28 +705,56 @@ describe("Studio's grant of each connection claim", () => {
     );
   });
 
+  /** A server level an engine requests: its pluggable databases, each selected by `serviceName`. */
+  const SERVICE_LEVEL = Object.freeze({
+    field: "serviceName",
+    label: "Pluggable database",
+    labelPlural: "Pluggable databases",
+  });
   const SERVER_LEVEL_CASES = [
-    [false, false, false, false],
-    [false, true, true, false],
-    [true, false, true, false],
-    [true, true, true, true],
-    [false, undefined, true, false],
-    [true, undefined, true, false],
+    [null, false, null, null],
+    [null, true, { field: null }, null],
+    [null, undefined, { field: null }, null],
+    [SERVICE_LEVEL, false, { field: "serviceName" }, null],
+    [SERVICE_LEVEL, true, { field: "serviceName" }, SERVICE_LEVEL],
+    [SERVICE_LEVEL, undefined, { field: "serviceName" }, null],
   ] as const;
 
   test.each(SERVER_LEVEL_CASES)(
-    "a server level request is read per gate: true at governance admission where either is or no record exists, true at the choice of database only where both are: request %p, record %p",
+    "a server level request is read per gate: at governance admission the field its request names, or no field where it requests none and its row grants the level or no row exists; at the choice of database the requested record only where its row grants it: request %p, record %p",
     (requested, row, atAdmission, atCatalogChoice) => {
       const engine = row === undefined ? UNRECORDED : "libredb";
       const against = row === undefined ? null : rowWith(engine, { serverLevelWithoutDatabase: row });
-      const granted = grantOf(engine, request({}, {}, { serverLevelWithoutDatabase: requested }), against);
+      const asked = requested === null ? null : { ...requested };
+      const granted = grantOf(engine, request({}, {}, { serverLevel: asked }), against);
 
       expect([granted.serverLevelAtAdmission, granted.serverLevelAtCatalogChoice]).toEqual([
         atAdmission,
         atCatalogChoice,
       ]);
+      // Each grant is frozen, and the record granted is a copy, never the request itself.
+      expect(Object.isFrozen(granted.serverLevelAtAdmission ?? Object.freeze({}))).toBe(true);
+      expect(Object.isFrozen(granted.serverLevelAtCatalogChoice ?? Object.freeze({}))).toBe(true);
+      if (granted.serverLevelAtCatalogChoice !== null) expect(granted.serverLevelAtCatalogChoice).not.toBe(asked);
     },
   );
+
+  test("a server level request that is neither null nor a record of three texts is refused by name", () => {
+    const refusedLevel = (value: unknown, written: string) =>
+      expect(() => grantOf(UNRECORDED, request({}, {}, { serverLevel: value as never }))).toThrow(
+        `${UNRECORDED} requests connection.serverLevel ${written}, which is not a value of the claim`,
+      );
+
+    refusedLevel(true, "true");
+    refusedLevel(false, "false");
+    refusedLevel("database", '"database"');
+    refusedLevel({ field: "database", label: "Database" }, '{"field":"database","label":"Database"}');
+    refusedLevel(
+      { field: 1, label: "Database", labelPlural: "Databases" },
+      '{"field":1,"label":"Database","labelPlural":"Databases"}',
+    );
+    refusedLevel(["database"], '["database"]');
+  });
 
   test("a declared connection field is granted its class only where the row grants that class, and secret otherwise", () => {
     const declaredFields: ConnectionFieldRequest["declaredFields"] = [
@@ -854,7 +894,7 @@ describe("Studio's grant of each connection claim", () => {
     const wrong = (value: unknown) => value as never;
 
     refused({ opensLocalFile: wrong("yes") }, "connection.opensLocalFile", '"yes"');
-    refused({ serverLevelWithoutDatabase: wrong(null) }, "connection.serverLevelWithoutDatabase", "null");
+    refused({ serverLevel: wrong(true) }, "connection.serverLevel", "true");
     refused({ hostPathFields: wrong(["CaCertPath"]) }, "connection.hostPathFields", '["CaCertPath"]');
     refused({ hostPathFields: wrong("acmeCertificatePath") }, "connection.hostPathFields", '"acmeCertificatePath"');
     refused({ sshTunnel: wrong({ offered: "no" }) }, "connection.sshTunnel", '{"offered":"no"}');
@@ -1587,8 +1627,8 @@ describe("the claims of an admitted provider package's engine", () => {
       ungrantedRefusals: UNGRANTED_SINGLE_WRITER_FILE_SENTENCE,
       opensLocalFile: true,
       hostPathFields: [],
-      serverLevelAtAdmission: true,
-      serverLevelAtCatalogChoice: false,
+      serverLevelAtAdmission: { field: null },
+      serverLevelAtCatalogChoice: null,
       sshTunnel: UNGRANTED_SSH_TUNNEL_SENTENCE,
       agentCredential: null,
       connectionFieldClasses: [],

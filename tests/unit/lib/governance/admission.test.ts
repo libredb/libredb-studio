@@ -200,7 +200,12 @@ describe("admitConnectionRows", () => {
       const record = servedEngineRecord(GOVERNED_ENGINE);
       expect(record.source.package).not.toBeNull();
       const { exposable, opensLocalFile, singleWriterFile, serverLevelAtAdmission } = record.grants;
-      expect([exposable, opensLocalFile, singleWriterFile, serverLevelAtAdmission]).toEqual([true, false, false, true]);
+      expect([exposable, opensLocalFile, singleWriterFile, serverLevelAtAdmission]).toEqual([
+        true,
+        false,
+        false,
+        { field: "database" },
+      ]);
       return admit([row]);
     });
 
@@ -276,7 +281,7 @@ describe("admitConnectionRows", () => {
     expect(opened).toEqual([]);
   });
 
-  test("a server-level row of a package engine whose record grants serverLevelWithoutDatabase is SERVER_LEVEL_NOT_ALLOWED", async () => {
+  test("a server-level row of a package engine whose record grants the database server level it requests is SERVER_LEVEL_NOT_ALLOWED", async () => {
     await governed(() => {
       for (const definition of [
         { host: "db.example.internal", port: 5432 },
@@ -293,10 +298,42 @@ describe("admitConnectionRows", () => {
     // An engine whose record grants no server level without a database takes a definition without one.
     const noServerLevel = await governed(
       () => admit([connectionRow({ definition: { host: "orders.example.internal", port: 5432 } })]),
-      { serverLevelAtAdmission: false },
+      { serverLevelAtAdmission: null },
     );
     expect(itemsOf(noServerLevel)).toEqual([]);
     expect(enginesOf(noServerLevel)).toEqual([GOVERNED_ENGINE]);
+  });
+
+  test("a governed row of an engine whose server level names a field of its own is SERVER_LEVEL_NOT_ALLOWED at that field where the field is empty, whatever database it names", async () => {
+    const own = { serverLevelAtAdmission: { field: "serviceName" } };
+    await governed(() => {
+      for (const definition of [
+        { host: "db.example.internal", port: 5432, database: "orders" },
+        { host: "db.example.internal", port: 5432, database: "orders", serviceName: "" },
+        { host: "db.example.internal", port: 5432, serviceName: null },
+      ]) {
+        const result = admit([connectionRow({ definition })]);
+        expect([definition, itemsOf(result)]).toEqual([
+          definition,
+          [skipItem(ID, "SERVER_LEVEL_NOT_ALLOWED", { path: "serviceName" })],
+        ]);
+      }
+    }, own);
+    expect(opened).toEqual([]);
+  });
+
+  test("a governed row of an engine whose row grants a server level its request does not state is SERVER_LEVEL_NOT_ALLOWED whatever it names", async () => {
+    const unstated = { serverLevelAtAdmission: { field: null } };
+    await governed(() => {
+      for (const definition of [
+        { host: "db.example.internal", port: 5432 },
+        { host: "db.example.internal", port: 5432, database: "orders" },
+      ]) {
+        const result = admit([connectionRow({ definition })]);
+        expect([definition, itemsOf(result)]).toEqual([definition, [skipItem(ID, "SERVER_LEVEL_NOT_ALLOWED")]]);
+      }
+    }, unstated);
+    expect(opened).toEqual([]);
   });
 
   test("a package engine whose record opens a local file or keeps one handle per file is ENGINE_UNSUPPORTED before the allow list is read", async () => {
@@ -726,7 +763,7 @@ describe("admitConnectionRows", () => {
     expect(itemsOf(await governed(() => admit([connectionRow()]), { opensLocalFile: true }))).toEqual([
       skipItem(ID, "ENGINE_UNSUPPORTED"),
     ]);
-    const open = await governed(() => admit([serverLevel]), { serverLevelAtAdmission: false });
+    const open = await governed(() => admit([serverLevel]), { serverLevelAtAdmission: null });
     expect([itemsOf(open), enginesOf(open)]).toEqual([[], [GOVERNED_ENGINE]]);
     expect(serverCatalogInstalled()).toBe(false);
   });

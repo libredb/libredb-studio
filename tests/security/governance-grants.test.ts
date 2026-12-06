@@ -14,8 +14,9 @@
  * (tests/helpers/governance/pg-fake.ts), with envelopes sealed by the test sealer to a keyring file of a fresh key, so
  * admission and the effective grant rules are the code that runs in production. Its rows name `acmegov`, the engine of
  * a provider package written into a scratch providers directory and admitted by Studio's boot admission
- * (tests/helpers/package-session-fixture.ts), with the register row of a networked engine
- * (tests/helpers/governance/planted-engine.ts `GOVERNED_GRANTS`), and GOVERNANCE_ALLOWED_ENGINES names it. A session is
+ * (tests/helpers/package-session-fixture.ts), requesting the database server level (`governedServerLevel`), with the
+ * register row of a networked engine (tests/helpers/governance/planted-engine.ts `GOVERNED_GRANTS`), and
+ * GOVERNANCE_ALLOWED_ENGINES names it. A session is
  * counted where it is opened: the package's open hook records every open, and the control at the end sees one for a
  * granted connection.
  */
@@ -30,7 +31,7 @@ import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
 import { keyringFileOf, removeKeyringFiles, testKey } from "../helpers/governance/keyring-file";
 import { sealSecret } from "../helpers/governance/lsb1-seal";
 import { answerSnapshot, contractRow, FakePool, fakePg } from "../helpers/governance/pg-fake";
-import { GOVERNED_ENGINE, GOVERNED_GRANTS } from "../helpers/governance/planted-engine";
+import { GOVERNED_ENGINE, GOVERNED_GRANTS, governedServerLevel } from "../helpers/governance/planted-engine";
 import {
   admitSessionPackages,
   declaredGrammarSha256,
@@ -158,7 +159,12 @@ let loaded: NonNullable<ReturnType<typeof governanceState>["snapshot"]>;
 const opened: OpenContext[] = [];
 
 const providers = scratchDirectory("studio-governance-grants-");
-const GOVERNED_PACKAGE: SessionPackage = { name: "acme-governed", engine: GOVERNED_ENGINE };
+const GOVERNED_PACKAGE: SessionPackage = {
+  name: "acme-governed",
+  engine: GOVERNED_ENGINE,
+  offered: ["objects.tree"],
+  edit: governedServerLevel,
+};
 
 beforeAll(async () => {
   setHooks(GOVERNED_ENGINE, {

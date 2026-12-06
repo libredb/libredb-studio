@@ -105,16 +105,20 @@ const connection = { id: "c", name: "c", type: "libredb", host: "h", database: "
 // crafted to be granted a session per database, as PostgreSQL's legacy row was: no legacy engine left declares one.
 const { forgetServerCatalog, installServerCatalog } = await import("@/lib/db/server-catalog");
 const { craftedCatalog } = await import("../../../helpers/package-catalog");
-beforeAll(() => installServerCatalog(craftedCatalog({ libredb: { serverLevelAtCatalogChoice: true } })));
+const { DATABASE_SERVER_LEVEL } = await import("../../../helpers/server-level-package");
+beforeAll(() =>
+  installServerCatalog(craftedCatalog({ libredb: { serverLevelAtCatalogChoice: DATABASE_SERVER_LEVEL } })),
+);
 afterAll(forgetServerCatalog);
 const session = (role: string) => ({ role });
 
 /**
  * A provider package's record stand-in of `id`: no offer set, and the server level at the choice of database granted
- * where `serverLevel` says so, the one grant a catalog's routing reads.
+ * where `serverLevel` says so, its databases selected by the field `database`, the one grant a catalog's routing reads.
  */
 function packageRecord(id: string, serverLevel = false): EngineRecord {
-  return { id, offers: {}, grants: { serverLevelAtCatalogChoice: serverLevel } } as unknown as EngineRecord;
+  const granted = serverLevel ? DATABASE_SERVER_LEVEL : null;
+  return { id, offers: {}, grants: { serverLevelAtCatalogChoice: granted } } as unknown as EngineRecord;
 }
 
 /** The refusal of `catalog` on a connection of `engine` that serves no catalog session (`assertCatalogServed`). */
@@ -198,7 +202,7 @@ describe("assertEditorFieldsOffered", () => {
   const offering = (offers: Partial<EngineRecord["offers"]>) =>
     ({
       id: "acmefields",
-      grants: { serverLevelAtCatalogChoice: false },
+      grants: { serverLevelAtCatalogChoice: null },
       offers: {
         explain: false,
         database: false,
@@ -263,7 +267,10 @@ describe("assertEditorFieldsOffered", () => {
     expect(refusalOf(EVERYTHING, { ...all, catalog: undefined })).toBeUndefined();
     expect((refusalOf(EVERYTHING, all) as DatabaseConfigError).message).toBe(CATALOG_SENTENCE);
     // On a server-level connection a catalog is taken.
-    const served = { ...EVERYTHING, grants: { serverLevelAtCatalogChoice: true } } as unknown as EngineRecord;
+    const served = {
+      ...EVERYTHING,
+      grants: { serverLevelAtCatalogChoice: DATABASE_SERVER_LEVEL },
+    } as unknown as EngineRecord;
     expect(refusalOf(served, all)).toBeUndefined();
 
     // A malformed catalog is read first, so its 400 comes before any field's refusal.
@@ -587,11 +594,20 @@ describe("editorSourceTarget", () => {
  */
 describe("cachedEditorConsoleTarget", () => {
   const packageConnection = { id: "p", name: "p", type: "acmeps", queryTimeout: 1234 } as unknown as EngineConnection;
-  /** A provider package's session entry, its session and environment stand-ins read back by reference. */
+  /** The record the entries serve: a server-level engine's, since only its connections hold catalog sessions. */
+  const servedEngine = packageRecord("acmeps", true);
+  /**
+   * A provider package's session entry of `servedEngine`, its session and environment stand-ins read back by reference.
+   */
   function sessionEntry() {
     const packageSession = { calls: {}, marker: randomUUID() };
     const env = { marker: randomUUID() };
-    const entry = { opened: { session: packageSession, env }, running: 0, lastUsed: 0 } as unknown;
+    const entry = {
+      opened: { session: packageSession, env },
+      engine: servedEngine,
+      running: 0,
+      lastUsed: 0,
+    } as unknown;
     return { entry: entry as CachedSession, packageSession, env };
   }
 

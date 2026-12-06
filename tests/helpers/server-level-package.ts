@@ -1,9 +1,9 @@
 /**
- * A planted provider package whose engine reaches a whole server when its connection names no database
- * (`connection.serverLevelWithoutDatabase`), for the tests of Studio's server and catalog sessions (src/lib/db/factory.ts,
+ * A planted provider package whose engine reaches a whole server when its server level's field is empty
+ * (`connection.serverLevel`), for the tests of Studio's server and catalog sessions (src/lib/db/factory.ts,
  * src/lib/db/catalog-scope.ts): its manifest is the session fixture's (tests/helpers/package-session-fixture.ts) with
- * the tree offered, an object model of one schema level, a connection string accepted, and the server level requested;
- * a case grants the request
+ * the tree offered, an object model of one schema level, a connection string accepted, and the server level requested,
+ * `DATABASE_SERVER_LEVEL` unless a case states another; a case grants the request
  * with `SERVER_LEVEL_ROW` or withholds it by granting no row.
  *
  * `serverLevelHooks` sets the package's hooks: each open records the context it was handed and answers a handle of its
@@ -12,7 +12,7 @@
  */
 import { randomUUID } from "node:crypto";
 import type { OpenContext, TreeRequest } from "@libredb/provider-sdk/calls";
-import type { ObjectModel } from "@libredb/provider-sdk/manifest";
+import type { ObjectModel, ServerLevel } from "@libredb/provider-sdk/manifest";
 import type { RegisterGrants } from "@libredb/grant-register";
 import type { EditableEngine } from "./package-catalog";
 import { type SessionPackage, setHooks } from "./package-session-fixture";
@@ -53,15 +53,35 @@ export const SCHEMA_MODEL: ObjectModel = Object.freeze({
 /** The register row that grants the server level the package requests. */
 export const SERVER_LEVEL_ROW: Partial<RegisterGrants> = Object.freeze({ serverLevelWithoutDatabase: true });
 
-/** The package `name` serving `engine`, offering the tree and requesting the server level. */
-export function serverLevelPackage(name: string, engine: string): SessionPackage {
+/** The server level PostgreSQL states: its databases, each selected by the field `database`. */
+export const DATABASE_SERVER_LEVEL: ServerLevel = Object.freeze({
+  field: "database",
+  label: "Database",
+  labelPlural: "Databases",
+});
+
+/**
+ * The package `name` serving `engine`, offering the tree and requesting the server level `level`, its field added to
+ * the connection's fields, and placed in the dialog's advanced section, where the minimal manifest's do not hold it.
+ */
+export function serverLevelPackage(
+  name: string,
+  engine: string,
+  level: ServerLevel = DATABASE_SERVER_LEVEL,
+): SessionPackage {
   return {
     name,
     engine,
     offered: ["objects.tree"],
     edit: (declared: EditableEngine) => {
       declared.objects = structuredClone(SCHEMA_MODEL) as never;
-      declared.connection.serverLevelWithoutDatabase = true;
+      declared.connection.serverLevel = { ...level };
+      const fields = declared.connection.fields as readonly string[];
+      if (!fields.includes(level.field)) {
+        const dialog = declared.connection.dialog as { placement: readonly unknown[] };
+        declared.connection.fields = [...fields, level.field];
+        dialog.placement = [...dialog.placement, { field: level.field, where: "advanced" }];
+      }
       // A connection string names its own database, so a case reads that one too.
       declared.connection.connectionString = {
         accepted: true,
@@ -90,6 +110,11 @@ export function isServerOpen(open: PlantedOpen): boolean {
 /** The database `open` was handed, or undefined where it was handed none. */
 export function openedDatabase(open: PlantedOpen): unknown {
   return open.ctx.connection.database;
+}
+
+/** The value of the connection field `field` `open` was handed, or undefined where it was handed none. */
+export function openedField(open: PlantedOpen, field: string): unknown {
+  return (open.ctx.connection as Readonly<Record<string, unknown>>)[field];
 }
 
 /**

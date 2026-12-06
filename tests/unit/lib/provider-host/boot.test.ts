@@ -648,7 +648,7 @@ describe("boot admission of the bundled and the operator's providers directories
     if (restrictive.kind !== "served") throw new Error(`${plain.id} answered ${restrictive.kind}`);
     expect([restrictive.engine.grants.agentExecution, restrictive.engine.grants.serverLevelAtAdmission]).toEqual([
       false,
-      true,
+      { field: null },
     ]);
   });
 

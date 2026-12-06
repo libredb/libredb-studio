@@ -61,7 +61,8 @@
  *   directory. A relative value, and a default root that is one of Studio's own storage files or lies in a providers
  *   directory, are refused by name, naming no provider and no path. Core creates nothing there.
  * - `serverLevel`: exactly where the request states it (`PackageOpenRequest.serverLevel`), the open of a server-level
- *   connection's server session, and no key on any other open: such a connection names no database, so the package
+ *   connection's server session, and no key on any other open: such a connection leaves its server level's field
+ *   empty, so the package
  *   is told it opens the server, whose databases it lists, and not a database of it.
  * - `tunnelFarEnd`: exactly where core opened the tunnel, a frozen copy of the address it forwards to, read off the
  *   tunnel and never off the record. `tunnelRoute` is never handed: no package keys anything on the bastion.

@@ -336,9 +336,9 @@ const withModelAndReadings = (engine: EditableEngine) => {
 /** Opens the engine for a caller whose file access is denied, the run's actor being no administrator. */
 const OPEN = { deniedFileAccessRefusal: null } as const;
 /**
- * A package whose engine reaches a whole server when its connection names no database
- * (`connection.serverLevelWithoutDatabase`), its row granting it, so a run recorded with a database reads a connection
- * naming that database.
+ * A package whose engine reaches a whole server when its connection names no database (`connection.serverLevel`, its
+ * databases selected by the field `database`), its row granting it, so a run recorded with a database reads a
+ * connection naming that database.
  */
 const SERVER_LEVEL = "acmedriveserver";
 const HEALTH = { ...OPEN, agentReadings: Object.freeze(["health"] as const) };
@@ -437,7 +437,7 @@ beforeAll(async () => {
         offered: ["objects.tree"],
         edit: (engine) => {
           withModel(engine);
-          engine.connection.serverLevelWithoutDatabase = true;
+          engine.connection.serverLevel = { field: "database", label: "Database", labelPlural: "Databases" };
         },
       },
       {

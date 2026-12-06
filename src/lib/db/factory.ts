@@ -1305,7 +1305,7 @@ async function openPackageEntry(
   if (!connection.id) throw refused("Connection ID is required");
   // A catalog's session opens in its catalog, keyed as the record it serves.
   const scope = place.scope;
-  const inPlace = scope?.kind === "catalog" ? catalogSessionConnection(connection, scope.catalog) : connection;
+  const inPlace = scope?.kind === "catalog" ? catalogSessionConnection(engine, connection, scope.catalog) : connection;
   // Derived from the policy itself, so no place of this cache can state a read-only policy and open as the connection's
   // own login; the library's one-shot open (`openEngineOnce`) is no place and hands the connection as given.
   const opensAs = place.execution.readOnly === true ? agentSessionConnection(engine, inPlace) : inPlace;

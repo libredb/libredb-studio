@@ -15,9 +15,11 @@
  *    served by none, so it is PROVIDER_UNKNOWN. A single-writer engine is refused because its sessions are shared by
  *    every caller (`providerOwner` in src/lib/db/provider-cache-key.ts), so a per-user provider could not keep one
  *    governed user's session from another's.
- * 3. An engine whose provider reaches the whole server without a database (its engine record's
- *    `grants.serverLevelAtAdmission`) has one, because a server-level connection opens a session to every database its
- *    credential reaches.
+ * 3. An engine whose provider reaches the whole server when the field that selects its database is empty (its engine
+ *    record's `grants.serverLevelAtAdmission`) has that field set, skipped as SERVER_LEVEL_NOT_ALLOWED at the field,
+ *    because a server-level connection opens a session to every database its credential reaches. Where the record
+ *    names no such field, its engine's request stating none while its row or the lack of one grants the level, no
+ *    definition can be told scoped to one database, so every row of it is skipped, with no path.
  * 4. The definition holds only keys of the contract's allowlist, each with a value in its domain: `DEFINITION_ALLOWLIST`,
  *    which the manifest publishes, so a control plane that builds its connection form from it never writes a row
  *    Studio skips. A credential in the definition is told apart from any other key, because it belongs in an envelope.
@@ -343,10 +345,14 @@ function admitRow(row: ConnectionRow, repeated: ReadonlySet<unknown>, options: A
   if (!options.allowedEngines.includes(engine)) return skipOf(id, { code: "ENGINE_NOT_ALLOWED" });
   const definition = row.definition;
   if (!isPlainObject(definition)) return skipOf(id, { path: "definition", code: "DEFINITION_INVALID" });
-  // An empty or absent database is the server, the rule PostgreSQL's legacy provider kept (`serverLevel` in
-  // src/lib/db/providers/sql/postgres.ts at 704cd08d5) and a grant of `serverLevelWithoutDatabase` states.
-  if (grants.serverLevelAtAdmission && !definition.database) {
-    return skipOf(id, { path: "database", code: "SERVER_LEVEL_NOT_ALLOWED" });
+  // An empty or absent value of the field the engine's server level names is the whole server.
+  const serverLevel = grants.serverLevelAtAdmission;
+  if (serverLevel !== null) {
+    const { field } = serverLevel;
+    if (field === null) return skipOf(id, { code: "SERVER_LEVEL_NOT_ALLOWED" });
+    if (!(Object.hasOwn(definition, field) && definition[field])) {
+      return skipOf(id, { path: field, code: "SERVER_LEVEL_NOT_ALLOWED" });
+    }
   }
   const fault = definitionFault(definition);
   if (fault !== undefined) return skipOf(id, fault);

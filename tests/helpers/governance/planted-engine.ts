@@ -5,8 +5,9 @@
  *
  * `acmegov`, the engine of `GOVERNED_ENGINE`, declares the SDK's minimal manifest's fields (host, port, user, password
  * and database), opens no local file, is offered to MCP clients, reads no file access posture, so a caller whose file
- * access is denied, as every governed user's is, opens it, and its register row grants a server level without a
- * database, so a governed row without one is SERVER_LEVEL_NOT_ALLOWED: the grants a networked engine's row states.
+ * access is denied, as every governed user's is, opens it, and requests the server level PostgreSQL states, its
+ * databases selected by the field `database` (`governedServerLevel`), which its register row grants, so a governed row
+ * without a database is SERVER_LEVEL_NOT_ALLOWED: the grants a networked engine's row states.
  */
 import type { RegisterGrants } from "@libredb/grant-register";
 import type { ProviderFunctions } from "@libredb/provider-sdk/calls";
@@ -20,6 +21,21 @@ import {
   type EditableManifest,
   packageRow,
 } from "../package-catalog";
+import { DATABASE_SERVER_LEVEL, SCHEMA_MODEL } from "../server-level-package";
+
+/**
+ * The edit of a governed engine's declaration that requests `DATABASE_SERVER_LEVEL`, with `SCHEMA_MODEL` as its object
+ * model, which the SDK requires beside a server level, as is the offer of objects.tree a package of it states.
+ */
+export function governedServerLevel(engine: EditableEngine): void {
+  engine.objects = structuredClone(SCHEMA_MODEL) as never;
+  engine.connection.serverLevel = { ...DATABASE_SERVER_LEVEL };
+}
+
+/** The edit of a governed engine's package manifest that offers objects.tree, which a server level requires. */
+function offersTree(manifest: EditableManifest): void {
+  (manifest.calls as Record<string, Record<string, unknown>>).objects.tree = "offered";
+}
 
 /** The planted engine a governed row names unless a case names another. */
 export const GOVERNED_ENGINE = "acmegov";
@@ -53,7 +69,8 @@ export interface PlantedGovernedEngine {
 
 /**
  * A server catalog serving each of `engines` from an operator's package of its own (`acme-<id>`), with its register row,
- * beside a refused package naming each id of `refused`: `acmegov` alone unless a case names others.
+ * beside a refused package naming each id of `refused`: `acmegov` alone unless a case names others. Each engine requests
+ * the server level (`governedServerLevel`) and offers the tree before a case's own edits.
  */
 export function governedCatalog(
   engines: readonly PlantedGovernedEngine[] = [{ id: GOVERNED_ENGINE }],
@@ -66,10 +83,14 @@ export function governedCatalog(
         id,
         (engine) => {
           engine.mcp.exposable = true;
+          governedServerLevel(engine);
           edit?.(engine);
         },
         [],
-        editManifest,
+        (manifest) => {
+          offersTree(manifest);
+          editManifest?.(manifest);
+        },
       ),
       { functions },
     ),

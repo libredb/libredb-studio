@@ -1,7 +1,7 @@
 /**
- * A server-level connection of a provider package's engine: one whose engine states
- * `connection.serverLevelWithoutDatabase`, whose grant Studio holds, and which names no database and no connection
- * string. `POST /api/db/provider-meta` answers its object model with a Database level above the declared levels and
+ * A server-level connection of a provider package's engine: one whose engine states `connection.serverLevel`, whose
+ * grant Studio holds, and which leaves the server level's field empty and names no connection string.
+ * `POST /api/db/provider-meta` answers its object model with the level the engine names above the declared levels and
  * capabilities that state catalog sessions (`connectionObjectModel` and `servesCatalogSessions` in
  * src/lib/db/catalog-scope.ts), and the provider factory lists its databases on a server session and opens each one's
  * requests on a session in that database (`admitCatalog`, `getOrCreateCatalogSession` in src/lib/db/factory.ts).
@@ -19,6 +19,7 @@ import { removeScratch, scratchDirectory } from "../../../helpers/provider-artif
 import {
   isServerOpen,
   openedDatabase,
+  openedField,
   type PlantedOpen,
   type RoutedCall,
   routedServerHooks,
@@ -72,11 +73,19 @@ const SERVED = "acmeserverlevel";
 const WITHHELD = "acmeserverwithheld";
 /** An engine whose server level Studio grants, offering every call a catalog's requests reach. */
 const ROUTED = "acmeserverrouted";
+/** An engine whose server level Studio grants, its databases selected by `serviceName` and named in its own words. */
+const SERVICE = "acmeserverservice";
+const SERVICE_LEVEL = Object.freeze({
+  field: "serviceName",
+  label: "Pluggable database",
+  labelPlural: "Pluggable databases",
+});
 const DATABASES = ["crm", "shop"];
 const DATABASE_LEVEL = { id: "catalog", label: "Database", labelPlural: "Databases" };
 const providers = scratchDirectory("studio-server-level-catalogs-");
 let served: EngineRecord;
 let routed: EngineRecord;
+let service: EngineRecord;
 
 /** An administrator's execution context: the planted rows grant no confined file access, so only an administrator opens. */
 const ADMIN = Object.freeze({ allowExternalFileAccess: true });
@@ -89,11 +98,13 @@ beforeAll(async () => {
       serverLevelPackage("acme-server-level", SERVED),
       serverLevelPackage("acme-server-withheld", WITHHELD),
       routedServerPackage("acme-server-routed", ROUTED),
+      serverLevelPackage("acme-server-service", SERVICE, SERVICE_LEVEL),
     ],
-    { [SERVED]: SERVER_LEVEL_ROW, [ROUTED]: SERVER_LEVEL_ROW },
+    { [SERVED]: SERVER_LEVEL_ROW, [ROUTED]: SERVER_LEVEL_ROW, [SERVICE]: SERVER_LEVEL_ROW },
   );
   served = engines.get(SERVED) as EngineRecord;
   routed = engines.get(ROUTED) as EngineRecord;
+  service = engines.get(SERVICE) as EngineRecord;
 });
 afterAll(async () => {
   await factory.clearProviderCache();
@@ -165,6 +176,46 @@ describe("the sessions of a server-level connection", () => {
     expect(opens.map((open) => [isServerOpen(open), openedDatabase(open), open.ctx.serverLevel])).toEqual([
       [true, undefined, true],
       [false, "shop", undefined],
+    ]);
+  });
+});
+
+describe("a server-level engine that selects its database by a field of its own", () => {
+  const SERVICE_DATABASE_LEVEL = { id: "catalog", label: SERVICE_LEVEL.label, labelPlural: SERVICE_LEVEL.labelPlural };
+
+  test("provider-meta answers the engine's own level words above the declared levels where its field is empty, whatever database names, and the declared model where its field is set", async () => {
+    for (const fields of [{}, { database: "shop" }, { serviceName: "" }]) {
+      const answer = await meta(serverConnection(SERVICE, fields));
+      expect([fields, answer.status]).toEqual([fields, 200]);
+      expect(answer.body.objectModel).toEqual({
+        ...SCHEMA_MODEL,
+        containerLevels: [SERVICE_DATABASE_LEVEL, ...SCHEMA_MODEL.containerLevels],
+      });
+      expect(answer.body.capabilities).toMatchObject({
+        catalogSessions: true,
+        containerLevels: [SERVICE_DATABASE_LEVEL, { id: "schema", label: "Folder", labelPlural: "Folders" }],
+      });
+    }
+    for (const fields of [{ serviceName: "shop" }, { connectionString: "acme://server.local/shop" }]) {
+      const answer = await meta(serverConnection(SERVICE, fields));
+      expect([fields, answer.status]).toEqual([fields, 200]);
+      expect(answer.body.objectModel).toEqual(SCHEMA_MODEL);
+      expect(answer.body.capabilities.catalogSessions).toBeUndefined();
+    }
+  });
+
+  test("each database's session opens with the engine's field set to that database, and database as the connection gave it", async () => {
+    const opens = serverLevelHooks(SERVICE, DATABASES);
+    const connection = serverConnection(SERVICE, { database: "orders" }) as unknown as EngineConnection;
+    await factory.admitCatalog(connection, service, ADMIN, "shop");
+    await expect(factory.admitCatalog(connection, service, ADMIN, "other")).rejects.toThrow(
+      '"other" is not a database this connection can open',
+    );
+    const entry = await factory.getOrCreateCatalogSession(connection, service, ADMIN, "shop");
+    expect(entry.scope).toEqual({ kind: "catalog", catalog: "shop" });
+    expect(opens.map((open) => [isServerOpen(open), openedField(open, "serviceName"), openedDatabase(open)])).toEqual([
+      [true, undefined, "orders"],
+      [false, "shop", "orders"],
     ]);
   });
 });

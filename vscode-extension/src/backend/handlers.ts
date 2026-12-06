@@ -162,7 +162,7 @@ export function openAnswerSpanGrammar(engine: EngineRecord): SqlSpanGrammar | nu
 /**
  * The capabilities and labels a handler reads of an opened connection of `engine`: the record's own,
  * `recordCapabilities` of the object model the connection answers (`connectionObjectModel`: the declared session
- * model, with the Database level above its levels on a server-level connection), its calls and maintenance, catalog
+ * model, with the engine's server level above its levels on a server-level connection), its calls and maintenance, catalog
  * sessions where the connection serves them (`servesCatalogSessions`), and the labels its presentation declares, null
  * where it declares none, as provider-meta answers a package's engine (docs/providers/CONTRACT.md, clause C-119).
  *
@@ -692,7 +692,7 @@ export function createHandlers(
               ? entryConsoleTarget(await editorEntryOf(record, wait), record.connection)
               : entryConsoleTarget(
                   await factory.getOrCreateCatalogSession(record.connection, engine, record.posture, catalog, wait),
-                  catalogSessionConnection(record.connection, catalog),
+                  catalogSessionConnection(engine, record.connection, catalog),
                 ),
           ).catch(failedAs(record, "open", RUN_ROUTE));
           const { body, resultSetCount } = await runEditorQuery(target, {
@@ -740,7 +740,7 @@ export function createHandlers(
             ...factory
               .findCachedCatalogEntries(editorEntry.connectionId, editorEntry.frame)
               .map(({ catalog, entry }) =>
-                entryConsoleTarget(entry, catalogSessionConnection(record.connection, catalog)),
+                entryConsoleTarget(entry, catalogSessionConnection(engineOf(record), record.connection, catalog)),
               ),
           ];
           // Through the provider host core's cancel call on each session in turn, bounded by its cleanup deadline and
