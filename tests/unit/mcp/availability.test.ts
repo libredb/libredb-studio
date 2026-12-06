@@ -1,8 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { parseGrantRegister } from "@libredb/grant-register";
-import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
-import { getDBConfig } from "@/lib/db-ui-config";
 import { forgetServerCatalog, installServerCatalog, servedEngines } from "@/lib/db/server-catalog";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
@@ -28,7 +26,14 @@ import {
 } from "../../helpers/package-catalog";
 import { servingCommittedPackages } from "../../helpers/committed-package-catalog";
 import { publishedServerCatalog } from "../../helpers/planted-client-catalog";
+import { nonEmptySubjects } from "../../helpers/served-subjects";
 import { namedLabels } from "../../helpers/repo-text-scope";
+
+/** The display names of the published catalog's engines, every one served by a provider package. */
+const PUBLISHED_LABELS = nonEmptySubjects(
+  "the published catalog's engines",
+  [...publishedServerCatalog().engines.values()].map(({ displayName }) => displayName),
+);
 
 const ADMIN: McpCaller = { username: "alice", role: "admin" };
 const USER: McpCaller = { username: "bob", role: "user" };
@@ -200,23 +205,13 @@ describe("mcpConnectionUnavailable", () => {
     expect(MCP_ENGINE_NOT_OFFERED_TEXT).toBe(
       "This connection is not available to MCP: LibreDB Studio does not offer its engine to MCP clients, so an operator removes mcp from this seed.",
     );
-    expect(
-      namedLabels(
-        MCP_ENGINE_NOT_OFFERED_TEXT,
-        SHIPPED_DATABASE_TYPES.map((type) => getDBConfig(type).label),
-      ),
-    ).toEqual([]);
+    expect(namedLabels(MCP_ENGINE_NOT_OFFERED_TEXT, PUBLISHED_LABELS)).toEqual([]);
   });
 
   test("the sentence names no engine and says what an operator changes", () => {
     expect(MCP_CONNECTION_UNAVAILABLE_TEXT).toBe(
       "This connection is not available to MCP: its engine opens only with full file access, which Studio grants only to an admin on a seed limited to the admin role, so an operator limits this seed's roles to admin.",
     );
-    expect(
-      namedLabels(
-        MCP_CONNECTION_UNAVAILABLE_TEXT,
-        SHIPPED_DATABASE_TYPES.map((type) => getDBConfig(type).label),
-      ),
-    ).toEqual([]);
+    expect(namedLabels(MCP_CONNECTION_UNAVAILABLE_TEXT, PUBLISHED_LABELS)).toEqual([]);
   });
 });

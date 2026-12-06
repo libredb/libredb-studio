@@ -53,6 +53,8 @@ import {
 import type { DatabaseType } from "@/lib/types";
 import { censusConnection } from "../../helpers/census-connection";
 import { admittedFor, admittedManifest, type EditableEngine, withCatalog } from "../../helpers/package-catalog";
+import { publishedServerCatalog } from "../../helpers/planted-client-catalog";
+import { nonEmptySubjects, publishedEngineIds } from "../../helpers/served-subjects";
 import { servingCommittedPackages } from "../../helpers/committed-package-catalog";
 import { mcpPackageLanguageCatalog, mcpPackageSqlCatalog } from "../../helpers/agent-package-catalog";
 import { plantedEngineId } from "../../helpers/generator-engine";
@@ -672,13 +674,19 @@ describe("listedStatementArms", () => {
     expect(listedStatementArms(new Set(["libredb", "postgres"]), arms)).toEqual([SERVED_SQL_ARM]);
   });
 
-  test("lists every serving arm for a reach of every served engine", () => {
-    const served = new Set(
-      SHIPPED_DATABASE_TYPES.filter((type) =>
-        servingStatementArms().some((arm) => arm.types.some((id) => id === type)),
-      ),
-    );
-    expect(listedStatementArms(served)).toEqual(servingStatementArms());
+  test("lists every serving arm for a reach of every served engine", async () => {
+    // Over the published catalog, every engine of which is served by a provider package.
+    await withCatalog(publishedServerCatalog(), () => {
+      const served = new Set<DatabaseType>(
+        nonEmptySubjects(
+          "the published engines a serving arm reads",
+          publishedEngineIds().filter((type) =>
+            servingStatementArms().some((arm) => arm.types.some((id) => id === type)),
+          ),
+        ) as readonly DatabaseType[],
+      );
+      expect(listedStatementArms(served)).toEqual(servingStatementArms());
+    });
   });
 });
 

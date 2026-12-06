@@ -1,16 +1,27 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { EXTERNAL_DATABASE_TYPES } from "@/lib/db/compatibility";
-import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import { channelEnabledEngines, HELD_BACK } from "../../src/backend/channel";
 import { backendForkOptions } from "../../src/host/fork-options";
-import { committedPackageCatalog, PACKAGE_ENGINE, plantedPackageCatalog } from "../fakes/package-catalog";
+import {
+  committedPackageCatalog,
+  PACKAGE_ENGINE,
+  plantedPackageCatalog,
+  publishedPackageCatalog,
+} from "../fakes/package-catalog";
 
 describe("the VS Code channel's enabled engines", () => {
   it("the backend enables every served external engine HELD_BACK does not hold, in the catalog's order", () => {
+    // Over the published catalog, every engine of which is served by a provider package: the external ones are read
+    // from each record's location, and HELD_BACK's engines are among them, so both halves of the rule are walked.
+    const { engines } = publishedPackageCatalog();
+    const external = [...engines.values()]
+      .filter(({ client }) => client.location === "external")
+      .map(({ id }): string => id);
+    assert.ok(external.length > 0);
+    for (const held of Object.keys(HELD_BACK)) assert.ok(external.includes(held), held);
     assert.deepEqual(
-      channelEnabledEngines(LEGACY_ENGINES),
-      EXTERNAL_DATABASE_TYPES.filter((type) => !Object.hasOwn(HELD_BACK, type)),
+      channelEnabledEngines(engines),
+      external.filter((type) => !Object.hasOwn(HELD_BACK, type)),
     );
   });
 
@@ -33,7 +44,7 @@ describe("the VS Code channel's enabled engines", () => {
 
   it("a served package engine is enabled", () => {
     const { engines } = plantedPackageCatalog();
-    assert.deepEqual(channelEnabledEngines(engines), [...channelEnabledEngines(LEGACY_ENGINES), PACKAGE_ENGINE]);
+    assert.deepEqual(channelEnabledEngines(engines), [PACKAGE_ENGINE]);
   });
 
   it("the host passes the backend no engine list", () => {

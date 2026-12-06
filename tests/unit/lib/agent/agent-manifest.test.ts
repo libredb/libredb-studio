@@ -41,13 +41,10 @@ import { AGENT_PACKAGE_LANGUAGE, agentPackageLanguageCatalog } from "../../../he
 import { CENSUS_CONNECTION } from "../../../helpers/census-connection";
 import { servingCommittedPackages } from "../../../helpers/committed-package-catalog";
 import { publishedServerCatalog } from "../../../helpers/planted-client-catalog";
+import { nonEmptySubjects } from "../../../helpers/served-subjects";
 import { acmereadText } from "../../../helpers/declared-agent-language";
 import { admittedFor, admittedManifest, packageRow, withLoosestClaims } from "../../../helpers/package-catalog";
-import {
-  legacyRegisterEngines,
-  legacyRegisterTable,
-  legacyStatementLanguageTable,
-} from "../../../helpers/legacy-register";
+import { legacyRegisterEngines, legacyStatementLanguageTable } from "../../../helpers/legacy-register";
 import {
   AGENT_LANGUAGE_COPY,
   AGENT_PLAN_ESTIMATE_OPERATION,
@@ -58,14 +55,39 @@ import {
   workflowAvailability,
 } from "../../../helpers/bundled-agent-registry";
 import { censusOf } from "../../../helpers/engine-census";
-import { legacyEngineIds, shippedEngines } from "../../../helpers/shipped-engines";
-import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
+import { legacyEngineIds } from "../../../helpers/shipped-engines";
 import { legacyRows } from "../../../helpers/legacy-rows";
 
-/** The legacy engines whose register row grants agent mode no operational reading, read from the grant register. */
-const WITHOUT_READINGS = shippedEngines()
-  .filter(({ layout, grants }) => layout === "legacy" && grants.agentReadings.length === 0)
-  .map(({ id }) => id as BundledEngineId);
+/** The published server catalog: every engine its listed provider packages serve. */
+const PUBLISHED = publishedServerCatalog();
+
+/** The published engines, by id, in the catalog's order. */
+const PUBLISHED_IDS = nonEmptySubjects("the published catalog's engines", [...PUBLISHED.engines.keys()]);
+
+/** The published engines whose records grant agent execution and no operational reading, in the catalog's order. */
+const WITHOUT_READINGS = nonEmptySubjects(
+  "the published engines granted agent execution and no reading",
+  [...PUBLISHED.engines.values()]
+    .filter(({ grants }) => grants.agentExecution && grants.agentReadings.length === 0)
+    .map(({ id }) => id),
+);
+
+/** Published engine `id` as availability reads it: its id, grants and offers from its record in `PUBLISHED`. */
+function publishedAgentEngine(id: string): AgentEngine {
+  const record = PUBLISHED.engines.get(id);
+  if (record === undefined) throw new Error(`the published catalog holds no record of ${id}`);
+  return Object.freeze({ id: record.id, grants: record.grants, offers: record.offers });
+}
+
+/** The availability tables the server reads with `PUBLISHED` installed. */
+function publishedTables(): AgentAvailabilityTables {
+  installServerCatalog(PUBLISHED);
+  try {
+    return servedAvailabilityTables();
+  } finally {
+    forgetServerCatalog();
+  }
+}
 
 /** The engines whose legacy row of the grant register grants agent execution, in catalog order. */
 const AGENT_EXECUTION = legacyRegisterEngines("agentExecution");
@@ -320,30 +342,29 @@ describe("workflowAvailability", () => {
   const statementWorkflows = ["investigation", "query-optimization", "database-assessment", "data-analysis"] as const;
 
   // The workflow classifier is offered exactly these (F2), so a run is never classified into one Start refuses.
-  test.each([...SHIPPED_DATABASE_TYPES])("openWorkflows lists exactly the workflows %s opens, in each mode", (type) => {
+  test.each([...PUBLISHED_IDS])("openWorkflows lists exactly the workflows %s opens, in each mode", (id) => {
+    const tables = publishedTables();
     for (const mode of ["agent", "planning"] as const) {
       const expected = WORKFLOWS.filter(
-        (workflow) => workflowAvailability(mode, workflow, legacyAgentEngine(type)).open,
+        (workflow) => workflowAvailability(mode, workflow, publishedAgentEngine(id), tables).open,
       );
-      const listed = openWorkflows(mode, legacyAgentEngine(type));
+      const listed = openWorkflows(mode, publishedAgentEngine(id), tables);
       expect([...listed]).toEqual(expected);
       expect(Object.isFrozen(listed)).toBe(true);
     }
   });
 
-  test("some shipped engine's grant states no agent reading, so the cases over the legacy ones read a populated set", () => {
-    expect(shippedEngines().filter(({ grants }) => grants.agentReadings.length === 0).length).toBeGreaterThan(0);
-  });
-
   test("agent mode opens no operations workflow on an engine whose grant states no agent reading, and plan mode opens all five there", () => {
-    for (const type of WITHOUT_READINGS) {
-      expect(openWorkflows("agent", legacyAgentEngine(type))).not.toContain("operations");
-      expect([...openWorkflows("planning", legacyAgentEngine(type))]).toEqual([...WORKFLOWS]);
+    const tables = publishedTables();
+    for (const id of WITHOUT_READINGS) {
+      expect(openWorkflows("agent", publishedAgentEngine(id), tables)).not.toContain("operations");
+      expect([...openWorkflows("planning", publishedAgentEngine(id), tables)]).toEqual([...WORKFLOWS]);
     }
   });
 
   test("every engine opens at least one workflow in agent mode", () => {
-    const none = SHIPPED_DATABASE_TYPES.filter((type) => openWorkflows("agent", legacyAgentEngine(type)).length === 0);
+    const tables = publishedTables();
+    const none = PUBLISHED_IDS.filter((id) => openWorkflows("agent", publishedAgentEngine(id), tables).length === 0);
     expect(none).toEqual([]);
   });
 
@@ -435,13 +456,14 @@ describe("workflowAvailability", () => {
     "Agent mode takes no operational reading on this engine: it offers agent mode none of the session, slow-query, table, index, storage or health readings, so the operations workflow's reading tool could only refuse. Plan mode drafts here.";
   test.each(WITHOUT_READINGS)(
     "operations does not open in agent mode on %s, which offers agent mode no reading",
-    (type) => {
-      expect(workflowAvailability("agent", "operations", legacyAgentEngine(type))).toEqual({
+    (id) => {
+      const tables = publishedTables();
+      expect(workflowAvailability("agent", "operations", publishedAgentEngine(id), tables)).toEqual({
         open: false,
         cause: "requirement-unmet",
         sentence: AGENT_READINGS_SENTENCE,
       });
-      expect(workflowAvailability("planning", "operations", legacyAgentEngine(type)).open).toBe(true);
+      expect(workflowAvailability("planning", "operations", publishedAgentEngine(id), tables).open).toBe(true);
     },
   );
 
@@ -487,14 +509,12 @@ describe("workflowAvailability", () => {
   });
 
   test("no availability refusal on an engine without a reading says the operations workflow runs there", () => {
-    const reviewed = legacyRegisterTable("agentReadings");
-    const withoutReadings = SHIPPED_DATABASE_TYPES.filter((type) => legacyRows(reviewed)[type].length === 0);
-    expect([...withoutReadings].sort()).toEqual([...WITHOUT_READINGS].sort());
+    const tables = publishedTables();
     const claims: string[] = [];
-    for (const type of withoutReadings) {
+    for (const type of WITHOUT_READINGS) {
       for (const mode of ["agent", "planning"] as const) {
         for (const workflow of Object.keys(AGENT_WORKFLOW_PRESENTS_ANSWER) as AgentRunWorkflowType[]) {
-          const availability = workflowAvailability(mode, workflow, legacyAgentEngine(type));
+          const availability = workflowAvailability(mode, workflow, publishedAgentEngine(type), tables);
           if (availability.open) continue;
           // `not-reviewed` and `no-statement-session` are answered with sentences that name the operations workflow as a
           // way forward where it opens.

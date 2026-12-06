@@ -11,6 +11,8 @@ import { censusOf, type FileAccessPosture } from "../../helpers/engine-census";
 import { legacyRegisterTable } from "../../helpers/legacy-register";
 import { legacyEngineIds } from "../../helpers/shipped-engines";
 import { legacyRows } from "../../helpers/legacy-rows";
+import { publishedServerCatalog } from "../../helpers/planted-client-catalog";
+import { nonEmptySubjects } from "../../helpers/served-subjects";
 
 const readsFileAccessPosture = legacyRegisterTable("readsFileAccessPosture");
 const deniedFileAccessRefusal = legacyRegisterTable("deniedFileAccessRefusal");
@@ -103,15 +105,18 @@ async function connectRefusalOf(
   return raised;
 }
 
-describe("the legacy rows' denied file access refusal", () => {
+describe("each published record's denied file access refusal", () => {
   test("holds a sentence only for an engine that reads the file-access posture", () => {
-    expect(
-      SHIPPED_DATABASE_TYPES.filter(
-        (type) => legacyRows(deniedFileAccessRefusal)[type] !== null && !readsFileAccessPosture[type],
-      ),
-    ).toEqual([]);
+    const records = [...publishedServerCatalog().engines.values()];
+    const refusing = nonEmptySubjects(
+      "the published engines granted a denied file access refusal",
+      records.filter(({ grants }) => grants.deniedFileAccessRefusal !== null),
+    );
+    expect(refusing.filter(({ grants }) => !grants.readsFileAccessPosture).map(({ id }) => id)).toEqual([]);
   });
+});
 
+describe("the legacy rows' denied file access refusal", () => {
   test("each refusing engine's row holds the sentence its census states, and a posture engine whose census states no refusal confines the handle", () => {
     for (const id of legacyEngineIds()) {
       const sentence = censusOf(id).fileAccessPosture?.refusal?.sentence ?? null;

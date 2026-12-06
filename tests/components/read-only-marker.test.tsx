@@ -1,13 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { showsReadOnlyMarker } from "@/components/read-only-marker";
-import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import type { DatabaseType } from "@/lib/types";
 import { OUTSIDE_THE_UNION, refusalOf, refusalThrownBy } from "../helpers/outside-the-union";
-import { legacyRegisterTable } from "../helpers/legacy-register";
 import { bundledClientCatalog, defaultClientCatalog } from "../helpers/engine-catalog";
-import { plantedClientCatalog, withGrants } from "../helpers/planted-client-catalog";
-
-const writeReach = legacyRegisterTable("writeReach");
+import { plantedClientCatalog, publishedClientCatalog, withGrants } from "../helpers/planted-client-catalog";
+import { nonEmptySubjects } from "../helpers/served-subjects";
 
 /**
  * Whether a connection carries the "Read-only" marker (#1089): its own `readOnly`, or the write reach Studio grants its
@@ -34,26 +31,28 @@ describe("showsReadOnlyMarker", () => {
   });
 
   test("a connection without readOnly carries it exactly where its engine has no write path", () => {
-    const catalog = bundledClientCatalog();
-    const none = SHIPPED_DATABASE_TYPES.filter((type) => writeReach[type] === "none");
-    // Kubernetes' move took the last bundled engine granted none, so the population may be empty; the planted cases
-    // above hold the marker on a none grant.
+    const catalog = publishedClientCatalog();
+    const engines = nonEmptySubjects("the published client catalog's engines", catalog.engines);
+    const none = engines.filter(({ grants }) => grants.writeReach === "none").map(({ id }) => id);
+    // The published catalog may grant no engine none; the planted cases above hold the marker on a none grant.
     expect(none).not.toContain("postgres");
-    for (const type of SHIPPED_DATABASE_TYPES) {
+    for (const { id } of engines) {
+      const type = id as DatabaseType;
       expect({ type, shown: showsReadOnlyMarker(catalog, { type, readOnly: undefined }) }).toEqual({
         type,
-        shown: none.includes(type),
+        shown: none.includes(id),
       });
       expect({ type, shown: showsReadOnlyMarker(catalog, { type, readOnly: false }) }).toEqual({
         type,
-        shown: none.includes(type),
+        shown: none.includes(id),
       });
     }
   });
 
   test("a connection with readOnly: true carries it on every engine", () => {
-    const catalog = bundledClientCatalog();
-    for (const type of SHIPPED_DATABASE_TYPES) {
+    const catalog = publishedClientCatalog();
+    for (const { id } of nonEmptySubjects("the published client catalog's engines", catalog.engines)) {
+      const type = id as DatabaseType;
       expect({ type, shown: showsReadOnlyMarker(catalog, { type, readOnly: true }) }).toEqual({ type, shown: true });
     }
   });

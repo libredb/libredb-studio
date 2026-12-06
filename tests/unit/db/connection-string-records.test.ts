@@ -7,6 +7,8 @@ import { CENSUS_CONNECTION } from "../../helpers/census-connection";
 import { censusOf } from "../../helpers/engine-census";
 import { legacyEngineIds, shippedEngines } from "../../helpers/shipped-engines";
 import { legacyRows } from "../../helpers/legacy-rows";
+import { publishedServerCatalog } from "../../helpers/planted-client-catalog";
+import { nonEmptySubjects } from "../../helpers/served-subjects";
 
 /**
  * The two connection-string records of Spec A section 7, each held equal to its source of truth.
@@ -116,5 +118,27 @@ describe("CONNECTION_STRING_ACCEPTED against each provider's own declaration (Sp
       (type) => legacyRows(CONNECTION_FORM_URI_MODE)[type] && !legacyRows(CONNECTION_STRING_ACCEPTED)[type],
     );
     expect(formOnly).toEqual([]);
+  });
+});
+
+/**
+ * The two connection-string facts of every published engine's record (`EngineRecord.connection`), read from its
+ * package's manifest: the form offers a URI mode only where the engine accepts the string the mode writes.
+ */
+describe("each published record's connection-string facts", () => {
+  const records = [...publishedServerCatalog().engines.values()];
+
+  test("every engine whose form offers a URI mode also accepts a connection string", () => {
+    const offering = nonEmptySubjects(
+      "the published engines whose form offers a URI mode",
+      records.filter(({ connection }) => connection.dialogOffersUri),
+    );
+    expect(offering.filter(({ connection }) => !connection.connectionStringAccepted).map(({ id }) => id)).toEqual([]);
+  });
+
+  test("some published engines accept a connection string, and not every one", () => {
+    const accepting = records.filter(({ connection }) => connection.connectionStringAccepted);
+    expect(accepting.length).toBeGreaterThan(0);
+    expect(accepting.length).toBeLessThan(records.length);
   });
 });

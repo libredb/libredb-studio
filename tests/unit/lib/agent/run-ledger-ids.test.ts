@@ -1,7 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { parseGrantRegister } from "@libredb/grant-register";
-import { type AgentModuleLanguageId, persistedRunFacts } from "@/lib/agent/agent-manifest";
-import { legacyAgentEngine } from "../../../helpers/legacy-agent-engine";
+import {
+  type AgentAvailabilityTables,
+  type AgentModuleLanguageId,
+  persistedRunFacts,
+} from "@/lib/agent/agent-manifest";
+import { servedAvailabilityTables } from "@/lib/agent/languages/server";
 import {
   type AgentGoalVerifierId,
   hasGoalRule,
@@ -16,8 +20,7 @@ import {
   runHeaderRefusal,
 } from "@/lib/agent/run-ledger-ids";
 import { AGENT_WORKFLOW_PRESENTS_ANSWER, type AgentRunMode, type AgentRunWorkflowType } from "@/lib/agent/types";
-import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
-import { serverCatalogInstalled } from "@/lib/db/server-catalog";
+import { forgetServerCatalog, installServerCatalog, serverCatalogInstalled } from "@/lib/db/server-catalog";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
 import { acmereadData, acmereadReadingData } from "../../../helpers/declared-agent-language";
@@ -40,12 +43,18 @@ import {
 } from "../../../helpers/bundled-agent-registry";
 import { shippedEngines } from "../../../helpers/shipped-engines";
 import { publishedServerCatalog } from "../../../helpers/planted-client-catalog";
-import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
+import { nonEmptySubjects } from "../../../helpers/served-subjects";
 
-/** The legacy engines whose register row grants agent mode no operational reading, read from the grant register. */
-const WITHOUT_READINGS = shippedEngines()
-  .filter(({ layout, grants }) => layout === "legacy" && grants.agentReadings.length === 0)
-  .map(({ id }) => id as BundledEngineId);
+/** The published server catalog: every engine its listed provider packages serve. */
+const PUBLISHED = publishedServerCatalog();
+
+/** The published engines whose records grant agent execution and no operational reading, in the catalog's order. */
+const WITHOUT_READINGS = nonEmptySubjects(
+  "the published engines granted agent execution and no reading",
+  [...PUBLISHED.engines.values()]
+    .filter(({ grants }) => grants.agentExecution && grants.agentReadings.length === 0)
+    .map(({ id }) => id),
+);
 
 /**
  * A run header persists three ids this build resolves (FND-1): the statement language the run is written in, the
@@ -128,6 +137,8 @@ const PERSISTED_GOAL_VERIFIERS: readonly string[] = [
   "agent-query-optimization-kubectl.1",
   "agent-database-assessment-kubectl.1",
   "agent-query-optimization-mongo.1",
+  "agent-query-optimization-mongo.2",
+  "agent-database-assessment-mongo.1",
 ];
 
 /**
@@ -204,8 +215,9 @@ function pairKey(language: string, workflow: string): string {
 }
 
 /**
- * What `persistedRunFacts` can write today, through the availability production opens a run under: every shipped
- * engine, every workflow, both modes, keeping only the availabilities that open.
+ * What `persistedRunFacts` can write today, through the availability production opens a run under: every published
+ * engine's record with the availability tables the server reads under the published catalog, every workflow, both
+ * modes, keeping only the availabilities that open.
  */
 function persistableIds(): {
   readonly languages: ReadonlySet<string>;
@@ -216,12 +228,20 @@ function persistableIds(): {
   const verifiers = new Set<string>();
   const agentPairs = new Set<string>();
   const workflows = Object.keys(AGENT_WORKFLOW_PRESENTS_ANSWER) as AgentRunWorkflowType[];
-  for (const type of SHIPPED_DATABASE_TYPES) {
+  installServerCatalog(PUBLISHED);
+  let tables: AgentAvailabilityTables;
+  try {
+    tables = servedAvailabilityTables();
+  } finally {
+    forgetServerCatalog();
+  }
+  for (const record of nonEmptySubjects("the published catalog's engines", [...PUBLISHED.engines.values()])) {
+    const engine = Object.freeze({ id: record.id, grants: record.grants, offers: record.offers });
     for (const mode of ["agent", "planning"] as const satisfies readonly AgentRunMode[]) {
       for (const workflow of workflows) {
-        const availability = workflowAvailability(mode, workflow, legacyAgentEngine(type));
+        const availability = workflowAvailability(mode, workflow, engine, tables);
         if (!availability.open) continue;
-        const facts = persistedRunFacts(mode, workflow, type, availability);
+        const facts = persistedRunFacts(mode, workflow, record.id, availability);
         if (facts.statementLanguage !== undefined) languages.add(facts.statementLanguage);
         if (facts.verifier !== undefined) verifiers.add(facts.verifier);
         if (mode === "agent") agentPairs.add(pairKey(facts.statementLanguage ?? "sql", workflow));
@@ -422,19 +442,17 @@ describe("runHeaderRefusal", () => {
     },
   );
 
-  test("some shipped engine's grant states no agent reading, so the cases over the legacy ones read a populated set", () => {
-    expect(shippedEngines().filter(({ grants }) => grants.agentReadings.length === 0).length).toBeGreaterThan(0);
-  });
-
   test.each([...WITHOUT_READINGS])(
     "an agent-mode operations header on an engine that offers no reading is refused by name (%s)",
-    (engine) => {
-      expect(runHeaderRefusal({ ...AGENT, workflowType: "operations", engine })).toEqual({
-        field: "workflowType",
-        reason: "unknown",
-        id: "operations",
-        named: `the workflow "operations" on the engine "${engine}"`,
-        sentence: `This run is for the workflow "operations" on the engine "${engine}", and that engine offers no agent reading in this LibreDB Studio. The run is kept as it was, and this LibreDB Studio does not open, drive, stop or replay it.`,
+    async (engine) => {
+      await withCatalog(PUBLISHED, () => {
+        expect(runHeaderRefusal({ ...AGENT, workflowType: "operations", engine })).toEqual({
+          field: "workflowType",
+          reason: "unknown",
+          id: "operations",
+          named: `the workflow "operations" on the engine "${engine}"`,
+          sentence: `This run is for the workflow "operations" on the engine "${engine}", and that engine offers no agent reading in this LibreDB Studio. The run is kept as it was, and this LibreDB Studio does not open, drive, stop or replay it.`,
+        });
       });
     },
   );

@@ -70,7 +70,6 @@ import {
 import { secretForms } from "@/lib/db/utils/server-text";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
-import { servedEngineRecord } from "@/lib/db/server-catalog";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { admittedFor, admittedManifest } from "../../../helpers/package-catalog";
 import { refusalOf, refusalThrownBy } from "../../../helpers/outside-the-union";
@@ -1381,9 +1380,7 @@ describe("providerAuthor", () => {
 });
 
 describe("engineAuthor", () => {
-  test("names a legacy engine as providerAuthor does and a package's engine by its display name and its package", () => {
-    for (const type of SHIPPED_DATABASE_TYPES)
-      expect(engineAuthor(servedEngineRecord(type))).toBe(providerAuthor(type));
+  test("names a package's engine by its display name and its package", () => {
     const catalog = composeServerCatalog(
       [admittedFor("acme-author", admittedManifest("acmeauthor"), { version: "2.3.4" })],
       [],

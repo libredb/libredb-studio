@@ -29,10 +29,8 @@ import path from "node:path";
 import { type CallRefusal, type Column, callRefusalSentence, type OpenContext } from "@libredb/provider-sdk/calls";
 import { PACKAGE_DEFECT_PREFIX } from "@/lib/api/package-errors";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
-import { EXTERNAL_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { type EngineRecord, forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
 import { rowTextByteLimit } from "@/lib/db/statement-language-row";
-import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { languageDataSha256 } from "@/lib/db/language-digest";
@@ -74,6 +72,7 @@ import {
   vectorResultRow,
 } from "../../helpers/package-vector-result";
 import { withStudioVersion } from "../../helpers/studio-version";
+import { publishedServerCatalog } from "../../helpers/planted-client-catalog";
 
 /** The role of the session every request is made under: admin, but where a case asks as another role. */
 const principal = { role: "admin" };
@@ -1096,11 +1095,10 @@ describe("POST /api/db/query on an engine a provider package serves", () => {
     expect(names(seen)).toEqual([]);
 
     // The package declares no statement language data, so its record holds no row and states no console text bound: a
-    // text over the smallest bound a shipped engine declares runs. Kubernetes' move took the last bundled engine stating
-    // one, so with none the text is 64 KiB long.
-    const bounds = EXTERNAL_DATABASE_TYPES.map((type) =>
-      rowTextByteLimit(LEGACY_ENGINES.get(type)?.statementLanguageRow ?? null),
-    ).filter((bound): bound is number => bound !== undefined);
+    // text over the smallest bound a published engine's row states runs, and 64 KiB long where none states one.
+    const bounds = [...publishedServerCatalog().engines.values()]
+      .map((record) => rowTextByteLimit(record.statementLanguageRow))
+      .filter((bound): bound is number => bound !== undefined);
     const over = `SELECT 1 -- ${"x".repeat(bounds.length > 0 ? Math.min(...bounds) : 65_536)}`;
     expect((await post({ connection, sql: over })).status).toBe(200);
     expect(names(seen)).toEqual(["open", "execute"]);

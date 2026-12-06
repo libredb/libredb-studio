@@ -12,7 +12,6 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { parseGrantRegister } from "@libredb/grant-register";
 import { z } from "zod";
-import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import {
   forgetServerCatalog,
   installServerCatalog,
@@ -35,7 +34,6 @@ import { sealSecret } from "../../../helpers/governance/lsb1-seal";
 import { OUTSIDE_THE_UNION } from "../../../helpers/outside-the-union";
 import { legacyRegisterTable } from "../../../helpers/legacy-register";
 import { censusOf } from "../../../helpers/engine-census";
-import { legacyEngineIds } from "../../../helpers/shipped-engines";
 import { admittedFor, admittedManifest, packageRow, withLoosestClaims } from "../../../helpers/package-catalog";
 
 const ROOT = path.resolve(import.meta.dir, "../../../..");

@@ -20,8 +20,6 @@ import { assertPersistableState } from "@/lib/agent/state-guard";
 import type { AgentEngineSessions, AgentToolContext } from "@/lib/agent/tools";
 import type { AgentContextSnapshot, AgentRunEvent } from "@/lib/agent/types";
 import { UNTRUSTED_CONTENT_BEGIN, UNTRUSTED_CONTENT_END } from "@/lib/agent/untrusted-content";
-import { getDBConfig } from "@/lib/db-ui-config";
-import { EXTERNAL_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { ConnectionError, QueryError, RowBudgetRefusal, StudioProfileRefusal } from "@/lib/db/errors";
 import { ERROR_KINDS, type ErrorKind } from "@libredb/provider-sdk/errors";
 import { measureResultBytes, rowBudgetSentence } from "@/lib/db/read-only-budget";
@@ -93,6 +91,8 @@ import {
   plantedOverlayRun,
   plantedSqlOverlay,
 } from "../../../helpers/planted-sql-overlay";
+import { publishedServerCatalog } from "../../../helpers/planted-client-catalog";
+import { nonEmptySubjects } from "../../../helpers/served-subjects";
 
 // The agent's statements run through the host core's read-only execute, so this file installs one for its runs.
 beforeAll(() => installHostCore(createHostCore(), "test"));
@@ -1140,7 +1140,10 @@ describe("captureContextSnapshot — an environment failure on the composed path
     // was false for one of the two engines that raise this code for an in-memory target.
     expect(advice).not.toContain("opens empty");
     const engines = [
-      ...EXTERNAL_DATABASE_TYPES.map((type) => getDBConfig(type).label),
+      ...nonEmptySubjects(
+        "the published catalog's external engines",
+        [...publishedServerCatalog().engines.values()].filter(({ client }) => client.location === "external"),
+      ).map(({ displayName }) => displayName),
       "MariaDB",
       "Percona",
       "FerretDB",

@@ -113,7 +113,7 @@ describe("library catalog", () => {
     const library = libraryCatalogOf(LIBRARY_PACKAGE_ENGINES);
 
     expect(canonicalJsonText(library, "library catalog")).toBe(canonicalJsonText(withoutRail, "served"));
-    expect(library.engines.map(({ id }) => id)).toEqual([...SHIPPED_DATABASE_TYPES, "acmelisted"]);
+    expect(library.engines.map(({ id }) => id)).toEqual(["acmelisted"]);
     expect(JSON.stringify(library.engines.at(-1)?.client)).toContain('"Acme Listed"');
     expect(Object.isFrozen(library.engines)).toBe(true);
     expect(library.unavailable).toEqual([]);

@@ -38,6 +38,8 @@ import { installStandInVocabulary, STAND_IN_TYPE, standInCatalog } from "../../h
 import { statementLanguageFamilyDirectory } from "../../helpers/statement-language-family";
 import { legacyStatementLanguageTable } from "../../helpers/legacy-register";
 import { legacyEngineIds, shippedEngines } from "../../helpers/shipped-engines";
+import { publishedServerCatalog } from "../../helpers/planted-client-catalog";
+import { nonEmptySubjects } from "../../helpers/served-subjects";
 
 const statementLanguage = legacyStatementLanguageTable();
 
@@ -96,14 +98,16 @@ describe("a code row's named operations (rowNamesAsked)", () => {
 describe("a code row deciding alone (rowDecidesAlone)", () => {
   // The rows the gate reads without its SQL keyword test in front. A row that does not decide alone keeps
   // that test as a backstop; a type with no row is read by the SQL half entirely.
-  test("is true exactly for the legacy engines whose register row grants decidesAlone", () => {
-    // Vacuity over every shipped engine's grants: some rows decide alone, and not every one.
-    const granted = shippedEngines().filter(({ grants }) => grants.decidesAlone);
-    expect(granted.length).toBeGreaterThan(0);
-    expect(granted.length).toBeLessThan(shippedEngines().length);
-    expect<readonly string[]>(SHIPPED_DATABASE_TYPES.filter((type) => rowDecides(type))).toEqual(
-      granted.filter(({ layout }) => layout === "legacy").map(({ id }) => id),
+  test("is true exactly for the published engines whose record grants decidesAlone", () => {
+    const records = [...publishedServerCatalog().engines.values()];
+    // Vacuity over every published engine's grants: some rows decide alone, and not every one.
+    const granted = nonEmptySubjects(
+      "the published engines granted decidesAlone",
+      records.filter(({ grants }) => grants.decidesAlone).map(({ id }) => id),
     );
+    expect(granted.length).toBeLessThan(records.length);
+    const deciding = records.filter(({ id, grants }) => rowDecidesAlone(typeStatementLanguageRow(id), grants));
+    expect(deciding.map(({ id }) => id)).toEqual([...granted]);
   });
 
   test("is false with no type at all", () => {

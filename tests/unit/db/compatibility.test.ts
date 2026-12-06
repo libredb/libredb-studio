@@ -31,16 +31,14 @@ import { BUNDLED_FENCE_TAGS } from "../../helpers/bundled-fence-tags";
 import { CENSUS_CONNECTION, censusConnection } from "../../helpers/census-connection";
 import { censusOf } from "../../helpers/engine-census";
 import { legacyEngineIds } from "../../helpers/shipped-engines";
-import { legacyRegisterEngines, legacyRegisterTable } from "../../helpers/legacy-register";
+import { legacyRegisterTable } from "../../helpers/legacy-register";
 import { publishedServerCatalog } from "../../helpers/planted-client-catalog";
-import { publishedEngineIds } from "../../helpers/published-engines";
+import { nonEmptySubjects, publishedEngineIds } from "../../helpers/served-subjects";
 import { admittedFor, admittedManifest, withDeclaredRelative } from "../../helpers/package-catalog";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import { legacyRows } from "../../helpers/legacy-rows";
 
-const exposable = legacyRegisterTable("exposable");
-const statementRead = legacyRegisterTable("statementRead");
 const readRootsRequired = legacyRegisterTable("readRootsRequired");
 const readsFileAccessPosture = legacyRegisterTable("readsFileAccessPosture");
 const singleWriterFile = legacyRegisterTable("singleWriterFile");
@@ -48,7 +46,6 @@ const opensLocalFile = legacyRegisterTable("opensLocalFile");
 const hostPathFields = legacyRegisterTable("hostPathFields");
 const serverLevelWithoutDatabase = legacyRegisterTable("serverLevelWithoutDatabase");
 const servesOneSession = legacyRegisterTable("servesOneSession");
-const agentExecution = legacyRegisterEngines("agentExecution");
 
 /**
  * The compose service that reproduces each registry entry, the union of every legacy engine's census
@@ -108,7 +105,7 @@ describe("wire-compatibility registry", () => {
   });
 
   test("compatibleEnginesFor returns only the engines served by that driver", () => {
-    for (const type of SHIPPED_DATABASE_TYPES) {
+    for (const type of publishedEngineIds()) {
       const engines = compatibleEnginesFor(type);
       expect(engines.every((e) => e.via === type)).toBe(true);
       expect(engines.length).toBe(WIRE_COMPATIBLE_ENGINES.filter((e) => e.via === type).length);
@@ -224,20 +221,27 @@ describe("wire-compatibility registry", () => {
 });
 
 /**
- * `mcp.statementRead`, as the legacy rows of the grant register review it: whether an MCP client may run a statement on
- * an engine, a second claim beside `mcp.exposable` so that MCP read opens per engine by its own reviewed change, never
+ * `mcp.statementRead`, as Studio grants it on every published engine record: whether an MCP client may run a statement
+ * on an engine, a second claim beside `mcp.exposable` so that MCP read opens per engine by its own reviewed change, never
  * as a side effect of the engine joining agent mode. It can only narrow what exposure and agent execution allow.
  */
-describe("the legacy rows' MCP statement read", () => {
+describe("every published record's MCP statement read", () => {
+  const records = [...publishedServerCatalog().engines.values()];
+
   test("is false wherever exposure is false", () => {
-    for (const type of SHIPPED_DATABASE_TYPES.filter((candidate) => !legacyRows(exposable)[candidate])) {
-      expect([type, legacyRows(statementRead)[type]]).toEqual([type, false]);
-    }
+    const unexposed = nonEmptySubjects(
+      "the published engines exposure does not offer",
+      records.filter(({ grants }) => !grants.exposable),
+    );
+    for (const { id, grants } of unexposed) expect([id, grants.statementRead]).toEqual([id, false]);
   });
 
   test("is true only for an engine agent mode executes statements on", () => {
-    const open = SHIPPED_DATABASE_TYPES.filter((type) => legacyRows(statementRead)[type]);
-    expect(open.filter((type) => !agentExecution.includes(type))).toEqual([]);
+    const open = nonEmptySubjects(
+      "the published engines granted MCP statement read",
+      records.filter(({ grants }) => grants.statementRead),
+    );
+    expect(open.filter(({ grants }) => !grants.agentExecution).map(({ id }) => id)).toEqual([]);
   });
 });
 
