@@ -5,8 +5,9 @@
 // its engine id, display name, commit keyword and object model changed, offering the object tree and nothing else beyond
 // the execute call, `console.cancel` too where the package says so, and its Test Connection check,
 // `testConnection.check`, where it says so; where it states the statement sessions its execute serves, its execute
-// honours `readOnly` and states them. The entry answers by itself, with no hook a test sets, so a forked child admits
-// it as the unit leg's process does: every open answers a handle that carries the connection's user, every statement
+// honours `readOnly` and states them. The entry of a package that is not hooked answers by itself, with no hook a test
+// sets, so a forked child admits it as the unit leg's process does: every open answers a handle that carries the
+// connection's user, every statement
 // `PLANTED_ROWS` under `PLANTED_COLUMNS` but `PLANTED_CELLS_STATEMENT`, which answers one row of every cell kind outside
 // plain JSON, and `PLANTED_VERSION_STATEMENT`, which answers the Studio version its call's context carries, every tree
 // request one container and one object of the one kind its model states, every cancel that the run was not cancelled,
@@ -22,7 +23,15 @@
 // the scope it was handed as JSON, or declines. A package that says so (`speaksLenderLanguage`) speaks, with no dialect
 // and its SQL text kept, the editor language of the first bundled engine that states no dialect and renders its tab type
 // in a Monaco language other than SQL, read from the bundled records by what its entry states, so its tabs open under
-// that engine's tab type.
+// that engine's tab type. A package that says so (`speaksJson`) states a query dialect named after its engine, speaking
+// json as a `requests` package does, with no request functions and its SQL text kept, as a shipped engine that speaks
+// json keeps its own.
+// A hooked package (`hooked`) offers `console.cancel`, `console.endScope` and the object tree, and its entry answers
+// nothing by itself: its `open`, `close`, `health`, execute, cancel, endScope and tree each call the hook of the same
+// name (`execute`, `cancel`, `endScope`, `tree` for the calls of a segment) on
+// `globalThis[Symbol.for("libredb-test.<engine>")]`, which `setPlantedHooks` sets, the convention of the repository's
+// tests/helpers/package-session-fixture.ts. Only the process that sets those hooks can serve it, so a hooked package is
+// planted for an in-process admission and never for a forked child.
 // The repository's own helpers (tests/helpers/provider-artifacts.ts, package-session-fixture.ts) read import.meta.dir
 // or the lock command's Bun-run scanner, so the unit and integration legs, which run under Node, have this one. The
 // import record of an entry that imports nothing is empty, which is what the lock command's scanner answers for it.
@@ -75,6 +84,16 @@ export interface PlantedPackage {
    */
   readonly speaksLenderLanguage?: boolean;
   /**
+   * Whether the engine states a query dialect named after its id, speaking Monaco's json as a `requests` engine does,
+   * with no request functions and the minimal manifest's SQL text kept; absent, it speaks the minimal manifest's SQL.
+   */
+  readonly speaksJson?: true;
+  /**
+   * Whether the package offers `console.cancel`, `console.endScope` and the object tree through an entry whose every
+   * call is the hook of its name a test sets with `setPlantedHooks`; absent, its entry answers by itself.
+   */
+  readonly hooked?: true;
+  /**
    * Connection fields the engine declares for itself, listed after the minimal manifest's fields, each with its label:
    * a text box declared secret, or, with `choices`, a select declared identity that offers None, framed in the provider
    * cache key, which no row grants, so Studio stores it as secret; absent, it declares none.
@@ -84,6 +103,24 @@ export interface PlantedPackage {
     readonly label: string;
     readonly choices?: readonly { readonly value: string; readonly label: string }[];
   }[];
+}
+
+/** The hooks a hooked package's calls reach, by name: `open`, `close`, `health`, `execute`, `cancel`, `endScope`, `tree`. */
+export type PlantedHooks = Readonly<Record<string, (...args: never[]) => unknown>>;
+
+/** The key a hooked package of `engine` reads its hooks under. */
+function hooksKey(engine: string): symbol {
+  return Symbol.for(`libredb-test.${engine}`);
+}
+
+/**
+ * Sets the hooks a hooked package of `engine` calls, replacing any it had; `undefined` deletes them, after which a call
+ * of that package throws a TypeError naming the missing hook's read.
+ */
+export function setPlantedHooks(engine: string, hooks: PlantedHooks | undefined): void {
+  const global = globalThis as Record<symbol, unknown>;
+  if (hooks === undefined) delete global[hooksKey(engine)];
+  else global[hooksKey(engine)] = hooks;
 }
 
 /** The names a planted dialect row states for its request functions. */
@@ -210,7 +247,10 @@ function manifestOf(pkg: PlantedPackage): Record<string, unknown> {
   (engine as Record<string, unknown>).displayName = pkg.displayName;
   (manifest.compatibility[0] as Record<string, unknown>).engine = pkg.engine;
   (manifest.calls.objects as Record<string, unknown>).tree = "offered";
-  if (pkg.offersCancel === true) (manifest.calls.console as Record<string, unknown>).cancel = "offered";
+  if (pkg.offersCancel === true || pkg.hooked === true) {
+    (manifest.calls.console as Record<string, unknown>).cancel = "offered";
+  }
+  if (pkg.hooked === true) (manifest.calls.console as Record<string, unknown>).endScope = "offered";
   if (pkg.offersTestCheck === true) manifest.calls.testConnection = { check: "offered" };
   if (pkg.sessions !== undefined) {
     (manifest.calls.console as Record<string, unknown>).execute = {
@@ -227,6 +267,7 @@ function manifestOf(pkg: PlantedPackage): Record<string, unknown> {
   if (pkg.presentation !== undefined)
     (engine as Record<string, unknown>).presentation = structuredClone(pkg.presentation);
   if (pkg.requests !== undefined) withRequestDialect(engine as Record<string, unknown>, pkg.engine);
+  if (pkg.speaksJson === true) withJsonDialect(engine as Record<string, unknown>, pkg.engine, undefined);
   if (pkg.speaksLenderLanguage === true) {
     (engine as Record<string, unknown>).editor = {
       ...(engine.editor as Record<string, unknown>),
@@ -274,10 +315,25 @@ function manifestOf(pkg: PlantedPackage): Record<string, unknown> {
 }
 
 /**
- * States a query dialect named after `id` on `engine`, whose row names `REQUEST_FUNCTIONS`, speaking Monaco's json with
- * the facts Studio holds it with (`HELD_EDITOR_LANGUAGES`).
+ * States a query dialect named after `id` on `engine`, whose row names `REQUEST_FUNCTIONS` and states no SQL text,
+ * writing and DDL (`withJsonDialect`).
  */
 function withRequestDialect(engine: Record<string, unknown>, id: string): void {
+  withJsonDialect(engine, id, REQUEST_FUNCTIONS);
+  engine.sqlText = null;
+  engine.sqlWriting = null;
+  engine.migrationDdl = null;
+}
+
+/**
+ * States a query dialect named after `id` on `engine`, speaking Monaco's json with the facts Studio holds it with
+ * (`HELD_EDITOR_LANGUAGES`), whose row names `requestFunctions` where they are given and none where they are not.
+ */
+function withJsonDialect(
+  engine: Record<string, unknown>,
+  id: string,
+  requestFunctions: Readonly<Record<string, string>> | undefined,
+): void {
   engine.editor = {
     ...(engine.editor as Record<string, unknown>),
     dialect: {
@@ -288,7 +344,7 @@ function withRequestDialect(engine: Record<string, unknown>, id: string): void {
       offersSqlExport: false,
       historyMask: null,
       generators: null,
-      requestFunctions: { ...REQUEST_FUNCTIONS },
+      ...(requestFunctions !== undefined && { requestFunctions: { ...requestFunctions } }),
     },
     language: {
       queryLanguage: "json",
@@ -297,9 +353,6 @@ function withRequestDialect(engine: Record<string, unknown>, id: string): void {
       console: HELD_EDITOR_LANGUAGES.json.console,
     },
   };
-  engine.sqlText = null;
-  engine.sqlWriting = null;
-  engine.migrationDdl = null;
 }
 
 /**
@@ -334,8 +387,32 @@ function functionsSource(pkg: PlantedPackage): string {
   return `, functions: { ${JSON.stringify(pkg.engine)}: { ${REQUEST_FUNCTIONS.table}: ${write}, ${REQUEST_FUNCTIONS.select}: ${write} } }`;
 }
 
+/**
+ * The entry of a hooked package of `manifest`: the record whose every call is the hook of its name, read when the call is
+ * made, so a test changes them between calls.
+ */
+function hookedEntryOf(manifest: Record<string, unknown>, engine: string): string {
+  const hook = (name: string) => `(...args) => globalThis[KEY].${name}(...args)`;
+  return [
+    `const KEY = Symbol.for(${JSON.stringify(`libredb-test.${engine}`)});`,
+    `const manifest = ${JSON.stringify(manifest)};`,
+    "const impl = {",
+    `  open: ${hook("open")},`,
+    `  close: ${hook("close")},`,
+    `  health: ${hook("health")},`,
+    `  console: { execute: ${hook("execute")}, cancel: ${hook("cancel")}, endScope: ${hook("endScope")} },`,
+    `  objects: { tree: ${hook("tree")} },`,
+    "  maintenance: {},",
+    "  monitoring: {},",
+    "};",
+    'export default { contract: "0.1", manifest, impl };',
+    "",
+  ].join("\n");
+}
+
 /** The entry of a package of `manifest`: the record whose calls answer by themselves, as the file's comment says. */
 function entryOf(manifest: Record<string, unknown>, pkg: PlantedPackage): string {
+  if (pkg.hooked === true) return hookedEntryOf(manifest, pkg.engine);
   const declared = (pkg.declaredFields ?? []).map(({ name }) => name);
   return [
     `const manifest = ${JSON.stringify(manifest)};`,

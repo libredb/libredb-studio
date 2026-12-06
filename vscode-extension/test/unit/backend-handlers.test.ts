@@ -10,12 +10,25 @@ import {
   StreamMessageReader,
   StreamMessageWriter,
 } from "vscode-jsonrpc/node";
-import { createHostCore } from "@/lib/provider-host/core/host-core";
-import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
+import { createHostCore, type HostCore } from "@/lib/provider-host/core/host-core";
+import { forgetHostCore, hostCore, installHostCore } from "@/lib/provider-host/instance";
 import { databaseErrorBody, internalErrorBody, TIMEOUT_SENTENCE } from "@/lib/api/error-body";
+import { EXECUTE_SLACK_MS, runEditorQuery } from "@/lib/api/editor-query";
+import { entryConsoleTarget } from "@/lib/api/session-target";
+import { openDeadlineSentence } from "@/lib/db/connect-budget";
+import { providerError } from "@libredb/provider-sdk/errors";
+import {
+  CONFIRMATION_FIELD_MESSAGE,
+  CONFIRMATION_REQUIRED_MESSAGE,
+  CONFIRMATION_TYPED_MESSAGE,
+} from "@/lib/api/run-confirmation";
+import { INVALID_RUN_CONFIRMATION_SETTING } from "@/lib/config/run-confirmation";
+import { consoleTextOverLimit, rowTextByteLimit } from "@/lib/db/statement-language-row";
+import type { DestructiveVocabulary } from "@/lib/db/destructive-vocabulary";
 import { PROVIDER_TEXT_WITHHELD, providerTextScrub, withheldErrorMessage } from "@/lib/db/operations/provider-text";
 import {
   declaredSessionModel,
+  type EngineRecord,
   forgetServerCatalog,
   installServerCatalog,
   servedEngineRecord,
@@ -29,6 +42,7 @@ import { generateTableQuery } from "@/lib/query-generators";
 import { PACKAGE_REQUEST_DECLINED_SENTENCE } from "@/lib/provider-host/dialect-requests";
 import { spanGrammarOf } from "@/lib/sql/spans";
 import { runTarget } from "@/lib/sql/run-target";
+import { TYPED_NAME_MISSING_REFUSAL } from "@/lib/editor/statement-analysis";
 import {
   AuthenticationError,
   ConnectionError,
@@ -39,6 +53,7 @@ import {
   QueryCancelledError,
   QueryError,
   RefusedBeforeSendError,
+  StudioTimeoutRefusal,
   TimeoutError,
   UnknownProviderError,
   connectPhase,
@@ -69,11 +84,19 @@ import {
   openAnswerSpanGrammar,
   refusal,
   registerHandlers,
+  RUN_CONFIRMATION_USER,
+  RUN_ROUTE,
   TEST_ROUTE,
   toResponseError,
 } from "../../src/backend/handlers";
 import { ConnectionRegistry } from "../../src/backend/registry";
-import { type BackendErrorData, EXIT_NOTIFICATION, METHODS } from "../../src/protocol";
+import {
+  type BackendErrorData,
+  EXIT_NOTIFICATION,
+  METHODS,
+  type QueryPage,
+  type RunTargetResult,
+} from "../../src/protocol";
 import { TEST_PASSWORD } from "../fakes/credentials";
 import { committedPackageCatalog, opensFile, PACKAGE_ENGINE, plantedPackageCatalog } from "../fakes/package-catalog";
 import {
@@ -84,6 +107,9 @@ import {
   PLANTED_FAILURE_CUES,
   PLANTED_HOST_THREAD_USER,
   PLANTED_FAILURE_WORDS,
+  PLANTED_ROWS,
+  type PlantedHooks,
+  setPlantedHooks,
   writePlantedPackages,
 } from "../fakes/planted-package";
 
@@ -158,9 +184,10 @@ const RUNTIME = {
  * Refuses a session or provider open of this file's fake factory: no case here opens one. The cases that opened a
  * legacy provider session through it (the object reads, query/run and its confirmation gate, objects/selectStatement,
  * query/target, query/cancel, the open answers and the credential scrub of each call) were deleted when LibreDB, the last
- * legacy engine, moved into its provider package (#3182): a provider session is now built only for a legacy record,
- * which no served catalog holds, and the restatement of those cases on a package session is backlog PP398. A package
- * engine's open, tree, run, cancel and failure answers are the cases of "a provider package's engine" below.
+ * legacy engine, moved into its provider package (#3182), since a provider session is now built only for a legacy
+ * record, which no served catalog holds. They are restated in the nested describes of "a provider package's engine"
+ * below, on a planted provider package's session opened through the real factory and host core, with the cases whose
+ * subject was the legacy provider itself left deleted, each with a sentence where it stood.
  */
 function opensNoSession(method: string): never {
   throw new Error(`This file's fake factory opens no session: ${method} was called.`);
@@ -223,6 +250,43 @@ function refusedNow(call: () => unknown, code: number, message: string, data?: u
 function composeHostCore(): void {
   before(() => installHostCore(createHostCore(), "test"));
   after(forgetHostCore);
+}
+
+/** Runs `body` with `make(real)` installed in place of the composed host core, then puts the real one back. */
+async function withHostCore<T>(make: (real: HostCore) => HostCore, body: () => Promise<T>): Promise<T> {
+  const real = hostCore();
+  forgetHostCore();
+  installHostCore(make(real), "test");
+  try {
+    return await body();
+  } finally {
+    forgetHostCore();
+    installHostCore(real, "test");
+  }
+}
+
+/** A token that counts the listeners registered on it and those still live, its source for cancelling it. */
+function countedToken() {
+  const source = new CancellationTokenSource();
+  let registered = 0;
+  let live = 0;
+  const token: CancellationToken = {
+    get isCancellationRequested() {
+      return source.token.isCancellationRequested;
+    },
+    onCancellationRequested: (listener, thisArgs, disposables) => {
+      registered += 1;
+      live += 1;
+      const registration = source.token.onCancellationRequested(listener, thisArgs, disposables);
+      return {
+        dispose: () => {
+          live -= 1;
+          registration.dispose();
+        },
+      };
+    },
+  };
+  return { source, token, registered: () => registered, live: () => live };
 }
 
 describe("the child's refusals", () => {
@@ -446,6 +510,25 @@ function restoresRunConfirmationMode(): void {
     if (original === undefined) delete process.env.LIBREDB_RUN_CONFIRMATION;
     else process.env.LIBREDB_RUN_CONFIRMATION = original;
   });
+}
+
+/** What an offer reads as once `shaped` has checked its token and expiry: the gate asks, nothing typed. */
+const ASKED = {
+  token: "<token>",
+  expiresAt: "<expiry>",
+  unreadable: false,
+  typedConfirmation: null,
+  classificationFailed: false,
+};
+
+/** The target's answer with its offer's token and expiry checked for shape and replaced by `ASKED`'s words. */
+function shaped(answer: RunTargetResult): RunTargetResult {
+  const offer = answer.confirmation;
+  assert.ok(offer !== null, "expected an offer");
+  assert.equal(typeof offer.token, "string");
+  assert.ok(offer.token.length > 0);
+  assert.equal(new Date(offer.expiresAt).toISOString(), offer.expiresAt);
+  return { ...answer, confirmation: { ...offer, token: ASKED.token, expiresAt: ASKED.expiresAt } };
 }
 
 describe("engines/list", () => {
@@ -1093,6 +1176,23 @@ describe("a provider package's engine", () => {
     commitKeyword: "SETTLE",
     requests: "decline" as const,
   };
+  // A seventh package, whose every call is a hook a case sets (`setPlantedHooks`), offering cancel, endScope and the
+  // tree: the session the restated cases of the deleted fake legacy provider run on.
+  const hooked = {
+    name: "acme-handlers-hooked",
+    engine: "acmehandlershooked",
+    displayName: "Acme Handlers Hooked",
+    commitKeyword: "SETTLE",
+    hooked: true as const,
+  };
+  // An eighth package, whose engine states a json dialect and keeps its SQL text, for the non-SQL editor language.
+  const speaking = {
+    name: "acme-handlers-json",
+    engine: "acmehandlersjson",
+    displayName: "Acme Handlers Json",
+    commitKeyword: "SETTLE",
+    speaksJson: true as const,
+  };
   const savedBundled = process.env.LIBREDB_BUNDLED_PROVIDERS_DIR;
   let scratch: string;
   // Every open of the editor's session through the real factory, by its connection's type.
@@ -1101,14 +1201,31 @@ describe("a provider package's engine", () => {
   before(async () => {
     // The real path, so the lock's read reaches the same step on macOS, whose temporary directory is a link.
     scratch = realpathSync.native(mkdtempSync(path.join(tmpdir(), "libredb-handlers-planted-")));
-    writePlantedPackages(scratch, [planted, failing, readOnlyOnly, labelled, requesting, scoping, declining]);
+    writePlantedPackages(scratch, [
+      planted,
+      failing,
+      readOnlyOnly,
+      labelled,
+      requesting,
+      scoping,
+      declining,
+      hooked,
+      speaking,
+    ]);
     process.env.LIBREDB_BUNDLED_PROVIDERS_DIR = scratch;
     forgetServerCatalog();
     forgetProvidersDirectory();
     assert.equal(await admitBundledProvidersAtBoot(MODULE_MCP_TOOLS), true);
+    hooks();
+  });
+  afterEach(() => {
+    hooks();
+    hookCalls.length = 0;
   });
   after(async () => {
+    // The cached hooked sessions close through their close hook, so the hooks go only after the cache is cleared.
     await clearProviderCache();
+    setPlantedHooks(hooked.engine, undefined);
     forgetServerCatalog();
     forgetProvidersDirectory();
     if (savedBundled === undefined) delete process.env.LIBREDB_BUNDLED_PROVIDERS_DIR;
@@ -1150,6 +1267,250 @@ describe("a provider package's engine", () => {
       createdAt: WIRE.createdAt,
     };
   }
+
+  /** Every call of the hooked package's default hooks, `[hook, ...args]`, cleared after each case. */
+  const hookCalls: unknown[][] = [];
+  // The number of opens the hooked package answered, which numbers each open's handle.
+  let hookedOpens = 0;
+
+  /** The columns a hooked execute answers by default, as the unhooked planted entry answers them. */
+  const HOOKED_COLUMNS = [{ name: "key" }, { name: "value", type: "text" }];
+
+  /** A result source answering `PLANTED_ROWS` under `HOOKED_COLUMNS`, as the unhooked planted entry's does. */
+  function rowsSource() {
+    let at = 0;
+    return {
+      columns: HOOKED_COLUMNS,
+      next: async (limit: { maxRows: number }) => {
+        const batch = PLANTED_ROWS.slice(at, at + limit.maxRows);
+        at += batch.length;
+        return { rows: batch, done: at >= PLANTED_ROWS.length };
+      },
+      close: async () => undefined,
+    };
+  }
+
+  /** What the unhooked planted entry's tree answers `request` with. */
+  function treeAnswer(request: { action: string; container?: string[]; path?: string[] }): unknown {
+    switch (request.action) {
+      case "containers":
+        return {
+          containers: [{ path: [PLANTED_CONTAINER], name: PLANTED_CONTAINER, level: 0, isSessionDefault: true }],
+        };
+      case "count":
+        return { counts: { item: { count: 1 } } };
+      case "list":
+        return { objects: [{ path: [...(request.container ?? []), "thing"], name: "thing", kind: "item" }] };
+      case "describe":
+        return { detail: { path: request.path, columns: [], indexes: [], foreignKeys: [] } };
+      default:
+        return { details: [] };
+    }
+  }
+
+  /**
+   * The hooked package's default hooks, each recording its call in `hookCalls`: an open answers a handle numbered by
+   * open order with the connection's user, an execute two rows, a cancel that the run was not cancelled, an endScope no
+   * open transaction, and the tree as the unhooked planted entry answers it.
+   */
+  const DEFAULT_HOOKS: PlantedHooks = {
+    open: async (ctx: { connection: { user?: string } }) => {
+      hookCalls.push(["open", ctx]);
+      hookedOpens += 1;
+      return { handle: { session: hookedOpens, user: ctx.connection.user } };
+    },
+    close: async (...args: unknown[]) => void hookCalls.push(["close", ...args]),
+    health: async (...args: unknown[]) => {
+      hookCalls.push(["health", ...args]);
+      return {};
+    },
+    execute: async (...args: unknown[]) => {
+      hookCalls.push(["execute", ...args]);
+      return { results: [rowsSource()], warnings: [], executionTimeMs: 1, pageApplied: false };
+    },
+    cancel: async (...args: unknown[]) => {
+      hookCalls.push(["cancel", ...args]);
+      return { cancelled: false };
+    },
+    endScope: async (...args: unknown[]) => {
+      hookCalls.push(["endScope", ...args]);
+      return { openTransaction: "none" };
+    },
+    tree: async (handle: unknown, request: { action: string }) => {
+      hookCalls.push(["tree", handle, request]);
+      return treeAnswer(request);
+    },
+  };
+
+  /** Sets the hooked package's hooks: the defaults, with `over` merged over them. */
+  function hooks(over: PlantedHooks = {}): void {
+    setPlantedHooks(hooked.engine, { ...DEFAULT_HOOKS, ...over });
+  }
+
+  /** How many statements the hooked package's execute was handed: "ran nothing" is none. */
+  const executed = () => hookCalls.filter(([hook]) => hook === "execute").length;
+
+  /** A frozen copy of `engineId`'s admitted record changed by `edit`, in a catalog over the admitted one. */
+  function catalogWithCopy(engineId: string, edit: (record: EngineRecord) => EngineRecord): ServerCatalog {
+    const engines = new Map(servedEngines());
+    engines.set(engineId, Object.freeze(edit(servedEngineRecord(engineId))));
+    return Object.freeze({ engines, unavailable: unavailableEngines() });
+  }
+
+  /**
+   * Runs `body` with `engineId`'s record replaced by a frozen copy `edit` changed (its grants, its statement language
+   * row, its connect budget), installed over the catalog served when it is called, and puts that catalog back after.
+   * A case under a copy opens connection ids of its own, so no session cached under another record serves it.
+   */
+  async function withRecord<T>(
+    engineId: string,
+    edit: (record: EngineRecord) => EngineRecord,
+    body: () => Promise<T>,
+  ): Promise<T> {
+    const served = Object.freeze({ engines: servedEngines(), unavailable: unavailableEngines() });
+    const copied = catalogWithCopy(engineId, edit);
+    forgetServerCatalog();
+    installServerCatalog(copied);
+    try {
+      return await body();
+    } finally {
+      forgetServerCatalog();
+      installServerCatalog(served);
+    }
+  }
+
+  /** `withRecord` for every case of the enclosing describe: the copy is installed before each and put back after. */
+  function servesRecord(engineId: string, edit: (record: EngineRecord) => EngineRecord): void {
+    let served: ServerCatalog | undefined;
+    beforeEach(() => {
+      served = Object.freeze({ engines: servedEngines(), unavailable: unavailableEngines() });
+      const copied = catalogWithCopy(engineId, edit);
+      forgetServerCatalog();
+      installServerCatalog(copied);
+    });
+    afterEach(() => {
+      if (served === undefined) throw new Error("servesRecord's afterEach ran with no catalog saved by its beforeEach");
+      forgetServerCatalog();
+      installServerCatalog(served);
+      served = undefined;
+    });
+  }
+
+  /** `record` with `grants` merged over its own. */
+  const granting = (grants: Partial<EngineRecord["grants"]>) => (record: EngineRecord) => ({
+    ...record,
+    grants: Object.freeze({ ...record.grants, ...grants }),
+  });
+
+  /**
+   * The handlers over the real factory, every factory call recorded as `[method, ...args]` in `calls`, with `over`
+   * replacing one opener (a gated or held one, or one that captures its wait): "before resolving a provider" is
+   * `calls` not growing.
+   */
+  function recordedHandlers({
+    registry = new ConnectionRegistry(),
+    over = {},
+  }: {
+    registry?: ConnectionRegistry;
+    over?: Partial<BackendFactory>;
+  } = {}) {
+    const calls: unknown[][] = [];
+    const real: BackendFactory = {
+      getOrCreateEditorSession,
+      getOrCreateMetadataSession,
+      getOrCreateProvider,
+      getOrCreateMetadataProvider,
+      removeProvider,
+      clearProviderCache,
+      enabledProviderTypes,
+      testConnection,
+      ...over,
+    };
+    const factory = Object.fromEntries(
+      Object.entries(real).map(([method, call]) => [
+        method,
+        (...args: unknown[]) => {
+          calls.push([method, ...args]);
+          return (call as (...args: unknown[]) => unknown)(...args);
+        },
+      ]),
+    ) as unknown as BackendFactory;
+    return { handlers: createHandlers(factory, RUNTIME, registry), calls, registry };
+  }
+
+  /** The methods of `calls` that open or remove a session, the enabled set an open's file rule reads left out. */
+  const sessionMethods = (calls: unknown[][]) =>
+    calls.map(([method]) => method).filter((method) => method !== "enabledProviderTypes");
+
+  /**
+   * Runs `body` with MongoDB's record, composed from its committed manifest, served beside the served catalog, and
+   * puts that catalog back after. The child reads a connection's editor language off its capabilities' tab type
+   * (`servedEditorLanguageOf`), and the tab type ladder reads a json dialect Studio holds no row of as the tab type
+   * MongoDB's record states (`resolveTabType`), so a json engine's whole text is read as json only where that record
+   * is served, as every release serves it.
+   */
+  async function besideJsonTabType<T>(body: () => Promise<T>): Promise<T> {
+    const record = committedPackageCatalog("provider-mongodb").engines.get("mongodb");
+    assert.ok(record !== undefined, "MongoDB's provider package composes no record of its engine");
+    assert.equal(record.client.editor.tabEditor.monacoId, "json");
+    const served = Object.freeze({ engines: servedEngines(), unavailable: unavailableEngines() });
+    const engines = new Map(served.engines);
+    engines.set(record.id, record);
+    forgetServerCatalog();
+    installServerCatalog(Object.freeze({ engines, unavailable: served.unavailable }));
+    try {
+      return await body();
+    } finally {
+      forgetServerCatalog();
+      installServerCatalog(served);
+    }
+  }
+
+  /** A promise and the function that settles it, for a hook that must wait or tell the case it was reached. */
+  function deferred(): { promise: Promise<void>; settle: () => void } {
+    let settle: () => void = () => {};
+    const promise = new Promise<void>((resolve) => {
+      settle = resolve;
+    });
+    return { promise, settle };
+  }
+
+  /** Settles when `signal` aborts. */
+  const abortOf = (signal: AbortSignal) =>
+    new Promise<void>((resolve) => {
+      if (signal.aborted) resolve();
+      else signal.addEventListener("abort", () => resolve(), { once: true });
+    });
+
+  /** An open hook that records its call, settles `reached`, and connects only when `release` settles. */
+  const hangingOpen =
+    (reached: () => void, release: Promise<void>) =>
+    async (ctx: { connection: { user?: string }; signal: AbortSignal }) => {
+      hookCalls.push(["open", ctx]);
+      reached();
+      await Promise.race([abortOf(ctx.signal), release]);
+      throw providerError("connection", { message: "The open was stopped." });
+    };
+
+  /** The 428's data: its code and its offer. */
+  async function asked(call: Promise<unknown>, message = CONFIRMATION_REQUIRED_MESSAGE) {
+    let data: BackendErrorData | undefined;
+    await assert.rejects(call, (error) => {
+      assert.ok(error instanceof ResponseError, `expected a ResponseError, got ${String(error)}`);
+      assert.equal(error.code, 428);
+      assert.equal(error.message, message);
+      data = error.data as BackendErrorData;
+      return true;
+    });
+    assert.ok(data !== undefined);
+    assert.equal(data.code, "CONFIRMATION_REQUIRED");
+    assert.ok(data.confirmation !== undefined);
+    assert.equal(typeof data.confirmation.token, "string");
+    return data.confirmation;
+  }
+
+  const invalid = (call: Promise<unknown>, reason: string) =>
+    refused(call, 400, reason, { code: "CONFIRMATION_INVALID" });
 
   it("the open answer's commit keyword and span facts come from the engine's record", async () => {
     const engine = servedEngineRecord(planted.engine);
@@ -1608,5 +1969,2015 @@ describe("a provider package's engine", () => {
         await packageAnswer(read, { message: routeSentence("tree read", code), code }, "tree read");
       }
     }
+  });
+
+  describe("the confirmation gate on query/run (FND-5 6e)", () => {
+    // A copy of the hooked engine's record whose grants say a row reviewed its grammar, so the gate reads a read as a
+    // read and asks only about a write, as it does for a shipped engine with a register row.
+    servesRecord(hooked.engine, granting({ reviewedGrammar: true }));
+    const READ = "SELECT 1";
+    const WRITE = "DELETE FROM t";
+    const run = (connectionId: string, statement: string = READ) => ({ ...RUN, connectionId, statement });
+
+    /** The handlers after an open of a hooked connection of `id`, or of `connection`, with the hook calls cleared. */
+    async function openedOn(id: string, connection: object = plantedWire(id, hooked.engine)) {
+      const made = recordedHandlers();
+      await made.handlers.openConnection({ connection, posture: POSTURE });
+      hookCalls.length = 0;
+      return made;
+    }
+
+    /** The token query/target mints for `statement` on `connectionId`, read off its offer. */
+    async function tokenFor(
+      handlers: BackendHandlers,
+      statement: string,
+      connectionId: string,
+      catalog?: string,
+    ): Promise<string> {
+      const answer = await handlers.runTarget({
+        connectionId,
+        text: statement,
+        selection: { start: 0, end: 0 },
+        cursor: 0,
+        ...(catalog !== undefined && { catalog }),
+      });
+      assert.ok(answer.confirmation !== null, "expected an offer");
+      return answer.confirmation.token;
+    }
+
+    it("answers a write sent with ask 428 with a token, and asks the provider to run nothing", async () => {
+      const { handlers, calls } = await openedOn("g-ask");
+      const before = calls.length;
+      const offer = await asked(handlers.runQuery({ ...run("g-ask", WRITE), confirmation: "ask" }, idle));
+      assert.deepEqual({ ...offer, token: "<token>", expiresAt: "<expiry>" }, ASKED);
+      assert.equal(calls.length, before, "no provider is resolved for a request the gate answers");
+      assert.equal(executed(), 0);
+    });
+
+    it("runs a write sent with no field in advisory, marked unconfirmed with one warning, and asks in required", async () => {
+      const { handlers } = await openedOn("g-advisory");
+      const lines: string[] = [];
+      const warn = console.warn;
+      console.warn = (...args: unknown[]) => void lines.push(args.join(" "));
+      let page: QueryPage;
+      try {
+        page = await handlers.runQuery(run("g-advisory", WRITE), idle);
+      } finally {
+        console.warn = warn;
+      }
+      assert.equal(page.confirmation, "unconfirmed");
+      assert.equal(executed(), 1);
+      assert.equal(RUN_ROUTE, "vscode/query/run");
+      assert.equal(RUN_CONFIRMATION_USER, "vscode-extension");
+      assert.equal(lines.length, 1);
+      assert.equal(
+        lines[0]?.endsWith(
+          `{route=vscode/query/run, type=${hooked.engine}, user=vscode-extension} A statement that needs a confirmation ran without one`,
+        ),
+        true,
+        lines[0],
+      );
+      assert.equal("confirmation" in (await handlers.runQuery(run("g-advisory"), idle)), false, "a read is not marked");
+
+      process.env.LIBREDB_RUN_CONFIRMATION = "required";
+      hookCalls.length = 0;
+      await asked(handlers.runQuery(run("g-advisory", WRITE), idle));
+      assert.equal(executed(), 0);
+    });
+
+    it("runs a write once with the token query/target minted for it, and refuses the same token again", async () => {
+      const { handlers } = await openedOn("g-once");
+      const token = await tokenFor(handlers, WRITE, "g-once");
+      const page = await handlers.runQuery({ ...run("g-once", WRITE), confirmation: { token } }, idle);
+      assert.equal("confirmation" in page, false);
+      assert.equal(executed(), 1);
+      await invalid(
+        handlers.runQuery({ ...run("g-once", WRITE), confirmation: { token } }, idle),
+        "this confirmation has already been used",
+      );
+      assert.equal(executed(), 1);
+    });
+
+    it("refuses a token another child, another statement, another connection or another catalog was minted for, and a fabricated one", async () => {
+      const connection = plantedWire("g-refuse", hooked.engine);
+      const { handlers } = await openedOn("g-refuse", connection);
+      // A token is bound to the connection's fingerprint, not its id, so the second connection is another server.
+      await handlers.openConnection({
+        connection: { ...plantedWire("g-refuse-2", hooked.engine), host: "acme-2.example" },
+        posture: POSTURE,
+      });
+      // Another createHandlers is another child: its own issuer, drawn once and held in its memory.
+      const other = recordedHandlers();
+      await other.handlers.openConnection({ connection, posture: POSTURE });
+      hookCalls.length = 0;
+      const write = run("g-refuse", WRITE);
+
+      const fromAnotherChild = await tokenFor(other.handlers, WRITE, "g-refuse");
+      await invalid(
+        handlers.runQuery({ ...write, confirmation: { token: fromAnotherChild } }, idle),
+        "this confirmation could not be verified",
+      );
+
+      const forAnotherStatement = await tokenFor(handlers, "DELETE FROM u", "g-refuse");
+      await invalid(
+        handlers.runQuery({ ...write, confirmation: { token: forAnotherStatement } }, idle),
+        "this confirmation was issued for another statement",
+      );
+
+      const onAnotherConnection = await tokenFor(handlers, WRITE, "g-refuse-2");
+      await invalid(
+        handlers.runQuery({ ...write, confirmation: { token: onAnotherConnection } }, idle),
+        "this confirmation was issued for another connection",
+      );
+
+      // No package record offers a catalog session, so query/run refuses any catalog before the gate; query/target
+      // hands its catalog to the gate, so a token it minted in a catalog is bound to it, and a run with none refuses it.
+      const inAnotherCatalog = await tokenFor(handlers, WRITE, "g-refuse", "sales");
+      await invalid(
+        handlers.runQuery({ ...write, confirmation: { token: inAnotherCatalog } }, idle),
+        "this confirmation was issued for another connection",
+      );
+
+      await invalid(
+        handlers.runQuery({ ...write, confirmation: { token: crypto.randomUUID() } }, idle),
+        "this confirmation could not be verified",
+      );
+      assert.equal(executed(), 0);
+    });
+
+    it("asks for a production connection's name whatever the request sends, and runs only with it", async () => {
+      const name = crypto.randomUUID();
+      const { handlers } = await openedOn("g-production", {
+        ...plantedWire("g-production", hooked.engine),
+        name,
+        environment: "production",
+      });
+      const write = run("g-production", WRITE);
+      const typedAsk = { type: "connection-name", expected: name, targets: [] };
+      for (const mode of ["advisory", "required"]) {
+        process.env.LIBREDB_RUN_CONFIRMATION = mode;
+        for (const confirmation of ["ask", undefined]) {
+          // oxlint-disable-next-line no-await-in-loop -- each mode is set in the environment before its run.
+          const offer = await asked(handlers.runQuery({ ...write, confirmation }, idle), CONFIRMATION_TYPED_MESSAGE);
+          assert.deepEqual(offer.typedConfirmation, typedAsk);
+        }
+      }
+      delete process.env.LIBREDB_RUN_CONFIRMATION;
+      const token = await tokenFor(handlers, WRITE, "g-production");
+      const again = await asked(
+        handlers.runQuery({ ...write, confirmation: { token } }, idle),
+        CONFIRMATION_TYPED_MESSAGE,
+      );
+      assert.notEqual(again.token, token);
+      await invalid(
+        handlers.runQuery({ ...write, confirmation: { token, typed: crypto.randomUUID() } }, idle),
+        "the typed confirmation does not match what this statement asks to be typed",
+      );
+      assert.equal(executed(), 0);
+      // The first token was spent by neither refusal.
+      await handlers.runQuery({ ...write, confirmation: { token, typed: name } }, idle);
+      assert.equal(executed(), 1);
+      await handlers.runQuery({ ...run("g-production"), confirmation: "ask" }, idle);
+      assert.equal(executed(), 2);
+    });
+
+    it("classifies a page read like any run", async () => {
+      const { handlers } = await openedOn("g-page");
+      await asked(handlers.runQuery({ ...run("g-page", WRITE), offset: 2, confirmation: "ask" }, idle));
+      assert.equal(executed(), 0);
+    });
+
+    it("refuses a malformed field with the route's sentence and no data, and runs nothing", async () => {
+      const { handlers } = await openedOn("g-malformed");
+      for (const confirmation of [{ token: 1 }, "yes"]) {
+        // oxlint-disable-next-line no-await-in-loop -- each refusal is checked on its own.
+        await refused(
+          handlers.runQuery({ ...run("g-malformed"), confirmation }, idle),
+          400,
+          CONFIRMATION_FIELD_MESSAGE,
+        );
+      }
+      assert.equal(executed(), 0);
+    });
+
+    it("refuses an unreadable run confirmation setting by name, and runs nothing", async () => {
+      const { handlers } = await openedOn("g-setting");
+      process.env.LIBREDB_RUN_CONFIRMATION = "strict";
+      await assert.rejects(
+        handlers.runQuery(run("g-setting"), idle),
+        (error) => error instanceof DatabaseConfigError && error.message === INVALID_RUN_CONFIRMATION_SETTING,
+      );
+      assert.equal(executed(), 0);
+    });
+
+    it("keeps a refusal of the bounds or the text bound whatever confirmation holds", async () => {
+      const bound = 64;
+      // A frozen statement language row that reads no operation and states a console text bound of `bound` UTF-8 bytes.
+      const row: DestructiveVocabulary = Object.freeze({
+        operations: Object.freeze(new Set<string>()),
+        read: () => [],
+        decidesAlone: false,
+        maxTextBytes: bound,
+      });
+      await withRecord(
+        hooked.engine,
+        (record) => ({ ...record, statementLanguageRow: row }),
+        async () => {
+          assert.equal(rowTextByteLimit(servedEngineRecord(hooked.engine).statementLanguageRow), bound);
+          const { handlers, calls } = await openedOn("g-bounds");
+          const before = calls.length;
+          await refused(
+            handlers.runQuery({ ...run("g-bounds", WRITE), limit: -1, confirmation: "yes" }, idle),
+            -32602,
+            "options.limit must be a non-negative integer",
+          );
+          const text = "x".repeat(bound + 1);
+          const sentence = consoleTextOverLimit(text, bound);
+          assert.ok(sentence !== undefined);
+          await refused(
+            handlers.runQuery({ ...run("g-bounds", text), confirmation: { token: 1 } }, idle),
+            413,
+            sentence,
+            { code: "TEXT_TOO_LARGE" },
+          );
+          assert.equal(calls.length, before);
+          assert.equal(executed(), 0);
+        },
+      );
+    });
+  });
+
+  describe("query/target", () => {
+    // A copy of the hooked engine's record whose grants say a row reviewed its grammar, as the gate's cases run under,
+    // so the gate offers a confirmation only for a write.
+    servesRecord(hooked.engine, granting({ reviewedGrammar: true }));
+    const TEXT = "select 1;\nselect 2;";
+    const NONE = { start: 0, end: 0 };
+    const target = (
+      handlers: BackendHandlers,
+      connectionId: string,
+      text: string,
+      cursor: number,
+      selection: unknown = NONE,
+    ) => handlers.runTarget({ connectionId, text, selection, cursor });
+
+    /** The handlers after an open of a connection of `id` on the hooked engine, or of `connection`. */
+    async function on(id: string, connection: object = plantedWire(id, hooked.engine)) {
+      const made = recordedHandlers();
+      await made.handlers.openConnection({ connection, posture: POSTURE });
+      return made;
+    }
+
+    /** A frozen statement language row that asks about the operations of `asks`, read by `read`, and states `more`. */
+    function rowOf(
+      asks: string[],
+      read: (text: string) => string[],
+      more: Partial<DestructiveVocabulary> = {},
+    ): DestructiveVocabulary {
+      return Object.freeze({
+        operations: Object.freeze(new Set(asks)),
+        read,
+        decidesAlone: false,
+        ...more,
+      });
+    }
+
+    /**
+     * The RangeError runTarget itself throws for these offsets under the hooked engine's grammar, so the test holds its
+     * sentence, not a copy.
+     */
+    function rangeSentence(text: string, selection: { start: number; end: number }, cursor: number): string {
+      const grammar = servedEngineRecord(hooked.engine).statementGrammar;
+      assert.ok(grammar !== null);
+      try {
+        runTarget({ text, selection, cursor, editorLanguage: "sql", statementTerminator: undefined, grammar });
+      } catch (error) {
+        assert.ok(error instanceof RangeError);
+        return error.message;
+      }
+      assert.fail("runTarget accepted the offsets");
+    }
+
+    it("answers the cursor's statement, without its terminator, and where it sits", async () => {
+      const { handlers } = await on("t-cursor");
+      const first = { statement: "select 1", range: { start: 0, end: 8 }, confirmation: null };
+      const second = { statement: "select 2", range: { start: 10, end: 18 }, confirmation: null };
+      assert.deepEqual(await target(handlers, "t-cursor", TEXT, 3), first);
+      // At the end of the first statement, and on the newline after its terminator, the first is the one before.
+      assert.deepEqual(await target(handlers, "t-cursor", TEXT, 8), first);
+      assert.deepEqual(await target(handlers, "t-cursor", TEXT, 9), first);
+      // Offset 10 is where the second statement starts.
+      assert.deepEqual(await target(handlers, "t-cursor", TEXT, 10), second);
+      assert.deepEqual(await target(handlers, "t-cursor", TEXT, 19), second);
+    });
+
+    it("answers a non-blank selection as written, and falls back to the cursor on a blank one", async () => {
+      const { handlers } = await on("t-selection");
+      assert.deepEqual(await target(handlers, "t-selection", TEXT, 0, { start: 10, end: 18 }), {
+        statement: "select 2",
+        range: { start: 10, end: 18 },
+        confirmation: null,
+      });
+      const spaced = "select 1;\n   \nselect 2;";
+      assert.deepEqual(await target(handlers, "t-selection", spaced, 3, { start: 10, end: 13 }), {
+        statement: "select 1",
+        range: { start: 0, end: 8 },
+        confirmation: null,
+      });
+    });
+
+    it("answers an empty statement with no range for a text that holds no code", async () => {
+      const { handlers } = await on("t-empty");
+      assert.deepEqual(await target(handlers, "t-empty", "-- only a note\n/* and this */", 0), {
+        statement: "",
+        confirmation: null,
+      });
+      assert.deepEqual(await target(handlers, "t-empty", "", 0), { statement: "", confirmation: null });
+    });
+
+    it("answers the whole text with no range in an editor language other than sql, whatever the cursor", async () => {
+      // The engine that speaks json keeps its SQL text, so its record holds a grammar; its copy's grants say a row
+      // reviewed it, so the gate reads the text and asks nothing of a read.
+      await besideJsonTabType(() =>
+        withRecord(speaking.engine, granting({ reviewedGrammar: true }), async () => {
+          const { handlers } = await on("t-json", plantedWire("t-json", speaking.engine));
+          const text = "get user:1 and more";
+          assert.deepEqual(await target(handlers, "t-json", text, 0), { statement: text, confirmation: null });
+          assert.deepEqual(await target(handlers, "t-json", text, 12), { statement: text, confirmation: null });
+        }),
+      );
+    });
+
+    it("offers a confirmation for a target the gate asks about, and only that one", async () => {
+      const { handlers } = await on("t-asks");
+      const text = "select 1;\ndelete from t;";
+      assert.deepEqual(await target(handlers, "t-asks", text, 3), {
+        statement: "select 1",
+        range: { start: 0, end: 8 },
+        confirmation: null,
+      });
+      assert.deepEqual(shaped(await target(handlers, "t-asks", text, 12)), {
+        statement: "delete from t",
+        range: { start: 10, end: 23 },
+        confirmation: ASKED,
+      });
+    });
+
+    it("offers a confirmation for a selection that holds a write behind a read, which the gate splits as the runner does", async () => {
+      const { handlers } = await on("t-behind");
+      assert.deepEqual(shaped(await target(handlers, "t-behind", "select 1; drop table t", 0, { start: 0, end: 22 })), {
+        statement: "select 1; drop table t",
+        range: { start: 0, end: 22 },
+        confirmation: ASKED,
+      });
+    });
+
+    it("offers an unreadable run as unreadable", async () => {
+      const { handlers } = await on("t-unreadable");
+      const text = "SELECT E'\\'; DELETE FROM t";
+      const answer = shaped(await target(handlers, "t-unreadable", text, 0, { start: 0, end: text.length }));
+      assert.deepEqual(answer.confirmation, { ...ASKED, unreadable: true });
+    });
+
+    it("asks for a production connection's name on a write, and nothing on a read", async () => {
+      const name = crypto.randomUUID();
+      const { handlers } = await on("t-production", {
+        ...plantedWire("t-production", hooked.engine),
+        name,
+        environment: "production",
+      });
+      assert.deepEqual(shaped(await target(handlers, "t-production", "DELETE FROM t", 0)).confirmation, {
+        ...ASKED,
+        typedConfirmation: { type: "connection-name", expected: name, targets: [] },
+      });
+      assert.equal((await target(handlers, "t-production", "SELECT 1", 0)).confirmation, null);
+    });
+
+    it("asks for the row's text on a statement its engine's row asks typed text of, off production", async () => {
+      // The copy's statement language row asks about one operation, `wipe`, and asks for a text before
+      // `wipe-lease <id>`; the hooked engine's grammar reads the text as no write, so the row's ask is the whole answer.
+      const lease = crypto.randomUUID();
+      const revoke = `wipe-lease ${lease}`;
+      const row = rowOf(["wipe"], (text) => (text.startsWith("wipe") ? ["wipe"] : []), {
+        typedConfirmation: (text: string) => (text === revoke ? { type: "text" as const, text: lease } : undefined),
+      });
+      await withRecord(
+        hooked.engine,
+        (record) => ({ ...record, statementLanguageRow: row }),
+        async () => {
+          const { handlers } = await on("t-typed", {
+            ...plantedWire("t-typed", hooked.engine),
+            environment: "development",
+          });
+          assert.deepEqual(shaped(await target(handlers, "t-typed", revoke, 0)).confirmation, {
+            ...ASKED,
+            typedConfirmation: { type: "text", expected: lease },
+          });
+        },
+      );
+    });
+
+    it("refuses a write on a nameless production connection with the route's sentence and no data", async () => {
+      const { handlers } = await on("t-nameless", {
+        ...plantedWire("t-nameless", hooked.engine),
+        name: "",
+        environment: "production",
+      });
+      await refused(target(handlers, "t-nameless", "DELETE FROM t", 0), 400, TYPED_NAME_MISSING_REFUSAL);
+    });
+
+    it("refuses a catalog that is present and not a non-empty string", async () => {
+      const { handlers } = await on("t-catalog");
+      for (const catalog of ["", 3]) {
+        // oxlint-disable-next-line no-await-in-loop -- each refusal is checked on its own.
+        await refused(
+          handlers.runTarget({ connectionId: "t-catalog", text: TEXT, selection: NONE, cursor: 0, catalog }),
+          -32602,
+          "catalog must be a non-empty string",
+        );
+      }
+    });
+
+    it("refuses an unreadable run confirmation setting by name", async () => {
+      const { handlers } = await on("t-setting");
+      process.env.LIBREDB_RUN_CONFIRMATION = "strict";
+      await assert.rejects(
+        target(handlers, "t-setting", "select 1", 0),
+        (error) => error instanceof DatabaseConfigError && error.message === INVALID_RUN_CONFIRMATION_SETTING,
+      );
+    });
+
+    it("offers a confirmation for a non-SQL target by its engine's own vocabulary", async () => {
+      // A copy of the json engine's record grants that its text is not SQL and that its row decides alone, and carries
+      // a row that asks about one operation, so the ask read is the row's.
+      const row = rowOf(["detach delete"], (text) => (text.includes("DETACH DELETE") ? ["detach delete"] : []), {
+        decidesAlone: true,
+      });
+      await besideJsonTabType(() =>
+        withRecord(
+          speaking.engine,
+          (record) => ({
+            ...granting({ readsSqlText: false, decidesAlone: true })(record),
+            statementLanguageRow: row,
+          }),
+          async () => {
+            const { handlers } = await on("t-vocabulary", plantedWire("t-vocabulary", speaking.engine));
+            const drop = "MATCH (n) DETACH DELETE n";
+            assert.deepEqual(shaped(await target(handlers, "t-vocabulary", drop, 0)), {
+              statement: drop,
+              confirmation: ASKED,
+            });
+            const find = "MATCH (n) RETURN n";
+            assert.deepEqual(await target(handlers, "t-vocabulary", find, 0), { statement: find, confirmation: null });
+          },
+        ),
+      );
+    });
+
+    it("offers a confirmation for a statement a row's claim would spare when Studio's review record does not list the claim", async () => {
+      // The copy's row decides alone and reads no operation, so it would spare the DROP; its grants do not grant that
+      // claim, so the DROP is read under the reviewed grammar and asks.
+      const row = rowOf([], () => [], { decidesAlone: true });
+      await withRecord(
+        hooked.engine,
+        (record) => ({ ...granting({ decidesAlone: false })(record), statementLanguageRow: row }),
+        async () => {
+          const { handlers } = await on("t-unlisted");
+          const drop = "DROP TABLE t";
+          assert.deepEqual(shaped(await target(handlers, "t-unlisted", drop, 0)), {
+            statement: drop,
+            range: { start: 0, end: drop.length },
+            confirmation: ASKED,
+          });
+        },
+      );
+    });
+
+    it("answers runTarget's RangeError as InvalidParams with its sentence", async () => {
+      const { handlers } = await on("t-range");
+      const offsets = [
+        [{ start: 5, end: 2 }, 0],
+        [{ start: 0, end: 99 }, 0],
+        [NONE, 99],
+      ] as const;
+      await Promise.all(
+        offsets.map(([selection, cursor]) =>
+          refused(target(handlers, "t-range", TEXT, cursor, selection), -32602, rangeSentence(TEXT, selection, cursor)),
+        ),
+      );
+    });
+
+    it("refuses params it cannot read, naming the field, before resolving a provider", async () => {
+      const { handlers, calls } = await on("t-params");
+      const before = calls.length;
+      await refused(
+        target(handlers, "t-params", TEXT, 0, { start: 0.5, end: 1 }),
+        -32602,
+        "selection.start must be an integer",
+      );
+      await refused(
+        target(handlers, "t-params", TEXT, 0, { start: 0, end: "1" }),
+        -32602,
+        "selection.end must be an integer",
+      );
+      await refused(target(handlers, "t-params", TEXT, 0, "0,1"), -32602, "selection must be an object");
+      await refused(
+        handlers.runTarget({ connectionId: "t-params", text: TEXT, selection: NONE, cursor: "3" }),
+        -32602,
+        "cursor must be an integer",
+      );
+      await refused(
+        handlers.runTarget({ connectionId: "t-params", text: 7, selection: NONE, cursor: 0 }),
+        -32602,
+        "text must be a string",
+      );
+      await refused(handlers.runTarget({ text: TEXT }), -32602, "connectionId must be a non-empty string");
+      assert.equal(calls.length, before);
+    });
+
+    it("refuses a connection this backend has not opened", async () => {
+      const { handlers, calls } = await on("t-opened");
+      const before = calls.length;
+      await refused(
+        handlers.runTarget({ connectionId: "t-never", text: TEXT, selection: NONE, cursor: 0 }),
+        404,
+        'No connection with id "t-never" is open in this LibreDB backend.',
+        { code: "CONNECTION_NOT_OPEN" },
+      );
+      assert.equal(calls.length, before);
+    });
+
+    // A package's failure on query/target's open is answered by "every call's open answers a package's open failure as
+    // the routes do", among whose calls runTarget is, so the old case of a provider's error answered with the
+    // connection's scrub is not restated here.
+  });
+
+  describe("registerHandlers over a package session", () => {
+    // A copy of the hooked engine's record whose grants say a row grants the package its own words, scrubbed, so a
+    // package's SQLSTATE and words reach the client where the scrub leaves them.
+    servesRecord(hooked.engine, granting({ ownWords: "scrubbed" }));
+
+    const open: MessageConnection[] = [];
+    afterEach(() => {
+      for (const connection of open.splice(0)) connection.dispose();
+    });
+
+    /** A host connected to the recorded real handlers registered on a child connection, after an initialize. */
+    async function initialized() {
+      const { host, child } = pair();
+      registerHandlers(child, recordedHandlers().handlers, () => undefined, Promise.resolve(true));
+      child.listen();
+      host.listen();
+      open.push(host, child);
+      await host.sendRequest(METHODS.initialize, { protocolVersion: 5 });
+      return host;
+    }
+
+    it("a provider error's SQLSTATE reaches the client in data.sqlState", async () => {
+      hooks({
+        tree: async () => {
+          throw providerError("query", { message: 'relation "app" does not exist', sqlState: "42P01" });
+        },
+      });
+      const host = await initialized();
+      await host.sendRequest(METHODS.openConnection, {
+        connection: plantedWire("w-sqlstate", hooked.engine),
+        posture: POSTURE,
+      });
+      assert.deepEqual(await answeredError(host, METHODS.listContainers, { connectionId: "w-sqlstate" }), {
+        code: 400,
+        message: 'relation "app" does not exist',
+        data: { code: "QUERY_ERROR", kind: "query", outcome: "unknown", sqlState: "42P01" },
+      });
+    });
+
+    it("writes no line holding a secret it was sent", async () => {
+      const connection = plantedWire("w-secret", hooked.engine);
+      hooks({
+        open: async () => {
+          throw providerError("authentication", {
+            message: `password authentication failed for user "app" with password ${connection.password}`,
+          });
+        },
+      });
+      const lines: string[] = [];
+      const methods = ["log", "info", "warn", "error"] as const;
+      const originals = methods.map((name) => console[name]);
+      for (const name of methods) console[name] = (...args: unknown[]) => void lines.push(args.map(String).join(" "));
+      const answers: Answered[] = [];
+      try {
+        const host = await initialized();
+        answers.push(await answeredError(host, METHODS.openConnection, { connection, posture: POSTURE }));
+        answers.push(await answeredError(host, METHODS.testConnection, { connection, posture: POSTURE }));
+      } finally {
+        methods.forEach((name, index) => {
+          console[name] = originals[index];
+        });
+      }
+      assert.deepEqual(
+        answers.map(({ code }) => code),
+        [401, 401],
+      );
+      // The package's open failed on each request, so each logged its line, and the password is in none of them.
+      assert.equal(
+        lines.filter((line) => line.includes("A provider package's open failed")).length,
+        2,
+        lines.join("\n"),
+      );
+      assert.deepEqual(
+        lines.filter((line) => line.includes(connection.password)),
+        [],
+      );
+      assert.equal(JSON.stringify(answers).includes(connection.password), false);
+    });
+  });
+
+  describe("query/run", () => {
+    // A copy of the hooked engine's record whose grants say a row reviewed its grammar, so a read runs with no
+    // confirmation, as the gate's cases run under.
+    servesRecord(hooked.engine, granting({ reviewedGrammar: true }));
+    const run = (connectionId: string) => ({ ...RUN, connectionId });
+
+    /** The handlers after an open of a hooked connection of `id`, or of `connection`, with the hook calls cleared. */
+    async function openedOn(id: string, connection: object = plantedWire(id, hooked.engine)) {
+      const made = recordedHandlers();
+      await made.handlers.openConnection({ connection, posture: POSTURE });
+      hookCalls.length = 0;
+      return made;
+    }
+
+    /**
+     * The handlers over a registry that holds a hooked connection of `id`, with `fields` over its own, as a past open
+     * stored it, so the run reaches its own open, with `over` replacing one opener.
+     */
+    function storedOn(id: string, fields: object = {}, over: Partial<BackendFactory> = {}) {
+      const connection = { ...plantedWire(id, hooked.engine), ...fields };
+      const registry = new ConnectionRegistry();
+      registry.set({
+        connection: { ...connection, createdAt: new Date(connection.createdAt) } as never,
+        posture: POSTURE,
+      });
+      return recordedHandlers({ registry, over });
+    }
+
+    /**
+     * An execute hook that records its call, settles `reached`, and waits until its call's signal aborts or `release`
+     * settles, whichever comes first, then answers no result: an answer after the stop is closed quietly, where a failure
+     * would be logged as the stopped statement's.
+     */
+    const hangingExecute =
+      (reached: () => void, release: Promise<void>) =>
+      async (handle: unknown, request: unknown, ctx: { signal: AbortSignal }) => {
+        hookCalls.push(["execute", handle, request, ctx]);
+        reached();
+        await Promise.race([abortOf(ctx.signal), release]);
+        return { results: [], warnings: [], executionTimeMs: 1, pageApplied: false };
+      };
+
+    /** The execute requests the hooked package was handed, in order. */
+    const executeRequests = () => hookCalls.filter(([hook]) => hook === "execute").map(([, , request]) => request);
+
+    /** Asserts `call` rejects with QUERY_CANCELLED, its data's outcome `outcome`. */
+    async function cancelledAs(call: Promise<unknown>, outcome: "unknown" | "not-sent"): Promise<void> {
+      await assert.rejects(call, (error) => {
+        assert.ok(error instanceof ResponseError, `expected a ResponseError, got ${String(error)}`);
+        assert.equal(error.message, "The query was cancelled.");
+        assert.deepEqual(
+          [(error.data as BackendErrorData).code, (error.data as BackendErrorData).outcome],
+          ["QUERY_CANCELLED", outcome],
+        );
+        return true;
+      });
+    }
+
+    it("answers the query route's body for the same provider outputs (criterion 5)", async () => {
+      const { handlers } = await openedOn("r-route");
+      const answer = await handlers.runQuery(run("r-route"), idle);
+      const body = {
+        rows: [
+          { key: "alpha", value: "1" },
+          { key: "beta", value: "two" },
+        ],
+        fields: ["key", "value"],
+        rowCount: 2,
+        executionTime: 1,
+        columnTypes: { value: "text" },
+        pagination: { limit: 2, offset: 0, hasMore: false, totalReturned: 2, wasLimited: false },
+      };
+      assert.deepEqual(answer, body);
+      // The route's steps over the same cached session the run read, as the query route runs them.
+      const connection = plantedWire("r-route", hooked.engine);
+      const revived = { ...connection, createdAt: new Date(connection.createdAt) };
+      const entry = await getOrCreateEditorSession(revived as never, servedEngineRecord(hooked.engine), POSTURE);
+      const route = await runEditorQuery(entryConsoleTarget(entry, revived as never), {
+        statement: RUN.statement,
+        options: { limit: 2, offset: 0 },
+        queryId: "q-route",
+        signal: new AbortController().signal,
+        route: "test",
+        scrub: providerTextScrub(revived as never, "any"),
+      });
+      assert.deepEqual(route.body, body);
+      assert.equal("explainFormat" in answer, false);
+      assert.equal("resultSetCount" in answer, false);
+    });
+
+    it("hands the package's execute the statement as sent and the run's id", async () => {
+      // The legacy provider's query signature took the run's id only from a provider that could cancel; a package's
+      // execute is handed it whatever it offers.
+      const { handlers } = await openedOn("r-execute");
+      await handlers.runQuery(run("r-execute"), idle);
+      const [request] = executeRequests() as { statement: string; runId?: string }[];
+      assert.equal(executeRequests().length, 1);
+      assert.equal(request.statement, RUN.statement);
+      assert.equal(request.runId, "q-1");
+    });
+
+    it("answers resultSetCount only when the text produced more than one result set", async () => {
+      const setsOf = (count: number) => async () => ({
+        results: Array.from({ length: count }, () => rowsSource()),
+        warnings: [],
+        executionTimeMs: 1,
+        pageApplied: false,
+      });
+      hooks({ execute: setsOf(2) });
+      const two = await openedOn("r-sets-2");
+      assert.equal((await two.handlers.runQuery(run("r-sets-2"), idle)).resultSetCount, 2);
+      hooks({ execute: setsOf(1) });
+      const one = await openedOn("r-sets-1");
+      assert.equal("resultSetCount" in (await one.handlers.runQuery(run("r-sets-1"), idle)), false);
+    });
+
+    it("answers a transaction the statement left open as rolled back (D74)", async () => {
+      hooks({ endScope: async () => ({ openTransaction: "rolled-back" }) });
+      const { handlers } = await openedOn("r-rolled");
+      assert.equal((await handlers.runQuery(run("r-rolled"), idle)).openTransaction, "rolled-back");
+    });
+
+    it("ends the statement's own scope after the run, and answers an end that fails in the run's place", async () => {
+      const ending = await openedOn("r-scope");
+      const page = await ending.handlers.runQuery(run("r-scope"), idle);
+      assert.equal("openTransaction" in page, false);
+      const [request] = executeRequests() as { scope?: string }[];
+      assert.equal(typeof request.scope, "string");
+      const ends = hookCalls.filter(([hook]) => hook === "endScope");
+      assert.deepEqual(
+        ends.map(([, , end]) => end),
+        [{ scope: request.scope }],
+      );
+      assert.ok(
+        hookCalls.findIndex(([hook]) => hook === "endScope") > hookCalls.findIndex(([hook]) => hook === "execute"),
+      );
+
+      hooks({
+        endScope: async () => {
+          throw providerError("database", { message: "Could not roll back the transaction this request left open" });
+        },
+      });
+      const failing = await openedOn("r-scope-fails");
+      await assert.rejects(failing.handlers.runQuery(run("r-scope-fails"), idle), (error) => {
+        assert.ok(error instanceof ResponseError, `expected a ResponseError, got ${String(error)}`);
+        assert.deepEqual(
+          [error.message, (error.data as BackendErrorData).code],
+          [routeSentence("execute", "DATABASE_ERROR"), "DATABASE_ERROR"],
+        );
+        return true;
+      });
+    });
+
+    it("refuses params it cannot read, naming the field, before resolving a provider", async () => {
+      const { handlers, calls } = await openedOn("r-params");
+      const before = calls.length;
+      const params = run("r-params");
+      await refused(
+        handlers.runQuery({ ...params, limit: -1 }, idle),
+        -32602,
+        "options.limit must be a non-negative integer",
+      );
+      await refused(
+        handlers.runQuery({ ...params, offset: 1.5 }, idle),
+        -32602,
+        "options.offset must be a non-negative integer",
+      );
+      await refused(handlers.runQuery({ ...params, queryId: "" }, idle), -32602, "queryId must be a non-empty string");
+      await refused(handlers.runQuery({ ...params, statement: 5 }, idle), -32602, "statement must be a string");
+      await refused(handlers.runQuery({ ...params, catalog: "" }, idle), -32602, "catalog must be a non-empty string");
+      await refused(
+        handlers.runQuery({ ...params, connectionId: 4 }, idle),
+        -32602,
+        "connectionId must be a non-empty string",
+      );
+      assert.equal(calls.length, before);
+      assert.equal(executed(), 0);
+    });
+
+    it("refuses a connection this backend has not opened", async () => {
+      const { handlers, calls } = await openedOn("r-opened");
+      const before = calls.length;
+      await refused(
+        handlers.runQuery(run("r-never"), idle),
+        404,
+        'No connection with id "r-never" is open in this LibreDB backend.',
+        { code: "CONNECTION_NOT_OPEN" },
+      );
+      assert.equal(calls.length, before);
+    });
+
+    it("refuses a connection whose statement timeout is not a whole number of milliseconds before resolving a provider", async () => {
+      // connection/open refuses the same timeout, so the record is stored as a past open stored it.
+      const { handlers, calls } = storedOn("r-timeout", { queryTimeout: "60000" });
+      await refused(
+        handlers.runQuery(run("r-timeout"), idle),
+        -32602,
+        "The connection's queryTimeout must be a whole number of milliseconds from 1 to 2147483647.",
+      );
+      assert.deepEqual(calls, []);
+      assert.equal(executed(), 0);
+    });
+
+    it("refuses a text over its type's console bound before resolving a provider (TEXT_TOO_LARGE)", async () => {
+      const bound = 64;
+      // A frozen statement language row that reads no operation and states a console text bound of `bound` UTF-8 bytes.
+      const row: DestructiveVocabulary = Object.freeze({
+        operations: Object.freeze(new Set<string>()),
+        read: () => [],
+        decidesAlone: false,
+        maxTextBytes: bound,
+      });
+      await withRecord(
+        hooked.engine,
+        (record) => ({ ...record, statementLanguageRow: row }),
+        async () => {
+          assert.equal(rowTextByteLimit(servedEngineRecord(hooked.engine).statementLanguageRow), bound);
+          const { handlers, calls } = await openedOn("r-bound");
+          const before = calls.length;
+          const text = "x".repeat(bound + 1);
+          const sentence = consoleTextOverLimit(text, bound);
+          assert.ok(sentence !== undefined);
+          await refused(handlers.runQuery({ ...run("r-bound"), statement: text }, idle), 413, sentence, {
+            code: "TEXT_TOO_LARGE",
+          });
+          assert.equal(calls.length, before);
+          assert.equal(executed(), 0);
+        },
+      );
+    });
+
+    it("cancels the statement on the engine once when the request's token is cancelled", async () => {
+      const reached = deferred();
+      const release = deferred();
+      hooks({
+        execute: hangingExecute(reached.settle, release.promise),
+        cancel: async (handle: unknown, request: unknown) => {
+          hookCalls.push(["cancel", handle, request]);
+          return { cancelled: true };
+        },
+      });
+      try {
+        const { handlers } = await openedOn("r-cancel");
+        const source = new CancellationTokenSource();
+        const answer = handlers.runQuery(run("r-cancel"), source.token);
+        await reached.promise;
+        source.cancel();
+        source.cancel();
+        // The host answers the run at the cancellation, outcome unknown, and has sent the engine's cancel once by then.
+        await cancelledAs(answer, "unknown");
+        assert.deepEqual(
+          hookCalls.filter(([hook]) => hook === "cancel").map(([, , request]) => request),
+          [{ runId: "q-1" }],
+        );
+      } finally {
+        release.settle();
+      }
+    });
+
+    it("answers a provider error's SQLSTATE in data", async () => {
+      hooks({
+        execute: async () => {
+          throw providerError("query", { message: 'relation "t" does not exist', sqlState: "42P01" });
+        },
+      });
+      // A copy over the reviewed one whose grants also give the package its own words, scrubbed, so its SQLSTATE is
+      // carried.
+      await withRecord(hooked.engine, granting({ ownWords: "scrubbed" }), async () => {
+        const { handlers } = await openedOn("r-sqlstate");
+        await assert.rejects(handlers.runQuery(run("r-sqlstate"), idle), (error) => {
+          assert.ok(error instanceof ResponseError, `expected a ResponseError, got ${String(error)}`);
+          assert.equal(error.message, 'relation "t" does not exist');
+          assert.equal((error.data as BackendErrorData).sqlState, "42P01");
+          return true;
+        });
+      });
+    });
+
+    it("query/run opens its provider under the run's own open wait, and a token cancelled while it opens answers QUERY_CANCELLED not-sent", async () => {
+      const waits: { signal: AbortSignal }[] = [];
+      const reached = deferred();
+      const release = deferred();
+      hooks({ open: hangingOpen(reached.settle, release.promise) });
+      const { handlers } = storedOn(
+        "r-wait",
+        {},
+        {
+          getOrCreateEditorSession: (...args) => {
+            waits.push(args[3] as { signal: AbortSignal });
+            return getOrCreateEditorSession(...args);
+          },
+        },
+      );
+      try {
+        const source = new CancellationTokenSource();
+        const answer = handlers.runQuery(run("r-wait"), source.token);
+        await reached.promise;
+        assert.equal(waits.length, 1);
+        assert.equal(waits[0]?.signal.aborted, false);
+        source.cancel();
+        await cancelledAs(answer, "not-sent");
+        assert.equal(waits[0]?.signal.aborted, true);
+        assert.equal(executed(), 0);
+      } finally {
+        release.settle();
+      }
+    });
+
+    it("query/run whose open its connect budget ended answers TIMEOUT_ERROR in Studio's sentence naming the budget, not-sent", async () => {
+      const budget = 300;
+      const release = deferred();
+      hooks({ open: hangingOpen(() => undefined, release.promise) });
+      try {
+        await withRecord(
+          hooked.engine,
+          (record) => ({ ...record, catalog: Object.freeze({ ...record.catalog, connectBudgetMs: budget }) }),
+          async () => {
+            const { handlers } = storedOn("r-budget");
+            await assert.rejects(handlers.runQuery(run("r-budget"), idle), (error) => {
+              assert.ok(error instanceof ResponseError, `expected a ResponseError, got ${String(error)}`);
+              assert.equal(error.message, openDeadlineSentence(budget));
+              assert.deepEqual(error.data, {
+                code: "TIMEOUT_ERROR",
+                retryable: true,
+                kind: "studio-timeout-refusal",
+                outcome: "not-sent",
+              });
+              return true;
+            });
+            assert.equal(executed(), 0);
+          },
+        );
+      } finally {
+        release.settle();
+      }
+    });
+
+    it("starts nothing for a request already cancelled", async () => {
+      const { handlers } = await openedOn("r-cancelled");
+      const source = new CancellationTokenSource();
+      source.cancel();
+      // Refused before any call, so nothing reached the database.
+      await cancelledAs(handlers.runQuery(run("r-cancelled"), source.token), "not-sent");
+      assert.equal(executed(), 0);
+    });
+
+    it("logs a cancel the engine refused under the run's route", async () => {
+      const reached = deferred();
+      const release = deferred();
+      const cancelled = deferred();
+      hooks({
+        execute: hangingExecute(reached.settle, release.promise),
+        cancel: async () => {
+          cancelled.settle();
+          throw new Error("cancel refused");
+        },
+      });
+      const { handlers } = await openedOn("r-refused");
+      const source = new CancellationTokenSource();
+      const lines: string[] = [];
+      const warn = console.warn;
+      console.warn = (...args: unknown[]) => void lines.push(args.join(" "));
+      try {
+        const answer = handlers.runQuery(run("r-refused"), source.token);
+        await reached.promise;
+        source.cancel();
+        await cancelledAs(answer, "unknown");
+        await cancelled.promise;
+        await settled();
+        await settled();
+      } finally {
+        console.warn = warn;
+        release.settle();
+      }
+      assert.equal(RUN_ROUTE, "vscode/query/run");
+      assert.equal(lines.length, 1, lines.join("\n"));
+      assert.match(
+        lines[0],
+        /\{route=vscode\/query\/run, kind=internal, code=INTERNAL_ERROR\} The cancel sent after the request was aborted failed$/,
+      );
+    });
+  });
+
+  describe("query/cancel", () => {
+    /** The handlers after an open of a hooked connection of `id`, with the hook calls cleared. */
+    async function openedOn(id: string) {
+      const made = recordedHandlers();
+      await made.handlers.openConnection({ connection: plantedWire(id, hooked.engine), posture: POSTURE });
+      hookCalls.length = 0;
+      return made;
+    }
+
+    /** The cancel requests the hooked package was handed, in order. */
+    const cancelRequests = () => hookCalls.filter(([hook]) => hook === "cancel").map(([, , request]) => request);
+
+    /** Asserts `call` rejects with QUERY_CANCELLED, its data's outcome `outcome`. */
+    async function cancelledAs(call: Promise<unknown>, outcome: "unknown" | "not-sent"): Promise<void> {
+      await assert.rejects(call, (error) => {
+        assert.ok(error instanceof ResponseError, `expected a ResponseError, got ${String(error)}`);
+        assert.equal(error.message, "The query was cancelled.");
+        assert.deepEqual(
+          [(error.data as BackendErrorData).code, (error.data as BackendErrorData).outcome],
+          ["QUERY_CANCELLED", outcome],
+        );
+        return true;
+      });
+    }
+
+    it("answers whether the engine stopped the statement", async () => {
+      let stopped = true;
+      hooks({
+        cancel: async (handle: unknown, request: unknown) => {
+          hookCalls.push(["cancel", handle, request]);
+          return { cancelled: stopped };
+        },
+      });
+      const { handlers, calls } = await openedOn("k-stopped");
+      assert.deepEqual(await handlers.cancelQuery({ connectionId: "k-stopped", queryId: "q-7" }, idle), {
+        cancelled: true,
+      });
+      assert.deepEqual(cancelRequests(), [{ runId: "q-7" }]);
+      // The cancel is sent on the editor's session of the whole connection, opened under the record's posture and a
+      // wait of the cancel's own.
+      const [method, connection, engine, posture, wait] = calls.at(-1) as unknown[];
+      assert.deepEqual(
+        [method, (connection as { id: string }).id, engine, posture],
+        ["getOrCreateEditorSession", "k-stopped", servedEngineRecord(hooked.engine), POSTURE],
+      );
+      assert.ok((wait as { signal: unknown }).signal instanceof AbortSignal);
+      stopped = false;
+      assert.deepEqual(await handlers.cancelQuery({ connectionId: "k-stopped", queryId: "q-7" }, idle), {
+        cancelled: false,
+      });
+    });
+
+    // The legacy case "cancels on the whole connection's provider, never a catalog's" stays deleted: no package record
+    // offers catalog sessions, so a package connection has no catalog's session to send a cancel on; the opener's
+    // arguments it read are asserted in the case above.
+
+    it("cancelQuery reaches the package through the host core's cancel call", async () => {
+      hooks({
+        cancel: async (handle: unknown, request: { runId: string }) => {
+          hookCalls.push(["cancel", handle, request]);
+          return { cancelled: request.runId === "q-7" };
+        },
+      });
+      const { handlers } = await openedOn("k-core");
+      const sent: unknown[] = [];
+      const answers = await withHostCore(
+        (real) => ({
+          ...real,
+          cancelCall: (session, request, ctx, ports) => {
+            sent.push(request);
+            return real.cancelCall(session, request, ctx, ports);
+          },
+        }),
+        async () => [
+          await handlers.cancelQuery({ connectionId: "k-core", queryId: "q-7" }, idle),
+          await handlers.cancelQuery({ connectionId: "k-core", queryId: "q-8" }, idle),
+        ],
+      );
+      assert.deepEqual(answers, [{ cancelled: true }, { cancelled: false }]);
+      assert.deepEqual(sent, [{ runId: "q-7" }, { runId: "q-8" }]);
+      assert.deepEqual(cancelRequests(), [{ runId: "q-7" }, { runId: "q-8" }]);
+    });
+
+    it("refuses a connection this backend has not opened, and params it cannot read", async () => {
+      const { handlers, calls } = await openedOn("k-params");
+      const before = calls.length;
+      await refused(
+        handlers.cancelQuery({ connectionId: "k-never", queryId: "q-7" }, idle),
+        404,
+        'No connection with id "k-never" is open in this LibreDB backend.',
+        { code: "CONNECTION_NOT_OPEN" },
+      );
+      await refused(
+        handlers.cancelQuery({ connectionId: "k-params" }, idle),
+        -32602,
+        "queryId must be a non-empty string",
+      );
+      await refused(handlers.cancelQuery({ queryId: "q-7" }, idle), -32602, "connectionId must be a non-empty string");
+      assert.equal(calls.length, before);
+      assert.deepEqual(cancelRequests(), []);
+    });
+
+    it("query/cancel takes its request's cancellation as its caller signal, while the provider opens and while the engine answers", async () => {
+      // While the package opens: the cancel stops waiting, answers not-sent and sends no cancel. The record is stored as
+      // a past open stored it, so the cancel reaches its own open.
+      const opening = deferred();
+      const releaseOpen = deferred();
+      hooks({ open: hangingOpen(opening.settle, releaseOpen.promise) });
+      const connection = plantedWire("k-opening", hooked.engine);
+      const registry = new ConnectionRegistry();
+      registry.set({
+        connection: { ...connection, createdAt: new Date(connection.createdAt) } as never,
+        posture: POSTURE,
+      });
+      const waiting = recordedHandlers({ registry });
+      try {
+        const whileOpening = new CancellationTokenSource();
+        const leftOpening = waiting.handlers.cancelQuery(
+          { connectionId: "k-opening", queryId: "q-7" },
+          whileOpening.token,
+        );
+        await opening.promise;
+        whileOpening.cancel();
+        await cancelledAs(leftOpening, "not-sent");
+        assert.deepEqual(cancelRequests(), []);
+      } finally {
+        releaseOpen.settle();
+      }
+
+      // While the engine answers: the cancel stops waiting at once, and the late answer is not logged as a failure.
+      hooks();
+      const { handlers } = await openedOn("k-answering");
+      const answering = deferred();
+      const releaseAnswer = deferred();
+      hooks({
+        cancel: async (handle: unknown, request: unknown, ctx: { signal: AbortSignal }) => {
+          hookCalls.push(["cancel", handle, request]);
+          answering.settle();
+          await Promise.race([abortOf(ctx.signal), releaseAnswer.promise]);
+          return { cancelled: true };
+        },
+      });
+      const lines: string[] = [];
+      const warn = console.warn;
+      const error = console.error;
+      console.warn = (...args: unknown[]) => void lines.push(args.join(" "));
+      console.error = (...args: unknown[]) => void lines.push(args.join(" "));
+      try {
+        const whileAnswering = new CancellationTokenSource();
+        const leftAnswering = handlers.cancelQuery(
+          { connectionId: "k-answering", queryId: "q-7" },
+          whileAnswering.token,
+        );
+        await answering.promise;
+        assert.deepEqual(cancelRequests(), [{ runId: "q-7" }]);
+        whileAnswering.cancel();
+        await cancelledAs(leftAnswering, "unknown");
+        releaseAnswer.settle();
+        await settled();
+        await settled();
+        assert.deepEqual(lines, []);
+      } finally {
+        console.warn = warn;
+        console.error = error;
+        releaseAnswer.settle();
+      }
+    });
+
+    it("query/cancel with a token already cancelled sends no cancel", async () => {
+      const { handlers } = await openedOn("k-cancelled");
+      const source = new CancellationTokenSource();
+      source.cancel();
+      await cancelledAs(
+        handlers.cancelQuery({ connectionId: "k-cancelled", queryId: "q-7" }, source.token),
+        "not-sent",
+      );
+      assert.deepEqual(cancelRequests(), []);
+    });
+  });
+
+  describe("connection/open", () => {
+    /** The connection the factory is handed for `wire`: its fields as sent, its creation time revived. */
+    const revived = (wire: { createdAt: string }) => ({ ...wire, createdAt: new Date(wire.createdAt) });
+
+    it("connection/open answers the engine's span grammar from its served record", async () => {
+      // A copy whose grants say a row reviewed the grammar its manifest declares, as a shipped engine's register row
+      // does, so the open answer carries that grammar's lexical facts.
+      await withRecord(hooked.engine, granting({ reviewedGrammar: true }), async () => {
+        const { handlers } = recordedHandlers();
+        const { description } = await handlers.openConnection({
+          connection: plantedWire("o-span", hooked.engine),
+          posture: POSTURE,
+        });
+        const statementGrammar = servedEngineRecord(hooked.engine).statementGrammar;
+        assert.ok(statementGrammar);
+        assert.notEqual(description.spanGrammar, null);
+        assert.deepEqual(description.spanGrammar, spanGrammarOf(statementGrammar));
+        assert.deepEqual(JSON.parse(JSON.stringify(description.spanGrammar)), description.spanGrammar);
+      });
+    });
+
+    // The legacy case "a masking exemption the provider declares that Studio's record does not hold is not in the
+    // description" stays deleted: a package's capabilities are composed from its record, so no provider declares one.
+
+    it("the description answers Studio's record of the masking exemption where the provider declares none", async () => {
+      // The record of the connection's engine is a frozen copy granting a planted exemption, so the grant read is the
+      // record's.
+      const exemption = Object.freeze({ column: "^acme_id$", reason: "An opaque id no rule needs to mask." });
+      await withRecord(hooked.engine, granting({ maskingExemptColumns: exemption }), async () => {
+        const { handlers } = recordedHandlers();
+        const { description } = await handlers.openConnection({
+          connection: plantedWire("o-masking", hooked.engine),
+          posture: POSTURE,
+        });
+        assert.deepEqual(description.capabilities.maskingExemptColumns, exemption);
+      });
+    });
+
+    it("answers the editor language of the provider it opened, read from its capabilities", async () => {
+      await besideJsonTabType(async () => {
+        const engine = servedEngineRecord(speaking.engine);
+        const capabilities = recordCapabilities(engine, declaredSessionModel(engine), servedPackage(engine).session);
+        assert.deepEqual([capabilities.queryDialect, capabilities.queryLanguage], [speaking.engine, "json"]);
+        const { handlers } = recordedHandlers();
+        const { description } = await handlers.openConnection({
+          connection: plantedWire("o-language", speaking.engine),
+          posture: POSTURE,
+        });
+        assert.equal(description.editorLanguage, "json");
+        assert.equal(description.editorLanguage, servedEditorLanguageOf(capabilities));
+      });
+    });
+
+    it("opens through the factory with an explicit posture, never an owner or readOnly, and stores the record", async () => {
+      const { handlers, calls, registry } = recordedHandlers();
+      const wire = plantedWire("o-posture", hooked.engine);
+      await handlers.openConnection({ connection: wire, posture: { ...POSTURE, owner: "someone", readOnly: true } });
+      // The enabled set the file rule reads, then the editor's session of the connection's record, and nothing else: a
+      // package engine's open answer is composed from its record, so no provider is resolved for its declarations.
+      assert.deepEqual(calls, [
+        ["enabledProviderTypes"],
+        ["getOrCreateEditorSession", revived(wire), servedEngineRecord(hooked.engine), POSTURE, undefined],
+      ]);
+      assert.deepEqual(Object.keys(calls[1][3] as object), ["allowExternalFileAccess"]);
+      assert.deepEqual(registry.get("o-posture"), { connection: revived(wire), posture: POSTURE });
+    });
+
+    it("removes the old provider first only when the stored record differs", async () => {
+      const { handlers, calls } = recordedHandlers();
+      const wire = plantedWire("o-edited", hooked.engine);
+      await handlers.openConnection({ connection: wire, posture: POSTURE });
+      await handlers.openConnection({ connection: wire, posture: POSTURE });
+      assert.deepEqual(sessionMethods(calls), ["getOrCreateEditorSession", "getOrCreateEditorSession"]);
+      assert.deepEqual(
+        hookCalls.filter(([hook]) => hook === "close"),
+        [],
+      );
+      const before = calls.length;
+      const edited = { ...wire, password: crypto.randomUUID() };
+      await handlers.openConnection({ connection: edited, posture: POSTURE });
+      assert.deepEqual(calls.slice(before), [
+        ["enabledProviderTypes"],
+        ["removeProvider", "o-edited"],
+        ["getOrCreateEditorSession", revived(edited), servedEngineRecord(hooked.engine), POSTURE, undefined],
+      ]);
+      // The old record's session was closed by the removal, and the edited record opened a session of its own.
+      assert.equal(hookCalls.filter(([hook]) => hook === "close").length, 1);
+      assert.equal(hookCalls.filter(([hook]) => hook === "open").length, 2);
+    });
+
+    it("stores nothing when the open fails, and answers the package's open failure as the routes do", async () => {
+      // The failing engine's open fails for a connection whose user is its failure cue.
+      const failure = {
+        message: routeSentence("open", "AUTH_ERROR"),
+        code: "AUTH_ERROR",
+        outcome: "not-sent" as const,
+      };
+      const { handlers, calls, registry } = recordedHandlers();
+      const failingWire = plantedWire("o-fails", failing.engine, PLANTED_FAILURE_CUES.kind);
+      await packageAnswer(
+        () => handlers.openConnection({ connection: failingWire, posture: POSTURE }),
+        failure,
+        "open",
+      );
+      assert.equal(registry.get("o-fails"), undefined);
+
+      const opened = plantedWire("o-fails-later", failing.engine);
+      await handlers.openConnection({ connection: opened, posture: POSTURE });
+      assert.ok(registry.get("o-fails-later") !== undefined);
+      const edited = { ...opened, user: PLANTED_FAILURE_CUES.kind };
+      await packageAnswer(() => handlers.openConnection({ connection: edited, posture: POSTURE }), failure, "open");
+      assert.deepEqual(calls.at(-2), ["removeProvider", "o-fails-later"]);
+      assert.equal(registry.get("o-fails-later"), undefined);
+    });
+  });
+
+  describe("one open or close of an id at a time", () => {
+    /** Lets every promise the handlers chained run. */
+    const turn = () => new Promise<void>((resolve) => setImmediate(resolve));
+
+    /** The real factory, recorded, with each editor's open held until the case releases its gate. */
+    function gated() {
+      const gates: PromiseWithResolvers<void>[] = [];
+      const made = recordedHandlers({
+        over: {
+          getOrCreateEditorSession: async (...args) => {
+            const gate = Promise.withResolvers<void>();
+            gates.push(gate);
+            await gate.promise;
+            return await getOrCreateEditorSession(...args);
+          },
+        },
+      });
+      return { ...made, gates };
+    }
+
+    it("runs a second open of an id after the first, which it then finds stored, and holds no other id", async () => {
+      const { handlers, calls, gates } = gated();
+      const wire = plantedWire("o-turn", hooked.engine);
+      const first = handlers.openConnection({ connection: wire, posture: POSTURE });
+      const second = handlers.openConnection({ connection: wire, posture: POSTURE });
+      const other = handlers.openConnection({
+        connection: plantedWire("o-turn-other", hooked.engine),
+        posture: POSTURE,
+      });
+      await turn();
+      // The first open of the id and the open of the other id are under way; the second open of the id waits.
+      assert.equal(gates.length, 2);
+      for (const gate of gates) gate.resolve();
+      await Promise.all([first, other]);
+      await turn();
+      assert.equal(gates.length, 3);
+      gates[2].resolve();
+      await second;
+      // The second open found the first one's record stored and equal, so it removed nothing.
+      assert.deepEqual(sessionMethods(calls), [
+        "getOrCreateEditorSession",
+        "getOrCreateEditorSession",
+        "getOrCreateEditorSession",
+      ]);
+    });
+
+    it("runs a close of an id after the open of it under way, so nothing stays open", async () => {
+      const { handlers, calls, registry, gates } = gated();
+      const opening = handlers.openConnection({
+        connection: plantedWire("o-turn-close", hooked.engine),
+        posture: POSTURE,
+      });
+      const closing = handlers.closeConnection({ connectionId: "o-turn-close" });
+      await turn();
+      assert.deepEqual(sessionMethods(calls), ["getOrCreateEditorSession"]);
+      gates[0].resolve();
+      assert.equal((await Promise.all([opening, closing]))[1], null);
+      assert.deepEqual(sessionMethods(calls), ["getOrCreateEditorSession", "removeProvider"]);
+      assert.equal(registry.get("o-turn-close"), undefined);
+      // The session the open made was closed by the close's removal.
+      assert.equal(hookCalls.filter(([hook]) => hook === "close").length, 1);
+    });
+  });
+
+  describe("connection/close", () => {
+    it("removes the provider and the record, and does so again on a second close", async () => {
+      const { handlers, calls, registry } = recordedHandlers();
+      await handlers.openConnection({ connection: plantedWire("o-close", hooked.engine), posture: POSTURE });
+      assert.equal(await handlers.closeConnection({ connectionId: "o-close" }), null);
+      assert.deepEqual(calls.at(-1), ["removeProvider", "o-close"]);
+      assert.equal(registry.get("o-close"), undefined);
+      assert.equal(hookCalls.filter(([hook]) => hook === "close").length, 1);
+      assert.equal(await handlers.closeConnection({ connectionId: "o-close" }), null);
+      assert.deepEqual(calls.at(-1), ["removeProvider", "o-close"]);
+      assert.deepEqual(sessionMethods(calls), ["getOrCreateEditorSession", "removeProvider", "removeProvider"]);
+      assert.equal(hookCalls.filter(([hook]) => hook === "close").length, 1);
+    });
+  });
+
+  describe("object reads", () => {
+    const CONTAINER = [PLANTED_CONTAINER];
+    const PATH = [PLANTED_CONTAINER, "thing"];
+
+    /** The handlers after an open of a hooked connection of `id`, or of `connection`, with the hook calls cleared. */
+    async function openedOn(id: string, connection: object = plantedWire(id, hooked.engine)) {
+      const made = recordedHandlers();
+      await made.handlers.openConnection({ connection, posture: POSTURE });
+      hookCalls.length = 0;
+      return made;
+    }
+
+    /** The tree requests the hooked package was handed, in order. */
+    const treeRequests = () => hookCalls.filter(([hook]) => hook === "tree").map(([, , request]) => request);
+
+    /** The opener call a tree read on a hooked connection of `id` makes: its metadata session, under the record's posture. */
+    function metadataOpen(id: string) {
+      const connection = plantedWire(id, hooked.engine);
+      return [
+        "getOrCreateMetadataSession",
+        { ...connection, password: "<generated>", createdAt: new Date(connection.createdAt) },
+        servedEngineRecord(hooked.engine),
+        POSTURE,
+      ];
+    }
+
+    /** `call` with its connection's generated password put in place, so it compares with `metadataOpen`. */
+    const withoutPassword = (call: unknown[] | undefined) => {
+      const [method, connection, ...rest] = call ?? [];
+      return [method, { ...(connection as object), password: "<generated>" }, ...rest];
+    };
+
+    /** Rejects-with for a failure the handlers answer as `toResponseError` answers `failure`. */
+    async function answeredAs(call: Promise<unknown>, failure: unknown): Promise<void> {
+      await assert.rejects(call, (error) => {
+        assert.ok(error instanceof ResponseError, `expected a ResponseError, got ${String(error)}`);
+        assert.deepEqual(error.toJson(), toResponseError(failure).toJson());
+        return true;
+      });
+    }
+
+    /** One tree call of each handler on the connection of `id`, and its action. */
+    const treeCalls = (
+      id: string,
+    ): readonly {
+      readonly action: "containers" | "count" | "list" | "describe";
+      readonly call: (handlers: BackendHandlers, token: CancellationToken) => Promise<unknown>;
+    }[] => [
+      {
+        action: "containers",
+        call: (handlers, token) => handlers.listContainers({ connectionId: id, parent: CONTAINER }, token),
+      },
+      {
+        action: "count",
+        call: (handlers, token) => handlers.countObjects({ connectionId: id, container: CONTAINER }, token),
+      },
+      {
+        action: "list",
+        call: (handlers, token) =>
+          handlers.listObjects({ connectionId: id, container: CONTAINER, kind: "item" }, token),
+      },
+      {
+        action: "describe",
+        call: (handlers, token) => handlers.describeObject({ connectionId: id, path: PATH, kind: "item" }, token),
+      },
+    ];
+
+    it("lists containers on the package's metadata session opened under the record's posture, answering as it answered", async () => {
+      const { handlers, calls } = await openedOn("b-list");
+      assert.deepEqual(
+        await handlers.listContainers({ connectionId: "b-list", parent: CONTAINER }, idle),
+        (treeAnswer({ action: "containers" }) as { containers: unknown }).containers,
+      );
+      assert.deepEqual(treeRequests(), [{ action: "containers", parent: CONTAINER }]);
+      assert.deepEqual(withoutPassword(calls.at(-1)), metadataOpen("b-list"));
+      await handlers.listContainers({ connectionId: "b-list" }, idle);
+      assert.deepEqual(treeRequests().at(-1), { action: "containers" });
+    });
+
+    it("counts, lists and describes on the package with the container, kind and path as sent", async () => {
+      const { handlers } = await openedOn("b-reads");
+      assert.deepEqual(
+        await handlers.countObjects({ connectionId: "b-reads", container: CONTAINER }, idle),
+        (treeAnswer({ action: "count" }) as { counts: unknown }).counts,
+      );
+      assert.deepEqual(treeRequests().at(-1), { action: "count", container: CONTAINER });
+      assert.deepEqual(
+        await handlers.listObjects({ connectionId: "b-reads", container: CONTAINER, kind: "item" }, idle),
+        (treeAnswer({ action: "list", container: CONTAINER }) as { objects: unknown }).objects,
+      );
+      assert.deepEqual(treeRequests().at(-1), { action: "list", container: CONTAINER, kind: "item" });
+      assert.deepEqual(
+        await handlers.describeObject({ connectionId: "b-reads", path: PATH, kind: "item" }, idle),
+        (treeAnswer({ action: "describe", path: PATH }) as { detail: unknown }).detail,
+      );
+      assert.deepEqual(treeRequests().at(-1), { action: "describe", path: PATH, kind: "item" });
+    });
+
+    // The legacy case "each tree call answers the provider's own answer ... as the same object" stays deleted: the same
+    // object was the legacy bridge's pass-through, and the host core answers a package's tree answer as a checked copy,
+    // so the two cases above assert the answers deep-equal.
+
+    it("answers an object count's and description's sentences that hold the connection's credential withheld, and the clean ones as the package answered them", async () => {
+      const connection = plantedWire("b-words", hooked.engine);
+      const { password } = connection;
+      const counts = {
+        item: { count: 3, sampledFrom: `sampled by ${password}` },
+      };
+      const detail = {
+        path: PATH,
+        columns: [],
+        indexes: { unavailable: `the index list is not readable by ${password}` },
+        foreignKeys: [],
+      };
+      const cleanCounts = { item: { unavailable: "permission denied" } };
+      const cleanDetail = { ...detail, indexes: { unavailable: "the index list is not readable" } };
+      let answer: { counts: unknown; detail: unknown } = { counts, detail };
+      hooks({
+        tree: async (_handle: unknown, request: { action: string }) =>
+          request.action === "count" ? { counts: answer.counts } : { detail: answer.detail },
+      });
+      // A copy whose grants give the package its own words, scrubbed, so a clean sentence reaches the client.
+      await withRecord(hooked.engine, granting({ ownWords: "scrubbed" }), async () => {
+        const { handlers } = await openedOn("b-words", connection);
+        const counted = await handlers.countObjects({ connectionId: "b-words", container: CONTAINER }, idle);
+        assert.deepEqual(counted, { item: { count: 3, sampledFrom: PROVIDER_TEXT_WITHHELD } });
+        const described = await handlers.describeObject({ connectionId: "b-words", path: PATH, kind: "item" }, idle);
+        assert.deepEqual(described, { ...detail, indexes: { unavailable: PROVIDER_TEXT_WITHHELD } });
+        assert.equal(JSON.stringify([counted, described]).includes(password), false);
+
+        answer = { counts: cleanCounts, detail: cleanDetail };
+        assert.deepEqual(
+          await handlers.countObjects({ connectionId: "b-words", container: CONTAINER }, idle),
+          cleanCounts,
+        );
+        assert.deepEqual(
+          await handlers.describeObject({ connectionId: "b-words", path: PATH, kind: "item" }, idle),
+          cleanDetail,
+        );
+      });
+    });
+
+    it("refuses params it cannot read, naming the field, before resolving a provider", async () => {
+      const { handlers, calls } = await openedOn("b-params");
+      const before = calls.length;
+      await refused(
+        handlers.listContainers({ connectionId: "b-params", parent: [PLANTED_CONTAINER, 1] }, idle),
+        -32602,
+        "parent must be an array of strings",
+      );
+      await refused(
+        handlers.countObjects({ connectionId: "b-params" }, idle),
+        -32602,
+        "container must be an array of strings",
+      );
+      await refused(
+        handlers.listObjects({ connectionId: "b-params", container: CONTAINER, kind: 5 }, idle),
+        -32602,
+        "kind must be a string",
+      );
+      await refused(
+        handlers.describeObject({ connectionId: "b-params", path: PLANTED_CONTAINER, kind: "item" }, idle),
+        -32602,
+        "path must be an array of strings",
+      );
+      await refused(handlers.listContainers({}, idle), -32602, "connectionId must be a non-empty string");
+      assert.equal(calls.length, before);
+      assert.deepEqual(treeRequests(), []);
+    });
+
+    it("refuses a connection this backend has not opened, before resolving a provider", async () => {
+      const { handlers, calls } = await openedOn("b-opened");
+      const before = calls.length;
+      await refused(
+        handlers.listContainers({ connectionId: "b-never" }, idle),
+        404,
+        'No connection with id "b-never" is open in this LibreDB backend.',
+        { code: "CONNECTION_NOT_OPEN" },
+      );
+      assert.equal(calls.length, before);
+      assert.deepEqual(treeRequests(), []);
+    });
+
+    it("answers a provider error's SQLSTATE in data", async () => {
+      hooks({
+        tree: async () => {
+          throw providerError("query", { message: 'relation "app" does not exist', sqlState: "42P01" });
+        },
+      });
+      // A copy whose grants give the package its own words, scrubbed, so its SQLSTATE is carried.
+      await withRecord(hooked.engine, granting({ ownWords: "scrubbed" }), async () => {
+        const { handlers } = await openedOn("b-sqlstate");
+        await assert.rejects(handlers.listContainers({ connectionId: "b-sqlstate" }, idle), (error) => {
+          assert.ok(error instanceof ResponseError, `expected a ResponseError, got ${String(error)}`);
+          assert.equal(error.message, 'relation "app" does not exist');
+          assert.equal((error.data as BackendErrorData).sqlState, "42P01");
+          return true;
+        });
+      });
+    });
+
+    it("each tree call reads through the host core's tree call, on the package's metadata session", async () => {
+      const seen: { action: string; deadline: number }[] = [];
+      const counted = countedToken();
+      const { handlers, calls } = await openedOn("b-core");
+      const before = Date.now();
+      await withHostCore(
+        (real) => ({
+          ...real,
+          treeCall: (session, request, ctx, ports) => {
+            seen.push({ action: request.action, deadline: ctx.deadline });
+            return real.treeCall(session, request, ctx, ports);
+          },
+        }),
+        async () => {
+          for (const { call } of treeCalls("b-core")) {
+            // oxlint-disable-next-line no-await-in-loop -- one call at a time, so each listener count is its own call's.
+            await call(handlers, counted.token);
+            assert.equal(counted.live(), 0, "the token's listener is disposed after the call answered");
+            assert.deepEqual(withoutPassword(calls.at(-1)), metadataOpen("b-core"));
+          }
+          hooks({
+            tree: async () => {
+              throw providerError("query", { message: "the read failed" });
+            },
+          });
+          await assert.rejects(treeCalls("b-core")[2].call(handlers, counted.token));
+          assert.equal(counted.live(), 0, "the token's listener is disposed after the call failed");
+        },
+      );
+      const after = Date.now();
+
+      assert.deepEqual(
+        seen.map(({ action }) => action),
+        ["containers", "count", "list", "describe", "list"],
+      );
+      for (const { deadline } of seen) {
+        assert.ok(deadline >= before + 60_000 + EXECUTE_SLACK_MS && deadline <= after + 60_000 + EXECUTE_SLACK_MS);
+      }
+      assert.equal(counted.registered(), 5);
+    });
+
+    it("a tree call answers while the editor's session holds every read, without waiting for it", async () => {
+      // The tree hook holds every read handed the editor's session until the end, and signals when one reaches it; it
+      // answers every read handed any other session. A tree call that went to the editor's session loses the race at
+      // once.
+      const handles: unknown[] = [];
+      hooks({
+        open: async (ctx: { connection: { user?: string } }) => {
+          const handle = await (DEFAULT_HOOKS.open as (ctx: unknown) => Promise<{ handle: unknown }>)(ctx);
+          handles.push(handle.handle);
+          return handle;
+        },
+      });
+      const { handlers } = await openedOn("b-held");
+      assert.equal(handles.length, 1);
+      const [editor] = handles;
+      const reached = deferred();
+      const held = deferred();
+      hooks({
+        tree: async (handle: unknown, request: { action: string }) => {
+          hookCalls.push(["tree", handle, request]);
+          if (handle === editor) {
+            reached.settle();
+            await held.promise;
+          }
+          return treeAnswer(request);
+        },
+      });
+      const winners: [string, string][] = [];
+      try {
+        for (const { action, call } of treeCalls("b-held")) {
+          const answering = call(handlers, idle);
+          // oxlint-disable-next-line no-await-in-loop -- one call at a time, so each race is its own call's.
+          const winner = await Promise.race([answering.then(() => "answer"), reached.promise.then(() => "editor")]);
+          winners.push([action, winner]);
+        }
+      } finally {
+        held.settle();
+      }
+      assert.deepEqual(
+        winners,
+        treeCalls("b-held").map(({ action }) => [action, "answer"]),
+      );
+      // No tree read was handed the editor's session.
+      assert.deepEqual(
+        hookCalls.filter(([hook, handle]) => hook === "tree" && handle === editor),
+        [],
+      );
+      assert.equal(hookCalls.filter(([hook]) => hook === "tree").length, 4);
+    });
+
+    it("a tree call whose request is cancelled while the package reads answers QUERY_CANCELLED at once, outcome unknown", async () => {
+      const { handlers } = await openedOn("b-cancel");
+      for (const { call } of treeCalls("b-cancel")) {
+        const reached = deferred();
+        const release = deferred();
+        hooks({
+          tree: async (handle: unknown, request: unknown, ctx: { signal: AbortSignal }) => {
+            hookCalls.push(["tree", handle, request]);
+            reached.settle();
+            await Promise.race([abortOf(ctx.signal), release.promise]);
+            return treeAnswer(request as { action: string });
+          },
+        });
+        const source = new CancellationTokenSource();
+        const answering = call(handlers, source.token);
+        try {
+          // oxlint-disable-next-line no-await-in-loop -- the cancel comes once the package is reading.
+          await reached.promise;
+          source.cancel();
+          // oxlint-disable-next-line no-await-in-loop -- the answer comes before the package's read settles.
+          await answeredAs(
+            answering,
+            Object.assign(new QueryCancelledError("The query was cancelled."), { outcome: "unknown" as const }),
+          );
+        } finally {
+          release.settle();
+        }
+      }
+    });
+
+    it("a tree call whose request is already cancelled reads nothing and answers QUERY_CANCELLED, not-sent", async () => {
+      const source = new CancellationTokenSource();
+      source.cancel();
+      const notSent = Object.assign(new QueryCancelledError("The query was cancelled."), {
+        outcome: "not-sent" as const,
+      });
+      const { handlers } = await openedOn("b-cancelled");
+      for (const { call } of treeCalls("b-cancelled")) {
+        // oxlint-disable-next-line no-await-in-loop -- one call at a time, so each answer is its own call's.
+        await answeredAs(call(handlers, source.token), notSent);
+      }
+      assert.deepEqual(treeRequests(), []);
+    });
+
+    it("a tree call past its deadline answers TIMEOUT_ERROR naming the read", async () => {
+      const nouns: Record<"containers" | "count" | "list" | "describe", string> = {
+        containers: "The container listing",
+        count: "The object count",
+        list: "The object listing",
+        describe: "The object description",
+      };
+      const { handlers } = await openedOn("b-deadline");
+      await withHostCore(
+        (real) => ({
+          ...real,
+          treeCall: async () => ({
+            kind: "stopped",
+            reason: new DOMException("The call's deadline has passed.", "TimeoutError"),
+            settled: Promise.resolve(),
+          }),
+        }),
+        async () => {
+          for (const { action, call } of treeCalls("b-deadline")) {
+            // oxlint-disable-next-line no-await-in-loop -- one call at a time, so each answer is its own call's.
+            await answeredAs(
+              call(handlers, idle),
+              new StudioTimeoutRefusal(
+                `${nouns[action]} did not answer within the statement timeout of 60 seconds and 10 seconds more for the engine's own answer, so Studio stopped waiting for it.`,
+              ),
+            );
+          }
+        },
+      );
+    });
+
+    // The legacy cases "answers a provider's error as toResponseError answers it with the connection's scrub" and "each
+    // tree call answers a provider's Studio error and a raw error ..." are the package case "query/run, query/cancel and
+    // the tree calls answer a package's failure as the routes do ..." above: a kind raised as data and a plain Error.
+  });
+
+  describe("objects/selectStatement", () => {
+    // A copy of the hooked engine's record whose catalog entry states no SQL forms of its own, so Studio's shared forms
+    // write its tree click: the planted manifest names generator functions of its package, which Studio refuses to run.
+    servesRecord(hooked.engine, (record) => ({
+      ...record,
+      client: Object.freeze({ ...record.client, sqlGenerators: null }),
+    }));
+    const THING = { path: [PLANTED_CONTAINER, "thing"], name: "thing", kind: "item" };
+
+    /** The handlers after an open of a hooked connection of `id`, with the hook calls cleared. */
+    async function openedOn(id: string) {
+      const made = recordedHandlers();
+      await made.handlers.openConnection({ connection: plantedWire(id, hooked.engine), posture: POSTURE });
+      hookCalls.length = 0;
+      return made;
+    }
+
+    /** The statement or the refusal the generator writes for `path` on the hooked engine's record. */
+    function generated(path: string[]): { statement: string } | { refused: string } {
+      const engine = servedEngineRecord(hooked.engine);
+      const capabilities = recordCapabilities(engine, declaredSessionModel(engine), servedPackage(engine).session);
+      try {
+        return { statement: generateTableQuery(path, engine, capabilities, undefined) };
+      } catch (error) {
+        return { refused: (error as Error).message };
+      }
+    }
+
+    it("answers the generator's statement and describes nothing where no previewProjection is declared", async () => {
+      const expected = generated(THING.path);
+      assert.ok("statement" in expected, JSON.stringify(expected));
+      const { handlers } = await openedOn("s-statement");
+      assert.deepEqual(await handlers.selectStatement({ connectionId: "s-statement", object: THING }, idle), expected);
+      // The record states no previewProjection, so no tree read was made for the object's columns.
+      assert.deepEqual(
+        hookCalls.filter(([hook]) => hook === "tree"),
+        [],
+      );
+    });
+
+    // The legacy cases "describes the object's columns where a previewProjection is declared on a kind with columns"
+    // and "the columns are read through the host core's tree call, under the request's cancellation" stay deleted: no
+    // package record states a previewProjection (`recordCapabilities` composes none), so that read is never made.
+
+    it("answers the generator's own sentence as INTERNAL_ERROR when it refuses the path", async () => {
+      const expected = generated([]);
+      assert.ok("refused" in expected, JSON.stringify(expected));
+      const { handlers } = await openedOn("s-refused");
+      await refused(
+        handlers.selectStatement({ connectionId: "s-refused", object: { ...THING, path: [] } }, idle),
+        500,
+        expected.refused,
+        { code: "INTERNAL_ERROR" },
+      );
+    });
+
+    it("refuses an object it cannot read, naming the field, before resolving a provider", async () => {
+      const { handlers, calls } = await openedOn("s-object");
+      const before = calls.length;
+      const cases: [unknown, string][] = [
+        ["orders", "object must be an object"],
+        [{ path: "public.orders", kind: "table", name: "orders" }, "object.path must be an array of strings"],
+        [{ path: [], kind: 5, name: "x" }, "object.kind must be a string"],
+        [{ path: [], kind: "table" }, "object.name must be a string"],
+      ];
+      await Promise.all(
+        cases.map(([object, message]) =>
+          refused(handlers.selectStatement({ connectionId: "s-object", object }, idle), -32602, message),
+        ),
+      );
+      await refused(
+        handlers.selectStatement({ object: THING }, idle),
+        -32602,
+        "connectionId must be a non-empty string",
+      );
+      assert.equal(calls.length, before);
+      assert.deepEqual(hookCalls, []);
+    });
+
+    it("refuses a connection this backend has not opened", async () => {
+      const { handlers, calls } = await openedOn("s-opened");
+      const before = calls.length;
+      await refused(
+        handlers.selectStatement({ connectionId: "s-never", object: THING }, idle),
+        404,
+        'No connection with id "s-never" is open in this LibreDB backend.',
+        { code: "CONNECTION_NOT_OPEN" },
+      );
+      assert.equal(calls.length, before);
+    });
+  });
+
+  describe("provider errors that hold the connection's credential", () => {
+    // A copy of the hooked engine's record whose grants give the package its own words, scrubbed, and say a row
+    // reviewed its grammar: the words reach the client where the scrub leaves them, and a read runs with no
+    // confirmation.
+    servesRecord(hooked.engine, granting({ ownWords: "scrubbed", reviewedGrammar: true }));
+    const THING = { path: [PLANTED_CONTAINER, "thing"], name: "thing", kind: "item" };
+
+    /**
+     * Asserts the call answers a ResponseError that holds no form of `password`, with the status and the code the same
+     * failure with clean words is answered with: the fresh error of the kind the package raised, whose message is core's
+     * scrub of the package's words, Studio's withheld sentence (`raisedKindAnswer` in src/lib/api/package-errors.ts).
+     */
+    async function withheldAnswer(call: Promise<unknown>, password: string, clean: Error): Promise<void> {
+      const expected = toResponseError(clean);
+      await assert.rejects(call, (error) => {
+        assert.ok(error instanceof ResponseError, `expected a ResponseError, got ${String(error)}`);
+        assert.equal(error.code, expected.code);
+        assert.equal((error.data as BackendErrorData).code, (expected.data as BackendErrorData).code);
+        assert.equal(error.message, PROVIDER_TEXT_WITHHELD);
+        assert.equal(JSON.stringify({ message: error.message, data: error.data }).includes(password), false, "a field");
+        return true;
+      });
+    }
+
+    /** A hook that throws a package failure of `kind` whose words hold `password`. */
+    const raising = (kind: "authentication" | "permission" | "query", password: string) => async (): Promise<never> => {
+      throw providerError(kind, { message: `refused for ${password}` });
+    };
+
+    /** The handlers after an open of a hooked connection of `id`, and that connection. */
+    async function openedHolding(id: string) {
+      const connection = plantedWire(id, hooked.engine);
+      const made = recordedHandlers();
+      await made.handlers.openConnection({ connection, posture: POSTURE });
+      return { ...made, connection };
+    }
+
+    /**
+     * The handlers over a registry that holds a hooked connection of `id` as a past open stored it, so the call reaches
+     * its own open, and that connection.
+     */
+    function storedHolding(id: string) {
+      const connection = plantedWire(id, hooked.engine);
+      const registry = new ConnectionRegistry();
+      registry.set({
+        connection: { ...connection, createdAt: new Date(connection.createdAt) } as never,
+        posture: POSTURE,
+      });
+      return { ...recordedHandlers({ registry }), connection };
+    }
+
+    it("connection/open answers a provider error that holds the connection's credential withheld, with its own status and code", async () => {
+      const connection = plantedWire("x-open", hooked.engine);
+      hooks({ open: raising("authentication", connection.password) });
+      const { handlers } = recordedHandlers();
+      await withheldAnswer(
+        handlers.openConnection({ connection, posture: POSTURE }),
+        connection.password,
+        new AuthenticationError("password authentication failed"),
+      );
+    });
+
+    it("objects/listContainers answers a provider error that holds the connection's credential withheld, with its own status and code", async () => {
+      const { handlers, connection } = await openedHolding("x-containers");
+      hooks({ tree: raising("permission", connection.password) });
+      await withheldAnswer(
+        handlers.listContainers({ connectionId: "x-containers" }, idle),
+        connection.password,
+        new PermissionDeniedError("permission denied"),
+      );
+    });
+
+    it("objects/countObjects answers a provider error that holds the connection's credential withheld, with its own status and code", async () => {
+      const { handlers, connection } = await openedHolding("x-count");
+      hooks({ tree: raising("permission", connection.password) });
+      await withheldAnswer(
+        handlers.countObjects({ connectionId: "x-count", container: [PLANTED_CONTAINER] }, idle),
+        connection.password,
+        new PermissionDeniedError("permission denied"),
+      );
+    });
+
+    it("objects/listObjects answers a provider error that holds the connection's credential withheld, with its own status and code", async () => {
+      const { handlers, connection } = await openedHolding("x-list");
+      hooks({ tree: raising("permission", connection.password) });
+      await withheldAnswer(
+        handlers.listObjects({ connectionId: "x-list", container: [PLANTED_CONTAINER], kind: "item" }, idle),
+        connection.password,
+        new PermissionDeniedError("permission denied"),
+      );
+    });
+
+    it("objects/describeObject answers a provider error that holds the connection's credential withheld, with its own status and code", async () => {
+      const { handlers, connection } = await openedHolding("x-describe");
+      hooks({ tree: raising("permission", connection.password) });
+      await withheldAnswer(
+        handlers.describeObject({ connectionId: "x-describe", path: THING.path, kind: "item" }, idle),
+        connection.password,
+        new PermissionDeniedError("permission denied"),
+      );
+    });
+
+    it("query/run answers a provider error that holds the connection's credential withheld, with its own status and code", async () => {
+      const { handlers, connection } = await openedHolding("x-run");
+      hooks({ execute: raising("query", connection.password) });
+      await withheldAnswer(
+        handlers.runQuery({ ...RUN, connectionId: "x-run" }, idle),
+        connection.password,
+        new QueryError("syntax error"),
+      );
+    });
+
+    it("query/cancel answers a provider error that holds the connection's credential withheld, with its own status and code", async () => {
+      const { handlers, connection } = await openedHolding("x-cancel");
+      hooks({ cancel: raising("permission", connection.password) });
+      await withheldAnswer(
+        handlers.cancelQuery({ connectionId: "x-cancel", queryId: "q-1" }, idle),
+        connection.password,
+        new PermissionDeniedError("permission denied"),
+      );
+    });
+
+    it("objects/selectStatement answers a provider error that holds the connection's credential withheld, with its own status and code", async () => {
+      // The package's only call a tree click makes where the record states no previewProjection is the open of its
+      // metadata session, so the record is stored as a past open stored it and that open fails.
+      const { handlers, connection } = storedHolding("x-select");
+      hooks({ open: raising("authentication", connection.password) });
+      await withheldAnswer(
+        handlers.selectStatement({ connectionId: "x-select", object: THING }, idle),
+        connection.password,
+        new AuthenticationError("password authentication failed"),
+      );
+    });
+
+    it("query/target answers a provider error that holds the connection's credential withheld, with its own status and code", async () => {
+      // The package's only call a run target makes is the open of the editor's session, so the record is stored as a
+      // past open stored it and that open fails.
+      const { handlers, connection } = storedHolding("x-target");
+      hooks({ open: raising("authentication", connection.password) });
+      await withheldAnswer(
+        handlers.runTarget({ connectionId: "x-target", text: "SELECT 1", selection: { start: 0, end: 0 }, cursor: 0 }),
+        connection.password,
+        new AuthenticationError("password authentication failed"),
+      );
+    });
+
+    it("query/run answers a warning that holds the credential withheld", async () => {
+      const { handlers, connection } = await openedHolding("x-warning");
+      hooks({
+        execute: async () => ({
+          results: [rowsSource()],
+          warnings: [
+            { message: `a notice about ${connection.password}`, code: "01000" },
+            { message: "a clean notice" },
+          ],
+          executionTimeMs: 1,
+          pageApplied: false,
+        }),
+      });
+      const answer = await handlers.runQuery({ ...RUN, connectionId: "x-warning" }, idle);
+      assert.deepEqual(answer.warnings, [
+        { message: PROVIDER_TEXT_WITHHELD, code: "01000" },
+        { message: "a clean notice" },
+      ]);
+    });
   });
 });
