@@ -26,7 +26,7 @@ import {
   requireReadOnlyModules,
   USAGE,
 } from "../../build-steps.mjs";
-import { renderNotices } from "../../notices.mjs";
+import { isSdkInput, renderNotices } from "../../notices.mjs";
 
 const PACKAGE = path.resolve(import.meta.dir, "../..");
 
@@ -343,7 +343,7 @@ describe("the real build", () => {
       const statics = reached([entry], "import-statement");
       const entryInputs = [...statics].flatMap((output) => Object.keys(built.outputs[output]?.inputs ?? {}));
       expect(entryInputs).toContain("src/provider.ts");
-      expect(entryInputs.filter((input) => input.includes("node_modules/"))).toEqual([]);
+      expect(entryInputs.filter((input) => input.includes("node_modules/") && !isSdkInput(input))).toEqual([]);
       expect(entryInputs.filter((input) => /src\/(wire|bolt-client|record-values|session)\.ts$/.test(input))).toEqual(
         [],
       );

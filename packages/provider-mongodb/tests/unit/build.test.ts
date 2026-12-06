@@ -33,7 +33,7 @@ import {
   rewriteExactly,
   USAGE,
 } from "../../build-steps.mjs";
-import { renderNotices } from "../../notices.mjs";
+import { isSdkInput, renderNotices } from "../../notices.mjs";
 
 const PACKAGE = path.resolve(import.meta.dir, "../..");
 
@@ -488,7 +488,7 @@ describe("the real build", () => {
       const entryInputs = [...statics].flatMap((output) => Object.keys(built.outputs[output]?.inputs ?? {}));
       expect(entryInputs).toContain("src/provider.ts");
       expect(entryInputs).toContain("src/agent-request.ts");
-      expect(entryInputs.filter((input) => input.includes("node_modules/"))).toEqual([]);
+      expect(entryInputs.filter((input) => input.includes("node_modules/") && !isSdkInput(input))).toEqual([]);
       expect(entryInputs.filter((input) => /src\/(wire|session|extended-json|values)\.ts$/.test(input))).toEqual([]);
       const lazyInputs = lazy.flatMap((output) => Object.keys(built.outputs[output]?.inputs ?? {}));
       for (const held of ["src/wire.ts", "src/session.ts"]) expect(lazyInputs).toContain(held);

@@ -22,7 +22,7 @@ import {
   requireReadOnlyModules,
   USAGE,
 } from "../../build-steps.mjs";
-import { renderNotices } from "../../notices.mjs";
+import { isSdkInput, renderNotices } from "../../notices.mjs";
 
 const PACKAGE = path.resolve(import.meta.dir, "../..");
 
@@ -286,7 +286,14 @@ describe("the real build", () => {
       const statics = reached([entry], "import-statement");
       const entryInputs = [...statics].flatMap((output) => Object.keys(built.outputs[output]?.inputs ?? {}));
       expect(entryInputs).toContain("src/provider.ts");
-      expect(entryInputs.filter((input) => input.includes("node_modules/") || input.includes("src/grpc/"))).toEqual([]);
+      expect(
+        entryInputs.filter(
+          (input) =>
+            (input.includes("node_modules/") && !isSdkInput(input)) ||
+            input.includes("src/grpc/") ||
+            input.includes("@libredb/provider-sdk/dist/grpc/"),
+        ),
+      ).toEqual([]);
       expect(
         entryInputs.filter((input) => /src\/(grpc-client|connection-options|wire|proto\/descriptor)\.ts$/.test(input)),
       ).toEqual([]);

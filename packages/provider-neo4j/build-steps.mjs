@@ -51,7 +51,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { build } from "esbuild";
 import ts from "typescript";
-import { renderNotices } from "./notices.mjs";
+import { isSdkInput, renderNotices } from "./notices.mjs";
 
 export const USAGE = "Usage: node build.mjs --outdir <absolute directory> [--metafile <absolute file>]";
 
@@ -158,14 +158,14 @@ function inputsOf(metafile, outputs) {
 }
 
 /**
- * Whether the outputs `entryOutput` reaches by static imports hold no input from under `node_modules` (the SDK's own
- * inputs come by their workspace path).
+ * Whether the outputs `entryOutput` reaches by static imports hold no input from under `node_modules` other than the
+ * SDK's published form (`isSdkInput`).
  *
  * @throws {Error} Naming each such input and the output that holds it, when there is one.
  */
 export function refuseEntryClosure(metafile, entryOutput) {
-  const found = inputsOf(metafile, closure(metafile, [entryOutput], "import-statement")).filter(({ input }) =>
-    input.includes("node_modules/"),
+  const found = inputsOf(metafile, closure(metafile, [entryOutput], "import-statement")).filter(
+    ({ input }) => input.includes("node_modules/") && !isSdkInput(input),
   );
   if (found.length > 0) {
     throw new Error(
@@ -224,8 +224,8 @@ export function requireDriverChunk(metafile, entryOutput, workingDir = here) {
 }
 
 /**
- * Whether the packages from under `node_modules` the bundle carries are exactly `DRIVER_PACKAGES`, the workspace's SDK
- * aside.
+ * Whether the packages from under `node_modules` the bundle carries are exactly `DRIVER_PACKAGES`, the SDK, in
+ * either form, aside.
  *
  * @throws {Error} Naming each package outside the set and each package of the set the bundle no longer carries.
  */

@@ -60,7 +60,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { build } from "esbuild";
-import { renderNotices } from "./notices.mjs";
+import { isSdkInput, renderNotices } from "./notices.mjs";
 
 export const USAGE = "Usage: node build.mjs --outdir <absolute directory> [--metafile <absolute file>]";
 
@@ -263,15 +263,15 @@ function closure(metafile, starts, kind) {
 }
 
 /**
- * Whether the outputs `entryOutput` reaches by static imports hold no input from under `node_modules` (the SDK's own
- * inputs come by their workspace path).
+ * Whether the outputs `entryOutput` reaches by static imports hold no input from under `node_modules` other than the
+ * SDK's published form (`isSdkInput`).
  *
  * @throws {Error} Naming each such input and the output that holds it, when there is one.
  */
 export function refuseEntryClosure(metafile, entryOutput) {
   const found = [...closure(metafile, [entryOutput], "import-statement")]
     .flatMap((output) => Object.keys(metafile.outputs[output].inputs).map((input) => ({ output, input })))
-    .filter(({ input }) => input.includes("node_modules/"));
+    .filter(({ input }) => input.includes("node_modules/") && !isSdkInput(input));
   if (found.length > 0) {
     throw new Error(
       `The entry's static closure would load a package on import: ${found.map(({ output, input }) => `${input} (in ${output})`).join(", ")}. Only the chunk the record's open imports may hold the driver.`,
