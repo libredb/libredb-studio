@@ -1,6 +1,6 @@
 /**
  * The out-of-tree acceptance (scripts/out-of-tree-acceptance.ts) without a server: its command line, its run of the
- * acceptance's eleven steps, its checks over captured output, the children it starts, the stand-in model endpoint its
+ * acceptance's twelve steps, its checks over captured output, the children it starts, the stand-in model endpoint its
  * agent leg runs (scripts/out-of-tree-model-endpoint.ts), the fixture provider it packs
  * (tests/fixtures/out-of-tree-provider/) with its tree admitted and read in process through the host core, the payload's
  * provenance it refuses a payload of another commit by, and the CI job that runs it.
@@ -31,6 +31,12 @@ import { compileManifestValidator } from "@libredb/provider-sdk/manifest";
 import {
   type Answer,
   agentRunLineLogged,
+  BROWSER_DRIVER,
+  type BrowserObservation,
+  browserExpectation,
+  browserObservation,
+  browserProblems,
+  browserSpec,
   agentRunLineProblems,
   artifactProblems,
   buildNeedles,
@@ -539,14 +545,14 @@ describe("the out-of-tree acceptance's command line", () => {
 });
 
 describe("the out-of-tree acceptance's run", () => {
-  test("runs the eleven steps in order, printing each step's evidence, and passes only when all eleven passed", async () => {
+  test("runs the twelve steps in order, printing each step's evidence, and passes only when all twelve passed", async () => {
     const ran: number[] = [];
     const { code, lines } = await run(fakeSteps(ran));
     expect(code).toBe(0);
-    expect(ran).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+    expect(ran).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
     expect(lines).toEqual([
       ...STEP_TITLES.map((title, index) => `ok   step ${index + 1} ${title}: evidence ${index + 1}`),
-      "out-of-tree acceptance passed: 11 of 11 steps",
+      "out-of-tree acceptance passed: 12 of 12 steps",
     ]);
   });
 
@@ -562,7 +568,7 @@ describe("the out-of-tree acceptance's run", () => {
     expect(lines).toContain(`FAIL step 4 ${STEP_TITLES[3]}: the lock command exited 1`);
     expect(lines.join("\n")).toContain("Script not found");
     expect(lines.some((line) => line.includes("step 5"))).toBe(false);
-    expect(lines.at(-1)).toBe("out-of-tree acceptance failed at step 4 of 11");
+    expect(lines.at(-1)).toBe("out-of-tree acceptance failed at step 4 of 12");
   });
 
   test("fails a step that answers no evidence, so no step passes without asserting something", async () => {
@@ -579,7 +585,10 @@ describe("the out-of-tree acceptance's run", () => {
       "plan a run on the fixture engine through a stand-in model endpoint, and refuse its statement-sending run as not reviewed",
     );
     expect(STEP_TITLES[7]).toBe("list the fixture's connection on MCP, and refuse it by grant");
-    for (const leg of [6, 7, 8]) {
+    expect(STEP_TITLES[8]).toBe(
+      "create a connection of the fixture engine in the browser, see its objects in the tree, and run a query",
+    );
+    for (const leg of [6, 7, 8, 9]) {
       const ran: number[] = [];
       // oxlint-disable-next-line no-await-in-loop -- each leg's run is its own, judged before the next one starts.
       const { code, lines, cleanups } = await run(fakeSteps(ran, async (n) => (n === leg ? "" : `evidence ${n}`)));
@@ -587,7 +596,7 @@ describe("the out-of-tree acceptance's run", () => {
       expect(ran).toEqual(Array.from({ length: leg }, (_, index) => index + 1));
       expect(lines).toContain(`FAIL step ${leg} ${STEP_TITLES[leg - 1]}: the step asserted nothing`);
       expect(lines.some((line) => line.includes(`step ${leg + 1} `))).toBe(false);
-      expect(lines.at(-1)).toBe(`out-of-tree acceptance failed at step ${leg} of 11`);
+      expect(lines.at(-1)).toBe(`out-of-tree acceptance failed at step ${leg} of 12`);
       expect(cleanups).toEqual([false]);
     }
   });
@@ -605,8 +614,8 @@ describe("the out-of-tree acceptance's run", () => {
     expect(thrown.lines).toContain(`FAIL step 6 ${STEP_TITLES[5]}: boom`);
   });
 
-  test("is the acceptance's eleven steps, numbered 1 to 11 in order, and a list that is not is refused before any step runs", async () => {
-    expect(STEP_TITLES).toHaveLength(11);
+  test("the run holds twelve steps in order, the browser step before the tamper, and an eleven-step list is refused before any step runs", async () => {
+    expect(STEP_TITLES).toHaveLength(12);
     expect(STEP_TITLES[2]).toBe("pack the fixture provider outside the repository against the packed SDK");
     expect(STEP_TITLES[3]).toBe("lock the provider package with the Node.js lock module");
     expect(STEP_TITLES[5]).toBe("refuse a statement over the text bound of the fixture's own statement language");
@@ -614,8 +623,27 @@ describe("the out-of-tree acceptance's run", () => {
       "plan a run on the fixture engine through a stand-in model endpoint, and refuse its statement-sending run as not reviewed",
     );
     expect(STEP_TITLES[7]).toBe("list the fixture's connection on MCP, and refuse it by grant");
-    expect(STEP_TITLES[8]).toBe("refuse the tampered package at the next boot");
+    expect(STEP_TITLES[8]).toBe(
+      "create a connection of the fixture engine in the browser, see its objects in the tree, and run a query",
+    );
+    expect(STEP_TITLES[9]).toBe("refuse the tampered package at the next boot");
+    expect(STEP_TITLES[10]).toBe("the repository is unchanged and names no fixture engine");
+    expect(STEP_TITLES[11]).toBe("Studio's build holds none of the fixture's source");
     expect(stepListProblems(fakeSteps([]))).toEqual([]);
+
+    // The list before the browser step: its ninth step is the tamper, which leaves the engine unavailable to a later
+    // browser step, so that list is refused whole and runs nothing.
+    const elevenRan: number[] = [];
+    const eleven = fakeSteps(elevenRan)
+      .filter((step) => step.number !== 9)
+      .map((step) => ({ number: step.number > 9 ? step.number - 1 : step.number, title: step.title, run: step.run }));
+    expect(eleven).toHaveLength(11);
+    expect(stepListProblems(eleven).join(" ")).toContain("the run holds 11 steps, not the acceptance's 12");
+    const elevenRun = await run(eleven);
+    expect(elevenRun.code).toBe(1);
+    expect(elevenRan).toEqual([]);
+    expect(elevenRun.lines[0]).toStartWith("refused: ");
+    expect(elevenRun.cleanups).toEqual([false]);
 
     const ran: number[] = [];
     const missing = fakeSteps(ran).filter((step) => step.number !== 4);
@@ -631,8 +659,8 @@ describe("the out-of-tree acceptance's run", () => {
     const retitled = fakeSteps([]);
     retitled[6] = { number: 7, title: "anything", run: (retitled[6] as Step).run };
     expect(stepListProblems(retitled)).not.toEqual([]);
-    const extra = [...fakeSteps([]), { number: 12, title: "a twelfth step", run: async () => "seen" }];
-    expect(stepListProblems(extra).join(" ")).toContain("12 steps");
+    const extra = [...fakeSteps([]), { number: 13, title: "a thirteenth step", run: async () => "seen" }];
+    expect(stepListProblems(extra).join(" ")).toContain("13 steps");
   });
 });
 
@@ -667,9 +695,22 @@ describe("the out-of-tree fixture", () => {
         return text;
       });
     const acceptance = JSON.parse(files["acceptance.json"] as string) as {
-      statements: { statement: string; columns: string[]; rows: string[][] }[];
+      statements: { statement: string; columns: string[]; columnTypes?: string[]; rows: string[][] }[];
     };
     expect(reading({ "acceptance.json": JSON.stringify({ ...acceptance, statements: [] }) })).toThrow("no statement");
+    // Each statement names the type its result declares for each column, which the result grid's header shows.
+    const withTypes = (columnTypes: unknown) =>
+      reading({
+        "acceptance.json": JSON.stringify({
+          ...acceptance,
+          statements: acceptance.statements.map((s, i) => (i === 0 ? { ...s, columnTypes } : s)),
+        }),
+      });
+    expect(withTypes(undefined)).toThrow("acceptance.json statement 1 names no columnTypes");
+    expect(withTypes(["text", ""])).toThrow("acceptance.json statement 1 names no columnTypes");
+    expect(withTypes(["text"])).toThrow(
+      "acceptance.json statement 1 names 1 columnTypes, not one for each of its 2 columns",
+    );
     const noRow = acceptance.statements.map((s, i) => (i === 0 ? { ...s, rows: [] } : s));
     expect(reading({ "acceptance.json": JSON.stringify({ ...acceptance, statements: noRow }) })).toThrow("no row");
     const shortRow = acceptance.statements.map((s, i) => (i === 0 ? { ...s, rows: [["only"]] } : s));
@@ -987,6 +1028,38 @@ describe("the out-of-tree fixture", () => {
     );
   });
 
+  test("acceptance.json's column types are the types the fixture's execute declares for its statements' columns", async () => {
+    // The fixture bundled as the pack step bundles it, and its execute called with each statement acceptance.json
+    // runs: the result's columns are the statement's columns, each of the type acceptance.json names for it.
+    const { statements, textBound } = fixture.acceptance;
+    const providers = scratchDirectory("out-of-tree-types-");
+    try {
+      const placed = await placeOutOfTreeFixture(providers, fixture);
+      const record = (await import(pathToFileURL(placed.bundle).href)).default as {
+        impl: {
+          open: (connection: unknown) => Promise<{ handle: unknown }>;
+          console: {
+            execute: (
+              session: unknown,
+              request: unknown,
+            ) => Promise<{ results: { columns: { name: string; type: string }[] }[] }>;
+          };
+        };
+      };
+      const { handle } = await record.impl.open({});
+      for (const expected of [...statements, textBound.atBound]) {
+        const answer = await record.impl.console.execute(handle, { statement: expected.statement });
+        const columns = answer.results[0]?.columns ?? [];
+        expect([expected.statement, columns.map((column) => [column.name, column.type])]).toEqual([
+          expected.statement,
+          expected.columns.map((column, index) => [column, expected.columnTypes[index]]),
+        ]);
+      }
+    } finally {
+      removeScratch(providers);
+    }
+  });
+
   test("the fixture's provider refuses in the words acceptance.json names", () => {
     const { refused, statements } = fixture.acceptance;
     // The words step 5 looks for are the words the package really answers, so a reworded error cannot pass vacuously.
@@ -1065,6 +1138,41 @@ describe("the out-of-tree fixture", () => {
     const words = new Set(wordsOf(JSON.stringify(engine.objects)));
     expect(words.has(fixture.objectKind.toLowerCase())).toBe(true);
     expect(ids.filter((id) => words.has(id))).toEqual([]);
+  });
+
+  test("its object kind's folder label and its editor language are read from the manifest, and a manifest stating neither is refused by name", () => {
+    type Engine = {
+      objects: { objectKinds: Record<string, unknown>[] };
+      editor: { language: Record<string, unknown> } | null;
+    };
+    const manifest = JSON.parse(manifestText) as { engines: Engine[] };
+    const engine = manifest.engines[0] as Engine;
+    expect(fixture.objectKindLabel).toBe((engine.objects.objectKinds[0] as { labelPlural: string }).labelPlural);
+    expect(fixture.editorLanguage).toBe((engine.editor as { language: { monacoId: string } }).language.monacoId);
+
+    const files: Record<string, string> = {
+      "package.json": readText(path.join(FIXTURE, "package.json")),
+      "acceptance.json": readText(path.join(FIXTURE, "acceptance.json")),
+    };
+    const withManifest = (change: (changed: Engine) => void) => () => {
+      const changed = JSON.parse(manifestText) as { engines: Engine[] };
+      change(changed.engines[0] as Engine);
+      const texts: Record<string, string> = { ...files, "libredb-provider.json": JSON.stringify(changed) };
+      return readFixture("/fixture", (file) => {
+        const text = texts[path.basename(file)];
+        if (text === undefined) throw new Error(`no ${file}`);
+        return text;
+      });
+    };
+    expect(withManifest(() => {})).not.toThrow();
+    expect(withManifest((changed) => delete changed.objects.objectKinds[0]?.labelPlural)).toThrow("labelPlural");
+    expect(
+      withManifest((changed) => ((changed.objects.objectKinds[0] as { labelPlural: string }).labelPlural = "")),
+    ).toThrow("labelPlural");
+    expect(withManifest((changed) => delete (changed.editor as Engine["editor"] & object).language.monacoId)).toThrow(
+      "editor.language.monacoId",
+    );
+    expect(withManifest((changed) => (changed.editor = null))).toThrow("editor.language.monacoId");
   });
 
   test("the fixture's tree lists its store's names", async () => {
@@ -1300,6 +1408,7 @@ describe("the out-of-tree acceptance's checks over captured output", () => {
     const expected = {
       statement: "list",
       columns: ["name", "value"],
+      columnTypes: ["text", "text"],
       rows: [
         ["a", "1"],
         ["b", "2"],
@@ -2597,5 +2706,235 @@ describe("the Out-of-tree Provider Acceptance job", () => {
       'bun scripts/out-of-tree-acceptance.ts --standalone "$RUNNER_TEMP/standalone"',
     ]);
     expect(readdirSync(path.join(ROOT, "scripts"))).toContain("out-of-tree-acceptance.ts");
+  });
+});
+
+describe("the out-of-tree acceptance's browser step", () => {
+  const expected = browserExpectation(fixture);
+  const first = fixture.acceptance.statements[0] as Expectation;
+  const connectionName = fixture.acceptance.connection.name as string;
+  const DRIVER = path.join(ROOT, BROWSER_DRIVER.script);
+
+  /** What a driver run on a correct Studio saw: every name and row from the fixture's files. */
+  const correct = (): BrowserObservation => ({
+    browser: "146.0.7680.0",
+    elapsedMs: 9_000,
+    picker: ["PostgreSQL", displayName, "SQLite"],
+    sidebar: [`${connectionName} ${displayName}`],
+    folders: [`${fixture.objectKindLabel} ${fixture.acceptance.tree.names.length}`],
+    tree: fixture.acceptance.tree.names.map((name, index) => ({ name, position: index + 1 })),
+    editorLanguage: fixture.editorLanguage,
+    confirmationAsked: true,
+    grid: {
+      columns: first.columns.map((column, index) => [column, first.columnTypes[index] as string]),
+      rows: first.rows.map((row) => row.map(String)),
+    },
+  });
+  const problemsOf = (
+    change: (observed: { -readonly [K in keyof BrowserObservation]: BrowserObservation[K] }) => void,
+  ) => {
+    const observed = correct();
+    change(observed);
+    return browserProblems(observed, expected, null);
+  };
+
+  test("the browser step's evidence holds the fixture's display name, connection, tree names, editor language, asked confirmation and grid rows, read from its files", () => {
+    expect(expected).toEqual({
+      displayName,
+      connectionName,
+      folder: fixture.objectKindLabel,
+      names: fixture.acceptance.tree.names,
+      editorLanguage: fixture.editorLanguage,
+      statement: first,
+    });
+    expect(browserProblems(correct(), expected, null)).toEqual([]);
+    const acceptanceText = readText(path.join(FIXTURE, "acceptance.json"));
+    const withoutName = { ...fixture, acceptance: { ...fixture.acceptance, connection: {} } };
+    expect(() => browserExpectation(withoutName)).toThrow("connection.name");
+    expect(JSON.parse(acceptanceText).connection.name).toBe(connectionName);
+  });
+
+  test("the browser step's evidence fails by name on each planted difference, a page whose server had exited included", () => {
+    const [name1, ...rest] = fixture.acceptance.tree.names as [string, ...string[]];
+    expect(problemsOf((o) => (o.picker = ["PostgreSQL"]))).toEqual([
+      `the connection dialog's picker does not offer ${displayName}: it offered PostgreSQL`,
+    ]);
+    expect(problemsOf((o) => (o.sidebar = [])).join("\n")).toContain(`lists the connection ${connectionName} 0 times`);
+    expect(problemsOf((o) => (o.sidebar = [connectionName, connectionName])).join("\n")).toContain("2 times");
+    expect(problemsOf((o) => (o.folders = ["Keys 2"])).join("\n")).toContain(`no ${fixture.objectKindLabel} folder`);
+    expect(problemsOf((o) => (o.folders = [`${fixture.objectKindLabel}x`])).join("\n")).toContain("folder");
+    const renamed = [`${name1}x`, ...rest].map((name, index) => ({ name, position: index + 1 }));
+    expect(problemsOf((o) => (o.tree = renamed)).join("\n")).toContain("the object tree lists");
+    expect(problemsOf((o) => (o.tree = o.tree.slice(1))).join("\n")).toContain("the object tree lists");
+    const reordered = [...rest, name1].map((name, index) => ({ name, position: index + 1 }));
+    expect(problemsOf((o) => (o.tree = reordered)).join("\n")).toContain("the object tree lists");
+    const misplaced = fixture.acceptance.tree.names.map((name, index) => ({ name, position: index + 2 }));
+    expect(problemsOf((o) => (o.tree = misplaced)).join("\n")).toContain("positions");
+    expect(problemsOf((o) => (o.editorLanguage = "plaintext"))).toEqual([
+      `the editor runs in plaintext, not the manifest's ${fixture.editorLanguage}`,
+    ]);
+    expect(problemsOf((o) => (o.confirmationAsked = false)).join("\n")).toContain("asked no confirmation");
+    expect(problemsOf((o) => (o.grid = { ...o.grid, columns: [...o.grid.columns].reverse() })).join("\n")).toContain(
+      "the result grid's column headers",
+    );
+    // A header read as one text, its name joined to its declared type, is not the column's name and its type.
+    const joined = first.columns.map((column, index) => [`${column}${first.columnTypes[index]}`]);
+    expect(problemsOf((o) => (o.grid = { ...o.grid, columns: joined }))).toEqual([
+      `the result grid's column headers read ${JSON.stringify(joined)}, not ${JSON.stringify(correct().grid.columns)}: each header's texts are its column's name and then the type the result declares for it`,
+    ]);
+    const untyped = first.columns.map((column) => [column]);
+    expect(problemsOf((o) => (o.grid = { ...o.grid, columns: untyped })).join("\n")).toContain(
+      "the result grid's column headers",
+    );
+    expect(problemsOf((o) => (o.grid = { ...o.grid, rows: o.grid.rows.slice(1) })).join("\n")).toContain(
+      "the result grid's rows",
+    );
+    const nonText = { ...expected, statement: { ...first, rows: [[1, ...(first.rows[0] ?? []).slice(1)]] } };
+    expect(browserProblems(correct(), nonText, null).join("\n")).toContain("row 1 column 1 is no text");
+    expect(browserProblems(correct(), expected, "exit code 1")).toEqual([
+      "the step's server had exited (exit code 1) before the driver ended, so no page is proven served by the payload's server",
+    ]);
+    // Every planted difference at once is one problem for each.
+    const all = browserProblems(
+      {
+        ...correct(),
+        picker: [],
+        sidebar: [],
+        folders: [],
+        tree: [],
+        editorLanguage: "x",
+        confirmationAsked: false,
+        grid: { columns: [], rows: [] },
+      },
+      expected,
+      "signal SIGKILL",
+    );
+    expect(all).toHaveLength(9);
+  });
+
+  test("the browser driver's output is one JSON observation, and anything else is refused by name", () => {
+    const line = JSON.stringify(correct());
+    expect(browserObservation(`${line}\n`)).toEqual(correct());
+    expect(browserObservation(`${line}\r\n`)).toEqual(correct());
+    expect(() => browserObservation("")).toThrow("printed no line");
+    expect(() => browserObservation(`${line}\n${line}\n`)).toThrow("printed 2 lines");
+    expect(() => browserObservation("not json\n")).toThrow("not JSON");
+    expect(() => browserObservation("[1]\n")).toThrow("not a JSON object");
+    const long = `${"x".repeat(5_000)}\n`;
+    expect(() => browserObservation(long)).toThrow("not JSON");
+    try {
+      browserObservation(long);
+    } catch (error) {
+      expect((error as Error).message.length).toBeLessThan(1_000);
+    }
+    for (const member of Object.keys(correct())) {
+      const without = { ...correct() } as Record<string, unknown>;
+      delete without[member];
+      expect(() => browserObservation(JSON.stringify(without))).toThrow(member);
+    }
+    expect(() => browserObservation(JSON.stringify({ ...correct(), tree: [{ name: "a" }] }))).toThrow("tree");
+    expect(() => browserObservation(JSON.stringify({ ...correct(), grid: { columns: [], rows: [[1]] } }))).toThrow(
+      "grid",
+    );
+    // A header is the list of its texts, so a header read as one text is refused.
+    expect(() => browserObservation(JSON.stringify({ ...correct(), grid: { columns: ["name"], rows: [] } }))).toThrow(
+      "grid",
+    );
+    expect(() => browserObservation(JSON.stringify({ ...correct(), confirmationAsked: "yes" }))).toThrow(
+      "confirmationAsked",
+    );
+  });
+
+  test("the browser step runs the driver under Node.js with an explicit environment, the session cookie never on its command line, within its 3-minute deadline", () => {
+    expect(CHILD_TIMEOUTS_MS.browser).toBe(180_000);
+    const cookie = `${STUDIO.sessionCookie}=${randomUUID()}`;
+    const temp = path.join(tmpdir(), "acceptance-root");
+    const input = {
+      node: path.join(temp, "bin", "node"),
+      baseUrl: "http://127.0.0.1:41234",
+      home: path.join(temp, "npm", "home"),
+      screenshot: path.join(temp, "browser", "failure.png"),
+      callerPath: path.join(temp, "bin"),
+      cookie,
+      expected,
+    };
+    const spec = browserSpec(input);
+    expect(spec.command.slice(0, 2)).toEqual([input.node, DRIVER]);
+    expect(spec.command).toHaveLength(3);
+    expect(spec.cwd).toBe(ROOT);
+    expect(spec.timeoutMs).toBe(CHILD_TIMEOUTS_MS.browser);
+    expect(spec.env).toEqual({ PATH: input.callerPath, HOME: input.home, [BROWSER_DRIVER.cookieVariable]: cookie });
+    expect(BROWSER_DRIVER.cookieVariable).toBe("ACCEPTANCE_SESSION_COOKIE");
+    for (const part of spec.command) expect(part).not.toContain(cookie.split("=")[1] as string);
+    expect(describeChild(spec)).not.toContain(cookie.split("=")[1] as string);
+    expect(JSON.parse(spec.command[2] as string)).toEqual({
+      baseUrl: input.baseUrl,
+      screenshot: input.screenshot,
+      studio: STUDIO.browser,
+      fixture: {
+        displayName,
+        connectionName,
+        folder: fixture.objectKindLabel,
+        statement: first.statement,
+      },
+    });
+    expect(() => browserSpec({ ...input, cookie: "" })).toThrow("cookie");
+  });
+
+  test("every Studio name the browser step looks for is one Studio's components render", () => {
+    /** A JSX text line holding the name alone, as a button's or a label's text is written. */
+    const textLine = (source: string, name: string) => source.split("\n").some((line) => line.trim() === name);
+    const rendered: Record<
+      keyof typeof STUDIO.browser,
+      { file: string; renders: (source: string, name: string) => boolean }
+    > = {
+      newConnection: {
+        file: "src/components/sidebar/Sidebar.tsx",
+        renders: (s, name) => s.includes(`aria-label="${name}"`),
+      },
+      // The name field's label, which names the box it is for (htmlFor), as a reader's assistive technology reads it.
+      nameField: {
+        file: "src/components/ConnectionModal.tsx",
+        renders: (s, name) => s.includes('<Label htmlFor="name"') && textLine(s, name),
+      },
+      establishConnection: {
+        file: "src/components/ConnectionModal.tsx",
+        renders: (s, name) => s.includes(`"${name}"`),
+      },
+      run: { file: "src/components/studio/QueryToolbar.tsx", renders: textLine },
+      tree: {
+        file: "src/components/object-tree/ObjectTree.tsx",
+        renders: (s, name) => s.includes(`aria-label="${name}"`),
+      },
+      proceed: { file: "src/components/QuerySafetyDialog.tsx", renders: (s, name) => s.includes(`"${name}"`) },
+    };
+    expect(Object.keys(STUDIO.browser).sort()).toEqual(Object.keys(rendered).sort());
+    for (const [key, { file, renders }] of Object.entries(rendered)) {
+      const name = STUDIO.browser[key as keyof typeof STUDIO.browser];
+      const source = readText(path.join(ROOT, file)).replaceAll("\r\n", "\n");
+      expect([key, file, renders(source, name)]).toEqual([key, file, true]);
+    }
+  });
+
+  test("the browser driver names none of the fixture's names or statements", () => {
+    const source = readText(DRIVER);
+    const values = [
+      fixture.name,
+      engineId,
+      displayName,
+      connectionName,
+      fixture.objectKindLabel,
+      fixture.objectKind,
+      fixture.language.name,
+      ...fixture.acceptance.tree.names,
+      ...fixture.acceptance.statements.map((expectation) => expectation.statement),
+      fixture.acceptance.refused.statement,
+    ];
+    const quoted = values.flatMap((value) => [`"${value}"`, `'${value}'`, `\`${value}\``]);
+    expect(quoted.filter((literal) => source.includes(literal))).toEqual([]);
+    for (const name of Object.values(STUDIO.browser)) expect(source).not.toContain(`"${name}"`);
+    expect(source).toContain('from "@playwright/test"');
+    expect(source).toContain('channel: "chrome"');
+    expect(source).toContain(BROWSER_DRIVER.cookieVariable);
   });
 });

@@ -1634,8 +1634,12 @@ jobs:
   # stand-in model endpoint the script runs on 127.0.0.1 in its own process
   # (so the job needs no model credential and no network), an agent-mode run
   # is refused as not reviewed, MCP lists the connection and refuses it by
-  # grant, and one changed byte of it is refused at the next boot
-  # (scripts/out-of-tree-acceptance.ts, issues #2520 and #2622). It is built
+  # grant, a browser on the server's page creates a connection of its engine,
+  # sees its objects in the tree and runs a query into the result grid
+  # (scripts/out-of-tree-browser.mjs, Playwright's library API on the
+  # runner's installed Google Chrome, so nothing downloads a browser), and one
+  # changed byte of it is refused at the next boot
+  # (scripts/out-of-tree-acceptance.ts, issues #2520, #2622 and #2680). It is built
   # by its own build through the pack step and locked by the lock module
   # under Node.js, and its build output step runs the build output check over
   # the payload. The payload is downloaded and extracted under the runner's
