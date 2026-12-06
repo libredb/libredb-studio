@@ -10,7 +10,6 @@ import { metadataMonitoringTarget } from "@/lib/api/editor-provider";
 import { governanceEnabled } from "@/lib/governance/config";
 import { type PackageAnswers, packageAnswers } from "@/lib/api/package-errors";
 import { monitoringOptionsRefusal, providerMonitoring } from "@/lib/api/provider-monitoring";
-import { legacyProviderType } from "@/lib/db/server-catalog";
 
 const ROUTE = "api/db/monitoring";
 
@@ -78,7 +77,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: optionsRefusal }, { status: 400 });
     }
     const { connection, engine } = await resolveServedConnection(body, guard.session);
-    const connectionScrub = connectionTextScrub(connection, legacyProviderType(engine), "any");
+    const connectionScrub = connectionTextScrub(connection, undefined, "any");
     scrub = connectionScrub;
     answers = packageAnswers(engine, connectionScrub, ROUTE);
     const opening = answers;

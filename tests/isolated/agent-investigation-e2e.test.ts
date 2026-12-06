@@ -532,7 +532,7 @@ describe("the whole investigation, against the PostgreSQL suite's engine fixture
     // PostgreSQL is served from its provider package (#3177): its record and its declared facts are read as a drive
     // reads a package engine's, and the run opens the package's own sessions over the double.
     const record = servedEngineRecord("postgres");
-    const { capabilities, labels } = await agentEngineDeclarations(record, connection, {});
+    const { capabilities, labels } = agentEngineDeclarations(record);
     return {
       connection,
       capabilities,
@@ -601,7 +601,7 @@ describe("the whole investigation, against a provider package's SQL engine", () 
       createdAt: TIME,
     };
     // Read as a drive reads a package engine's facts: from its declared object model, not by hand.
-    const { capabilities, labels } = await agentEngineDeclarations(record, connection, {});
+    const { capabilities, labels } = agentEngineDeclarations(record);
     fixture = {
       connection,
       capabilities,

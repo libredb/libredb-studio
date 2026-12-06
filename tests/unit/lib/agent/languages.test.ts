@@ -3,7 +3,6 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { type AgentModuleLanguageId, type AgentStatementLanguageId } from "@/lib/agent/agent-manifest";
 import { namingPattern } from "../../../../scripts/isolation-ratchet";
-import { legacyAgentEngine } from "../../../helpers/legacy-agent-engine";
 import { mergeDisjoint } from "@/lib/agent/disjoint-merge";
 import { verifyRunGoal } from "@/lib/agent/goal-verifier";
 import {
@@ -12,7 +11,6 @@ import {
   AGENT_PACK_REQUIREMENTS,
   AGENT_PACK_SHORTFALL_SENTENCES,
   agentLanguageOfGrant,
-  grantedAgentStatementLanguage,
   languageClientPack as moduleClientPack,
   MODULE_CLIENT_PACKS,
 } from "@/lib/agent/languages/client";
@@ -29,15 +27,9 @@ import {
 import { OPERATIONS_TOOL_RULE } from "@/lib/agent/languages/shared";
 import { LANGUAGE_GOAL_RULES } from "@/lib/agent/languages/verifiers";
 import { READING_REFUSAL_TEXT, UNAVAILABLE_TEXT } from "@/lib/agent/tool-contracts";
-import { shippedDeclaredLanguage } from "../../../helpers/shipped-declared-language";
-import { shippedEngines } from "../../../helpers/shipped-engines";
 import { AGENT_TOOL_DEFINITIONS, type AgentToolUnavailableCode, agentToolDefinition } from "@/lib/agent/tools";
 import { OPERATIONS_VARIANT, READ_CLASS_TOOLS } from "@/lib/agent/workflow-tool-sets";
 import type { AgentReadingDenyCode } from "@/lib/agent/types";
-import { UnknownProviderError } from "@/lib/db/errors";
-import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
-import { BUNDLED_STATEMENT_LANGUAGE_DATA } from "@/lib/db/engine-catalog/statement-language.generated";
-import type { DatabaseType } from "@/lib/types";
 import {
   AGENT_LANGUAGE_COPY,
   AGENT_PLAN_ESTIMATE_OPERATION,
@@ -47,7 +39,6 @@ import {
   languageClientPack,
   projectClientPacks,
 } from "../../../helpers/bundled-agent-registry";
-import { legacyRows } from "../../../helpers/legacy-rows";
 
 /**
  * The language packs (#1821): the shared tables the core and the packs build together.
@@ -341,32 +332,6 @@ describe("the client packs", () => {
         `acme is granted the statement language ${JSON.stringify(granted)}, for which agent mode holds no pack`,
       );
     }
-  });
-
-  test("a type's granted agent statement language is its grant read as the agent's language, null for a type granted none, and a name that is no type id is refused before any grant is read", () => {
-    // A legacy engine's grant read as its agent language had LibreDB's libredbkv as its last subject: no engine is served
-    // by the legacy path since LibreDB's move into its provider package (#3182), so the census below walks no legacy
-    // engine and the legacy reader goes with the legacy machinery (backlog PP398).
-    // Each shipped engine whose declaration states agent data for its language is granted that language.
-    const declaring = SHIPPED_DATABASE_TYPES.flatMap((type) => {
-      const data = legacyRows(BUNDLED_STATEMENT_LANGUAGE_DATA)[type];
-      return data?.agent ? [{ type, name: data.name }] : [];
-    });
-    // The engines whose declaration or manifest states agent data for its language, over every shipped engine: the
-    // legacy ones are exactly the union's legacy part, and the loop holds the rule for each of them.
-    const stating = shippedEngines().filter(({ declaration }) => declaration.statementLanguageData?.agent);
-    expect(stating.length).toBeGreaterThan(0);
-    expect<readonly string[]>(declaring.map(({ type }) => type)).toEqual(
-      stating.filter(({ layout }) => layout === "legacy").map(({ id }) => id),
-    );
-    for (const { type, name } of declaring) {
-      expect({ type, granted: grantedAgentStatementLanguage(legacyAgentEngine(type), BUNDLED_CLIENT_PACKS) }).toEqual({
-        type,
-        granted: shippedDeclaredLanguage(name),
-      });
-    }
-    // A name that is no type id has no grant to read: the legacy engine's reader refuses it first.
-    expect(() => legacyAgentEngine("toString" as DatabaseType)).toThrow(UnknownProviderError);
   });
 
   test("every language's operations variant is the one shared variant, and the read-class four are frozen", () => {

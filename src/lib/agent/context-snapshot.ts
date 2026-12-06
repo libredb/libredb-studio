@@ -80,7 +80,7 @@ import type { AgentCatalogKind } from "./composed-sql-primitives";
 import { namedList } from "./engine-support";
 import { type AgentInventoryNoun, TABLE_INVENTORY_NOUN } from "./inventory-noun";
 import { unlistedInventoryReason } from "./inventory-objects";
-import { engineServerDialect } from "./languages/engines/server";
+import { engineServerDialect } from "./package-dialect";
 import {
   type AgentObjectInventoryRead,
   type AgentToolContext,

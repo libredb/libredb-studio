@@ -18,7 +18,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AgentToolContext } from "@/lib/agent/tools";
 import type { McpStatementInput } from "@/lib/mcp/tools/run-statement";
-import type { DatabaseProvider, ProviderCapabilities, ReadOnlyStatementBudget } from "@/lib/db/types";
+import type { ProviderCapabilities, ReadOnlyStatementBudget } from "@/lib/db/types";
 import type { DatabaseConnection, DatabaseType, QueryResult } from "@/lib/types";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
@@ -51,7 +51,6 @@ const { clearProviderCache, getOrCreateReadOnlyStatementSession } = await import
 const { ExecutionProfileError } = await import("@/lib/db/errors");
 const { runReadOnlyReading } = await import("@/lib/db/operations/read-only-statement");
 const { runReadOnlyExecute } = await import("@/lib/api/read-only-execute");
-const { providerReadOnlyTarget } = await import("@/lib/api/session-target");
 const { runReadQueryTool } = await import("@/lib/agent/tools");
 const { AGENT_WORKFLOW_BUDGETS } = await import("@/lib/agent/execution-policy");
 const { AgentRunDeadline } = await import("@/lib/agent/deadline");
@@ -164,14 +163,21 @@ describe("an engine the review record does not list, though its provider impleme
     }
   });
 
-  test("a statement and a reading on the narrowed engine through the core read path are refused by name, and the provider is never called", async () => {
-    const queryReadOnly = mock(async () => answer());
-    const provider = { queryReadOnly } as unknown as DatabaseProvider;
+  test("a statement and a reading on the narrowed engine through the core read path are refused by name, and the session is never read", async () => {
+    // A target any read of which throws: the refusal comes before the session is touched.
+    const untouched = new Proxy(
+      {},
+      {
+        get: () => {
+          throw new Error("the read-only statement session was read");
+        },
+      },
+    ) as never;
     const read = mock(async () => answer());
 
     expectNotReviewed(
       await settled(
-        runReadOnlyExecute(providerReadOnlyTarget(provider), {
+        runReadOnlyExecute(untouched, {
           type: NARROWED,
           statement: "SELECT 1",
           budget,
@@ -195,16 +201,13 @@ describe("an engine the review record does not list, though its provider impleme
       ),
       NARROWED,
     );
-    expect(queryReadOnly).not.toHaveBeenCalled();
     expect(read).not.toHaveBeenCalled();
-    // The control of a reviewed engine on the same legacy provider target left with PostgreSQL's and DuckDB's moves:
-    // LibreDB, the one legacy engine left, is the narrowed one, and a package engine is never read on a legacy provider
-    // target (backlog PP398).
+    // The control of a reviewed engine on a legacy provider target left with PostgreSQL's and DuckDB's moves, and the
+    // legacy provider target went in M18a (#3204).
   });
 
   test("the agent's statement tool refuses a statement on a connection of the narrowed engine whatever acquirer hands its provider over, and nothing reaches the provider", async () => {
     const queryReadOnly = mock(async () => answer());
-    const acquireProvider = mock(async () => ({ queryReadOnly }) as unknown as DatabaseProvider);
     const capabilities: ProviderCapabilities = {
       queryLanguage: "sql",
       supportsExplain: true,
@@ -243,7 +246,6 @@ describe("an engine the review record does not list, though its provider impleme
             {},
           ).then(() => Promise.reject(new Error("the narrowed engine's read-only statement session opened"))),
       },
-      acquireProvider,
       clock: () => 1_000,
     };
 
@@ -261,7 +263,7 @@ describe("an engine the review record does not list, though its provider impleme
     writeSeedFile(dir, [{ id: "shop", type: NARROWED, database: "shop" }]);
     getServerAuditBuffer().clear();
     const arm = mcpStatementArm("run_read_query");
-    const acquire = spyOn(McpConnectionContext.prototype, "acquire");
+    const statementTarget = spyOn(McpConnectionContext.prototype, "statementTarget");
     try {
       const result = await runStatement(
         arm,
@@ -278,7 +280,7 @@ describe("an engine the review record does not list, though its provider impleme
           text: `run_read_query cannot run on this connection: this tool does not serve ${servedEngineRecord(NARROWED).displayName}; use inspect_schema there. It runs on ${arm.engines}.`,
         },
       ]);
-      expect(acquire).not.toHaveBeenCalled();
+      expect(statementTarget).not.toHaveBeenCalled();
       expect(
         getServerAuditBuffer()
           .getAll()
@@ -293,7 +295,7 @@ describe("an engine the review record does not list, though its provider impleme
         }),
       ]);
     } finally {
-      acquire.mockRestore();
+      statementTarget.mockRestore();
     }
   });
 });

@@ -15,7 +15,6 @@ import type { ManagedConnection } from "@/lib/seed";
 import { filterByRoles } from "@/lib/seed/connection-filter";
 import { seedRolesOf } from "@/lib/seed/roles";
 import { type SeedConnection, SeedConnectionSchema } from "@/lib/seed/types";
-import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
 import {
   admittedFor,
   admittedManifest,
@@ -53,7 +52,7 @@ const FILES = "acmeavailposture";
 /** Runs `read` with a catalog of `FILES` installed, and forgets it. */
 function withFiles<T>(read: () => T): Promise<T> {
   const files = admittedFor("acme-avail-posture", admittedManifest(FILES, requestsExposure));
-  const register = parseGrantRegister([packageRow(files, FILES, EXPOSED)], LEGACY_ENGINE_IDS);
+  const register = parseGrantRegister([packageRow(files, FILES, EXPOSED)], []);
   return withCatalog(composeServerCatalog([files], [], register), read);
 }
 
@@ -152,7 +151,7 @@ describe("mcpConnectionUnavailable", () => {
         // Every other claim at its restrictive value, the denied file access refusal among them.
         packageRow(files, "acmeavailfiles", EXPOSED),
       ],
-      LEGACY_ENGINE_IDS,
+      [],
     );
     installServerCatalog(composeServerCatalog([bare, open, files], [], register));
     const adminOnly = (type: string) => copyFor(ADMIN, type, ["admin"]);

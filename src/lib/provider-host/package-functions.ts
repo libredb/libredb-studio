@@ -552,7 +552,7 @@ type Invocation<Slot extends AnsweredFunctionSlot> =
  * and bound, what it threw, or why its answer is refused, a Proxy answer refused before anything reads it and a throw
  * inside the check read as a throw.
  *
- * @throws {TypeError} A host defect: `engine` is served by no package, `slot` is not one Studio binds, the engine
+ * @throws {TypeError} A host defect: `slot` is not one Studio binds, the engine
  * states no name at it, or admission copied no function under that name.
  */
 function invokePackageFunction<Slot extends AnsweredFunctionSlot>(
@@ -561,9 +561,6 @@ function invokePackageFunction<Slot extends AnsweredFunctionSlot>(
   args: PackageFunctionArguments[Slot],
 ): Invocation<Slot> {
   const served = engine.source.package;
-  if (served === null) {
-    throw new TypeError(`callPackageFunction: the engine ${engine.id} is served by no provider package`);
-  }
   if (!BOUND_FUNCTION_SLOTS.includes(slot)) {
     throw new TypeError(`callPackageFunction: Studio binds no function at ${slot}`);
   }
@@ -602,7 +599,7 @@ function invokePackageFunction<Slot extends AnsweredFunctionSlot>(
  *
  * @throws {AgentComposedSqlError} Of the code a function threw as its own `reasonCode`, in Studio's words.
  * @throws {PackageFunctionError} For any other throw, and for an answer the check refuses.
- * @throws {TypeError} A host defect: `engine` is served by no package, `slot` is not one Studio binds, the engine
+ * @throws {TypeError} A host defect: `slot` is not one Studio binds, the engine
  * states no name at it, or admission copied no function under that name.
  */
 export function callPackageFunction<Slot extends ComposingFunctionSlot>(
@@ -637,14 +634,11 @@ export type PackageRequestReading =
  * code can, and its cost is held at author time by the SDK's request reader check (`checkRequestReader` of
  * `@libredb/provider-sdk/testing`).
  *
- * @throws {TypeError} A host defect: `engine` is served by no package, its grant names no statement language its data
+ * @throws {TypeError} A host defect: its grant names no statement language its data
  * states, its granted form names no reader, or, as `callPackageFunction`'s, admission copied no function by that name.
  */
 export function readPackageRequest(engine: EngineRecord, text: string): PackageRequestReading {
   const data = engine.statementLanguageData;
-  if (engine.source.package === null) {
-    throw new TypeError(`readPackageRequest: the engine ${engine.id} is served by no provider package`);
-  }
   if (data === null || data.agent === null || engine.grants.statementLanguage !== data.name) {
     throw new TypeError(`readPackageRequest: the engine ${engine.id} is granted no statement language it declares`);
   }
@@ -689,15 +683,12 @@ export type PackageCardCheck = DeclaredCardCheck;
  * code can; it is handed at most sixteen leaves of at most 1,024 code units, and the SDK's card check
  * (`checkAgentCard` of `@libredb/provider-sdk/testing`) holds it at author time.
  *
- * @throws {TypeError} A host defect: `engine` is served by no package, its grant names no statement language its data
+ * @throws {TypeError} A host defect: its grant names no statement language its data
  * states, that language states no recommendation card, or, as `callPackageFunction`'s, admission copied no function by
  * that name.
  */
 export function readPackageCardCheck(engine: EngineRecord, values: AgentCardValues): PackageCardCheck {
   const data = engine.statementLanguageData;
-  if (engine.source.package === null) {
-    throw new TypeError(`readPackageCardCheck: the engine ${engine.id} is served by no provider package`);
-  }
   if (data === null || data.agent === null || engine.grants.statementLanguage !== data.name) {
     throw new TypeError(`readPackageCardCheck: the engine ${engine.id} is granted no statement language it declares`);
   }
@@ -740,7 +731,7 @@ export type PackageSeedCheck =
  * No worker runs it and no timeout bounds it: a check that never returns blocks the process, as any in-process package
  * code can.
  *
- * @throws {TypeError} A host defect, as `callPackageFunction`'s: `engine` is served by no package, it states no seed
+ * @throws {TypeError} A host defect, as `callPackageFunction`'s: it states no seed
  * check, or admission copied no function by that name.
  */
 export function checkPackageSeed(
@@ -778,15 +769,12 @@ export type PackageKeptStatement = { readonly kind: "read"; readonly statement: 
  * code can, and a slow one delays the one query event it serves; it is called once per recorded statement, only under
  * the `redacted` capture.
  *
- * @throws {TypeError} A host defect: `engine` is served by no package, its grant states no command redaction, the
+ * @throws {TypeError} A host defect: its grant states no command redaction, the
  * reader its grant names is not the name its manifest states at the slot, or, as `callPackageFunction`'s, admission
  * copied no function by that name.
  */
 export function readPackageKeptStatement(engine: EngineRecord, text: string): PackageKeptStatement {
   const served = engine.source.package;
-  if (served === null) {
-    throw new TypeError(`readPackageKeptStatement: the engine ${engine.id} is served by no provider package`);
-  }
   const granted = engine.grants.redaction;
   if (granted.kind !== "command") {
     throw new TypeError(`readPackageKeptStatement: the engine ${engine.id} is granted no command redaction`);
@@ -827,7 +815,7 @@ const UNREADABLE: ConfirmationReading = Object.freeze({ kind: "unreadable" });
  * (`checkConfirmationReader` of `@libredb/provider-sdk/testing`), and it is called once per statement a run or an
  * analysis reads.
  *
- * @throws {TypeError} A host defect: `engine` is served by no package, its language data names another reader or none,
+ * @throws {TypeError} A host defect: its language data names another reader or none,
  * its register row did not review that data, or, as `callPackageFunction`'s, it states no name at the slot or admission
  * copied no function by that name.
  */
@@ -835,9 +823,6 @@ export function readPackageConfirmation(
   engine: Pick<EngineRecord, "id" | "source" | "grants" | "statementLanguageData">,
   text: string,
 ): ConfirmationReading {
-  if (engine.source.package === null) {
-    throw new TypeError(`readPackageConfirmation: the engine ${engine.id} is served by no provider package`);
-  }
   const data = engine.statementLanguageData;
   if (data === null || data.confirmation.reader !== "package-function") {
     throw new TypeError(`readPackageConfirmation: the engine ${engine.id} names no package confirmation reader`);
@@ -903,7 +888,7 @@ function fillsDeclared(engine: EngineRecord, entry: ConnectionImportEntry): bool
  * code can; its cost is held by the text bound its one caller enforces, `CONNECTION_IMPORT_TEXT_MAX_BYTES`, by the
  * answer's bounds, and by the rate limit of the route that calls it.
  *
- * @throws {TypeError} A host defect, as `callPackageFunction`'s: `engine` is served by no package, it states no import,
+ * @throws {TypeError} A host defect, as `callPackageFunction`'s: it states no import,
  * or admission copied no function by that name.
  */
 export function readPackageConnectionImport(engine: EngineRecord, text: string): PackageConnectionImport {
@@ -955,7 +940,7 @@ function pasteFillsDeclared(engine: EngineRecord, fields: Readonly<Record<string
  * code can; its cost is held by the text bound its one caller enforces, `CONNECTION_PASTE_TEXT_MAX_BYTES`, by the
  * answer's bounds, and by the rate limit of the route that calls it.
  *
- * @throws {TypeError} A host defect, as `callPackageFunction`'s: `engine` is served by no package, its paste names no
+ * @throws {TypeError} A host defect, as `callPackageFunction`'s: its paste names no
  * reader, or admission copied no function by that name.
  */
 export function readPackagePaste(engine: EngineRecord, text: string): PackagePasteReading {
@@ -991,18 +976,16 @@ export type PackageDiscoveredConnection = DiscoveredConnection | { readonly kind
  * No worker runs it and no timeout bounds it: a function that never returns blocks the process, as any in-process
  * package code can.
  *
- * @throws {TypeError} A host defect, as `callPackageFunction`'s: `engine` is served by no package, it states no
- * discovery, or admission copied no function by that name.
+ * @throws {TypeError} A host defect, as `callPackageFunction`'s: it states no discovery, or admission copied no
+ * function by that name.
  */
 export function readPackageDiscoveredConnection(
   engine: EngineRecord,
   container: DiscoveredContainer,
 ): PackageDiscoveredConnection {
-  const served = engine.source.package;
-  if (served === null) {
-    throw new TypeError(`readPackageDiscoveredConnection: the engine ${engine.id} is served by no provider package`);
-  }
-  const declared = served.record.manifest.engines.find((candidate) => candidate.id === engine.id)?.discovery;
+  const declared = engine.source.package.record.manifest.engines.find(
+    (candidate) => candidate.id === engine.id,
+  )?.discovery;
   if (declared === undefined) {
     throw new TypeError(`readPackageDiscoveredConnection: the engine ${engine.id} states no container discovery`);
   }

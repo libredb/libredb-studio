@@ -691,10 +691,10 @@ describe("before the import", () => {
   });
 
   test("a lock entry named @libredb/studio is refused as PROVIDER_ID_COLLISION", async () => {
-    // The name LibreDB Studio serves its bundled engines under (the legacy adapter's identity): a package of that name
-    // would share it with Studio's own engines, so it is refused before its import, whatever engine it serves.
-    const legacy = write({ name: "@libredb/studio" });
-    const refusal = refusalOf(await admit(verified(legacy)));
+    // The name LibreDB Studio itself is published under: a package of that name is no provider, so it is refused before
+    // its import, whatever engine it serves.
+    const studio = write({ name: "@libredb/studio" });
+    const refusal = refusalOf(await admit(verified(studio)));
     expect([refusal.code, refusal.rule, refusal.name, refusal.version]).toEqual([
       "PROVIDER_ID_COLLISION",
       "legacy-package",
@@ -702,9 +702,9 @@ describe("before the import", () => {
       "1.0.0",
     ]);
     expect(refusal.sentence).toBe(
-      "PROVIDER_ID_COLLISION: @libredb/studio 1.0.0: its name is the name LibreDB Studio serves its bundled engines under",
+      "PROVIDER_ID_COLLISION: @libredb/studio 1.0.0: its name is the name LibreDB Studio itself is published under",
     );
-    expect(fs.existsSync(legacy.sentinel)).toBe(false);
+    expect(fs.existsSync(studio.sentinel)).toBe(false);
   });
 
   test("two admissions that overlap never register two packages serving one engine id, or one name twice", async () => {
@@ -2096,7 +2096,6 @@ describe("what admission carries and reaches", () => {
       expect(new Set(rules).size).toBe(rules.length);
     }
     expect(PROVIDER_REFUSAL_RULES.PROVIDER_ID_COLLISION).toEqual([
-      "bundled-engine",
       "bundled-package",
       "bundled-package-name",
       "shared-engine",
@@ -2147,10 +2146,8 @@ describe("what admission carries and reaches", () => {
       "src/lib/agent/",
     ];
     expect(closure.modules.filter((module) => forbidden.some((prefix) => module.startsWith(prefix)))).toEqual([]);
-    // The engine catalog's modules admission reaches are only those `isDatabaseType` reaches, the bundled-id check.
-    const catalog = (modules: readonly string[]): string[] =>
-      modules.filter((module) => module.startsWith("src/lib/db/engine-catalog/")).sort();
-    expect(catalog(closure.modules)).toEqual(catalog(valueImportClosure("src/lib/db/type-id.ts").modules));
+    // Admission reaches no module of the engine catalog.
+    expect(closure.modules.filter((module) => module.startsWith("src/lib/db/engine-catalog/"))).toEqual([]);
     // A control on the walk: admission reaches the closure check and the lock's format.
     expect(closure.modules).toContain("src/lib/provider-host/provider-closure.ts");
   });

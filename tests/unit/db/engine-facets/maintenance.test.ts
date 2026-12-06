@@ -128,7 +128,7 @@ function packageRecord(maintenance: readonly string[]): EngineRecord {
     id: "acmemaintcheck",
     displayName: "Acme Maintenance Check",
     maintenance,
-    offers: { legacyProvider: false },
+    offers: {},
   } as unknown as EngineRecord;
 }
 

@@ -4,15 +4,8 @@
 import type { CuratedOperationKind } from "@/lib/db/operations/descriptors";
 import type { DatabaseType } from "@/lib/types";
 import type { ClientAgentReadingWords } from "@/lib/catalog/client-catalog";
-import type { StatementLanguageRequest } from "@/lib/db/claim-grants";
-import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 import type { EngineRecord } from "@/lib/db/server-catalog";
-import type {
-  AgentLanguageCopy,
-  AgentModuleLanguageId,
-  AgentStatementLanguageId,
-  AgentWorkflowVariant,
-} from "../agent-manifest";
+import type { AgentLanguageCopy, AgentStatementLanguageId, AgentWorkflowVariant } from "../agent-manifest";
 import type { AgentCatalogCapture } from "../catalog-rows";
 import type { AgentCatalogRead, AgentPlanEstimate } from "../composed-sql-primitives";
 import type { AgentGoalShortfall, VerifiableAgentRun } from "../goal-verifier";
@@ -40,8 +33,6 @@ import type {
   AgentRunWorkflowType,
   AgentToolRefusal,
 } from "../types";
-import type { LegacyLanguageFamilies, LegacyModuleLanguageId } from "./engines/legacy-language-families.generated";
-import type { ENGINE_OVERRIDABLE_SERVER_MEMBERS } from "./overlay";
 
 /** SQL's operations. `sql.explain.analyze` is a member for the reason `AgentOperationId` in `tools.ts` gives. */
 type SqlOperationId =
@@ -52,46 +43,16 @@ type SqlOperationId =
   | "sql.table.profile";
 
 /**
- * The family types of a module language with none of its own: its one read, `<language>.query.read`, and nothing else
- * (no verifier, evidence tool, reading refusal, shortfall, variant requirement or evidence event of its own, and no
- * dialect-bound member). A module language whose types say more declares them in its own `family.ts`, of this shape;
- * the generated families index (`LegacyLanguageFamilies`) holds each module language's.
- */
-export interface ModuleLanguageFamily<Language extends string> {
-  /** The canonical operations its tools drive: `AgentFamilyOperationIds`. */
-  readonly operationIds: `${Language}.query.read`;
-  /** Its own goal verifiers: `AgentFamilyVerifierIds`. */
-  readonly verifierIds: never;
-  /** The reading refusal codes only its readings raise: `AgentFamilyReadingDenyCodes`. */
-  readonly readingDenyCodes: never;
-  /** The verdict shortfalls only its verifiers report: `AgentFamilyShortfalls`. */
-  readonly shortfalls: never;
-  /** What its workflow variants need of an engine beyond its language: `AgentFamilyVariantRequirements`. */
-  readonly variantRequirements: never;
-  /** The evidence events it writes on the ledger: `AgentFamilyEvidenceEvents`. */
-  readonly evidenceEvents: never;
-  /** Its dialect-bound members, client and server: `AgentFamilyDialectRows`. */
-  readonly dialect: { client: Record<never, never>; server: Record<never, never> };
-}
-
-/** One member of every module language's family types, by language, as the generated families index states them. */
-type ModuleLanguageMember<Member extends keyof ModuleLanguageFamily<string>> = {
-  readonly [Language in LegacyModuleLanguageId]: LegacyLanguageFamilies[Language][Member];
-};
-
-/**
- * The canonical operations each family's tools drive, by family: SQL's, and each module language's from its family
- * types. `AgentOperationId` in `tools.ts` is the core's two curated ids and every row here, so a family's ids are written
+ * The canonical operations each family's tools drive, by family: SQL's, the one module language. `AgentOperationId` in `tools.ts` is the core's two curated ids and every row here, so a family's ids are written
  * once, beside the family's other types.
  */
-export type AgentFamilyOperationIds = { readonly sql: SqlOperationId } & ModuleLanguageMember<"operationIds">;
+export type AgentFamilyOperationIds = { readonly sql: SqlOperationId };
 
 /**
  * The goal verifiers each family's rules judge under, by family. `AgentGoalVerifierId` in `goal-verifier.ts` is the
- * core's ids and every row here. SQL has none of its own: its runs are judged by the core's rules, as are the runs of
- * every module language whose family types name none.
+ * core's ids and every row here. SQL has none of its own: its runs are judged by the core's rules.
  */
-export type AgentFamilyVerifierIds = { readonly sql: never } & ModuleLanguageMember<"verifierIds">;
+export type AgentFamilyVerifierIds = { readonly sql: never };
 
 /** The operation a family's model-written reads are evaluated under: its row's `<family>.query.read`. */
 type AgentFamilyReadOperation = {
@@ -360,19 +321,19 @@ export interface LanguageToolArms {
 }
 
 /** The reading refusal codes only one family's readings raise, by family; the core's own are in `types.ts`. */
-export type AgentFamilyReadingDenyCodes = { readonly sql: never } & ModuleLanguageMember<"readingDenyCodes">;
+export type AgentFamilyReadingDenyCodes = { readonly sql: never };
 
 /** Every pack's reading refusal code: a member of the core's `AgentReadingDenyCode`, declared by its pack. */
 export type AgentPackReadingDenyCode = AgentFamilyReadingDenyCodes[keyof AgentFamilyReadingDenyCodes];
 
 /** The verdict shortfalls only one family's verifiers report, by family; the core's own are in `goal-verifier.ts`. */
-export type AgentFamilyShortfalls = { readonly sql: never } & ModuleLanguageMember<"shortfalls">;
+export type AgentFamilyShortfalls = { readonly sql: never };
 
 /** Every pack's verdict shortfall: a member of the core's `AgentGoalShortfall`, declared by its pack. */
 export type AgentPackShortfall = AgentFamilyShortfalls[keyof AgentFamilyShortfalls];
 
 /** What one family's workflow variants need of an engine beyond its language, by family. */
-export type AgentFamilyVariantRequirements = { readonly sql: never } & ModuleLanguageMember<"variantRequirements">;
+export type AgentFamilyVariantRequirements = { readonly sql: never };
 
 /** Every pack's variant requirement: a member of the core's `AgentVariantRequirement`, declared by its pack. */
 export type AgentPackVariantRequirement = AgentFamilyVariantRequirements[keyof AgentFamilyVariantRequirements];
@@ -390,7 +351,7 @@ export interface AgentVariantRequirementSpec {
  * the core names none of them. Every one is narrative: it is written beside a step that settles on its own, so none
  * settles one.
  */
-export type AgentFamilyEvidenceEvents = { readonly sql: never } & ModuleLanguageMember<"evidenceEvents">;
+export type AgentFamilyEvidenceEvents = { readonly sql: never };
 
 /** Every pack's evidence event, as the ledger stores it less its timestamp. */
 export type AgentPackEvidenceEvent = AgentFamilyEvidenceEvents[keyof AgentFamilyEvidenceEvents];
@@ -543,38 +504,12 @@ export interface AgentLanguagePack {
   readonly execution: AgentLanguageExecutionPack;
 }
 
-/** What an engine overlay says of a dialect-bound member it has no verified composition for. */
+/** What an engine's dialect says of a dialect-bound member it has no verified composition for. */
 export type Unsupported = "unsupported";
-
-/** What a client row says of a server member: present or not, as data a browser may hold. */
-export type Supported = "supported" | Unsupported;
-
-/**
- * One member of a facet as an overlay may give it: the value itself, or a derivation from the base value. A function
- * in an overlay is always a derivation, so a member whose value is a function is only ever derived.
- */
-export type MemberOverride<V> =
-  | ((base: V) => Exclude<V, undefined>)
-  | (Exclude<V, undefined> extends (...args: never[]) => unknown ? never : Exclude<V, undefined>);
-
-/** What an overlay may give of a facet: any of its members, each as a `MemberOverride`. Read by `defineOverlay`. */
-export type FacetOverrides<Facet> = { readonly [K in keyof Facet]?: MemberOverride<Facet[K]> };
-
-/**
- * The engines that speak a module language: those whose generated claim request names a language that is a module of
- * Studio's (`AgentModuleLanguageId`), as its literal type. An engine whose language its declaration states as data
- * has no overlay row: it reads its family's facets themselves.
- */
-export type AgentEngineType = {
-  [T in BundledEngineId]: StatementLanguageRequest<T> extends AgentModuleLanguageId ? T : never;
-}[BundledEngineId];
-
-/** The statement language an engine speaks, its family: its generated claim request's language, as its literal type. */
-export type AgentEngineFamily<T extends AgentEngineType> = NonNullable<StatementLanguageRequest<T>>;
 
 /**
  * The members of a SQL engine's server facet that are bound to its dialect: each one a verified composition, or
- * `"unsupported"`, which the core refuses in its own words. Every SQL engine's overlay says one or the other for every
+ * `"unsupported"`, which the core refuses in its own words. Every SQL engine's dialect says one or the other for every
  * member, so an engine that composes nothing has to say so.
  */
 export interface SqlServerDialect {
@@ -591,80 +526,7 @@ export interface SqlServerDialect {
 }
 
 /**
- * The client view of a SQL engine's dialect: which of its catalog read, plan estimate and catalog capture it supplies,
- * each only as present or not, so a client learns which engines compose a catalog read or capture without loading the
- * composition. Projected from the dialect the engine's declaration states, which the declaration generator writes from
- * the server overlay, so a client `"unsupported"` beside a supplied member cannot be generated.
+ * The core's view of an engine's server dialect: SQL's dialect-bound members, the only family with any. An engine whose
+ * record states no dialect answers `"unsupported"` for every member (`engineServerDialect` in ../package-dialect.ts).
  */
-export interface SqlClientDialect {
-  readonly catalogRead: Supported;
-  readonly planEstimate: Supported;
-  readonly catalogCapture: Supported;
-}
-
-/**
- * The dialect-bound members of each family, client and server: SQL's row, and each module language's from its family
- * types, so a module language without family types fails to compile. A language declared as data has no dialect-bound
- * member and no engine overlay, so it has no row.
- */
-export type AgentFamilyDialectRows = {
-  readonly sql: { client: SqlClientDialect; server: SqlServerDialect };
-} & ModuleLanguageMember<"dialect">;
-
-/** The dialect-bound members of each family, client and server. */
-export type AgentFamilyDialect = { readonly [F in AgentModuleLanguageId]: AgentFamilyDialectRows[F] };
-
-/** A family with no dialect-bound member gives its engines no `dialect` at all. */
-type DialectSlot<D> = keyof D extends never ? { readonly dialect?: never } : { readonly dialect: D };
-
-/** The server members an engine overlay may override, as `ENGINE_OVERRIDABLE_SERVER_MEMBERS` names them. */
-export type AgentEngineOverridableServer = Pick<
-  AgentLanguageServerPack,
-  (typeof ENGINE_OVERRIDABLE_SERVER_MEMBERS)[number]
->;
-
-/**
- * What an engine's server overlay holds: its family's dialect-bound members, and any of the members
- * `ENGINE_OVERRIDABLE_SERVER_MEMBERS` names, each a value or a derivation from the family's (`MemberOverride`). Only
- * those are overridable, because only those are read through the run resolver everywhere they are read; an override
- * of any other member would compile and reach no reader, so it does not compile.
- */
-export type AgentEngineServerOverlay<F extends AgentModuleLanguageId> = FacetOverrides<AgentEngineOverridableServer> &
-  DialectSlot<AgentFamilyDialect[F]["server"]>;
-
-/** The client counterpart of `AgentEngineServerOverlay`. */
-export type AgentEngineClientOverlay<F extends AgentModuleLanguageId> = DialectSlot<AgentFamilyDialect[F]["client"]>;
-
-/**
- * Every engine's server overlay, total over `AgentEngineType`: the registry in `engines/server.ts`, whose rows
- * `bun run engines:generate` writes.
- */
-export type AgentEngineServerOverlays = {
-  readonly [T in AgentEngineType]: AgentEngineServerOverlay<AgentEngineFamily<T>>;
-};
-
-/**
- * Every engine's client overlay, with the family it overlays, total over `AgentEngineType`: the registry in
- * `engines/client.ts`, whose rows `bun run engines:generate` writes.
- */
-export type AgentEngineClientOverlays = {
-  readonly [T in AgentEngineType]: {
-    readonly family: AgentEngineFamily<T>;
-    readonly overlay: AgentEngineClientOverlay<AgentEngineFamily<T>>;
-  };
-};
-
-/** The core's merged view of the server dialect: every member of every family; an engine without one answers `"unsupported"`. */
-export type AgentEngineServerDialect = AgentFamilyDialectRows["sql"]["server"];
-
-/** The core's merged view of the client dialect. */
-export type AgentEngineClientDialect = AgentFamilyDialectRows["sql"]["client"];
-
-/**
- * One engine's pack: its family's pack, with the engine's dialect on the client and server facets. An engine whose
- * overlays are empty is its family's pack itself (`agentEnginePack` in `engines/index.ts`).
- */
-export interface AgentEnginePack extends Omit<AgentLanguagePack, "server" | "client"> {
-  readonly server: AgentLanguageServerPack & { readonly dialect?: AgentEngineServerDialect };
-  readonly client: AgentLanguageClientPack & { readonly dialect?: AgentEngineClientDialect };
-}
+export type AgentEngineServerDialect = SqlServerDialect;

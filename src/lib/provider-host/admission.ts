@@ -23,9 +23,8 @@
  *    listed Studio's names, never the name; the manifest admitted is deep-frozen. A query dialect is the engine's own
  *    name (clause M-50), held by nothing here: the catalog's set rules refuse one that shadows a bundled dialect or tab
  *    type when boot composes the catalog (clause C-106);
- * 4. its engine ids and its name: an engine id the legacy adapter serves (`LEGACY_ENGINE_IDS`, the ids of Studio's
- *    bundled engines), the package name the legacy adapter serves them under (`LEGACY_SOURCE_NAME`,
- *    `legacy-package`), an engine id that is an own key of `Object.prototype` (a table keyed by plain object would
+ * 4. its engine ids and its name: the package name Studio itself is published under (`STUDIO_PACKAGE_NAME` in
+ *    ./admission-record, `legacy-package`), an engine id that is an own key of `Object.prototype` (a table keyed by plain object would
  *    answer an inherited member for it), one a package admitted earlier in this process serves, and a package name
  *    registered earlier, each `PROVIDER_ID_COLLISION`; the last two are checked again right before registration
  *    (`registerAdmission`), since another package may register while this one imports;

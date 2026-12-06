@@ -19,7 +19,6 @@ import { grammarSha256 } from "@/lib/db/grammar-digest";
 import type { EngineRecord, ServerCatalog } from "@/lib/db/server-catalog";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import type { ProviderCapabilities } from "@/lib/db/types";
-import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
 import { agentRailOfRecords } from "./bundled-agent-registry";
 import { composedCapabilities, plantedEngineId } from "./generator-engine";
 import {
@@ -111,7 +110,7 @@ export function plantedSqlEngine({
     if (sqlText === null || sqlText === undefined) throw new Error("a reviewed planted engine must state SQL text");
     rows.push(packageRow(pkg, id, { grammarSha256: grammarSha256(sqlText.grammar) }));
   }
-  const server = composeServerCatalog([pkg], [], parseGrantRegister(rows, LEGACY_ENGINE_IDS));
+  const server = composeServerCatalog([pkg], [], parseGrantRegister(rows, []));
   const catalog: ClientCatalog = JSON.parse(
     canonicalJsonText(
       clientCatalogOf(server.engines, server.unavailable, agentRailOfRecords(server.engines)),

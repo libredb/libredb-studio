@@ -52,7 +52,7 @@ import {
 } from "@/lib/db/object-kinds";
 import type { KindRowAction } from "@/exports/types";
 import type { ObjectModel } from "@libredb/provider-sdk/manifest";
-import { declaredObjectModel } from "@/lib/provider-host/legacy-object-model";
+import { declaredObjectModel } from "../../helpers/declared-object-model";
 import type { DatabaseType } from "@/lib/types";
 
 const base = { queryLanguage: "sql" } as unknown as ProviderCapabilities;

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { NextRequest } from "next/server";
 import {
@@ -281,36 +281,6 @@ describe("the wire body one refusal renders as", () => {
 });
 
 /**
- * The docblocks in `src/lib/api/object-route.ts` cite test files BY PATH as the evidence for the
- * claims they make, and a citation that points at nothing is worse than no citation: a reader who
- * cannot find the file concludes the claim was never measured, and a reader who does not look
- * concludes it was. This round found exactly that, twice: the fix round before it drove the two
- * body reads end to end from a file called `tests/api/object-route-handler.test.ts`, measured that
- * a second `mock.module("@/lib/db", ...)` in one process breaks `tests/api/db/profile.test.ts`,
- * DELETED that file and appended the tests to `tests/api/db-objects.test.ts`, and left both
- * docblock pointers aimed at the deleted path.
- *
- * THE POPULATION THIS RUNS OVER IS REAL AND IT IS NOT EMPTY: measured at this commit, the regex
- * below matches two citations in that one source file. If it ever matches zero the count assertion
- * fails, because a guard that certifies nothing when its population empties is the defect class
- * this phase keeps finding rather than a guard.
- *
- * Scope is ONE file on purpose. Forty-eight distinct `tests/...test.ts` paths are cited across
- * `src/` at this commit, and a repo-wide version of this check belongs to whoever owns the repo's
- * lint surface, not to this task.
- */
-describe("the test files object-route.ts cites in its docblocks", () => {
-  test("every cited path exists on disk", () => {
-    const source = readFileSync(join(import.meta.dir, "../../../../src/lib/api/object-route.ts"), "utf8");
-    const cited = [...new Set(source.match(/tests\/[A-Za-z0-9_./-]*\.test\.ts/g) ?? [])];
-
-    expect(cited.length).toBeGreaterThan(0);
-    const missing = cited.filter((relative) => !existsSync(join(import.meta.dir, "../../../..", relative)));
-    expect(missing).toEqual([]);
-  });
-});
-
-/**
  * The same docblocks cite SOURCE sites by name, `Class.method` or a route's `POST` in the file that holds it, never by
  * a hand-copied line number, which rots in silence: any insertion above the cited line invalidates it from a hand
  * nowhere near this module. It happened inside the branch that WROTE the paragraph: backlog entry DOC5 was filed
@@ -377,9 +347,9 @@ describe("the source sites object-route.ts cites in its docblocks", () => {
       const file = CITED_SITES.find((site) => site.anchor === anchor)?.file ?? "";
       for (const fact of facts) expect([anchor, read(file).includes(fact)]).toEqual([anchor, true]);
     }
-    expect(read(SRC_EDIT_PLAN)).toContain("requireEditableKind(provider.getCapabilities(), kind,");
+    expect(read(SRC_EDIT_PLAN)).toContain("requireEditableKind(sourceModel(target.session), address.kind,");
     expect(read(SRC_EDIT_PLAN)).toContain("if (text.length > EDIT_CHARACTER_LIMIT) {");
-    expect(read(SRC_EDIT_APPLY)).toContain("requireEditableKind(provider.getCapabilities(), plan.kind,");
+    expect(read(SRC_EDIT_APPLY)).toContain("requireEditableKind(sourceModel(target.session), plan.kind,");
     expect(read(SRC_SOURCE)).toContain("const document = await objectSource(target, req.signal, context.route)");
     expect(read(SRC_SOURCE)).toContain(
       "offeredSourceEdits(document, sourceModel(target.session), context.engine.offers.objectEdit);",

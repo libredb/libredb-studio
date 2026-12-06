@@ -46,23 +46,6 @@ test("the triad resolves every shipped type-id", () => {
   const triads = TYPE_IDS.map((type) => providerTriad(REPOSITORY_ROOT, type));
 
   expect(triads.map((triad) => triad.type)).toEqual([...TYPE_IDS]);
-  for (const triad of triads)
-    expect({ type: triad.type, agent: triad.agent }).toEqual({ type: triad.type, agent: null });
-});
-
-test("every engine a repository provider package serves keeps no agent leg in core where it states its language as data", () => {
-  for (const engine of packageEngines()) {
-    // A language stated as data keeps no leg in core: no overlay module of the engine.
-    const language = engine.statementLanguageData?.name;
-    if (language === undefined) continue;
-    const engineDirectory = path.join(REPOSITORY_ROOT, "src", "lib", "agent", "languages", language, "engines");
-    const leg = `${engine.id}.ts`;
-    expect({ engine: engine.id, leg, exists: existsSync(path.join(engineDirectory, leg)) }).toEqual({
-      engine: engine.id,
-      leg,
-      exists: false,
-    });
-  }
 });
 
 test("weaviate lives in the package layout with its language as data", () => {
@@ -78,7 +61,6 @@ test("weaviate lives in the package layout with its language as data", () => {
   expect(providerTriadViolations(REPOSITORY_ROOT, ["weaviate"])).toEqual([]);
   expect(providerTriad(REPOSITORY_ROOT, "weaviate")).toMatchObject({
     type: "weaviate",
-    agent: null,
   });
   expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "agent", "languages", "weaviateapi"))).toBe(false);
   expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "languages", "weaviateapi"))).toBe(false);
@@ -97,7 +79,6 @@ test("oxia lives in the package layout with its language as data", () => {
   expect(providerTriadViolations(REPOSITORY_ROOT, ["oxia"])).toEqual([]);
   expect(providerTriad(REPOSITORY_ROOT, "oxia")).toMatchObject({
     type: "oxia",
-    agent: null,
   });
   expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "agent", "languages", "oxiacli"))).toBe(false);
   expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "languages", "oxiacli"))).toBe(false);
@@ -116,7 +97,6 @@ test("qdrant lives in the package layout with its language as data", () => {
   expect(providerTriadViolations(REPOSITORY_ROOT, ["qdrant"])).toEqual([]);
   expect(providerTriad(REPOSITORY_ROOT, "qdrant")).toMatchObject({
     type: "qdrant",
-    agent: null,
   });
   expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "agent", "languages", "qdrantapi"))).toBe(false);
 });
@@ -134,7 +114,6 @@ test("mtconnect lives in the package layout with its language as data", () => {
   expect(providerTriadViolations(REPOSITORY_ROOT, ["mtconnect"])).toEqual([]);
   expect(providerTriad(REPOSITORY_ROOT, "mtconnect")).toMatchObject({
     type: "mtconnect",
-    agent: null,
   });
   expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "agent", "languages", "mtconnectread"))).toBe(false);
   expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "languages", "mtconnectread"))).toBe(false);
@@ -153,7 +132,6 @@ test("modbus lives in the package layout with its language as data", () => {
   expect(providerTriadViolations(REPOSITORY_ROOT, ["modbus"])).toEqual([]);
   expect(providerTriad(REPOSITORY_ROOT, "modbus")).toMatchObject({
     type: "modbus",
-    agent: null,
   });
   expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "agent", "languages", "modbusread"))).toBe(false);
   expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "languages", "modbusread"))).toBe(false);
@@ -172,7 +150,6 @@ test("snmp lives in the package layout with its language as data", () => {
   expect(providerTriadViolations(REPOSITORY_ROOT, ["snmp"])).toEqual([]);
   expect(providerTriad(REPOSITORY_ROOT, "snmp")).toMatchObject({
     type: "snmp",
-    agent: null,
   });
   expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "agent", "languages", "snmpget"))).toBe(false);
   expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "languages", "snmpget"))).toBe(false);
@@ -191,7 +168,6 @@ test("netconf lives in the package layout with its language as data", () => {
   expect(providerTriadViolations(REPOSITORY_ROOT, ["netconf"])).toEqual([]);
   expect(providerTriad(REPOSITORY_ROOT, "netconf")).toMatchObject({
     type: "netconf",
-    agent: null,
   });
   expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "agent", "languages", "netconfrpc"))).toBe(false);
   expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "languages", "netconfrpc"))).toBe(false);
@@ -210,7 +186,6 @@ test("opcua lives in the package layout with its language as data", () => {
   expect(providerTriadViolations(REPOSITORY_ROOT, ["opcua"])).toEqual([]);
   expect(providerTriad(REPOSITORY_ROOT, "opcua")).toMatchObject({
     type: "opcua",
-    agent: null,
   });
   expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "agent", "languages", "opcuaread"))).toBe(false);
   expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "languages", "opcuaread"))).toBe(false);
@@ -229,7 +204,6 @@ test("milvus lives in the package layout with its language as data", () => {
   expect(providerTriadViolations(REPOSITORY_ROOT, ["milvus"])).toEqual([]);
   expect(providerTriad(REPOSITORY_ROOT, "milvus")).toMatchObject({
     type: "milvus",
-    agent: null,
   });
   expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "agent", "languages", "milvusrpc"))).toBe(false);
 });
@@ -247,7 +221,6 @@ test("rabbitmq lives in the package layout with its language as data", () => {
   expect(providerTriadViolations(REPOSITORY_ROOT, ["rabbitmq"])).toEqual([]);
   expect(providerTriad(REPOSITORY_ROOT, "rabbitmq")).toMatchObject({
     type: "rabbitmq",
-    agent: null,
   });
   expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "agent", "languages", "rabbitread"))).toBe(false);
   expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "languages", "rabbitread"))).toBe(false);
@@ -266,7 +239,6 @@ test("redis lives in the package layout with its language as data", () => {
   expect(providerTriadViolations(REPOSITORY_ROOT, ["redis"])).toEqual([]);
   expect(providerTriad(REPOSITORY_ROOT, "redis")).toMatchObject({
     type: "redis",
-    agent: null,
   });
   expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "agent", "languages", "rediscli"))).toBe(false);
   expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "languages", "rediscli"))).toBe(false);
@@ -285,7 +257,6 @@ test("prometheus lives in the package layout with its language as data", () => {
   expect(providerTriadViolations(REPOSITORY_ROOT, ["prometheus"])).toEqual([]);
   expect(providerTriad(REPOSITORY_ROOT, "prometheus")).toMatchObject({
     type: "prometheus",
-    agent: null,
   });
   expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "agent", "languages", "promql"))).toBe(false);
   expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "languages", "promql"))).toBe(false);
@@ -304,7 +275,6 @@ test("etcd lives in the package layout with its language as data", () => {
   expect(providerTriadViolations(REPOSITORY_ROOT, ["etcd"])).toEqual([]);
   expect(providerTriad(REPOSITORY_ROOT, "etcd")).toMatchObject({
     type: "etcd",
-    agent: null,
   });
   expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "agent", "languages", "etcdctl"))).toBe(false);
 });
@@ -322,13 +292,10 @@ test("influxdb and influxdb3 live in one package, influxdb with its language as 
   ]);
   for (const type of ["influxdb", "influxdb3"] as const) {
     expect(providerTriadViolations(REPOSITORY_ROOT, [type])).toEqual([]);
-    expect(providerTriad(REPOSITORY_ROOT, type)).toMatchObject({ type, agent: null });
+    expect(providerTriad(REPOSITORY_ROOT, type)).toMatchObject({ type });
   }
   expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "agent", "languages", "influxql"))).toBe(false);
   expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "languages", "influxql"))).toBe(false);
-  expect(
-    existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "agent", "languages", "sql", "engines", "influxdb3.ts")),
-  ).toBe(false);
 });
 
 test("s3 lives in the package layout with its language as data", () => {
@@ -342,7 +309,6 @@ test("s3 lives in the package layout with its language as data", () => {
   expect(providerTriadViolations(REPOSITORY_ROOT, ["s3"])).toEqual([]);
   expect(providerTriad(REPOSITORY_ROOT, "s3")).toMatchObject({
     type: "s3",
-    agent: null,
   });
   expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "db", "providers", "objectstore", "s3"))).toBe(false);
   expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "agent", "languages", "s3api"))).toBe(false);
@@ -362,11 +328,7 @@ test("couchbase lives in the package layout with no agent leg", () => {
   expect(providerTriadViolations(REPOSITORY_ROOT, ["couchbase"])).toEqual([]);
   expect(providerTriad(REPOSITORY_ROOT, "couchbase")).toMatchObject({
     type: "couchbase",
-    agent: null,
   });
-  expect(
-    existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "agent", "languages", "sql", "engines", "couchbase.ts")),
-  ).toBe(false);
 });
 
 test("bigquery lives in its package, with no statement language and no agent leg", () => {
@@ -382,12 +344,8 @@ test("bigquery lives in its package, with no statement language and no agent leg
   expect(providerTriadViolations(REPOSITORY_ROOT, ["bigquery"])).toEqual([]);
   expect(providerTriad(REPOSITORY_ROOT, "bigquery")).toMatchObject({
     type: "bigquery",
-    agent: null,
   });
   expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "db", "providers", "sql", "bigquery"))).toBe(false);
-  expect(
-    existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "agent", "languages", "sql", "engines", "bigquery.ts")),
-  ).toBe(false);
 });
 
 test("neo4j lives in the package layout with its language as data", () => {
@@ -403,7 +361,6 @@ test("neo4j lives in the package layout with its language as data", () => {
   expect(providerTriadViolations(REPOSITORY_ROOT, ["neo4j"])).toEqual([]);
   expect(providerTriad(REPOSITORY_ROOT, "neo4j")).toMatchObject({
     type: "neo4j",
-    agent: null,
   });
   expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "agent", "languages", "cypher"))).toBe(false);
   expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "db", "graph", "cypher"))).toBe(false);
@@ -422,7 +379,6 @@ test("firestore lives in the package layout with its language as data", () => {
   expect(providerTriadViolations(REPOSITORY_ROOT, ["firestore"])).toEqual([]);
   expect(providerTriad(REPOSITORY_ROOT, "firestore")).toMatchObject({
     type: "firestore",
-    agent: null,
   });
   expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "agent", "languages", "fsquery"))).toBe(false);
   expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "db", "providers", "document", "firestore"))).toBe(false);
@@ -441,7 +397,6 @@ test("kubernetes lives in the package layout with its language as data", () => {
   expect(providerTriadViolations(REPOSITORY_ROOT, ["kubernetes"])).toEqual([]);
   expect(providerTriad(REPOSITORY_ROOT, "kubernetes")).toMatchObject({
     type: "kubernetes",
-    agent: null,
   });
   expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "agent", "languages", "kubectl"))).toBe(false);
   expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "languages", "kubectl"))).toBe(false);
@@ -462,10 +417,7 @@ test("mssql lives in the package layout with its overlay in the package", () => 
     manifest.engines.map((engine) => [engine.id, engine.agent.statementLanguage, engine.statementLanguageData ?? null]),
   ).toEqual([["mssql", "sql", null]]);
   expect(providerTriadViolations(REPOSITORY_ROOT, ["mssql"])).toEqual([]);
-  expect(providerTriad(REPOSITORY_ROOT, "mssql")).toMatchObject({ type: "mssql", agent: null });
-  expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "agent", "languages", "sql", "engines", "mssql.ts"))).toBe(
-    false,
-  );
+  expect(providerTriad(REPOSITORY_ROOT, "mssql")).toMatchObject({ type: "mssql" });
 });
 
 test("mysql lives in the package layout with its overlay in the package", () => {
@@ -483,10 +435,7 @@ test("mysql lives in the package layout with its overlay in the package", () => 
     manifest.engines.map((engine) => [engine.id, engine.agent.statementLanguage, engine.statementLanguageData ?? null]),
   ).toEqual([["mysql", "sql", null]]);
   expect(providerTriadViolations(REPOSITORY_ROOT, ["mysql"])).toEqual([]);
-  expect(providerTriad(REPOSITORY_ROOT, "mysql")).toMatchObject({ type: "mysql", agent: null });
-  expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "agent", "languages", "sql", "engines", "mysql.ts"))).toBe(
-    false,
-  );
+  expect(providerTriad(REPOSITORY_ROOT, "mysql")).toMatchObject({ type: "mysql" });
 });
 
 test("postgres lives in the package layout with its overlay in the package", () => {
@@ -506,11 +455,7 @@ test("postgres lives in the package layout with its overlay in the package", () 
   expect(providerTriadViolations(REPOSITORY_ROOT, ["postgres"])).toEqual([]);
   expect(providerTriad(REPOSITORY_ROOT, "postgres")).toMatchObject({
     type: "postgres",
-    agent: null,
   });
-  expect(
-    existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "agent", "languages", "sql", "engines", "postgres.ts")),
-  ).toBe(false);
 });
 
 test("mongodb lives in the package layout with its language as data", () => {
@@ -526,7 +471,6 @@ test("mongodb lives in the package layout with its language as data", () => {
   expect(providerTriadViolations(REPOSITORY_ROOT, ["mongodb"])).toEqual([]);
   expect(providerTriad(REPOSITORY_ROOT, "mongodb")).toMatchObject({
     type: "mongodb",
-    agent: null,
   });
   expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "agent", "languages", "mongo"))).toBe(false);
   expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "languages", "mongo"))).toBe(false);
@@ -548,10 +492,7 @@ test("druid lives in its package, its statement language sql with no agent leg i
     manifest.engines.map((engine) => [engine.id, engine.agent.statementLanguage, engine.statementLanguageData]),
   ).toEqual([["druid", "sql", null]]);
   expect(providerTriadViolations(REPOSITORY_ROOT, ["druid"])).toEqual([]);
-  expect(providerTriad(REPOSITORY_ROOT, "druid")).toMatchObject({ type: "druid", agent: null });
-  expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "agent", "languages", "sql", "engines", "druid.ts"))).toBe(
-    false,
-  );
+  expect(providerTriad(REPOSITORY_ROOT, "druid")).toMatchObject({ type: "druid" });
   expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "db", "providers", "sql", "druid"))).toBe(false);
 });
 
@@ -568,13 +509,9 @@ test("trino lives in the package layout with no agent leg", () => {
   expect(providerTriadViolations(REPOSITORY_ROOT, ["trino"])).toEqual([]);
   expect(providerTriad(REPOSITORY_ROOT, "trino")).toMatchObject({
     type: "trino",
-    agent: null,
   });
   expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "db", "providers", "sql", "trino"))).toBe(false);
   expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "db", "engine-declarations", "trino.json"))).toBe(false);
-  expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "agent", "languages", "sql", "engines", "trino.ts"))).toBe(
-    false,
-  );
 });
 
 test("spark lives in the package layout with no agent leg", () => {
@@ -590,7 +527,6 @@ test("spark lives in the package layout with no agent leg", () => {
   expect(providerTriadViolations(REPOSITORY_ROOT, ["spark"])).toEqual([]);
   expect(providerTriad(REPOSITORY_ROOT, "spark")).toMatchObject({
     type: "spark",
-    agent: null,
   });
   expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "db", "providers", "sql", "spark"))).toBe(false);
   expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "db", "engine-declarations", "spark.json"))).toBe(false);
@@ -609,10 +545,7 @@ test("elasticsearch and opensearch live in one package with no agent leg", () =>
   ]);
   for (const type of ["elasticsearch", "opensearch"] as const) {
     expect(providerTriadViolations(REPOSITORY_ROOT, [type])).toEqual([]);
-    expect(providerTriad(REPOSITORY_ROOT, type)).toMatchObject({ type, agent: null });
-    expect(
-      existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "agent", "languages", "sql", "engines", `${type}.ts`)),
-    ).toBe(false);
+    expect(providerTriad(REPOSITORY_ROOT, type)).toMatchObject({ type });
   }
 });
 
@@ -629,7 +562,6 @@ test("databend lives in the package layout with no agent leg", () => {
   expect(providerTriadViolations(REPOSITORY_ROOT, ["databend"])).toEqual([]);
   expect(providerTriad(REPOSITORY_ROOT, "databend")).toMatchObject({
     type: "databend",
-    agent: null,
   });
   expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "db", "providers", "sql", "databend"))).toBe(false);
 });
@@ -647,7 +579,6 @@ test("snowflake lives in its package, with no statement language and no agent le
   expect(providerTriadViolations(REPOSITORY_ROOT, ["snowflake"])).toEqual([]);
   expect(providerTriad(REPOSITORY_ROOT, "snowflake")).toMatchObject({
     type: "snowflake",
-    agent: null,
   });
   expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "db", "providers", "sql", "snowflake"))).toBe(false);
   expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "db", "engine-declarations", "snowflake.json"))).toBe(
@@ -672,11 +603,7 @@ test("cassandra lives in the package layout with its overlay in the package", ()
   expect(providerTriadViolations(REPOSITORY_ROOT, ["cassandra"])).toEqual([]);
   expect(providerTriad(REPOSITORY_ROOT, "cassandra")).toMatchObject({
     type: "cassandra",
-    agent: null,
   });
-  expect(
-    existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "agent", "languages", "sql", "engines", "cassandra.ts")),
-  ).toBe(false);
   expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "db", "providers", "sql", "cassandra"))).toBe(false);
 });
 
@@ -695,10 +622,7 @@ test("oracle lives in the package layout with its overlay in the package", () =>
     manifest.engines.map((engine) => [engine.id, engine.agent.statementLanguage, engine.statementLanguageData ?? null]),
   ).toEqual([["oracle", "sql", null]]);
   expect(providerTriadViolations(REPOSITORY_ROOT, ["oracle"])).toEqual([]);
-  expect(providerTriad(REPOSITORY_ROOT, "oracle")).toMatchObject({ type: "oracle", agent: null });
-  expect(
-    existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "agent", "languages", "sql", "engines", "oracle.ts")),
-  ).toBe(false);
+  expect(providerTriad(REPOSITORY_ROOT, "oracle")).toMatchObject({ type: "oracle" });
   expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "db", "providers", "sql", "oracle"))).toBe(false);
 });
 
@@ -717,10 +641,7 @@ test("duckdb lives in the package layout with its overlay in the package", () =>
     manifest.engines.map((engine) => [engine.id, engine.agent.statementLanguage, engine.statementLanguageData ?? null]),
   ).toEqual([["duckdb", "sql", null]]);
   expect(providerTriadViolations(REPOSITORY_ROOT, ["duckdb"])).toEqual([]);
-  expect(providerTriad(REPOSITORY_ROOT, "duckdb")).toMatchObject({ type: "duckdb", agent: null });
-  expect(
-    existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "agent", "languages", "sql", "engines", "duckdb.ts")),
-  ).toBe(false);
+  expect(providerTriad(REPOSITORY_ROOT, "duckdb")).toMatchObject({ type: "duckdb" });
   expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "db", "providers", "sql", "duckdb"))).toBe(false);
 });
 
@@ -735,7 +656,7 @@ test("libredb lives in the package layout and keeps no agent leg", () => {
     ["libredb", "libredbkv"],
   ]);
   expect(providerTriadViolations(REPOSITORY_ROOT, ["libredb"])).toEqual([]);
-  expect(providerTriad(REPOSITORY_ROOT, "libredb")).toMatchObject({ type: "libredb", agent: null });
+  expect(providerTriad(REPOSITORY_ROOT, "libredb")).toMatchObject({ type: "libredb" });
   expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "agent", "languages", "libredbkv"))).toBe(false);
   expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "db", "providers", "embedded"))).toBe(false);
   expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "db", "engine-declarations", "libredb.json"))).toBe(false);

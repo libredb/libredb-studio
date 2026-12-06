@@ -838,9 +838,9 @@ describe("monitoringOptionsRefusal", () => {
   });
 });
 
-/** An engine record holding only what `packageFailureAnswer` reads: whether it offers a legacy provider, and its grant. */
-function engineOf(legacyProvider: boolean, ownWords: "scrubbed" | "code-only"): EngineRecord {
-  return { id: randomUUID(), offers: { legacyProvider }, grants: { ownWords } } as unknown as EngineRecord;
+/** An engine record holding only what `packageFailureAnswer` reads: its grant. */
+function engineOf(ownWords: "scrubbed" | "code-only"): EngineRecord {
+  return { id: randomUUID(), offers: {}, grants: { ownWords } } as unknown as EngineRecord;
 }
 
 /** Core's scrub of a package connection's providers. */
@@ -925,8 +925,8 @@ async function errorsOf(body: () => Promise<void>): Promise<unknown[][]> {
 }
 
 describe("the monitoring facades on a session target", () => {
-  test("a package's failure of a panel, pool statistics or health read reaches the caller as packageFailureAnswer answers it, a dashboard's failed panel holding Studio's sentence where the package's words are code-only, and a legacy record's failure as the same object", async () => {
-    const codeOnly = engineOf(false, "code-only");
+  test("a package's failure of a panel, pool statistics or health read reaches the caller as packageFailureAnswer answers it, a dashboard's failed panel holding Studio's sentence where the package's words are code-only", async () => {
+    const codeOnly = engineOf("code-only");
     const thrown = new Error(marker());
     const sentence = (call: string) =>
       `The provider package's ${call} failed (${errorCode(thrown)}); the server's log holds its words.`;
@@ -977,7 +977,7 @@ describe("the monitoring facades on a session target", () => {
     expect(defectLogged).toHaveLength(1);
 
     // A granted record's failure is answered as raised, logged once; several distinct sentences are joined unmapped.
-    const scrubbed = engineOf(false, "scrubbed");
+    const scrubbed = engineOf("scrubbed");
     const words = [`permission denied ${marker()}`, `permission denied ${marker()}`];
     const several = packageMonitoringTarget();
     Object.assign(several.target.session, {
@@ -1002,24 +1002,13 @@ describe("the monitoring facades on a session target", () => {
     expect(raised).toBe(thrown);
     expect(grantedLogged).toHaveLength(3);
 
-    // A legacy record's failure, and Studio's own failure on a package record, pass as the same object, logged nowhere.
-    const legacy = packageMonitoringTarget();
-    Object.assign(legacy.target.session, { health: () => Promise.reject(thrown) });
+    // Studio's own failure on a package record passes as the same object, logged nowhere. A legacy record's failure
+    // passed the same way until the legacy machinery went in M18a (#3204).
     const gone = new AbortController();
     gone.abort(new DOMException("The request went away.", "AbortError"));
     let left: unknown;
     let unbooted: unknown;
     const studioLogged = await errorsOf(async () => {
-      const legacyRecord = { ...engineOf(true, "code-only") };
-      expect(
-        await failure(() =>
-          providerMonitoring(
-            legacy.target,
-            packageAnswers(legacyRecord, packageScrub(), ROUTE),
-            new AbortController().signal,
-          ).readHealth(),
-        ),
-      ).toBe(thrown);
       left = await failure(() =>
         providerMonitoring(
           packageMonitoringTarget().target,
@@ -1047,7 +1036,7 @@ describe("the monitoring facades on a session target", () => {
     expect(studioLogged).toEqual([]);
   });
 
-  test("an overview answer of another panel's form is answered through the request's package answers, the package's panel read failure for a package record and memberOf's error for a legacy one", async () => {
+  test("an overview answer of another panel's form is answered through the request's package answers, the package's panel read failure", async () => {
     const formSentence =
       "The overview panel read answered a form other than the overview panel's, which is a defect of the session that answered it.";
     const otherForm = (real: HostCore): HostCore => ({
@@ -1058,13 +1047,12 @@ describe("the monitoring facades on a session target", () => {
       }),
     });
     let packaged: unknown;
-    let legacy: unknown;
     const logged = await errorsOf(async () => {
       packaged = await withCore(otherForm, () =>
         failure(() =>
           providerMonitoring(
             packageMonitoringTarget().target,
-            packageAnswers(engineOf(false, "code-only"), packageScrub(), ROUTE),
+            packageAnswers(engineOf("code-only"), packageScrub(), ROUTE),
             new AbortController().signal,
           ).readOverview(),
         ),
@@ -1077,28 +1065,14 @@ describe("the monitoring facades on a session target", () => {
     expect(logged.map(([message, error]) => [message, (error as Error).message])).toEqual([
       ["A provider package's panel read failed", formSentence],
     ]);
-
-    // A legacy record answers memberOf's own error, logged nowhere here.
-    const legacyLogged = await errorsOf(async () => {
-      legacy = await withCore(otherForm, () =>
-        failure(() =>
-          providerMonitoring(
-            packageMonitoringTarget().target,
-            packageAnswers(engineOf(true, "scrubbed"), packageScrub(), ROUTE),
-            new AbortController().signal,
-          ).readOverview(),
-        ),
-      );
-    });
-    expect([(legacy as Error).constructor, (legacy as Error).message]).toEqual([Error, formSentence]);
-    expect(legacyLogged).toEqual([]);
+    // A legacy record answered memberOf's own error until the legacy machinery went in M18a (#3204).
   });
 
   test("a target whose session does not offer monitoring.panel is refused the dashboard by name before any call, not-sent, while its health is still read", async () => {
     const { target, calls, marks } = packageMonitoringTarget("not-offered");
     const monitoring = providerMonitoring(
       target,
-      packageAnswers(engineOf(false, "code-only"), packageScrub(), ROUTE),
+      packageAnswers(engineOf("code-only"), packageScrub(), ROUTE),
       new AbortController().signal,
     );
 

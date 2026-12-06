@@ -23,7 +23,6 @@ import { INSPECT_SCHEMA_DESCRIPTION, InspectSchemaInputSchema } from "@/lib/mcp/
 import { LIST_CONNECTIONS_DESCRIPTION } from "@/lib/mcp/tools/list-connections";
 import { MCP_STATEMENT_LIMITS } from "@/lib/mcp/tools/read-query-limits";
 import { type McpStatementTool, mcpStatementArm, servingStatementArms } from "@/lib/mcp/tools/statement-arms";
-import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import type { DatabaseType } from "@/lib/types";
 import { RUN_READ_QUERY_DESCRIPTION, RUN_READ_QUERY_ENGINES, RUN_READ_QUERY_TYPES } from "../../helpers/run-read-query";
 import { pinMcpTestEnvironment, resetMcpTestState, writeSeedFile } from "../../helpers/mcp-fixtures";
@@ -117,11 +116,8 @@ describe("the tool descriptions", () => {
     const { maxLength, fillLengths } = AGENT_MCP_DESCRIPTION_BOUND;
     // The description up to the notice, the space before it and the notice.
     expect(maxLength + 1 + MCP_UNTRUSTED_NOTICE.length).toBeLessThanOrEqual(2_048);
-    // Each fill at its longest: the limits clause Studio fills, and every engine's display name.
+    // The limits clause Studio fills, at its longest.
     expect(MCP_STATEMENT_LIMITS.length).toBeLessThanOrEqual(fillLengths.limits);
-    for (const record of LEGACY_ENGINES.values()) {
-      expect(record.displayName.length, record.id).toBeLessThanOrEqual(fillLengths.engines);
-    }
     // Every bundled declared language's MCP tool passes the SDK's rule, and its arm serves the one engine stating it.
     const validator = compileManifestValidator(new TextEncoder().encode(MANIFEST_SCHEMA_TEXT));
     const directory = path.join(import.meta.dir, "..", "..", "..", "src", "lib", "db", "engine-declarations");

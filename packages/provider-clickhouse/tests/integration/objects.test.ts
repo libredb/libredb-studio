@@ -2164,8 +2164,8 @@ describe("object source", () => {
     // THE SECURITY-CRITICAL ONE, and the reason this read takes no identifier position at
     // all. Probe 11 measured that a backslash inside a QUOTED IDENTIFIER is processed as an
     // escape on this engine in both quoting forms, so it swallows the closing quote and the
-    // statement runs on into whatever follows; the shared `SQLBaseProvider.escapeIdentifier`
-    // doubles only the quote and is therefore unsafe here. Every caller-supplied name in
+    // statement runs on into whatever follows; the `escapeIdentifier` of Studio's former
+    // SQL base provider doubled only the quote and was therefore unsafe here. Every caller-supplied name in
     // this read reaches a statement through `literal()` instead, in a VALUE position, where
     // the same hazard exists and both escapes answer it.
     //

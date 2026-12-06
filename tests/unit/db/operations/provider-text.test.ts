@@ -33,7 +33,6 @@ import {
 } from "@/lib/db/errors";
 import { errorOutcome } from "@/lib/db/error-record";
 import { logger } from "@/lib/logger";
-import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import {
   engineAuthor,
   errorRecord,
@@ -817,8 +816,7 @@ describe("the success sentences of a provider's answers", () => {
     expect(Object.keys(answered).sort()).toEqual(["facts", "summary"]);
   });
 
-  test("a maintenance run's message and a preview's summary, refusal and note are scrubbed where the record grants its words and Studio's sentence where it does not, logged once, and every legacy record grants its words scrubbed", () => {
-    for (const [id, engine] of LEGACY_ENGINES) expect([id, engine.grants.ownWords]).toEqual([id, "scrubbed"]);
+  test("a maintenance run's message and a preview's summary, refusal and note are scrubbed where the record grants its words and Studio's sentence where it does not, logged once", () => {
     const warn = spyOn(logger, "warn").mockImplementation(() => undefined);
     try {
       const own = `the engine vacuumed ${generated()}`;

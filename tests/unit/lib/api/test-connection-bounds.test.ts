@@ -58,7 +58,7 @@ const env = { get: () => undefined };
 export const findOpenSingleWriterProvider = () => null;
 export const isSingleWriterFileOpen = () => false;
 export const withEngineOneShotTunnel = async (connection, _engine, _scrub, run) => run(connection);
-export const openEngineOnce = async () => (healthCase() ? { form: "session", session, env, socketEgress: {} } : never());
+export const openEngineOnce = async () => (healthCase() ? { session, env, socketEgress: {} } : never());
 `;
 
 const child = boundedChild({
@@ -79,7 +79,7 @@ const child = boundedChild({
     // package's functions, which a bundled child built from the test's sources cannot compose.
     const engine = {
       id: "acmebounds",
-      offers: { legacyProvider: false, sshTunnel: false, testCautions: false },
+      offers: { sshTunnel: false, testCautions: false },
       grants: { singleWriterFile: false, ownWords: "code-only" },
       fieldRules: { connectionFields: [], fieldRules: {} },
       catalog: {},

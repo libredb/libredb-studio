@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { AgentRunDeadline } from "@/lib/agent/deadline";
 import { AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
 import { modelToolJsonSchema } from "@/lib/agent/model-tool-schema";
@@ -16,7 +16,7 @@ import { ExecutionArtifactStore } from "@/lib/db/operations/artifacts";
 import { ExecutionBudgetTracker } from "@/lib/db/operations/budgets";
 import { CURATED_OPERATION_KINDS, createCanonicalOperationRegistry } from "@/lib/db/operations/descriptors";
 import { createTargetScope } from "@/lib/db/operations/policy";
-import type { DatabaseProvider, ProviderCapabilities } from "@/lib/db/types";
+import type { ProviderCapabilities } from "@/lib/db/types";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
 import type { DatabaseType, QueryResult } from "@/lib/types";
@@ -152,26 +152,6 @@ describe("the inspect_operations definition a run is offered", () => {
 const capabilities = { queryLanguage: "sql" } as unknown as ProviderCapabilities;
 
 function readingHarness(engine: DatabaseType | undefined, type: DatabaseType) {
-  const read = mock(async () => [] as unknown[]);
-  const health = mock(async () => ({
-    activeConnections: 1,
-    databaseSize: "1 MB",
-    cacheHitRatio: "N/A",
-    slowQueries: [],
-    activeSessions: [],
-  }));
-  const provider = {
-    type,
-    // The provider answers the object model the run's context states, which its session states and every read is held to.
-    getCapabilities: () => capabilities,
-    getActiveSessions: read,
-    getSlowQueries: read,
-    getTableStats: read,
-    getIndexStats: read,
-    getStorageStats: read,
-    getHealth: health,
-  } as unknown as DatabaseProvider;
-  const acquireProvider = mock(async () => provider);
   const tracker = new ExecutionBudgetTracker();
   const repairs = new AgentRepairLedger();
   const context: AgentToolContext = {
@@ -191,10 +171,9 @@ function readingHarness(engine: DatabaseType | undefined, type: DatabaseType) {
     deadline: new AgentRunDeadline(AGENT_WORKFLOW_BUDGETS.operations.policy.budgets.maxTotalRunMs * 2, () => 1_000),
     repairs,
     sessions: LEGACY_RUN_SESSIONS,
-    acquireProvider,
     clock: () => 1_000,
   };
-  return { context, acquireProvider, tracker, repairs, read };
+  return { context, tracker, repairs };
 }
 
 const REFUSED: readonly (readonly [DatabaseType, string, string])[] = [
@@ -220,7 +199,6 @@ describe("inspectOperationsTool on a run's recorded engine", () => {
         detail,
         modelText: `This engine does not offer that reading to agent mode, so nothing was read and nothing was spent. Take one of the readings this tool offers here, named in the parentheses after this sentence, or report with what you have already read. (${detail})`,
       });
-      expect(h.acquireProvider).not.toHaveBeenCalled();
       expect(h.tracker.usage("run-readings")).toEqual(before);
       expect(h.repairs.attemptsUsed).toBe(0);
     },
@@ -238,6 +216,5 @@ describe("inspectOperationsTool on a run's recorded engine", () => {
     const outcome = await inspectOperationsTool(h.context, { kind: "locks" });
 
     expect(outcome).toMatchObject({ kind: "unavailable", reasonCode: "INVALID_TOOL_INPUT" });
-    expect(h.acquireProvider).not.toHaveBeenCalled();
   });
 });

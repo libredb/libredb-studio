@@ -32,7 +32,6 @@ import type { EngineConnection, EngineRecord } from "@/lib/db/server-catalog";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { DEFAULT_POOL_CONFIG } from "@/lib/db/types";
-import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
 import { setExtraCaCerts } from "../../../helpers/extra-ca-certs";
 import {
   METADATA_HOST_REFUSED,
@@ -524,7 +523,7 @@ describe("the metadata egress service of a package's open", () => {
       declared ? withMetadataEndpoint(OPT_IN, HOST, DEFAULT_HOST) : () => undefined,
     );
     const pkg = admittedFor(`acme-${id}`, manifest);
-    const register = parseGrantRegister([packageRow(pkg, id, { metadataEndpoint: granted })], LEGACY_ENGINE_IDS);
+    const register = parseGrantRegister([packageRow(pkg, id, { metadataEndpoint: granted })], []);
     return composeServerCatalog([pkg], [], register).engines.get(id) as EngineRecord;
   };
   const granted = endpointEngine("acmeocmeta", true);
@@ -995,10 +994,7 @@ describe("the read roots a package's open is handed", () => {
   /** The engine `acmeocnoroots`, whose register row states readRootsRequired false. */
   const unrooted = (): EngineRecord => {
     const pkg = admittedFor("acme-acmeocnoroots", admittedManifest("acmeocnoroots"));
-    const register = parseGrantRegister(
-      [packageRow(pkg, "acmeocnoroots", { readRootsRequired: false })],
-      LEGACY_ENGINE_IDS,
-    );
+    const register = parseGrantRegister([packageRow(pkg, "acmeocnoroots", { readRootsRequired: false })], []);
     return composeServerCatalog([pkg], [], register).engines.get("acmeocnoroots") as EngineRecord;
   };
 

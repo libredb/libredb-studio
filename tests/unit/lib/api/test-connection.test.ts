@@ -19,26 +19,14 @@ import { forgetHostCore, HostCoreBootOrderError, hostCore, installHostCore } fro
 
 /** Every step the core takes, in the order it took them, across the tunnel, the factory and the provider. */
 let steps: string[] = [];
-/**
- * The connection, options, execution context and statement timeout of each one-shot open (`openEngineOnce`), one entry
- * per call.
- */
+/** The connection, execution context and statement timeout of each one-shot open (`openEngineOnce`), one entry per call. */
 let created: unknown[][] = [];
-/** The provider each one-shot open answers, built and not connected, as a legacy record's open answers it. */
+/** The recording double each one-shot open's session reads its health from and closes. */
 let built: DatabaseProvider;
-/** The open single-writer handle `findOpenSingleWriterProvider` answers, or null. */
-let borrowed: DatabaseProvider | null = null;
 /** Whether a handle of any posture holds the file. */
 let fileOpen = false;
 /** What the one-shot open waits for before it answers; settled unless a case holds the build. */
 let building: Promise<void> = Promise.resolve();
-
-const findOpenSingleWriterProvider = mock((connection: unknown, allowExternalFileAccess: boolean) => {
-  void connection;
-  void allowExternalFileAccess;
-  return borrowed;
-});
-const getOrCreateProvider = mock(async () => built);
 
 mock.module("@/lib/db/factory", () => ({
   withEngineOneShotTunnel: async (
@@ -54,9 +42,7 @@ mock.module("@/lib/db/factory", () => ({
       steps.push("tunnel close");
     }
   },
-  findOpenSingleWriterProvider,
   isSingleWriterFileOpen: () => fileOpen,
-  getOrCreateProvider,
   // Test Connection opens every engine through it, and every engine is a provider package's since LibreDB, the last
   // legacy engine, moved into its provider package (#3182): the open answers a package's session over `built`.
   openEngineOnce: async (
@@ -64,13 +50,12 @@ mock.module("@/lib/db/factory", () => ({
     _engine: unknown,
     execution: unknown,
     _within: unknown,
-    options: unknown,
     statementTimeoutMs?: unknown,
   ) => {
-    created.push([connection, options, execution, statementTimeoutMs]);
+    created.push([connection, execution, statementTimeoutMs]);
     steps.push("create");
     await building;
-    return { form: "session", ...sessionOver(built) };
+    return { ...sessionOver(built) };
   },
 }));
 
@@ -164,11 +149,8 @@ const callsOf = (fn: unknown) => (fn as ReturnType<typeof mock>).mock.calls;
 beforeEach(() => {
   steps = [];
   created = [];
-  borrowed = null;
   fileOpen = false;
   building = Promise.resolve();
-  findOpenSingleWriterProvider.mockClear();
-  getOrCreateProvider.mockClear();
 });
 
 describe("testConnection", () => {
@@ -185,9 +167,8 @@ describe("testConnection", () => {
     built = recording();
     const answer = await testConnection(connection, execution, route);
     expect(steps).toEqual(["tunnel open", "create", "getHealth", "disconnect", "tunnel close"]);
-    expect(created).toEqual([[tunnelled, {}, execution, 10000]]);
+    expect(created).toEqual([[tunnelled, execution, 10000]]);
     expect(answer).toEqual({ success: true, message: "Connection successful", latency: expect.any(Number) });
-    expect(getOrCreateProvider).not.toHaveBeenCalled();
   });
 
   test("answers no warnings key when there are no cautions", async () => {
@@ -224,7 +205,7 @@ describe("testConnection", () => {
   // The case "checks that reject are logged under the caller's route and answered as one caution" read Test
   // Connection's legacy arm (a legacy provider's connect, its own cautions and checks, its disconnect, or a borrowed
   // legacy handle), which no engine reaches since LibreDB, the last legacy engine, moved into its provider package
-  // (#3182); it goes with the legacy machinery in M18a (backlog PP398). A package's cautions and its check are held
+  // (#3182); it went with the legacy machinery in M18a (#3204). A package's cautions and its check are held
   // by test-connection-check.test.ts.
 
   describe("provider text that holds the connection's credential", () => {
@@ -268,13 +249,13 @@ describe("testConnection", () => {
   // The case "a connect deadline rejects with a ConnectionError naming the wait, after the provider is closed" read
   // Test Connection's legacy arm (a legacy provider's connect, its own cautions and checks, its disconnect, or a
   // borrowed legacy handle), which no engine reaches since LibreDB, the last legacy engine, moved into its provider
-  // package (#3182); it goes with the legacy machinery in M18a (backlog PP398). A package's cautions and its check
+  // package (#3182); it went with the legacy machinery in M18a (#3204). A package's cautions and its check
   // are held by test-connection-check.test.ts.
 
   // The case "a failed disconnect after a failed connect is swallowed, so the connect's error is the answer" read
   // Test Connection's legacy arm (a legacy provider's connect, its own cautions and checks, its disconnect, or a
   // borrowed legacy handle), which no engine reaches since LibreDB, the last legacy engine, moved into its provider
-  // package (#3182); it goes with the legacy machinery in M18a (backlog PP398). A package's cautions and its check
+  // package (#3182); it went with the legacy machinery in M18a (#3204). A package's cautions and its check
   // are held by test-connection-check.test.ts.
 
   describe("the test's deadline, its engine's connect budget", () => {
@@ -314,7 +295,7 @@ describe("testConnection", () => {
     // The case "a connect that fails after the deadline gets its provider closed too, and its failure goes nowhere"
     // read Test Connection's legacy arm (a legacy provider's connect, its own cautions and checks, its disconnect, or
     // a borrowed legacy handle), which no engine reaches since LibreDB, the last legacy engine, moved into its
-    // provider package (#3182); it goes with the legacy machinery in M18a (backlog PP398). A package's cautions and
+    // provider package (#3182); it went with the legacy machinery in M18a (#3204). A package's cautions and
     // its check are held by test-connection-check.test.ts.
 
     test("a deadline that passed while the tunnel opened builds nothing", async () => {
@@ -482,26 +463,24 @@ describe("testConnection", () => {
   // The case "a borrowed single-writer handle is read for health and never created, checked or closed" read Test
   // Connection's legacy arm (a legacy provider's connect, its own cautions and checks, its disconnect, or a borrowed
   // legacy handle), which no engine reaches since LibreDB, the last legacy engine, moved into its provider package
-  // (#3182); it goes with the legacy machinery in M18a (backlog PP398). A package's cautions and its check are held
+  // (#3182); it went with the legacy machinery in M18a (#3204). A package's cautions and its check are held
   // by test-connection-check.test.ts.
 
   test("beside a writer of the other posture the test handle opens read-only", async () => {
     built = recording();
     fileOpen = true;
     await testConnection(singleWriter, execution, route);
-    expect(created[0][2]).toEqual({ readOnly: true });
+    expect(created[0][1]).toEqual({ readOnly: true });
   });
 
-  test("an engine whose record grants no single-writer file never looks for a handle to borrow", async () => {
+  test("an engine whose record grants no single-writer file opens under the caller's context beside an open file", async () => {
     built = recording();
-    borrowed = recording();
     fileOpen = true;
     // PostgreSQL's record grants none; the embedded store's legacy record crafted to grant none stood here before
     // LibreDB, the last legacy engine, moved into its provider package (#3182).
     expect(servedEngineRecord(connection.type).grants.singleWriterFile).toBe(false);
     await testConnection(connection, execution, route);
-    expect(callsOf(findOpenSingleWriterProvider)).toEqual([]);
-    expect(created[0][2]).toBe(execution);
+    expect(created[0][1]).toBe(execution);
   });
 
   test("a connection its engine's field rules refuse is refused with the rule's sentence before the tunnel opens or anything is built, and its statement was not sent", async () => {

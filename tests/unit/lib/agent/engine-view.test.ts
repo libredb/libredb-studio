@@ -1,25 +1,20 @@
 /**
- * The engine view an agent run reads (`agentEngineDeclarations` in src/lib/agent/engine-view.ts): a legacy
- * engine's is its provider's own declarations, handed on as the very objects the provider factory answers; a provider
+ * The engine view an agent run reads (`agentEngineDeclarations` in src/lib/agent/engine-view.ts): a provider
  * package's engine's is read from its admitted declaration in a crafted catalog, no package imported and no session
  * opened. Every catalog is composed in memory (tests/helpers/package-catalog.ts), so no file, mode or line ending is read.
  */
-import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { parseGrantRegister, type RegisterGrants } from "@libredb/grant-register";
 import type { ObjectModel } from "@libredb/provider-sdk/manifest";
 import { agentEngineDeclarations } from "@/lib/agent/engine-view";
 import { renderErDiagram } from "@/lib/agent/er-diagram";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
-import * as db from "@/lib/db";
-import * as factory from "@/lib/db/factory";
 import { type EngineRecord, servedEngineRecord, servedPackage } from "@/lib/db/server-catalog";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
-import type { DatabaseConnection, ProviderCapabilities, ProviderLabels } from "@/lib/db/types";
+import type { ProviderCapabilities, ProviderLabels } from "@/lib/db/types";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
-import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
-import { removePlanDriveDataDirs } from "../../../helpers/agent-plan-drive";
 import { plantedEngineId } from "../../../helpers/generator-engine";
 import {
   admittedFor,
@@ -37,18 +32,6 @@ import {
   statementCompletion,
   statementTokenizer,
 } from "../../../helpers/planted-completions";
-
-/** A connection of `type`, at an address no case connects to. */
-function connectionOf(type: string): DatabaseConnection {
-  return {
-    id: "conn-1",
-    name: "Orders",
-    type,
-    host: "127.0.0.1",
-    port: 1,
-    createdAt: new Date(0),
-  } as DatabaseConnection;
-}
 
 /** A one-level model with a group kind, then two relation kinds: names no engine of Studio's. */
 const MODEL: ObjectModel = {
@@ -113,38 +96,29 @@ function packageEngine(id: string, edit: (engine: EditableEngine) => void, manif
 }
 
 describe("agentEngineDeclarations", () => {
-  // A legacy engine's agent declarations, its provider's own, had LibreDB's as their last subject: no engine is served
-  // by the legacy path since its move into its provider package (#3182), backlog PP398.
-
   test("a package engine's agent declarations are read from its admitted declaration: its model, query language and first relation kind's noun", async () => {
     const engine = packageEngine("acmeagentview", (declared) => {
       (declared as Record<string, unknown>).objects = structuredClone(MODEL);
       declared.editor.explainFormat = "postgres-json";
       (declared.editor.language as Record<string, unknown>).queryLanguage = "json";
     });
-    const spy = spyOn(db, "readProviderDeclarations");
-    try {
-      const view = await agentEngineDeclarations(engine, connectionOf("acmeagentview"), {});
-      expect(view).toEqual({
-        capabilities: {
-          containerLevels: MODEL.containerLevels,
-          containerPathShapes: "exact",
-          objectKinds: MODEL.objectKinds,
-          rowActions: [],
-          containersNameKinds: false,
-          tablesAreDerivedGroupings: true,
-          // Studio's form of the walk scope: a `whenNoDefault` the declaration writes as null is absent.
-          agentWalkScope: { mode: "session-default", alsoWalk: [["shared"]] },
-          queryLanguage: "json",
-          // The declared format is stated only beside an explain the record offers, which a package record does not.
-          supportsExplain: false,
-        },
-        labels: { entityName: "Item", entityNamePlural: "Items" },
-      });
-      expect(spy).not.toHaveBeenCalled();
-    } finally {
-      spy.mockRestore();
-    }
+    const view = agentEngineDeclarations(engine);
+    expect(view).toEqual({
+      capabilities: {
+        containerLevels: MODEL.containerLevels,
+        containerPathShapes: "exact",
+        objectKinds: MODEL.objectKinds,
+        rowActions: [],
+        containersNameKinds: false,
+        tablesAreDerivedGroupings: true,
+        // Studio's form of the walk scope: a `whenNoDefault` the declaration writes as null is absent.
+        agentWalkScope: { mode: "session-default", alsoWalk: [["shared"]] },
+        queryLanguage: "json",
+        // The declared format is stated only beside an explain the record offers, which a package record does not.
+        supportsExplain: false,
+      },
+      labels: { entityName: "Item", entityNamePlural: "Items" },
+    });
 
     const scoped = packageEngine("acmeagentscope", (declared) => {
       (declared as Record<string, unknown>).objects = {
@@ -156,7 +130,7 @@ describe("agentEngineDeclarations", () => {
         },
       };
     });
-    const { capabilities } = await agentEngineDeclarations(scoped, connectionOf("acmeagentscope"), {});
+    const { capabilities } = agentEngineDeclarations(scoped);
     expect(capabilities.agentWalkScope).toEqual({
       mode: "session-default",
       alsoWalk: [],
@@ -183,23 +157,23 @@ describe("agentEngineDeclarations", () => {
     };
 
     const offering = declaring("acmeagentexplain", { declaresForeignKeys: false }, true);
-    const view = (await agentEngineDeclarations(offering, connectionOf("acmeagentexplain"), {})).capabilities;
+    const view = agentEngineDeclarations(offering).capabilities;
     expect([view.supportsExplain, view.explainFormat, view.declaresForeignKeys]).toEqual([true, FORMAT, false]);
 
     const withheld = declaring("acmeagentnoexplain", { declaresForeignKeys: true }, false);
-    const plain = (await agentEngineDeclarations(withheld, connectionOf("acmeagentnoexplain"), {})).capabilities;
+    const plain = agentEngineDeclarations(withheld).capabilities;
     expect(plain.supportsExplain).toBe(false);
     expect(Object.hasOwn(plain, "explainFormat")).toBe(false);
     expect(plain.declaresForeignKeys).toBe(true);
 
     // A model that claims neither states no claim, the hedge's reading.
     const silent = declaring("acmeagentsilent", {}, false);
-    const hedged = (await agentEngineDeclarations(silent, connectionOf("acmeagentsilent"), {})).capabilities;
+    const hedged = agentEngineDeclarations(silent).capabilities;
     expect(Object.hasOwn(hedged, "declaresForeignKeys")).toBe(false);
   });
 
   test("every package engine the distribution bundles states its foreign key claim, and its view and an empty relations block say it as its manifest states it", async () => {
-    const packaged = [...publishedServerCatalog().engines.values()].filter(({ offers }) => !offers.legacyProvider);
+    const packaged = [...publishedServerCatalog().engines.values()].filter(({ source }) => source.package !== null);
     // Vacuity: the distribution bundles package engines.
     expect(packaged.length).toBeGreaterThan(0);
     const empty = { connectionId: "conn-1", fingerprint: "ctx-1", capturedAtMs: 1, objects: [] };
@@ -208,7 +182,7 @@ describe("agentEngineDeclarations", () => {
         ?.declaresForeignKeys;
       // A legacy provider always stated a claim (BaseDatabaseProvider's default is true), so a moved engine states one.
       expect([engine.id, typeof claim]).toEqual([engine.id, "boolean"]);
-      const view = (await agentEngineDeclarations(engine, connectionOf(engine.id), {})).capabilities;
+      const view = agentEngineDeclarations(engine).capabilities;
       expect([engine.id, view.declaresForeignKeys]).toEqual([engine.id, claim]);
       const block = renderErDiagram(empty, "minimal", { engineDeclaresForeignKeys: view.declaresForeignKeys });
       const declaresNone = "None, and none could be: this engine does not declare foreign keys at all";
@@ -222,7 +196,7 @@ describe("agentEngineDeclarations", () => {
       (declared as Record<string, unknown>).objects = structuredClone(MODEL);
       (declared as Record<string, unknown>).presentation = structuredClone(presentation);
     });
-    const view = await agentEngineDeclarations(labelled, connectionOf("acmeagentlabelled"), {});
+    const view = agentEngineDeclarations(labelled);
     expect<unknown>(view.labels).toEqual({
       entityName: presentation.labels?.entityName,
       entityNamePlural: presentation.labels?.entityNamePlural,
@@ -233,7 +207,7 @@ describe("agentEngineDeclarations", () => {
       (declared as Record<string, unknown>).objects = structuredClone(MODEL);
       (declared as Record<string, unknown>).presentation = { color: "hue-teal" };
     });
-    const relation = await agentEngineDeclarations(coloured, connectionOf("acmeagentcoloured"), {});
+    const relation = agentEngineDeclarations(coloured);
     expect(relation.labels).toEqual({ entityName: "Item", entityNamePlural: "Items" });
   });
 
@@ -245,14 +219,14 @@ describe("agentEngineDeclarations", () => {
         agentWalkScope: null,
       };
     });
-    const view = await agentEngineDeclarations(engine, connectionOf("acmeagentgroups"), {});
+    const view = agentEngineDeclarations(engine);
     expect(view.labels).toEqual({ entityName: "Object", entityNamePlural: "Objects" });
     expect(Object.hasOwn(view.capabilities, "agentWalkScope")).toBe(false);
   });
 
   test("a package declaration with no object model declares no object kinds, and a record its package declares no entry for is a host defect", async () => {
     const bare = packageEngine("acmeagentbare", () => undefined);
-    const view = await agentEngineDeclarations(bare, connectionOf("acmeagentbare"), {});
+    const view = agentEngineDeclarations(bare);
     expect(view).toEqual({
       capabilities: { queryLanguage: "sql", supportsExplain: false },
       labels: { entityName: "Object", entityNamePlural: "Objects" },
@@ -260,7 +234,7 @@ describe("agentEngineDeclarations", () => {
 
     // A record whose package's declaration names another engine only.
     const orphan = packageEngine("acmeagentother", () => undefined, "acmeagentelse");
-    await expect(agentEngineDeclarations(orphan, connectionOf("acmeagentother"), {})).rejects.toThrow(
+    expect(() => agentEngineDeclarations(orphan)).toThrow(
       'The provider package acmeagentother-package serving the engine "acmeagentother" declares no engine of that id: a host defect.',
     );
 
@@ -268,7 +242,7 @@ describe("agentEngineDeclarations", () => {
     const unheldLanguage = packageEngine("acmeagentlang", (declared) => {
       (declared.editor.language as Record<string, unknown>).queryLanguage = "acmeql";
     });
-    await expect(agentEngineDeclarations(unheldLanguage, connectionOf("acmeagentlang"), {})).rejects.toThrow(
+    expect(() => agentEngineDeclarations(unheldLanguage)).toThrow(
       'The engine "acmeagentlang" declares the query language "acmeql", which LibreDB Studio holds no tab type for and admission refuses: a host defect.',
     );
     // The explain format is read from the record's editor facts, as provider-meta composes it.
@@ -277,7 +251,7 @@ describe("agentEngineDeclarations", () => {
       ...planned,
       client: { ...planned.client, editor: { ...planned.client.editor, explainFormat: "acme-plan" } },
     };
-    await expect(agentEngineDeclarations(unheldFormat, connectionOf("acmeagentplan"), {})).rejects.toThrow(
+    expect(() => agentEngineDeclarations(unheldFormat)).toThrow(
       'The engine "acmeagentplan" declares the explain format "acme-plan", which LibreDB Studio holds no explain strategy for and admission refuses: a host defect.',
     );
   });
@@ -291,7 +265,7 @@ describe("agentEngineDeclarations", () => {
         addressNameList: "shelves",
       };
     });
-    const { capabilities } = await agentEngineDeclarations(engine, connectionOf(id), {});
+    const { capabilities } = agentEngineDeclarations(engine);
     expect(capabilities.addressSpelling).toEqual(statementCompletion().nameLists[0]);
 
     // A model naming a list its declaration does not hold, which admission refuses, is a host defect.
@@ -300,7 +274,7 @@ describe("agentEngineDeclarations", () => {
     const manifest = structuredClone(served.manifest);
     (manifest.engines[0] as unknown as { objects: Record<string, unknown> }).objects.addressNameList = "unheld";
     const unheld: EngineRecord = { ...engine, source: { ...engine.source, package: { ...served, manifest } } };
-    await expect(agentEngineDeclarations(unheld, connectionOf(id), {})).rejects.toThrow(
+    expect(() => agentEngineDeclarations(unheld)).toThrow(
       `The engine "${id}" names the address name list "unheld", which its completion table does not hold and admission refuses: a host defect.`,
     );
   });
@@ -311,7 +285,7 @@ describe("agentEngineDeclarations", () => {
       stateCompletionTable(declared);
       (declared as Record<string, unknown>).objects = structuredClone(PLANTED_COMPLETION_MODEL);
     });
-    const { capabilities } = await agentEngineDeclarations(engine, connectionOf(id), {});
+    const { capabilities } = agentEngineDeclarations(engine);
     expect(Object.hasOwn(capabilities, "addressSpelling")).toBe(false);
   });
 });
@@ -331,10 +305,7 @@ function stateCompletionTable(declared: EditableEngine): void {
 
 describe("a package SQL engine's written-in words", () => {
   beforeAll(() => installHostCore(createHostCore(), "test"));
-  afterAll(() => {
-    forgetHostCore();
-    removePlanDriveDataDirs();
-  });
+  afterAll(() => forgetHostCore());
 
   /** Words a model is told its statements are written in, generated at run time so no engine's own words match. */
   const generatedWords = () => `Acme SQL ${randomUUID().slice(0, 8)}, never its native requests`;
@@ -363,14 +334,14 @@ describe("a package SQL engine's written-in words", () => {
       }),
     );
     const rows = rowGrants === null ? [] : [packageRow(pkg, id, rowGrants)];
-    const record = composeServerCatalog([pkg], [], parseGrantRegister(rows, LEGACY_ENGINE_IDS)).engines.get(id);
+    const record = composeServerCatalog([pkg], [], parseGrantRegister(rows, [])).engines.get(id);
     if (record === undefined) throw new Error(`the planted catalog serves no ${id}`);
     return record;
   }
 
   /** The labels `agentEngineDeclarations` answers `record`. */
   async function labelsOf(record: EngineRecord) {
-    return (await agentEngineDeclarations(record, connectionOf(record.id), {})).labels;
+    return agentEngineDeclarations(record).labels;
   }
 
   test("a package SQL engine's written-in words are its statement language label only under its register row's grant", async () => {

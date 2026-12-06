@@ -1,8 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
-import { createDatabaseProvider } from "@/lib/db/factory";
 import type { MaintenanceOperationSpec } from "@/lib/db/types";
-import { CENSUS_CONNECTION } from "../../helpers/census-connection";
 
 /**
  * A typed confirmation on a maintenance spec, held to the one place that asks for it (#1089, section 7.2).
@@ -81,17 +78,6 @@ describe("typedConfirmationProblems (#1089)", () => {
   });
 });
 
-describe("every shipped provider's typed confirmations can be asked for (#1089)", () => {
-  test.each([...SHIPPED_DATABASE_TYPES])("%s", async (type) => {
-    const provider = await createDatabaseProvider(CENSUS_CONNECTION[type]);
-    const specs = provider.getCapabilities().maintenanceOperationSpecs ?? {};
-    const problems = Object.entries(specs).flatMap(([operation, spec]) =>
-      spec === undefined ? [] : typedConfirmationProblems(spec).map((problem) => `${operation}: ${problem}`),
-    );
-    expect(problems).toEqual([]);
-  });
-});
-
 /** A typed-target confirmation a per-row control can ask for (spec 3.11): the object's own name, on its row. */
 const ASKS_FROM_ITS_ROW: MaintenanceOperationSpec = {
   label: "Load Object",
@@ -157,17 +143,5 @@ describe("previewProblems (spec 3.11)", () => {
       "perEntity is false, and the preview is drawn by a per-row control only",
       "the provider has no previewMaintenance to answer it",
     ]);
-  });
-});
-
-describe("every shipped provider's previews can be shown (spec 3.11)", () => {
-  test.each([...SHIPPED_DATABASE_TYPES])("%s", async (type) => {
-    const provider = await createDatabaseProvider(CENSUS_CONNECTION[type]);
-    const specs = provider.getCapabilities().maintenanceOperationSpecs ?? {};
-    const hasPreviewMethod = typeof provider.previewMaintenance === "function";
-    const problems = Object.entries(specs).flatMap(([operation, spec]) =>
-      spec === undefined ? [] : previewProblems(spec, hasPreviewMethod).map((problem) => `${operation}: ${problem}`),
-    );
-    expect(problems).toEqual([]);
   });
 });

@@ -236,7 +236,7 @@ export async function admitEvalPackageEngine(): Promise<void> {
   );
   const engine = engines.get(EVAL_PACKAGE_ENGINE);
   if (engine === undefined) throw new Error(`the eval package's engine ${EVAL_PACKAGE_ENGINE} was not admitted`);
-  const declarations = await agentEngineDeclarations(engine, EVAL_PACKAGE_CONNECTION, {});
+  const declarations = agentEngineDeclarations(engine);
   admitted = { providers, engine: { engine, ...declarations } };
 }
 

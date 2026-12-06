@@ -14,8 +14,7 @@
  * generators and the schema diff's migration read an engine's catalog entry, never a type); so do the four contract
  * registry lookups (through `typeIdRow`), and the published `ResultsGrid`, the component that reads a
  * per-engine fact with a type a host hands it. The capability tables are read through `typeIdRow` as well:
- * `CONNECTION_FORM` by `offersSslPanel`, and the destructive vocabulary by `codeStatementLanguageRow`, which the legacy
- * records compose with. The read-only marker, the connection form hook and the connection dialog read Studio's grants
+ * `CONNECTION_FORM` by `offersSslPanel`. The read-only marker, the connection form hook and the connection dialog read Studio's grants
  * of the write reach and the tunnel from the engine's entry in the browser's engine catalog store instead
  * (`servedEngine` in src/lib/catalog/client-catalog.ts). The open check (./open-check), core's tunnel decision
  * (./tunnel-decision), the provider factory's other reads of a grant, the provider cache key, `clientCapabilities`,

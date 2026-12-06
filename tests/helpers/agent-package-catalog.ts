@@ -38,7 +38,6 @@ import type { StatementLanguageData } from "@libredb/provider-sdk/manifest";
 import type { ServerCatalog } from "@/lib/db/server-catalog";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { grammarSha256 } from "@/lib/db/grammar-digest";
-import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
 import { acmereadData } from "./declared-agent-language";
 import {
   admittedFor,
@@ -71,7 +70,7 @@ export function agentPackageCatalog(): ServerCatalog {
       packageRow(reading, READING, { agentReadings: Object.freeze(["health"] as const) }),
       packageRow(executing, EXECUTING, { statementLanguage: "sql", agentExecution: true }),
     ],
-    LEGACY_ENGINE_IDS,
+    [],
   );
   return composeServerCatalog([bare, requesting, reading, executing], [], register);
 }
@@ -118,7 +117,7 @@ export function agentPackageLanguageCatalog(options: AgentPackageLanguageOptions
         ...(honours.includes("readOnly") && { readRootsRequired: false }),
       }),
     ],
-    LEGACY_ENGINE_IDS,
+    [],
   );
   return composeServerCatalog([spoken], [], register);
 }
@@ -200,7 +199,7 @@ export function mcpPackageLanguageCatalog(options: McpPackageLanguageOptions): S
         ...options.row,
       }),
     ],
-    LEGACY_ENGINE_IDS,
+    [],
   );
   return composeServerCatalog([spoken], [], register);
 }
@@ -252,7 +251,7 @@ export function mcpPackageSqlCatalog(options: McpPackageSqlOptions): ServerCatal
         ...options.row,
       }),
     ],
-    LEGACY_ENGINE_IDS,
+    [],
   );
   return composeServerCatalog([pkg], [], register);
 }

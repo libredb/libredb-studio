@@ -1,8 +1,7 @@
 /**
  * The session targets of the caller facades (src/lib/api/session-target.ts): what a facade of the provider host core
  * runs its calls on, a session, the environment each call is given, its statement timeout and the run marks of its
- * cache entry. A legacy provider's target is one bridged session of it, with no environment, its provider's statement
- * timeout and marks that count nothing; `markedCall` brackets one call with a target's marks.
+ * cache entry; `markedCall` brackets one call with a target's marks.
  */
 import { describe, expect, mock, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
@@ -14,6 +13,7 @@ import {
   type ExecuteRequest,
   PAGE_MAX_BYTES,
   rowsSource,
+  type SocketEgress,
   sparseRowsSource,
 } from "@libredb/provider-sdk/calls";
 import type { Calls } from "@libredb/provider-sdk/manifest";
@@ -36,13 +36,7 @@ import { errorOutcome } from "@/lib/db/error-record";
 import { providerTextScrub } from "@/lib/db/operations/provider-text";
 import { prepareHostPage } from "@/lib/db/host-paging";
 import { declaredSessionModel, type EngineConnection, type EngineRecord, servedPackage } from "@/lib/db/server-catalog";
-import {
-  DEFAULT_QUERY_TIMEOUT,
-  type DatabaseProvider,
-  type MaintenanceDeclaration,
-  type PreparedQuery,
-  type QueryPrepareOptions,
-} from "@/lib/db/types";
+import { DEFAULT_QUERY_TIMEOUT } from "@/lib/db/types";
 import { logger } from "@/lib/logger";
 import { rowsWithNonFiniteWords } from "@/lib/non-finite";
 import type { ConsoleSession, PageRecord } from "@/lib/provider-host/core/console";
@@ -51,7 +45,6 @@ import { createHostCore } from "@/lib/provider-host/core/host-core";
 import type { OpenedPackageSession } from "@/lib/provider-host/open-engine";
 import { splitExecutionUnits } from "@/lib/sql/statement-splitter";
 import type { DatabaseConnection, QueryResult } from "@/lib/types";
-import { createMockProvider } from "../../../helpers/mock-provider";
 import { legacyRow, TAGGED_COLUMNS, taggedRow } from "../../../helpers/package-cells";
 import {
   VECTOR_RESULT_COLUMNS,
@@ -67,23 +60,6 @@ import { committedPackageGrammar } from "../../../helpers/committed-package-cata
  * SELECT statements. The cases split by LibreDB's legacy grammar row before it moved into its provider package (#3182).
  */
 const POSTGRES_GRAMMAR = committedPackageGrammar("provider-postgres", "postgres");
-
-/** A declaration with vacuum on a row and whole, and analyze on a row. */
-const DECLARED: Required<MaintenanceDeclaration> = {
-  maintenanceOperations: ["vacuum", "analyze"],
-  maintenanceOperationSpecs: {
-    vacuum: { label: "Vacuum", perEntity: true, global: true },
-    analyze: { label: "Analyze", perEntity: true, global: false },
-  },
-};
-
-/** A mock PostgreSQL provider whose statement timeout is `queryTimeout`, connected as `DECLARED`. */
-function providerOf(queryTimeout?: number): DatabaseProvider {
-  return createMockProvider({
-    config: { id: "c1", name: "Prod", type: "libredb", host: "db.internal", queryTimeout } as DatabaseConnection,
-    capabilities: { supportsMaintenance: true, ...DECLARED },
-  });
-}
 
 /** The mock behind a provider's member, for its recorded calls and its implementation. */
 const mockOf = (fn: unknown) => fn as ReturnType<typeof mock>;
@@ -132,13 +108,13 @@ describe("the session targets", () => {
 });
 
 describe("the agent reading target of a cache entry", () => {
-  test("entryAgentReadingTarget answers a package session's target with its engine and scrub, and refuses a legacy provider's entry as a host defect", async () => {
+  test("entryAgentReadingTarget answers a package session's target with its engine and scrub", async () => {
     const session = { marker: randomUUID() };
     const env = { marker: randomUUID() };
     const socketEgress = { marker: randomUUID() };
     const engine = { id: "acmereading", marker: randomUUID() } as unknown as EngineRecord;
     const entry = {
-      opened: { form: "session", session, env, socketEgress },
+      opened: { session, env, socketEgress },
       engine,
       running: 0,
       lastUsed: 0,
@@ -161,12 +137,6 @@ describe("the agent reading target of a cache entry", () => {
       return { kind: "answered" as const };
     });
     expect([entry.running, entry.lastUsed > 0]).toEqual([0, true]);
-
-    // A legacy engine has no agent reading call: only an opener of a package's session reaches this builder.
-    const legacy = { opened: { form: "provider", provider: providerOf() }, running: 0 } as unknown as CachedSession;
-    expect(() => entryAgentReadingTarget(legacy, connection, scrub)).toThrow(
-      "A legacy provider's cache entry reached the agent reading target of a provider package's session: a host defect.",
-    );
   });
 });
 
@@ -207,7 +177,7 @@ describe("the monitoring target of a cache entry", () => {
     const env = { marker: randomUUID() };
     const socketEgress = { marker: randomUUID() };
     const entry = {
-      opened: { form: "session", session, env, socketEgress },
+      opened: { session, env, socketEgress },
       running: 0,
       lastUsed: 0,
     } as unknown as CachedSession;
@@ -283,7 +253,7 @@ describe("the console target", () => {
     const env = { marker: randomUUID() };
     const socketEgress = { marker: randomUUID() };
     const entry = {
-      opened: { form: "session", session, env, socketEgress },
+      opened: { session, env, socketEgress },
       running: 0,
       lastUsed: 0,
     } as unknown as CachedSession;
@@ -331,7 +301,7 @@ describe("the maintenance opening of a provider package's cache entry", () => {
     const env = { marker: randomUUID() };
     const socketEgress = { marker: randomUUID() };
     const opened = { session, env, socketEgress, ...(engineUser === undefined ? {} : { engineUser }) };
-    const entry = { opened: { form: "session", ...opened }, running: 0, lastUsed: 0 } as unknown as CachedSession;
+    const entry = { opened: { ...opened }, running: 0, lastUsed: 0 } as unknown as CachedSession;
     return { entry, opened: opened as unknown as OpenedPackageSession, session, env, socketEgress, maintenance };
   }
   const connection = { id: "p", name: "p", type: "acmemaint", queryTimeout: 1234 } as unknown as EngineConnection;
@@ -424,7 +394,7 @@ describe("the console target's run forms", () => {
     };
     const env = envReader([], () => undefined);
     const entry = {
-      opened: { form: "session", session, env },
+      opened: { session, env },
       engine: { grants: { ownWords }, paging: null },
       running: 0,
       lastUsed: 0,
@@ -778,7 +748,7 @@ describe("the console target's run forms", () => {
     };
     const entryOf = (engine: EngineRecord) =>
       ({
-        opened: { form: "session", session: untouched, env: envReader([], () => undefined) },
+        opened: { session: untouched, env: envReader([], () => undefined) },
         engine,
         running: 0,
         lastUsed: 0,
@@ -930,7 +900,7 @@ describe("the console target's run forms", () => {
         },
       };
       const entry = {
-        opened: { form: "session", session, env: envReader([], () => undefined) },
+        opened: { session, env: envReader([], () => undefined) },
         engine: record,
         running: 0,
         lastUsed: 0,
@@ -1093,9 +1063,11 @@ describe("the object target a route records what a session raised on", () => {
         return Promise.resolve(answer);
       },
     };
+    const socketEgress: SocketEgress = { lookup: () => () => undefined };
     const target: SessionTarget<ObjectsSession> = {
       session,
       env: envReader([], () => undefined),
+      socketEgress,
       timeout: () => DEFAULT_QUERY_TIMEOUT,
       started: () => {},
       ended: () => {},

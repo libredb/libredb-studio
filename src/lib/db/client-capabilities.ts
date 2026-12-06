@@ -108,10 +108,8 @@ const NOT_OFFERED = Object.freeze({
  * - The model members (`containerLevels` through `machineRedaction`, from `maskedNameKinds`): `model` in the capability
  *   form, each member written where the model states a value other than the one its absence reads as (an empty list,
  *   false, null, `exact`), and left out otherwise; within a level, a kind, a row action and the walk scope the same,
- *   member by member, so `declaredObjectModel` (src/lib/provider-host/legacy-object-model.ts) reads it back as `model`.
+ *   member by member, so the projection back into the declaration's form reads it as `model`.
  * - `keyScan`: the model's key scan shape (`capabilityKeyScan`), absent where the model states none, null or absent.
- *   It is a model member the legacy projection does not read back: a legacy walk's shape is its provider's, and a
- *   legacy record's walk stays on its provider.
  * - `declaresForeignKeys`: the model's claim (clause M-89), absent where it states none, which keeps the weaker claim
  *   that no foreign key could be read. The legacy projection does not read it back either: a legacy engine's claim is
  *   its provider's.
@@ -254,12 +252,11 @@ function implicitCommitMembers(
  * Whether the grid offers Load More for `engine`'s pages: where the record states the paging Studio writes by the
  * `limit-offset` clause, never by `limit`, which writes no page past offset 0; or, where it states none, where a
  * provider package's console execute honours `offset`, so a page its session answered it applied is followed by the
- * next one the query route offers (`sessionPagedStatement` in src/lib/api/session-target.ts). A legacy record's bridged
- * session honours `offset` for every provider, paging or not, so it is not read for one; see `recordCapabilities`.
+ * next one the query route offers (`sessionPagedStatement` in src/lib/api/session-target.ts).
  */
 function offersNextPage(engine: EngineRecord, calls: DeclaredSession["calls"]): boolean {
   if (engine.paging !== null) return engine.paging.clause === "limit-offset";
-  return engine.source.package !== null && calls.console.execute.honours.includes("offset");
+  return calls.console.execute.honours.includes("offset");
 }
 
 /** What an opened session's run controls answer: its cancel offer, its blocking claim and the plan its open stated. */

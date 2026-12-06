@@ -7,9 +7,9 @@ import { describe, test, expect, beforeEach, afterEach, mock } from "bun:test";
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { QuerySafetyDialog, writesUnderGrammar } from "@/components/QuerySafetyDialog";
 import { generateSelectQuery, generateTableQuery } from "@/lib/query-generators";
-import type { TypedConfirmationAsk } from "@/lib/db/types";
+import type { TypedConfirmation } from "@/lib/editor/statement-analysis";
 import { DEFAULT_SQL_GRAMMAR, type SqlGrammar } from "@libredb/provider-sdk/sql";
-import { installStandInVocabulary, STAND_IN_TYPE, standInCatalog } from "../helpers/stand-in-vocabulary";
+import { STAND_IN_TYPE, standInClientCatalog } from "../helpers/stand-in-vocabulary";
 import { isDangerousQuery } from "../helpers/browser-gate-by-type";
 import { renderWithEngineCatalog as render } from "../helpers/engine-catalog";
 import { render as renderOutsideCatalog } from "@testing-library/react";
@@ -1083,44 +1083,41 @@ describe("QuerySafetyDialog", () => {
     expect(paired.queryByText("Part of this statement could not be read")).toBeNull();
   });
 
-  // A vocabulary that asks for a typed value, or keeps its statements from the analysis (#1089, section 5.5 and
-  // E10). These tests install a row of their own under the stand-in type id, a planted package engine rendered in the
-  // stand-in's catalog (tests/helpers/stand-in-vocabulary.ts), so each rule is pinned apart from any engine's own
-  // language, and the texts are read under the stand-in's grammar; an engine's own row is pinned with its own commands
-  // in its package's tests.
+  // A typed value the caller hands over, or a row that keeps its statements from the analysis (#1089, section 5.5 and
+  // E10). The browser compiles no typed ask of a row's own: a package's typed confirmation is its reader's, which runs
+  // on the server, so a caller hands the dialog the ask the server's verdict states (`typedConfirmation`). These tests
+  // read the stand-in's entry, a planted package engine rendered in the stand-in's catalog with a confirmation part of
+  // their own (tests/helpers/stand-in-vocabulary.ts), so each rule is pinned apart from any engine's own language, and
+  // the texts are read under the stand-in's grammar.
   describe("a vocabulary's typed confirmation and its safety-analysis switch", () => {
     const MISSING_NAME =
       "This statement is confirmed by typing the connection's name, which this editor did not provide, so it cannot run from here.";
     const LOCAL_ONLY =
       "This editor checked the statement itself: statements for this engine are not sent to an AI provider for a risk analysis.";
-    const asks = (text: string): TypedConfirmationAsk | undefined => {
-      if (text === "wipe-prefix /App/") return { type: "text", text: "/App/" };
-      if (text === "wipe-prefix  a") return { type: "text", text: " a" };
+    const CONNECTION_NAME = "prod-orders";
+    /** The typed confirmation a caller hands over for `text` on a connection named `connectionName`, or none. */
+    const typed = (text: string, connectionName: string): TypedConfirmation | null => {
+      if (text === "wipe-prefix /App/") return { type: "text", expected: "/App/" };
+      if (text === "wipe-prefix  a") return { type: "text", expected: " a" };
       if (text === "wipe-both /app/ /cfg/") {
-        return { type: "connection-name", targets: ["/app/ (prefix)", "/cfg/ (prefix)"] };
+        return { type: "connection-name", expected: connectionName, targets: ["/app/ (prefix)", "/cfg/ (prefix)"] };
       }
-      return undefined;
+      return null;
     };
     const proceed = () => screen.getByRole("button", { name: "Execute Query" }) as HTMLButtonElement;
-    let remove: () => void = () => {};
-
-    afterEach(() => {
-      remove();
-      remove = () => {};
-    });
 
     test("a text ask holds Proceed disabled until the text is typed exactly", () => {
-      remove = installStandInVocabulary({ typedConfirmation: asks, safetyAnalysis: false });
       render(
         <QuerySafetyDialog
           isOpen
           query="wipe-prefix /App/"
+          typedConfirmation={typed("wipe-prefix /App/", CONNECTION_NAME)}
           schemaContext=""
           databaseType={STAND_IN_TYPE}
           onClose={onClose}
           onProceed={onProceed}
         />,
-        { catalog: standInCatalog().client },
+        { catalog: standInClientCatalog({ safetyAnalysis: false }) },
       );
 
       const field = screen.getByLabelText("Type /App/ to confirm") as HTMLInputElement;
@@ -1141,18 +1138,36 @@ describe("QuerySafetyDialog", () => {
       expect(onProceed).toHaveBeenCalledTimes(1);
     });
 
-    test("draws the text to type with its whitespace kept", () => {
-      remove = installStandInVocabulary({ typedConfirmation: asks, safetyAnalysis: false });
+    test("a text ask needs no connection name", () => {
       render(
         <QuerySafetyDialog
           isOpen
-          query="wipe-prefix  a"
+          query="wipe-prefix /App/"
+          typedConfirmation={typed("wipe-prefix /App/", CONNECTION_NAME)}
           schemaContext=""
           databaseType={STAND_IN_TYPE}
           onClose={onClose}
           onProceed={onProceed}
         />,
-        { catalog: standInCatalog().client },
+        { catalog: standInClientCatalog({ safetyAnalysis: false }) },
+      );
+
+      expect(screen.getByLabelText("Type /App/ to confirm")).toBeTruthy();
+      expect(screen.getByRole("alertdialog").textContent).not.toContain(MISSING_NAME);
+    });
+
+    test("draws the text to type with its whitespace kept", () => {
+      render(
+        <QuerySafetyDialog
+          isOpen
+          query="wipe-prefix  a"
+          typedConfirmation={typed("wipe-prefix  a", CONNECTION_NAME)}
+          schemaContext=""
+          databaseType={STAND_IN_TYPE}
+          onClose={onClose}
+          onProceed={onProceed}
+        />,
+        { catalog: standInClientCatalog({ safetyAnalysis: false }) },
       );
 
       const shown = screen.getByRole("alertdialog").querySelector("label span") as HTMLElement;
@@ -1166,7 +1181,6 @@ describe("QuerySafetyDialog", () => {
     });
 
     test("a reopened dialog starts empty, with Proceed disabled again", async () => {
-      remove = installStandInVocabulary({ typedConfirmation: asks, safetyAnalysis: false });
       function Editor() {
         const [open, setOpen] = React.useState(false);
         return (
@@ -1175,6 +1189,7 @@ describe("QuerySafetyDialog", () => {
             <QuerySafetyDialog
               isOpen={open}
               query="wipe-prefix /App/"
+              typedConfirmation={typed("wipe-prefix /App/", CONNECTION_NAME)}
               schemaContext=""
               databaseType={STAND_IN_TYPE}
               onClose={() => setOpen(false)}
@@ -1183,7 +1198,7 @@ describe("QuerySafetyDialog", () => {
           </>
         );
       }
-      render(<Editor />, { catalog: standInCatalog().client });
+      render(<Editor />, { catalog: standInClientCatalog({ safetyAnalysis: false }) });
 
       fireEvent.click(screen.getByRole("button", { name: "RUN" }));
       fireEvent.change(screen.getByLabelText("Type /App/ to confirm"), { target: { value: "/App/" } });
@@ -1198,18 +1213,18 @@ describe("QuerySafetyDialog", () => {
     });
 
     test("a different ask while the dialog is open starts its field empty", () => {
-      remove = installStandInVocabulary({ typedConfirmation: asks, safetyAnalysis: false });
       const gate = (query: string) => (
         <QuerySafetyDialog
           isOpen
           query={query}
+          typedConfirmation={typed(query, CONNECTION_NAME)}
           schemaContext=""
           databaseType={STAND_IN_TYPE}
           onClose={onClose}
           onProceed={onProceed}
         />
       );
-      const view = render(gate("wipe-prefix /App/"), { catalog: standInCatalog().client });
+      const view = render(gate("wipe-prefix /App/"), { catalog: standInClientCatalog({ safetyAnalysis: false }) });
       fireEvent.change(screen.getByLabelText("Type /App/ to confirm"), { target: { value: "/App/" } });
       expect(proceed().disabled).toBe(false);
 
@@ -1220,18 +1235,18 @@ describe("QuerySafetyDialog", () => {
     });
 
     test("a connection-name ask lists every target and asks for the connection's name", () => {
-      remove = installStandInVocabulary({ typedConfirmation: asks, safetyAnalysis: false });
       render(
         <QuerySafetyDialog
           isOpen
           query="wipe-both /app/ /cfg/"
+          typedConfirmation={typed("wipe-both /app/ /cfg/", CONNECTION_NAME)}
           schemaContext=""
           databaseType={STAND_IN_TYPE}
           connectionName="prod-orders"
           onClose={onClose}
           onProceed={onProceed}
         />,
-        { catalog: standInCatalog().client },
+        { catalog: standInClientCatalog({ safetyAnalysis: false }) },
       );
 
       const dialog = screen.getByRole("alertdialog");
@@ -1248,79 +1263,7 @@ describe("QuerySafetyDialog", () => {
       expect(proceed().disabled).toBe(false);
     });
 
-    test.each<[string, string | undefined]>([
-      ["no connectionName", undefined],
-      ["an empty connectionName", ""],
-    ])(
-      "with %s, a connection-name ask shows the refusal in place of the field, and Proceed stays disabled",
-      (_label, connectionName) => {
-        remove = installStandInVocabulary({ typedConfirmation: asks, safetyAnalysis: false });
-        render(
-          <QuerySafetyDialog
-            isOpen
-            query="wipe-both /app/ /cfg/"
-            schemaContext=""
-            databaseType={STAND_IN_TYPE}
-            connectionName={connectionName}
-            onClose={onClose}
-            onProceed={onProceed}
-          />,
-          { catalog: standInCatalog().client },
-        );
-
-        const dialog = screen.getByRole("alertdialog");
-        expect(dialog.textContent).toContain(MISSING_NAME);
-        expect(within(dialog).queryByRole("textbox")).toBeNull();
-        // The targets are still named: they are what the refusal is about.
-        expect(dialog.textContent).toContain("/cfg/ (prefix)");
-        expect(proceed().disabled).toBe(true);
-        fireEvent.click(proceed());
-        expect(onProceed).not.toHaveBeenCalled();
-      },
-    );
-
-    test("a name that disappears while the dialog is open takes Proceed back", () => {
-      remove = installStandInVocabulary({ typedConfirmation: asks, safetyAnalysis: false });
-      const gate = (connectionName: string) => (
-        <QuerySafetyDialog
-          isOpen
-          query="wipe-both /app/ /cfg/"
-          schemaContext=""
-          databaseType={STAND_IN_TYPE}
-          connectionName={connectionName}
-          onClose={onClose}
-          onProceed={onProceed}
-        />
-      );
-      const view = render(gate("prod-orders"), { catalog: standInCatalog().client });
-      fireEvent.change(screen.getByLabelText("Type prod-orders to confirm"), { target: { value: "prod-orders" } });
-      expect(proceed().disabled).toBe(false);
-
-      view.rerender(gate(""));
-      expect(screen.getByRole("alertdialog").textContent).toContain(MISSING_NAME);
-      expect(proceed().disabled).toBe(true);
-    });
-
-    test("a text ask needs no connection name", () => {
-      remove = installStandInVocabulary({ typedConfirmation: asks, safetyAnalysis: false });
-      render(
-        <QuerySafetyDialog
-          isOpen
-          query="wipe-prefix /App/"
-          schemaContext=""
-          databaseType={STAND_IN_TYPE}
-          onClose={onClose}
-          onProceed={onProceed}
-        />,
-        { catalog: standInCatalog().client },
-      );
-
-      expect(screen.getByLabelText("Type /App/ to confirm")).toBeTruthy();
-      expect(screen.getByRole("alertdialog").textContent).not.toContain(MISSING_NAME);
-    });
-
     test("a row that keeps its statements from the analysis posts nothing, calls no adapter, and says so", () => {
-      remove = installStandInVocabulary({ safetyAnalysis: false });
       const fetchMock = mock(async () => createStreamResponse({ chunks: [JSON.stringify(SAFE_PAYLOAD)] }));
       globalThis.fetch = fetchMock as unknown as typeof fetch;
       const onAnalyzeSafety = mock(async () => ({ ...SAFE_PAYLOAD, riskLevel: "safe" as const }));
@@ -1334,7 +1277,7 @@ describe("QuerySafetyDialog", () => {
           onProceed={onProceed}
           onAnalyzeSafety={onAnalyzeSafety}
         />,
-        { catalog: standInCatalog().client },
+        { catalog: standInClientCatalog({ safetyAnalysis: false }) },
       );
 
       // The analysis would have been asked for while the dialog rendered: both calls start before its first await.
@@ -1355,19 +1298,19 @@ describe("QuerySafetyDialog", () => {
     });
 
     test("a row that asks for a typed value and allows the analysis gets both, and the field still holds Proceed", async () => {
-      remove = installStandInVocabulary({ typedConfirmation: asks });
       const fetchMock = mock(async () => createStreamResponse({ chunks: [JSON.stringify(SAFE_PAYLOAD)] }));
       globalThis.fetch = fetchMock as unknown as typeof fetch;
       render(
         <QuerySafetyDialog
           isOpen
           query="wipe-prefix /App/"
+          typedConfirmation={typed("wipe-prefix /App/", CONNECTION_NAME)}
           schemaContext=""
           databaseType={STAND_IN_TYPE}
           onClose={onClose}
           onProceed={onProceed}
         />,
-        { catalog: standInCatalog().client },
+        { catalog: standInClientCatalog() },
       );
 
       await waitFor(() => expect(screen.queryByText("Safe")).not.toBeNull());
@@ -1379,7 +1322,6 @@ describe("QuerySafetyDialog", () => {
     });
 
     test("an engine whose row declares neither field keeps today's dialog", async () => {
-      remove = installStandInVocabulary({});
       const fetchMock = mock(async () => createStreamResponse({ chunks: [JSON.stringify(SAFE_PAYLOAD)] }));
       globalThis.fetch = fetchMock as unknown as typeof fetch;
       render(
@@ -1392,7 +1334,7 @@ describe("QuerySafetyDialog", () => {
           onClose={onClose}
           onProceed={onProceed}
         />,
-        { catalog: standInCatalog().client },
+        { catalog: standInClientCatalog() },
       );
 
       await waitFor(() => expect(screen.queryByText("Safe")).not.toBeNull());
@@ -2545,35 +2487,27 @@ describe("QuerySafetyDialog and a databaseType outside the union (FND-1)", () =>
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  // A value that converts to the stand-in type names the stand-in row to any reader that indexes by it, so a row that
-  // asks a typed value of the text is installed: the refusal, read before any row, is what withholds the field.
+  // A value that converts to the stand-in type names the stand-in's entry to any reader that indexes by it: the refusal,
+  // read before any row, is what withholds the field.
   test.each([
     ["a String object of the stand-in type", new String(STAND_IN_TYPE)],
     ["the array of the stand-in type", [STAND_IN_TYPE]],
   ])("draws no typed confirmation for %s, whose conversion names the stand-in row's type", (_label, value) => {
-    const remove = installStandInVocabulary({
-      operations: new Set(["wipe"]),
-      read: (text) => (text.startsWith("wipe") ? ["wipe"] : []),
-      typedConfirmation: (text) => (text === "wipe-prefix /App/" ? { type: "text", text: "/App/" } : undefined),
-    });
-    try {
-      render(
-        <QuerySafetyDialog
-          isOpen
-          query="wipe-prefix /App/"
-          schemaContext=""
-          databaseType={value as unknown as string}
-          connectionName="Acme"
-          onClose={() => {}}
-          onProceed={() => {}}
-        />,
-      );
-      expect(screen.getByTestId("query-safety-refusal").textContent).toBe(`Acme: ${refusalOf(value).message}`);
-      expect(screen.queryByLabelText("Type /App/ to confirm")).toBeNull();
-      expect(screen.getByRole("button", { name: "Execute Query" }).hasAttribute("disabled")).toBe(true);
-    } finally {
-      remove();
-    }
+    render(
+      <QuerySafetyDialog
+        isOpen
+        query="wipe-prefix /App/"
+        schemaContext=""
+        databaseType={value as unknown as string}
+        connectionName="Acme"
+        onClose={() => {}}
+        onProceed={() => {}}
+      />,
+      { catalog: standInClientCatalog() },
+    );
+    expect(screen.getByTestId("query-safety-refusal").textContent).toBe(`Acme: ${refusalOf(value).message}`);
+    expect(screen.queryByLabelText("Type /App/ to confirm")).toBeNull();
+    expect(screen.getByRole("button", { name: "Execute Query" }).hasAttribute("disabled")).toBe(true);
   });
 
   test("its accessible description is the refusal, as the connection dialog's is", () => {
@@ -3086,9 +3020,8 @@ describe("a typed confirmation the caller already read", () => {
     cascadeEffects: "",
     recommendation: "",
   });
-  // The tests on the stand-in type install its row with `safetyAnalysis: false`, so Proceed waits on no analysis and
+  // The tests on the stand-in type read its entry with `safetyAnalysis: false`, so Proceed waits on no analysis and
   // only the typed confirmation holds it (tests/helpers/stand-in-vocabulary.ts).
-  let remove: () => void = () => {};
 
   beforeEach(() => {
     onClose.mockClear();
@@ -3097,8 +3030,6 @@ describe("a typed confirmation the caller already read", () => {
 
   afterEach(() => {
     cleanup();
-    remove();
-    remove = () => {};
   });
 
   test("draws the field and targets from the prop", async () => {
@@ -3130,7 +3061,6 @@ describe("a typed confirmation the caller already read", () => {
 
   test("a text ask from the prop draws its field with no targets", () => {
     const text = `/${crypto.randomUUID()}/`;
-    remove = installStandInVocabulary({ safetyAnalysis: false });
     render(
       <QuerySafetyDialog
         isOpen
@@ -3142,7 +3072,7 @@ describe("a typed confirmation the caller already read", () => {
         onClose={onClose}
         onProceed={onProceed}
       />,
-      { catalog: standInCatalog().client },
+      { catalog: standInClientCatalog({ safetyAnalysis: false }) },
     );
     expect(screen.getByLabelText(`Type ${text} to confirm`)).toBeTruthy();
     expect(screen.getByRole("alertdialog").textContent).not.toContain("Targets");
@@ -3150,7 +3080,6 @@ describe("a typed confirmation the caller already read", () => {
 
   test("a name ask with no targets draws the field and no targets list", () => {
     const name = crypto.randomUUID();
-    remove = installStandInVocabulary({ safetyAnalysis: false });
     render(
       <QuerySafetyDialog
         isOpen
@@ -3162,14 +3091,13 @@ describe("a typed confirmation the caller already read", () => {
         onClose={onClose}
         onProceed={onProceed}
       />,
-      { catalog: standInCatalog().client },
+      { catalog: standInClientCatalog({ safetyAnalysis: false }) },
     );
     expect(screen.getByLabelText(`Type ${name} to confirm`)).toBeTruthy();
     expect(screen.getByRole("alertdialog").textContent).not.toContain("Targets");
   });
 
   test("a null prop draws no field", () => {
-    remove = installStandInVocabulary({ safetyAnalysis: false });
     render(
       <QuerySafetyDialog
         isOpen
@@ -3181,7 +3109,7 @@ describe("a typed confirmation the caller already read", () => {
         onClose={onClose}
         onProceed={onProceed}
       />,
-      { catalog: standInCatalog().client },
+      { catalog: standInClientCatalog({ safetyAnalysis: false }) },
     );
     expect(within(screen.getByRole("alertdialog")).queryByRole("textbox")).toBeNull();
     expect(proceed().disabled).toBe(false);
@@ -3189,7 +3117,6 @@ describe("a typed confirmation the caller already read", () => {
 
   test("Proceed hands the typed value to onProceed", () => {
     const name = crypto.randomUUID();
-    remove = installStandInVocabulary({ safetyAnalysis: false });
     render(
       <QuerySafetyDialog
         isOpen
@@ -3201,35 +3128,11 @@ describe("a typed confirmation the caller already read", () => {
         onClose={onClose}
         onProceed={onProceed}
       />,
-      { catalog: standInCatalog().client },
+      { catalog: standInClientCatalog({ safetyAnalysis: false }) },
     );
     fireEvent.change(screen.getByLabelText(`Type ${name} to confirm`), { target: { value: name } });
     fireEvent.click(proceed());
     expect(onProceed.mock.calls).toEqual([[name]]);
-  });
-
-  test("Proceed of the dialog's own reading hands the value it asked for", () => {
-    remove = installStandInVocabulary({
-      operations: new Set(["wipe"]),
-      read: (text) => (text.startsWith("wipe") ? ["wipe"] : []),
-      typedConfirmation: (text) => (text === "wipe-prefix /App/" ? { type: "text", text: "/App/" } : undefined),
-      safetyAnalysis: false,
-    });
-    render(
-      <QuerySafetyDialog
-        isOpen
-        query="wipe-prefix /App/"
-        schemaContext=""
-        databaseType={STAND_IN_TYPE}
-        connectionName={crypto.randomUUID()}
-        onClose={onClose}
-        onProceed={onProceed}
-      />,
-      { catalog: standInCatalog().client },
-    );
-    fireEvent.change(screen.getByLabelText("Type /App/ to confirm"), { target: { value: "/App/" } });
-    fireEvent.click(proceed());
-    expect(onProceed.mock.calls).toEqual([["/App/"]]);
   });
 
   test("Proceed without a field hands no value", async () => {
@@ -3256,7 +3159,6 @@ describe("a typed field reopened during the dialog's exit animation", () => {
   // happy-dom reports no animation, so the stub below reports one on closed content the way a browser does. A dialog
   // reopened before the animation ends is a new ask: the field starts empty and Proceed waits for the name again.
   const realGetComputedStyle = globalThis.getComputedStyle;
-  let remove: () => void = () => {};
 
   beforeEach(() => {
     const stub = (element: Element, pseudo?: string | null) => {
@@ -3278,14 +3180,11 @@ describe("a typed field reopened during the dialog's exit animation", () => {
     cleanup();
     globalThis.getComputedStyle = realGetComputedStyle;
     window.getComputedStyle = realGetComputedStyle;
-    remove();
-    remove = () => {};
   });
 
   test("an opening with the same expected name starts from an empty field and a disabled Proceed", () => {
     const name = crypto.randomUUID();
-    // The stand-in row keeps the statement from the analysis, so only the typed confirmation holds Proceed.
-    remove = installStandInVocabulary({ safetyAnalysis: false });
+    // The stand-in's entry keeps the statement from the analysis, so only the typed confirmation holds Proceed.
     const dialog = (isOpen: boolean) => (
       <QuerySafetyDialog
         isOpen={isOpen}
@@ -3298,7 +3197,7 @@ describe("a typed field reopened during the dialog's exit animation", () => {
         onProceed={() => {}}
       />
     );
-    const { rerender } = render(dialog(true));
+    const { rerender } = render(dialog(true), { catalog: standInClientCatalog({ safetyAnalysis: false }) });
     const content = screen.getByRole("alertdialog");
     fireEvent.change(screen.getByLabelText(`Type ${name} to confirm`), { target: { value: name } });
     rerender(dialog(false));

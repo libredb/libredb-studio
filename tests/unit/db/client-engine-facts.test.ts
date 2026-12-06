@@ -1,14 +1,10 @@
 /**
  * The client facts of every record of the server's engine catalog (`EngineRecord.client` in
  * src/lib/db/server-catalog.ts): the data the browser reads of an engine, composed by one engine-neutral composer
- * (`clientFactsOf` in src/lib/db/engine-catalog/projection.ts) at both places a record is built, the legacy adapter's
- * records (src/lib/provider-host/legacy-adapter/records.ts) and `composeServerCatalog`
- * (src/lib/db/server-catalog-compose.ts).
+ * (`clientFactsOf` in src/lib/db/engine-catalog/projection.ts) where `composeServerCatalog`
+ * (src/lib/db/server-catalog-compose.ts) builds a record.
  *
- * The legacy census reads the committed declarations here, in the test only, and holds each legacy record's client
- * facts equal to their projection (`projectClientFacts`), so the facts the browser reads of a bundled engine are its
- * declaration's own. Every planted package engine is built in memory (tests/helpers/package-catalog.ts), its ids and
- * texts neutral.
+ * Every planted package engine is built in memory (tests/helpers/package-catalog.ts), its ids and texts neutral.
  */
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
@@ -28,14 +24,11 @@ import {
   QUERY_LANGUAGE_TAB_TYPES,
 } from "@/lib/db/engine-catalog/projection";
 import { HELD_EDITOR_LANGUAGES } from "@/lib/db/held-editor-languages";
-import { BUNDLED_MIGRATION_DDL } from "@/lib/db/engine-catalog/migration-ddl.generated";
 import { BUNDLED_SQL_WRITING } from "@/lib/db/engine-catalog/sql-writing.generated";
 import { BUNDLED_STATEMENT_LANGUAGE_DATA } from "@/lib/db/engine-catalog/statement-language.generated";
-import { ENGINE_FACETS } from "@/lib/db/engine-facets";
 import { type EngineRecord, type ServerCatalog, servedPackage } from "@/lib/db/server-catalog";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { STUDIO_HELD_NAMES } from "@/lib/db/studio-held-names";
-import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import { committedDeclarations, MARKER, sentencesOf, stringsOf } from "../../helpers/client-facts-census";
 import { acmereadData } from "../../helpers/declared-agent-language";
 import {
@@ -171,7 +164,7 @@ function noSqlManifest(): ProviderManifest {
 }
 
 /**
- * A catalog with the three planted engines composed beside the legacy records. No register row grants them a claim:
+ * A catalog with the three planted engines composed alone. No register row grants them a claim:
  * the client facts read no grant.
  */
 function plantedCatalog(texts: ReturnType<typeof plantedTexts>, data: NonNullable<StatementLanguageData>) {
@@ -289,11 +282,6 @@ describe("client engine facts", () => {
   });
 
   test("each engine's client facts hold its declared migration DDL, a function as its name and a declined change as its line", () => {
-    for (const [id, record] of LEGACY_ENGINES) {
-      expect(record.client.migrationDdl).toBe(
-        legacyRows(BUNDLED_MIGRATION_DDL)[id as keyof typeof BUNDLED_MIGRATION_DDL],
-      );
-    }
     const decline = { decline: `-- Acme: Cannot alter column "{name}". ${randomUUID()}` };
     const declining = admittedManifest("acmeclientddl", (engine) => {
       const ddl = (engine as Record<string, Record<string, unknown>>).migrationDdl;
@@ -318,14 +306,7 @@ describe("client engine facts", () => {
     expect(recordOf(catalog, "acmeclientnosql").client.migrationDdl).toBeNull();
   });
 
-  test("an engine's served monitoring panels are the panels its session reads: a legacy engine's facets row, a package's declared panels", () => {
-    for (const [id, record] of LEGACY_ENGINES) {
-      expect([id, record.client.monitoring]).toEqual([
-        id,
-        legacyRows(ENGINE_FACETS)[id as keyof typeof ENGINE_FACETS].monitoring,
-      ]);
-      expect([id, Object.isFrozen(record.client.monitoring)]).toEqual([id, true]);
-    }
+  test("an engine's served monitoring panels are the panels its package's session reads", () => {
     const { catalog } = plantedCatalog(plantedTexts(), acmereadData("acmeclientql"));
     const planted = ["acmeclientplain", "acmeclientrich", "acmeclientnosql"];
     for (const id of planted) {
@@ -373,7 +354,7 @@ describe("client engine facts", () => {
     expect(shipped.length).toBeGreaterThan(0);
     expect(bundled).toEqual(shipped.filter(({ layout }) => layout === "legacy").map(({ sentence }) => sentence));
     expect(planted.length).toBeGreaterThan(0);
-    expect(catalog.engines.size).toBe(LEGACY_ENGINES.size + 3);
+    expect(catalog.engines.size).toBe(3);
     for (const [id, { client }] of catalog.engines) {
       expect([id, Object.keys(client).sort()]).toEqual([id, CLIENT_KEYS]);
       expect([id, Object.keys(client.connection).sort()]).toEqual([id, CONNECTION_KEYS]);

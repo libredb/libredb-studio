@@ -16,16 +16,7 @@ import { transactionGone } from "@/hooks/use-transaction-control";
 import {
   QueryError,
   DatabaseError,
-  DatabaseConfigError,
   ConnectionError,
-  TimeoutError,
-  AuthenticationError,
-  PoolExhaustedError,
-  isDatabaseError,
-  isConnectionError,
-  isQueryError,
-  isTimeoutError,
-  isAuthenticationError,
   TransactionLostError,
   QueryCancelledError,
   NO_ACTIVE_TRANSACTION,
@@ -129,30 +120,6 @@ mock.module("@/lib/seed/resolve-connection", () => {
     SeedConnectionError,
   };
 });
-
-// ─── Mock dependencies BEFORE importing route ───────────────────────────────
-mock.module("@/lib/db", () => ({
-  getOrCreateProvider: mockGetOrCreateProvider,
-  // The maintenance openings read a legacy provider's declarations through the barrel; no request here opens one.
-  readProviderDeclarations: () => Promise.reject(new Error("no request of this suite reads a provider's declarations")),
-  createDatabaseProvider: mock(async () => mockTxProvider),
-  removeProvider: mock(async () => {}),
-  clearProviderCache: mock(async () => {}),
-  getProviderCacheStats: mock(() => ({ size: 0, connections: [] })),
-  QueryError,
-  DatabaseError,
-  DatabaseConfigError,
-  ConnectionError,
-  TimeoutError,
-  AuthenticationError,
-  PoolExhaustedError,
-  isDatabaseError,
-  isConnectionError,
-  isQueryError,
-  isTimeoutError,
-  isAuthenticationError,
-  mapDatabaseError,
-}));
 
 // ─── The factory's writable cache as the route reads it under governance (docs/GOVERNANCE.md#per-user-providers) ───
 //

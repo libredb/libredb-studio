@@ -75,7 +75,7 @@ export async function driveDeclaredReading(
     password: randomUUID(),
     createdAt: new Date(0),
   } as EngineConnection;
-  const { capabilities, labels } = await agentEngineDeclarations(record, connection, {});
+  const { capabilities, labels } = agentEngineDeclarations(record);
   const store = new AgentRunStore({ world: createLocalWorld({ dataDir, recoverActiveRuns: false }) });
   const tracker = new ExecutionBudgetTracker();
   const artifacts = new ExecutionArtifactStore<QueryResult>({ ttlMs: 60_000, maxArtifacts: 16 });
@@ -115,7 +115,6 @@ export async function driveDeclaredReading(
         composedStatements: () => Promise.reject(new Error("no composed session in this drive")),
         readOnlyStatements: () => readOnlyStatementSession({ role: "user" }, connection, record),
       },
-      acquireProvider: () => Promise.reject(new Error("a package engine's run acquires no provider")),
     },
   }).catch(() => undefined);
   const view = await store.read(run.runId);

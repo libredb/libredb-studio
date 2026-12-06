@@ -20,16 +20,15 @@
  * execute hook settles, never on a timer. Paths are the scratch directory's real paths, the same step on every
  * platform; every password and marker is generated at run time.
  */
-import { afterAll, beforeAll, describe, expect, mock, spyOn, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { CallContext, Column, ExecuteRequest } from "@libredb/provider-sdk/calls";
 import { type ReadOnlyExecuteCall, runReadOnlyExecute, runReadOnlyPage } from "@/lib/api/read-only-execute";
-import { entryReadOnlyTarget, providerReadOnlyTarget } from "@/lib/api/session-target";
+import { entryReadOnlyTarget } from "@/lib/api/session-target";
 import { errorCode, errorKind, errorOutcome } from "@/lib/db/error-record";
 import { type CachedSession, clearProviderCache, getOrCreateReadOnlyStatementSession } from "@/lib/db/factory";
 import { connectionTextScrub, PROVIDER_TEXT_WITHHELD } from "@/lib/db/operations/provider-text";
 import type { EngineConnection, EngineRecord } from "@/lib/db/server-catalog";
-import { openedSession } from "@/lib/provider-host/open-engine";
 import { PACKAGE_DEFECT_PREFIX } from "@/lib/api/package-errors";
 import { PAGE_MAX_BYTES, sparseRowsSource } from "@libredb/provider-sdk/calls";
 import {
@@ -52,13 +51,12 @@ import {
 } from "@/lib/db/errors";
 import { byteBudgetSentence, measureRowBytes, rowBudgetSentence } from "@/lib/db/read-only-budget";
 import { READ_ALLOWANCE_PREFIX, RunReadAllowance } from "@/lib/db/read-allowance";
-import type { DatabaseProvider, ReadOnlyStatementBudget } from "@/lib/db/types";
+import type { ReadOnlyStatementBudget } from "@/lib/db/types";
 import { logger } from "@/lib/logger";
 import { rowsWithNonFiniteWords } from "@/lib/non-finite";
 import { createHostCore, type HostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, HostCoreBootOrderError, hostCore, installHostCore } from "@/lib/provider-host/instance";
 import type { QueryResult } from "@/lib/types";
-import { createMockProvider } from "../../../helpers/mock-provider";
 import { legacyRow, TAGGED_COLUMNS, taggedRow } from "../../../helpers/package-cells";
 import {
   VECTOR_RESULT_COLUMN_TYPES,
@@ -83,24 +81,6 @@ afterAll(() => {
 
 const ROUTE = "read-only-execute-test";
 const marker = (): string => randomUUID();
-
-const resultOf = (rows: Record<string, unknown>[]): QueryResult => ({
-  rows,
-  fields: Object.keys(rows[0] ?? { n: 1 }),
-  rowCount: rows.length,
-  executionTime: 2,
-});
-
-/** A provider whose read-only path answers what `answer` gives, beside a plain path that is never to be called. */
-function providerOf(answer: () => Promise<QueryResult>) {
-  const reached = Promise.withResolvers<void>();
-  const queryReadOnly = mock<(...args: unknown[]) => Promise<QueryResult>>(() => {
-    reached.resolve();
-    return answer();
-  });
-  const provider: DatabaseProvider = Object.assign(createMockProvider(), { queryReadOnly });
-  return { provider, queryReadOnly, reached: reached.promise };
-}
 
 const budgetOf = (over: Partial<ReadOnlyStatementBudget> = {}): ReadOnlyStatementBudget => ({
   statementTimeoutMs: 60_000,
@@ -478,7 +458,7 @@ describe("a provider package's read-only statement session", () => {
     ]);
     expect(() => seen[0]?.ctx.env.get("PATH")).toThrow();
     // The session's socket egress service, the one its open was handed, by reference.
-    const opened = openedSession(entry.opened);
+    const { opened } = entry;
     expect(typeof opened.socketEgress.lookup).toBe("function");
     expect(seen[0]?.ctx.socketEgress).toBe(opened.socketEgress);
     // The entry counted the call while it ran, and not after.
@@ -968,33 +948,14 @@ describe("a provider package's read-only statement session", () => {
     // (backlog PP398).
   });
 
-  test("a read-only target is the session form only for a provider package's entry, and the facade refuses a target of another engine than its call's", async () => {
+  test("the facade refuses a target of another engine than its call's", async () => {
     const { target } = await packageSession(PKG, () => answerOf([{ name: "n" }], [[1]]));
-    expect(target.form).toBe("session");
-    // A legacy provider's entry reaches no read-only target: its statements go through the execution-profile acquisition.
-    const legacyEntry = { opened: { form: "provider", provider: createMockProvider() } } as unknown as CachedSession;
-    expect(() =>
-      entryReadOnlyTarget(
-        legacyEntry,
-        packageConnection(PKG),
-        connectionTextScrub(packageConnection(PKG), undefined, "any"),
-      ),
-    ).toThrow(
-      "A legacy provider's cache entry reached the read-only statement target of a provider package's session: a host defect.",
-    );
     // A call naming another engine than the session's is a host defect, refused before anything is sent.
     expect(await failure(() => runReadOnlyExecute(target, callOf({ type: WORDS })))).toBeInstanceOf(Error);
     expect(((await failure(() => runReadOnlyExecute(target, callOf({ type: WORDS })))) as Error).message).toBe(
       `A read-only execute named the engine "${WORDS}" on the read-only statement session of "${PKG}": a host defect.`,
     );
-    // A provider target of a provider package's engine is a host defect too.
-    const { provider, queryReadOnly } = providerOf(async () => resultOf([{ n: 1 }]));
-    expect(
-      ((await failure(() => runReadOnlyExecute(providerReadOnlyTarget(provider), callOf({ type: PKG })))) as Error)
-        .message,
-    ).toBe(
-      `A read-only execute named the engine "${PKG}", which a provider package serves, on a legacy provider: a host defect.`,
-    );
-    expect(queryReadOnly).not.toHaveBeenCalled();
+    // A legacy provider's entry and target reached no read-only session of a package's engine either, until the legacy
+    // provider forms went in M18a (#3204).
   });
 });

@@ -1,8 +1,7 @@
 /**
  * The pure rules of run_read_query (#246): the offset rule's answers, the mapping of a failure to
  * its answer by its error kind, whatever its words, the timeout classification, the deadline race
- * and the texts a caller reads. Which provider sites raise a budget refusal as its class is held by
- * tests/unit/db/operations/budget-refusal-census.test.ts.
+ * and the texts a caller reads.
  */
 import { afterAll, beforeAll, describe, expect, mock, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
@@ -42,33 +41,29 @@ import {
   rowBudgetSentence,
   TIME_BUDGET_PREFIX,
 } from "@/lib/db/read-only-budget";
-import type { DatabaseProvider } from "@/lib/db/types";
+import type { ReadOnlyStatementTarget } from "@/lib/api/session-target";
 import { logger } from "@/lib/logger";
 import type { McpConnectionContext, McpToolCall } from "@/lib/mcp/context";
-import { createHostCore } from "@/lib/provider-host/core/host-core";
 import type { OpenWait } from "@/lib/provider-host/core/open-once";
-import { forgetHostCore, HostCoreBootOrderError, installHostCore } from "@/lib/provider-host/instance";
 import type { ManagedConnection } from "@/lib/seed";
 import {
-  acquireWithinCall,
   classifyReadQueryFailure,
   fenceRefusalText,
   inSqlPaging,
   MCP_FAILURE_OF_KIND,
   MCP_TIMEOUT_BOUNDS_MS,
-  mcpObjectTree,
   moreRowsThanPageableHint,
   nextPageHint,
   offsetRefusalText,
   pagesWithOffset,
   profileRefusalText,
   raceDeadline,
+  statementTargetWithinCall,
   ROW_OVER_CAP_TEXT,
   timeoutText,
   tooLargeTextsOf,
   treeReadWithinCall,
 } from "@/lib/mcp/tools/read-query-limits";
-import { createMockProvider } from "../../helpers/mock-provider";
 import { RUN_READ_QUERY_ENGINES, RUN_READ_QUERY_TYPES } from "../../helpers/run-read-query";
 import { mcpPackageSqlCatalog } from "../../helpers/agent-package-catalog";
 import { plantedEngineId } from "../../helpers/generator-engine";
@@ -573,17 +568,17 @@ describe("raceDeadline", () => {
   });
 });
 
-describe("acquireWithinCall", () => {
+describe("statementTargetWithinCall", () => {
   const soon = () => Date.now() + 1_000;
   const listed = { id: "seed:shop", type: "acmeengine" } as unknown as ManagedConnection;
-  const provider = { type: "acmeengine" } as unknown as DatabaseProvider;
+  const target = {} as unknown as ReadOnlyStatementTarget;
 
-  /** A call whose context's acquisition is `acquire`, under the request signal `signal`. */
+  /** A call whose context's read-only statement session open is `statementTarget`, under the request signal `signal`. */
   function callWith(
-    acquire: (listed: ManagedConnection, profile: string, wait: OpenWait) => Promise<DatabaseProvider>,
+    statementTarget: (listed: ManagedConnection, wait: OpenWait) => Promise<ReadOnlyStatementTarget>,
     signal: AbortSignal = new AbortController().signal,
   ): McpToolCall {
-    return { context: { acquire } as unknown as McpConnectionContext, signal };
+    return { context: { statementTarget } as unknown as McpConnectionContext, signal };
   }
 
   /** Resolves once `signal` has aborted, with its reason. */
@@ -592,112 +587,70 @@ describe("acquireWithinCall", () => {
     return new Promise((resolve) => signal.addEventListener("abort", () => resolve(signal.reason), { once: true }));
   }
 
-  test("hands the acquisition the call's wait, ended by the request leaving or the call's deadline", async () => {
+  test("hands the open the call's wait, ended by the request leaving or the call's deadline", async () => {
     const waits: OpenWait[] = [];
-    const acquire = mock(async (_listed: ManagedConnection, _profile: string, wait: OpenWait) => {
+    const open = mock(async (_listed: ManagedConnection, wait: OpenWait) => {
       waits.push(wait);
-      return provider;
+      return target;
     });
     const request = new AbortController();
 
-    const answered = await acquireWithinCall(callWith(acquire, request.signal), listed, "agent-read-only", soon());
+    const answered = await statementTargetWithinCall(callWith(open, request.signal), listed, soon());
 
-    expect(answered).toEqual({ kind: "settled", value: provider });
-    expect(answered.kind === "settled" && answered.value).toBe(provider);
-    expect(acquire.mock.calls.map(([target, profile]) => [target, profile])).toEqual([[listed, "agent-read-only"]]);
+    expect(answered).toEqual({ kind: "settled", value: target });
+    expect(answered.kind === "settled" && answered.value).toBe(target);
+    expect(open.mock.calls.map(([opened]) => opened)).toEqual([listed]);
     expect(waits[0].signal.aborted).toBe(false);
     const reason = new Error("the client left");
     request.abort(reason);
     expect(await abortOf(waits[0].signal)).toBe(reason);
 
-    await acquireWithinCall(callWith(acquire), listed, "agent-operations", Date.now() + 30);
+    await statementTargetWithinCall(callWith(open), listed, Date.now() + 30);
     const ended = (await abortOf(waits[1].signal)) as Error;
     expect(ended.name).toBe("TimeoutError");
   });
 
-  test("answers cancelled or timeout without acquiring when the request has left or the deadline has passed", async () => {
-    const acquire = mock(async () => provider);
+  test("answers cancelled or timeout without opening when the request has left or the deadline has passed", async () => {
+    const open = mock(async () => target);
     const left = new AbortController();
     left.abort();
 
-    expect(await acquireWithinCall(callWith(acquire, left.signal), listed, "agent-read-only", soon())).toEqual({
-      kind: "cancelled",
-    });
-    expect(await acquireWithinCall(callWith(acquire), listed, "agent-read-only", Date.now() - 1)).toEqual({
-      kind: "timeout",
-    });
-    expect(acquire).not.toHaveBeenCalled();
+    expect(await statementTargetWithinCall(callWith(open, left.signal), listed, soon())).toEqual({ kind: "cancelled" });
+    expect(await statementTargetWithinCall(callWith(open), listed, Date.now() - 1)).toEqual({ kind: "timeout" });
+    expect(open).not.toHaveBeenCalled();
   });
 
   test("answers the wait's own reason as the request leaving or the deadline, never as a failure", async () => {
-    // The request leaves while the acquisition is made, and the open rejects with the wait's reason at once, before the
+    // The request leaves while the session opens, and the open rejects with the wait's reason at once, before the
     // race listens to the request's signal, so the answer is read from the failure itself.
     const request = new AbortController();
-    const leaving = callWith(async (_listed, _profile, wait) => {
+    const leaving = callWith(async (_listed, wait) => {
       request.abort(new Error("the client left"));
       throw wait.signal.reason;
     }, request.signal);
-    expect(await acquireWithinCall(leaving, listed, "agent-read-only", soon())).toEqual({ kind: "cancelled" });
+    expect(await statementTargetWithinCall(leaving, listed, soon())).toEqual({ kind: "cancelled" });
 
     // The open releases the call at the deadline with the wait's reason, as the host's open table does.
-    const released = callWith(async (_listed, _profile, wait) => {
+    const released = callWith(async (_listed, wait) => {
       throw await abortOf(wait.signal);
     });
-    expect(await acquireWithinCall(released, listed, "agent-read-only", Date.now() + 30)).toEqual({ kind: "timeout" });
+    expect(await statementTargetWithinCall(released, listed, Date.now() + 30)).toEqual({ kind: "timeout" });
   });
 
-  test("passes any other failure of the acquisition by reference with its settle time", async () => {
+  test("passes any other failure of the open by reference with its settle time", async () => {
     const error = new Error("the connection was refused");
     const before = Date.now();
 
-    const answered = await acquireWithinCall(
+    const answered = await statementTargetWithinCall(
       callWith(async () => {
         throw error;
       }),
       listed,
-      "agent-read-only",
       soon(),
     );
 
     expect(answered).toMatchObject({ kind: "failed", error });
     expect(answered.kind === "failed" && answered.error).toBe(error);
     expect(answered.kind === "failed" && answered.settledAt >= before).toBe(true);
-  });
-});
-
-describe("the MCP object tree", () => {
-  beforeAll(() => installHostCore(createHostCore(), "test"));
-  afterAll(forgetHostCore);
-
-  /** The mock behind a provider's member, for its implementation. */
-  const mockOf = (fn: unknown) => fn as ReturnType<typeof mock>;
-
-  /** A mock provider whose object model states the one container level and the kind `table` the reads below name. */
-  const treeProvider = () =>
-    createMockProvider({
-      capabilities: {
-        containerLevels: [{ id: "schema", label: "Schema", labelPlural: "Schemas" }],
-        objectKinds: [{ id: "table", role: "relation", label: "Table", labelPlural: "Tables" }],
-      },
-    });
-
-  // An MCP call's object tree over a provider's bridged session (mcpObjectTree) reads a legacy provider, and LibreDB's
-  // was the last served by the legacy path (#3182); a package's tree within a call is mcpTargetTree over its session, and
-  // the bridged tree goes with the legacy machinery (backlog PP398).
-
-  test("before the host core is installed it throws by name before the provider's capabilities are read", () => {
-    const provider = treeProvider();
-    forgetHostCore();
-    let thrown: unknown;
-    try {
-      mcpObjectTree(provider, new AbortController().signal, Date.now() + 60_000);
-    } catch (error) {
-      thrown = error;
-    } finally {
-      installHostCore(createHostCore(), "test");
-    }
-
-    expect(thrown).toBeInstanceOf(HostCoreBootOrderError);
-    expect(mockOf(provider.getCapabilities)).not.toHaveBeenCalled();
   });
 });

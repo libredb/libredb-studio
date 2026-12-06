@@ -24,21 +24,7 @@ import { redactRecordStatement } from "@/lib/query-events/redact";
 import type { QueryEventInput } from "@/lib/query-events/types";
 import type { QueryEventSinkState } from "@/lib/query-events/sink";
 import { type DatabaseProvider, type KeyScanOptions, type KeyScanPage, keyScanShape } from "@/lib/db/types";
-import {
-  DatabaseError,
-  DatabaseConfigError,
-  ConnectionError,
-  AuthenticationError,
-  PoolExhaustedError,
-  TimeoutError,
-  QueryError,
-  isDatabaseError,
-  isConnectionError,
-  isQueryError,
-  isTimeoutError,
-  isAuthenticationError,
-} from "@/lib/db/errors";
-import { mapDatabaseError } from "@/lib/db/map-database-error";
+import { DatabaseConfigError, ConnectionError, QueryError } from "@/lib/db/errors";
 import { forgetServerCatalog, installServerCatalog, servedEngineRecord } from "@/lib/db/server-catalog";
 import { PROVIDER_TEXT_WITHHELD, withheldErrorMessage } from "@/lib/db/operations/provider-text";
 import { PACKAGE_DEFECT_PREFIX } from "@/lib/api/package-errors";
@@ -46,7 +32,6 @@ import type { KeyScanAnswer, KeyScanRequest, ProviderImpl } from "@libredb/provi
 import { parseGrantRegister } from "@libredb/grant-register";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { grammarSha256 } from "@/lib/db/grammar-digest";
-import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
 import type { DatabaseType } from "@/lib/types";
@@ -118,30 +103,6 @@ mock.module("@/lib/seed/resolve-connection", () => {
     SeedConnectionError,
   };
 });
-
-mock.module("@/lib/db", () => ({
-  getOrCreateProvider: mockGetOrCreateProvider,
-  // The maintenance openings read a legacy provider's declarations through the barrel; no request here opens one.
-  readProviderDeclarations: () => Promise.reject(new Error("no request of this suite reads a provider's declarations")),
-  createDatabaseProvider: mock(),
-  removeProvider: mock(),
-  clearProviderCache: mock(),
-  getProviderCacheStats: mock(),
-  QueryError,
-  TimeoutError,
-  DatabaseError,
-  DatabaseConfigError,
-  ConnectionError,
-  AuthenticationError,
-  PoolExhaustedError,
-  isDatabaseError,
-  isConnectionError,
-  isQueryError,
-  isTimeoutError,
-  isAuthenticationError,
-  mapDatabaseError,
-  BaseDatabaseProvider: class {},
-}));
 
 const scanRoute = await import("@/app/api/db/keys/scan/route");
 const { clearProviderCache } = await import("@/lib/db/factory");
@@ -266,7 +227,7 @@ async function installWalkOf(provider: DatabaseProvider): Promise<void> {
     grammarSha256: grammarSha256(sqlText.grammar),
   });
   forgetServerCatalog();
-  installServerCatalog(composeServerCatalog([pkg], [], parseGrantRegister([row], LEGACY_ENGINE_IDS)));
+  installServerCatalog(composeServerCatalog([pkg], [], parseGrantRegister([row], [])));
   installedWalk = key;
   await clearProviderCache();
 }

@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, mock, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { EngineGrants } from "@/lib/db/claim-grants";
-import type { DatabaseConnection, DatabaseProvider } from "@/lib/db/types";
+import type { DatabaseConnection } from "@/lib/db/types";
 import type { QueryResult } from "@/lib/types";
 import { acmeanalysisData, acmereadData } from "../../../helpers/declared-agent-language";
 import { LEGACY_RUN_SESSIONS } from "../../../helpers/agent-engine-sessions";
@@ -15,9 +15,8 @@ import { LEGACY_RUN_SESSIONS } from "../../../helpers/agent-engine-sessions";
  * The server composes a declared language, and the browser reads what the server composed: the words its rail draws
  * reach it in the engine's catalog entry (`agentRail`). This file substitutes the statement language projection
  * (`@/lib/db/engine-catalog/statement-language.generated`) with the shipped one plus `acmeread`, stated under LibreDB,
- * and `acmeplain`, a language with no agent part, stated under Snowflake, and the legacy grants of LibreDB
- * (`legacyEngineGrants`) with the crafted grants the cases read (`STAND_IN_GRANTS`): `acmeread`, agent execution, a
- * statement read, and no agent reading. The server's registries compose the language data of each served record whose
+ * and `acmeplain`, a language with no agent part, stated under Snowflake. The crafted grants the cases read
+ * (`STAND_IN_GRANTS`) are `acmeread`, agent execution, a statement read, and no agent reading. The server's registries compose the language data of each served record whose
  * grant names it (`servedLanguageData`), so the file installs a crafted catalog whose LibreDB record is granted the
  * same crafted grants and states the projection's very `acmeread` data object, so the server composes the language
  * once, from LibreDB's record, and the client catalog it serves carries LibreDB's rail words composed from it.
@@ -26,7 +25,7 @@ import { LEGACY_RUN_SESSIONS } from "../../../helpers/agent-engine-sessions";
  * engine's test reads a substituted language. A run and an MCP read on it are answered by a stand-in provider
  * carrying its capabilities and labels, acquired as a legacy provider is, so no LibreDB file is opened. Snowflake states no statement language of its own and Studio holds no code row for it, and the
  * confirmation gate's resolver, which compiles a row from each engine's stated data and refuses an engine holding
- * both, loads in this process. The real grant reader and projection are captured as plain objects before the
+ * both, loads in this process. The real projection is captured as a plain object before the
  * substitution, because a namespace follows its replacement.
  * `mock.module` is process-wide, so the substitutions are made before anything that reads them is loaded: every such
  * module is imported dynamically below them, and the runner gives this file its own process. The crafted catalog is
@@ -58,7 +57,6 @@ const STAND_IN_GRANTS: Partial<EngineGrants> = Object.freeze({
   statementRead: true,
   agentReadings: Object.freeze([]),
 });
-const REAL_CLAIM_GRANTS = { ...(await import("@/lib/db/claim-grants")) };
 const REAL_PROJECTION = { ...(await import("@/lib/db/engine-catalog/statement-language.generated")) };
 const SUBSTITUTED_PROJECTION = Object.freeze({
   ...REAL_PROJECTION.BUNDLED_STATEMENT_LANGUAGE_DATA,
@@ -67,13 +65,6 @@ const SUBSTITUTED_PROJECTION = Object.freeze({
 });
 mock.module("@/lib/db/engine-catalog/statement-language.generated", () => ({
   BUNDLED_STATEMENT_LANGUAGE_DATA: SUBSTITUTED_PROJECTION,
-}));
-mock.module("@/lib/db/claim-grants", () => ({
-  ...REAL_CLAIM_GRANTS,
-  legacyEngineGrants: (id: string) =>
-    id === "libredb"
-      ? Object.freeze({ ...REAL_CLAIM_GRANTS.legacyEngineGrants(id), ...STAND_IN_GRANTS })
-      : REAL_CLAIM_GRANTS.legacyEngineGrants(id),
 }));
 
 const REAL_GUARD = { ...(await import("@/lib/db/operations/statement-guard")) };
@@ -107,20 +98,24 @@ const {
   agentVariant,
   workflowAvailability,
 } = await import("@/lib/agent/agent-manifest");
-const { legacyAgentEngine } = await import("../../../helpers/legacy-agent-engine");
 const { agentPosture } = await import("@/lib/agent/posture");
 const { servedClientCatalog } = await import("@/lib/catalog/served-client-catalog");
 const { servedLanguageData } = await import("@/lib/db/operations/served-language-data");
 const { AGENT_EVIDENCE_EVENTS, AGENT_PACK_REQUIREMENTS, agentLanguageOfGrant, MODULE_CLIENT_PACKS } = await import(
   "@/lib/agent/languages/client"
 );
-const { LANGUAGE_BASE_DEFINITIONS, languageServer, languageServerPack, serverLanguageClientPack, workflowToolRules } =
-  await import("@/lib/agent/languages/server");
+const {
+  LANGUAGE_BASE_DEFINITIONS,
+  languageServer,
+  languageServerPack,
+  runServerPack,
+  serverLanguageClientPack,
+  workflowToolRules,
+} = await import("@/lib/agent/languages/server");
 const { agentLanguagePack, languageToolArms } = await import("@/lib/agent/languages/index");
 const { declaredAgentLanguages } = await import("@/lib/agent/languages/declared-client");
 const { composeDeclaredLanguages } = await import("@/lib/agent/languages/declared-registry");
 const { agentLanguageMcpFacets } = await import("@/lib/agent/languages/mcp");
-const { agentEnginePack } = await import("@/lib/agent/languages/engines/index");
 const { AgentRunDeadline } = await import("@/lib/agent/deadline");
 const { AGENT_WORKFLOW_BUDGETS } = await import("@/lib/agent/execution-policy");
 const { AgentRepairLedger } = await import("@/lib/agent/repair-ledger");
@@ -145,8 +140,7 @@ const { admitDeclaredRequest } = await import("@libredb/provider-sdk/manifest");
 const { createTargetScope } = await import("@/lib/db/operations/policy");
 const { createHostCore } = await import("@/lib/provider-host/core/host-core");
 const { forgetHostCore, installHostCore } = await import("@/lib/provider-host/instance");
-const { censusConnection } = await import("../../../helpers/census-connection");
-const { clearProviderCache, createDatabaseProvider } = await import("@/lib/db/factory");
+const { clearProviderCache } = await import("@/lib/db/factory");
 const { admitSessionPackages, setHooks } = await import("../../../helpers/package-session-fixture");
 const { removeScratch, scratchDirectory } = await import("../../../helpers/provider-artifacts");
 const { servedAvailabilityTables, servedClientPacks } = await import("@/lib/agent/languages/server");
@@ -399,16 +393,10 @@ async function packageRun(
     password: randomUUID(),
     createdAt: new Date(0),
   };
-  const { capabilities, labels } = await agentEngineDeclarations(record, connection, {});
-  const acquireProvider = mock(async (): Promise<DatabaseProvider> => {
-    throw new Error(
-      "the run's acquirer opens a legacy provider only, and this run is a package engine's: a test defect",
-    );
-  });
+  const { capabilities, labels } = agentEngineDeclarations(record);
   return {
     record,
     capabilities,
-    acquireProvider,
     context: {
       runId: "run-pkg",
       modelId: "unmeasured-model-for-tests",
@@ -432,7 +420,6 @@ async function packageRun(
         ...LEGACY_RUN_SESSIONS,
         readOnlyStatements: () => readOnlyStatementSession({ role: "user" }, connection, record),
       },
-      acquireProvider,
       clock: () => 1_000,
     },
   };
@@ -445,7 +432,7 @@ describe("a provider package's own declared language", () => {
       // The installed catalog composes the package's language: the registries hold it, and the engine is granted it.
       expect(Object.hasOwn(servedClientPacks(), language)).toBe(true);
       expect<string | null>(grantedAgentLanguage(PKG_READ)).toBe(language);
-      expect(agentEnginePack(PKG_READ)).toBe(agentLanguagePack(language));
+      expect(runServerPack(language, PKG_READ)).toBe(agentLanguagePack(language).server);
       expect(workflowToolRules()[language]?.investigation).toBe(PKG_AGENT.text.investigation.toolRule as string);
       const record = servedEngineRecord(PKG_READ);
       expect(record.offers.readOnlyStatements).toBe(true);
@@ -479,7 +466,6 @@ describe("a provider package's own declared language", () => {
       expect(calls.executes).toEqual([
         expect.objectContaining({ statement: '{"read":"topics"}', readOnly: expect.any(Object) }),
       ]);
-      expect(admitted.acquireProvider).not.toHaveBeenCalled();
 
       // A package whose open fails sent nothing: the run is told a not-sent connection failure in Studio's sentence,
       // the package's words logged once under the statement's route.

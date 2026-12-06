@@ -148,13 +148,6 @@ export const REGISTRIES: readonly Listed[] = [
       "each legacy engine's facets row, imported by the generated legacy module index and compile-enforced over the bundled ids",
   },
   {
-    path: "src/lib/db/engine-catalog/legacy-providers.generated.ts",
-    declaration: "LEGACY_PROVIDERS",
-    count: 1,
-    reason:
-      "each legacy engine's provider build, loaded on demand by the generated legacy provider index and compile-enforced over the bundled ids",
-  },
-  {
     path: "src/lib/db/engine-catalog/migration-ddl.generated.ts",
     declaration: "BUNDLED_MIGRATION_DDL",
     count: 1,
@@ -255,13 +248,6 @@ export const REGISTRIES: readonly Listed[] = [
     declaration: "CREDENTIAL_WARNINGS",
     count: 1,
     reason: "the credential warning each engine's form shows, one row per engine",
-  },
-  {
-    path: "src/lib/db/destructive-commands.ts",
-    declaration: "NON_SQL_DESTRUCTIVE_VOCABULARY",
-    count: 1,
-    reason:
-      "the confirmation gate's registry, each row declared in its statement language's family module or beside its provider",
   },
   {
     path: "src/lib/db/type-id.ts",

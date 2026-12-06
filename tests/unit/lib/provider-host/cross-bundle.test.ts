@@ -21,7 +21,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import type { TreeAnswer } from "@libredb/provider-sdk/calls";
-import { declaredObjectModel } from "@/lib/provider-host/legacy-object-model";
+import { declaredObjectModel } from "../../../helpers/declared-object-model";
 
 const SOURCE = path.resolve(import.meta.dir, "..", "..", "..", "..", "src");
 const source = (...parts: string[]): string => JSON.stringify(path.join(SOURCE, ...parts));

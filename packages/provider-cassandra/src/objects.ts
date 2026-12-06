@@ -347,8 +347,8 @@ function literal(value: string): string {
  * reachable too: `qu"ote` was created as a function name and
  * `DESCRIBE FUNCTION t14scratch."qu""ote"` resolves it.
  *
- * Not `SQLBaseProvider.escapeIdentifier`: that is a protected method on the class which
- * branches on `this.type`, and this module is the free-function half of the provider. The rule
+ * Not `escapeIdentifier` of Studio's former SQL base provider: that was a protected method on the class which
+ * branched on `this.type`, and this module is the free-function half of the provider. The rule
  * it would apply for a non-mysql dialect is the same one written here.
  */
 function identifier(value: string): string {

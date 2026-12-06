@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { servedAvailabilityTables } from "@/lib/agent/languages/server";
-import { engineServerDialect } from "@/lib/agent/languages/engines/server";
+import { engineServerDialect } from "@/lib/agent/package-dialect";
 import {
   DIGIT_RUN_LENGTH,
   HIGH_NULL_RATIO,

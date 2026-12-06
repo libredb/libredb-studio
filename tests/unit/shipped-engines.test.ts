@@ -12,7 +12,6 @@ import path from "node:path";
 import { SHIPPED_DATABASE_TYPES, WIRE_COMPATIBLE_ENGINES } from "@/lib/db/compatibility";
 import { bundledProviderPackages } from "../../scripts/bundled-providers";
 import { providerPackageDirectories } from "../../scripts/workspace-packages.mjs";
-import { legacyRegisterTable } from "../helpers/legacy-register";
 import {
   publishedConnectableProductCount,
   publishedPackageEngineDeclarations,
@@ -40,18 +39,6 @@ describe("the shipped engines", () => {
     for (const engine of engines) {
       expect(engine.declaration.id).toBe(engine.id);
       expect(engine.packageDirectory === undefined).toBe(engine.layout === "legacy");
-    }
-    // A legacy engine's grants are its register row's, member for member, as the grant reader reads the row.
-    for (const engine of engines.filter(({ layout }) => layout === "legacy")) {
-      const members = Object.keys(engine.grants) as (keyof typeof engine.grants)[];
-      expect(members.length).toBeGreaterThan(0);
-      for (const member of members) {
-        expect([engine.id, member, engine.grants[member]]).toEqual([
-          engine.id,
-          member,
-          legacyRegisterTable(member)[engine.id as keyof ReturnType<typeof legacyRegisterTable>],
-        ]);
-      }
     }
   });
 

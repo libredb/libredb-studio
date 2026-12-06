@@ -1,27 +1,19 @@
 import type { SqlGrammar } from "@libredb/provider-sdk/sql";
 import { NextRequest, NextResponse } from "next/server";
 import { INVALID_REQUEST_BODY, readJsonObject } from "@/lib/api/json-object-body";
-import { readProviderDeclarations } from "@/lib/db";
 import { createErrorResponse } from "@/lib/api/errors";
 import { connectionTextScrub, type ProviderTextScrub } from "@/lib/db/operations/provider-text";
 import { resolveServedConnection, SeedConnectionError } from "@/lib/seed/resolve-connection";
 import { guardRoute } from "@/lib/api/require-session";
 import { requestCatalog } from "@/lib/db/catalog-scope";
 import { assertEditorFieldsOffered, editorTarget } from "@/lib/api/editor-provider";
-import { editorExecutionContext } from "@/lib/api/execution-context";
 import { readBoundParams } from "@/lib/api/bound-params";
 import { checkEditorQuery, openWithinBudget, runEditorQuery } from "@/lib/api/editor-query";
 import { isPackageFailure, packageFailureAnswer } from "@/lib/api/package-errors";
-import {
-  type EngineConnection,
-  type EngineRecord,
-  legacyConnection,
-  legacyProviderType,
-} from "@/lib/db/server-catalog";
+import type { EngineConnection, EngineRecord } from "@/lib/db/server-catalog";
 import { packageConnectBudget } from "@/lib/provider-host/open-context";
 import { recordExplainSupport } from "@/lib/db/client-capabilities";
 import { ObjectRouteError, objectRouteErrorBody, optionalDatabase } from "@/lib/api/object-route";
-import { containerDepth } from "@/lib/db/object-kinds";
 import { getExplainStrategy, type ExplainMode } from "@/lib/explain";
 import { countCodeStatements } from "@/lib/sql/statement-splitter";
 import { hasLoneCarriageReturnInLineComment, hasUnterminatedSpan } from "@/lib/sql/spans";
@@ -75,7 +67,7 @@ function readExplainRequest(value: unknown): ExplainRequestResult {
 
 /**
  * The statement grammar a plan of `engine`'s statement is read under: its record's, the one its count and its strategy
- * read. A record that offers a plan holds one (a legacy engine's grammar row is never null), so none is a host defect.
+ * read. A record that offers a plan holds one, so none is a host defect.
  *
  * @throws {Error} Naming the engine, for a record that offers a plan and holds no statement grammar.
  */
@@ -137,12 +129,11 @@ export async function POST(req: NextRequest) {
     // and every engine opens through one open and runs through one run (`editorTarget`, `runEditorQuery`).
     const { connection: named, engine } = await resolveServedConnection(body, guard.session);
     // The connection as the engine-neutral readers of its fields take it (the scrub, the gate, the events), which read
-    // no row keyed by its type, so a package's connection is read as any other; a step only a legacy provider serves
-    // reads it through `legacyConnection` after the record's offer for that step. The scrub is core's scrub of any
+    // no row keyed by its type, so a package's connection is read as any other. The scrub is core's scrub of any
     // record's connection, as Test Connection's is: a `database` the route applies below is no secret, so it is the
     // scrub of the connection that runs.
     connection = named;
-    scrub = connectionTextScrub(named, legacyProviderType(engine), "any");
+    scrub = connectionTextScrub(named, undefined, "any");
 
     // A `sql` that is present but not a string, a falsy one (0, false) included, is refused in words: a truthy one
     // reached the provider and answered 500 with its own TypeError. A missing (null) or empty one keeps its answer.
@@ -245,72 +236,15 @@ export async function POST(req: NextRequest) {
       unlimited: options.unlimited === true,
     });
 
-    if (database !== undefined && !engine.offers.connectionDeclarations) {
+    if (database !== undefined) {
       /*
-       * AN ENGINE NO PROVIDER'S DECLARATIONS DESCRIBE, a provider package's (`EngineOffers.connectionDeclarations`): its
-       * record's offer answered both questions the arm below reads from those declarations at boot, its walk naming a
-       * numbered database and its grant opening no local file the field would name instead (`packageDatabaseOffer` in
-       * src/lib/db/server-catalog-compose.ts), and `assertEditorFieldsOffered` above refused the field where it does
-       * not hold. Applied as the arm below applies it, after the seed resolve and to what it answered, touching that
-       * one member, before the gate, so a token binds the connection that runs, and before the open, whose open check
-       * and open context read the connection with the number applied.
+       * A key-space `database`: the record's offer answered whether its walk names a numbered database and its grant
+       * opens no local file the field would name instead (`packageDatabaseOffer` in src/lib/db/server-catalog-compose.ts),
+       * and `assertEditorFieldsOffered` above refused the field where it does not hold. Applied after the seed resolve
+       * and to what it answered, touching that one member, before the gate, so a token binds the connection that runs,
+       * and before the open, whose open check and open context read the connection with the number applied.
        */
       connection = { ...connection, database: String(database) };
-    } else if (database !== undefined) {
-      /*
-       * APPLIED AFTER THE SEED IS RESOLVED, and gated on the walk being declared.
-       *
-       * `resolveServedConnection` discards a caller's connection fields when the id claims the `seed:`
-       * namespace (GHSA-3wh2-8x78), which is exactly why the number cannot ride on the connection
-       * object: for a managed connection it would be dropped on the way in and the read would run in
-       * the SESSION's database while the key tab claims it read another — the defect this field
-       * closes. A field of its own, applied to what the OPERATOR's config produced, touches nothing
-       * that decides which connection is opened or as whom, so the role filter is unchanged.
-       *
-       * The gate is `keyScan` for a reason and not a taste: this field carries the database a KEY was
-       * walked in, because Redis has no database-qualified key syntax. On an engine whose statements
-       * can name their own database the same field would be a per-run override of an
-       * operator-pinned `database` with no walk to justify it, so it is refused here in words rather
-       * than quietly honoured or quietly ignored.
-       *
-       * READ FROM THE DECLARATION, BEFORE ANY SOCKET. Capabilities are type-driven, so
-       * `readProviderDeclarations`, the read `POST /api/db/provider-meta` takes (#457), answers the same
-       * question without connecting and without opening the connection's tunnel (FND-2 slice 5). Checked after the open (`editorTarget`), an unreachable Postgres answered 503 for a
-       * request that was never valid, and a reachable one was connected only to be refused.
-       *
-       * Built under the session's editor posture, as provider-meta builds it, so a connection the
-       * posture denies file access is refused here before Studio reads the path it names.
-       */
-      const legacy = legacyConnection(engine, connection);
-      const { capabilities } = await readProviderDeclarations(legacy, editorExecutionContext(guard.session, legacy));
-      if (capabilities.keyScan === undefined) {
-        return NextResponse.json(
-          {
-            error:
-              `${legacy.type} declares no key-space walk: "database" names the database a ` +
-              `key was walked in, and only an engine that needs such a name accepts it`,
-          },
-          { status: 400 },
-        );
-      }
-      /*
-       * AND ONLY WHERE THERE IS A DATABASE TO NAME (spec 3.4). A walk declared with no container level
-       * is one key space per connection (etcd), so a number here names nothing the engine has. It is
-       * refused from the same unconnected declaration, before the open (`editorTarget`), so no provider, SSH
-       * forward or channel is opened or cached for it; `containerDepth` is the rule the Keys panel
-       * applies before it sends one at all.
-       */
-      if (containerDepth(capabilities) === 0) {
-        return NextResponse.json(
-          {
-            error:
-              `${legacy.type} walks one key space and declares no database level: "database" names the ` +
-              `numbered database a key was walked in, and this engine has none to name`,
-          },
-          { status: 400 },
-        );
-      }
-      connection = { ...legacy, database: String(database) };
     }
 
     // The server's confirmation gate, one for every engine, reading the statement with the reader the engine's record
@@ -336,7 +270,7 @@ export async function POST(req: NextRequest) {
     stage = "execution";
 
     // THE OPEN, ONE FOR EVERY ENGINE: the editor's session of the connection's record in the factory's editor cache
-    // (`editorTarget`), a legacy provider in the request's catalog or a provider package's session. The DuckDB editor
+    // (`editorTarget`), a provider package's session. The DuckDB editor
     // file-access posture rides on the server-derived execution context: an admin keeps the full editor reach, every
     // other role opens with external access off, and so does every role on a seed a non-admin role can use, whose one
     // handle they share (non-admin DuckDB file access). The open is waited for within the connect budget the engine's
@@ -368,9 +302,8 @@ export async function POST(req: NextRequest) {
     let explainFormat: ExplainFormat | undefined;
     let planned = false;
     if (explain.explain) {
-      // Only an engine whose record offers a plan reaches here (`assertEditorFieldsOffered`): a legacy provider's
-      // capabilities, which its console target reads when asked, or a provider package's session's, the format its
-      // open stated or else its record's, the format provider-meta names for the same session.
+      // Only an engine whose record offers a plan reaches here (`assertEditorFieldsOffered`): a provider package's
+      // session's, the format its open stated or else its record's, the format provider-meta names for the same session.
       const capabilities = target.explainSupport();
       // `getExplainStrategy` indexes a Record, so a format outside this build's union
       // (an external implementer of the published interface can declare anything)
@@ -442,7 +375,7 @@ export async function POST(req: NextRequest) {
 /**
  * How a failure of the editor's `call` on `engine` reaches the client: the one answer of a provider package's failure,
  * as Test Connection reads it (`packageFailureAnswer` in src/lib/api/package-errors.ts; docs/providers/CONTRACT.md,
- * clause C-112). A legacy engine's failure is answered as raised, through the connection's scrub; a package's open
+ * clause C-112). Studio's own failure is answered as raised, through the connection's scrub; a package's open
  * failure as a not-sent error of the kind it raised (clause E-9) or else a not-sent connection error; a refusal of
  * what a package answered as the package's defect; and a package's own words only where its register row grants them, through core's `scrub`. A package's failure is logged
  * there once (`isPackageFailure`), which `failure.logged` records for the route's answer, so it writes no second line.
@@ -454,7 +387,7 @@ function answeredFailure(
   failure: { logged: boolean },
 ): (error: unknown) => never {
   return (error) => {
-    failure.logged = isPackageFailure(engine, error);
+    failure.logged = isPackageFailure(error);
     throw packageFailureAnswer(engine, call, error, scrub, ROUTE);
   };
 }

@@ -13,7 +13,7 @@ import {
 import { resolveServedConnection, SeedConnectionError } from "@/lib/seed/resolve-connection";
 import { guardRoute } from "@/lib/api/require-session";
 import { requestCatalog } from "@/lib/db/catalog-scope";
-import { type EngineConnection, type EngineRecord, legacyProviderType } from "@/lib/db/server-catalog";
+import type { EngineConnection, EngineRecord } from "@/lib/db/server-catalog";
 import { assertEditorFieldsOffered, editorTarget } from "@/lib/api/editor-provider";
 import { type PackageAnswers, packageAnswers } from "@/lib/api/package-errors";
 import { packageConnectBudget } from "@/lib/provider-host/open-context";
@@ -269,7 +269,7 @@ const NO_SQL_TEXT_SENTENCE =
  */
 function scriptGrammar(engine: EngineRecord): NonNullable<EngineRecord["statementGrammar"]> {
   if (engine.statementGrammar !== null) return engine.statementGrammar;
-  const error = new FacetNotOfferedError(NO_SQL_TEXT_SENTENCE, legacyProviderType(engine), "console", "multiStatement");
+  const error = new FacetNotOfferedError(NO_SQL_TEXT_SENTENCE, undefined, "console", "multiStatement");
   markNotSent(error);
   throw error;
 }
@@ -322,7 +322,7 @@ export async function POST(req: NextRequest) {
     // answered once through the request's record (`packageAnswers`, clause C-112), so the route writes no second line.
     const { connection, engine } = await resolveServedConnection(body, guard.session);
     resolved = connection;
-    const connectionScrub = connectionTextScrub(connection, legacyProviderType(engine), "any");
+    const connectionScrub = connectionTextScrub(connection, undefined, "any");
     scrub = connectionScrub;
     const answering = packageAnswers(engine, connectionScrub, ROUTE);
     answers = answering;

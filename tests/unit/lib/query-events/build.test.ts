@@ -32,7 +32,6 @@ import { type EngineGrants, STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants"
 import { grammarSha256 } from "@/lib/db/grammar-digest";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { logger } from "@/lib/logger";
-import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
 import type {
   QueryEventConnection,
   QueryEventInput,
@@ -221,7 +220,7 @@ function installEngines({ declare, row, grants = {}, statementGrammar = {}, func
               ...row,
             }),
           ],
-          LEGACY_ENGINE_IDS,
+          [],
         );
   // Beside PostgreSQL's package, which serves this file's connections (#3177), and LibreDB's (#3182).
   const committed = servingCommittedPackages("provider-postgres", "provider-libredb").engines;

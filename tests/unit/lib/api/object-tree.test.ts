@@ -13,7 +13,7 @@
 import { afterAll, beforeAll, describe, expect, mock, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { CallContext, SocketEgress, TreeAnswer, TreeRequest } from "@libredb/provider-sdk/calls";
-import { EXECUTE_SLACK_MS, executeDeadline } from "@/lib/api/editor-query";
+import { EXECUTE_SLACK_MS, executeDeadlineFor } from "@/lib/api/editor-query";
 import {
   type GrantedObjectTree,
   grantedObjectTree,
@@ -38,9 +38,9 @@ import { HOST_DEFECT_PREFIX, HostDefectError } from "@/lib/provider-host/access"
 import { createHostCore, type HostCore } from "@/lib/provider-host/core/host-core";
 import type { RefusedRecord, StoppedRecord } from "@/lib/provider-host/core/console";
 import { forgetHostCore, HostCoreBootOrderError, hostCore, installHostCore } from "@/lib/provider-host/instance";
-import { declaredObjectModel } from "@/lib/provider-host/legacy-object-model";
+import { declaredObjectModel } from "../../../helpers/declared-object-model";
 import type { DatabaseConnection } from "@/lib/types";
-import { createMockProvider, mockProviderSessions } from "../../../helpers/mock-provider";
+import { createMockProvider, mockProviderSessions, statementTimeoutOf } from "../../../helpers/mock-provider";
 import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
 
 beforeAll(() => installHostCore(createHostCore(), "test"));
@@ -220,9 +220,13 @@ describe("objectTree", () => {
     ]);
     expect(Object.hasOwn(seen[1]?.request ?? {}, "parent")).toBe(false);
     expect(Object.hasOwn(seen[5]?.request ?? {}, "defaultSql")).toBe(false);
-    expect(seen.map(({ ctx }) => ctx.deadline)).toEqual(starts.map((start) => executeDeadline(provider, start)));
+    expect(seen.map(({ ctx }) => ctx.deadline)).toEqual(
+      starts.map((start) => executeDeadlineFor(statementTimeoutOf(provider), start)),
+    );
     expect(new Set(starts).size).toBe(7);
-    expect(executeDeadline(provider, starts[0] as number)).toBe((starts[0] as number) + 2_000 + EXECUTE_SLACK_MS);
+    expect(executeDeadlineFor(statementTimeoutOf(provider), starts[0] as number)).toBe(
+      (starts[0] as number) + 2_000 + EXECUTE_SLACK_MS,
+    );
     for (const owned of [parent, container, path]) expect(Object.isFrozen(owned)).toBe(false);
     const requests = seen.map(({ request }) => request as Partial<Record<"parent" | "container" | "path", unknown>>);
     expect(requests[0]?.parent).not.toBe(parent);

@@ -3,11 +3,9 @@ import type { TypedConfirmationAsk } from "@/lib/db/types";
 /**
  * The shape of one row of the confirmation gate's vocabulary, for an engine whose query text is NOT SQL.
  *
- * Each row is declared in its statement language's core family module, `destructive.ts` under
- * `src/lib/languages/<language>/`, or, until the provider plugin
- * program's slice for that language moves it, beside its provider in a `destructive.ts` module
- * (docs/PROVIDER_IMPORTS.md), and `NON_SQL_DESTRUCTIVE_VOCABULARY` in `./destructive-commands.ts` only collects them. This module is a leaf: it imports nothing but a type, so a row
- * module and the gate can both import it in the browser.
+ * Each row is compiled from the statement language data its engine's declaration states (`statementLanguageRow` in
+ * `./statement-language-row.ts`). This module is a leaf: it imports nothing but a type, so the compiler and the gate
+ * can both import it in the browser.
  */
 
 /**
@@ -42,7 +40,7 @@ export interface DestructiveVocabulary {
    *
    * True is a claim that loosens the gate, so the gate counts it only where Studio grants it from the engine's register
    * row for the grammar that row reviewed, or, for an engine that states no SQL text, for the statement language data
-   * that row reviewed (`decidesAlone` of `legacyEngineGrants` in `./claim-grants.ts`). An ungranted `true` is read as
+   * that row reviewed (`decidesAlone` of `EngineGrants` in `./claim-grants.ts`). An ungranted `true` is read as
    * if the row had not declared it: the SQL keyword test stays in front, and this row is read beside it.
    */
   readonly decidesAlone: boolean;

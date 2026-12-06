@@ -16,8 +16,7 @@
  * The packages are written into a scratch providers directory and admitted by Studio's boot admission
  * (tests/helpers/package-session-fixture.ts); each function calls the hook a case sets. Only `@/lib/auth` is mocked;
  * the editor's open, the gate and the run are wrapped to record what each was handed, each calling the real function,
- * the query events sink's recording is replaced to capture what the route hands it, and the legacy provider's own
- * entry points reject by name.
+ * and the query events sink's recording is replaced to capture what the route hands it.
  * Nothing awaits a timer: the cancel case waits on a promise the package's execute resolves when it starts, and on one
  * its cancel resolves.
  */
@@ -88,32 +87,27 @@ mock.module("@/lib/auth", () => ({
 
 /*
  * What the route opens, gates and runs, recorded by name around the real functions: the editor's one open of any record,
- * the one gate, and the one run, by the form the open answered: `session` for a run on the session a provider package's
- * open answered, `provider` for a run on any other, a legacy provider's bridged session. Neither of the legacy
- * provider's own entry points is reached: each rejects by name.
+ * the one gate, and the one run: `session` for a run on the session the editor's open answered, `other` for a run on
+ * any other session.
  */
 const opens: string[] = [];
 const packageSessions = new Set<unknown>();
 const gates: string[] = [];
 const runs: string[] = [];
-const unreached = () => Promise.reject(new Error("the factory's getOrCreateProvider was reached"));
 // Each real function is held before its module is mocked: a mocked module's namespace object answers the mock, so a
 // delegate read through it would call itself.
 const realFactory = { ...(await import("@/lib/db/factory")) };
 const openEditorSession = realFactory.getOrCreateEditorSession;
 mock.module("@/lib/db/factory", () => ({
   ...realFactory,
-  getOrCreateProvider: unreached,
   getOrCreateEditorSession: (...args: Parameters<typeof openEditorSession>) => {
     opens.push(args[1].id);
     return openEditorSession(...args).then((entry) => {
-      if (entry.opened.form === "session") packageSessions.add(entry.opened.session);
+      packageSessions.add(entry.opened.session);
       return entry;
     });
   },
 }));
-const realDb = { ...(await import("@/lib/db")) };
-mock.module("@/lib/db", () => ({ ...realDb, getOrCreateProvider: unreached }));
 const realGate = { ...(await import("@/lib/api/run-confirmation")) };
 const gateRun = realGate.gateRun;
 mock.module("@/lib/api/run-confirmation", () => ({
@@ -128,7 +122,7 @@ const runEditorQuery = realRun.runEditorQuery;
 mock.module("@/lib/api/editor-query", () => ({
   ...realRun,
   runEditorQuery: (...args: Parameters<typeof runEditorQuery>) => {
-    runs.push(packageSessions.has(args[0].session) ? "session" : "provider");
+    runs.push(packageSessions.has(args[0].session) ? "session" : "other");
     return runEditorQuery(...args);
   },
 }));

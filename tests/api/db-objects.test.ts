@@ -38,20 +38,7 @@ import type {
   ObjectSourcePart,
   ProviderCapabilities,
 } from "@/lib/db/types";
-import {
-  DatabaseError,
-  DatabaseConfigError,
-  ConnectionError,
-  AuthenticationError,
-  PoolExhaustedError,
-  TimeoutError,
-  isDatabaseError,
-  isConnectionError,
-  isQueryError,
-  isTimeoutError,
-  isAuthenticationError,
-} from "@/lib/db/errors";
-import { mapDatabaseError } from "@/lib/db/map-database-error";
+import { ConnectionError, PoolExhaustedError, TimeoutError } from "@/lib/db/errors";
 import type { CallContext } from "@libredb/provider-sdk/calls";
 import { EXECUTE_SLACK_MS } from "@/lib/api/editor-query";
 import { waitedSeconds } from "@/lib/db/errors";
@@ -66,7 +53,6 @@ import { forgetServerCatalog, installServerCatalog, servedEngineRecord } from "@
 import { parseGrantRegister } from "@libredb/grant-register";
 import type { EditAnswer, EditRequest, ProviderImpl } from "@libredb/provider-sdk/calls";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
-import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
 import { admittedFor, admittedManifest, type EditableEngine, packageRow } from "../helpers/package-catalog";
 import { MockProviderSlot } from "../helpers/mock-provider-session";
 
@@ -205,7 +191,7 @@ function installModelOf(provider: DatabaseProvider): void {
     ownWords: "scrubbed",
   });
   forgetServerCatalog();
-  installServerCatalog(composeServerCatalog([pkg], [], parseGrantRegister([row], LEGACY_ENGINE_IDS)));
+  installServerCatalog(composeServerCatalog([pkg], [], parseGrantRegister([row], [])));
   installedModel = key;
 }
 afterAll(forgetServerCatalog);
@@ -301,28 +287,6 @@ mock.module("@/lib/db/factory", () => ({
       connection,
       engine,
     ),
-}));
-
-mock.module("@/lib/db", () => ({
-  getOrCreateProvider: mockGetOrCreateProvider,
-  createDatabaseProvider: mock(),
-  removeProvider: mock(),
-  clearProviderCache: mock(),
-  getProviderCacheStats: mock(),
-  QueryError,
-  TimeoutError,
-  DatabaseError,
-  DatabaseConfigError,
-  ConnectionError,
-  AuthenticationError,
-  PoolExhaustedError,
-  isDatabaseError,
-  isConnectionError,
-  isQueryError,
-  isTimeoutError,
-  isAuthenticationError,
-  mapDatabaseError,
-  BaseDatabaseProvider: class {},
 }));
 
 // The tree routes read the process's host core (src/lib/provider-host/instance.ts), so this file composes its own.
@@ -2922,9 +2886,7 @@ describe("the body read the handler actually performs", () => {
     const request = post({});
     let sawRequest: unknown;
     let sawBody: unknown;
-    // The record offers the key scan, so the request reaches the session run; the legacy provider form with no session
-    // run, which this case read before LibreDB's move into its provider package (#3182), goes with the legacy arm
-    // (backlog PP398).
+    // The record offers the key scan, so the request reaches the session run.
     activeProvider = keyScanningProvider();
     const sawRun = async (_target: unknown, body: Record<string, unknown>) => {
       sawBody = body;
@@ -2932,7 +2894,6 @@ describe("the body read the handler actually performs", () => {
     };
     const response = await handleObjectRequest(request, probeRoute, sawRun as never, {
       request: "keyScan",
-      sessionRun: sawRun as never,
       readBody: async (req) => {
         sawRequest = req;
         return { connectionId: "seed-1", marker: "read-by-the-substitute" };
@@ -2993,14 +2954,13 @@ describe("the body read the handler actually performs", () => {
   test("a refusal carrying a code renders the code on a REAL response", async () => {
     // The `code` arm was unit-tested through `objectRouteErrorBody` and had never been driven through
     // an HTTP response. The edit routes are its live producer; this is the shape they will answer.
-    // The record offers the key scan, so the refusal is the session run's, as in the case above.
+    // The record offers the key scan, so the refusal is the run's, as in the case above.
     activeProvider = keyScanningProvider();
     const refusing = async () => {
       throw new ObjectRouteError("that plan is not one this server will run", 400, ApiErrorCode.EDIT_PLAN_INVALID);
     };
     const response = await handleObjectRequest(post({ connectionId: "seed-1" }), probeRoute, refusing, {
       request: "keyScan",
-      sessionRun: refusing,
     });
 
     expect(response.status).toBe(400);
@@ -4104,13 +4064,9 @@ describe("the tree routes on the metadata session", () => {
     await counted("the object source", () =>
       handleObjectRequest(request(), probeRoute, answeredSource, { reads: "source" }),
     );
-    // A package's key walk is read on the editor's session (`sessionRun`); the provider run is the legacy bridge's arm
-    // (backlog PP398), which a package's record never reaches.
+    // A package's key walk is read on the editor's session.
     await counted("a request the record offers", () =>
-      handleObjectRequest(request(), probeRoute, async () => ({ editor: false }), {
-        request: "keyScan",
-        sessionRun: answered,
-      }),
+      handleObjectRequest(request(), probeRoute, answered, { request: "keyScan" }),
     );
     await counted("the object tree", () => handleObjectRequest(request(), probeRoute, answeredTree, { reads: "tree" }));
     expect(seen).toEqual([

@@ -1,6 +1,5 @@
 import { beforeAll, afterAll, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { createMockRequest, parseResponseJSON } from "../helpers/mock-next";
-import { createMockProvider } from "../helpers/mock-provider";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
 import { getServerAuditBuffer, sanitizeAuditInput } from "@/lib/audit";
 import { forgetServerCatalog, installServerCatalog, servedEngineRecord } from "@/lib/db/server-catalog";
@@ -24,9 +23,6 @@ import { servingCommittedPackages } from "../helpers/committed-package-catalog";
 const fileCatalog = () => servingCommittedPackages("provider-postgres");
 beforeAll(() => installServerCatalog(fileCatalog()));
 afterAll(forgetServerCatalog);
-
-const mockProvider = createMockProvider();
-const mockGetOrCreateProvider = mock(async () => mockProvider as never);
 const mockGetSession = mock(
   async (): Promise<{ role: string; username: string } | null> => ({ role: "admin", username: "admin" }),
 );
@@ -69,20 +65,6 @@ mock.module("@/lib/seed/resolve-connection", () => {
     SeedConnectionError,
   };
 });
-
-mock.module("@/lib/db", () => ({
-  getOrCreateProvider: mockGetOrCreateProvider,
-  // The route reads the provider's declarations once its own checks pass; the request here is refused before.
-  readProviderDeclarations: mock(async () => ({
-    capabilities: mockProvider.getCapabilities(),
-    labels: mockProvider.getLabels(),
-    supportsQueryCancel: false,
-  })),
-  createDatabaseProvider: mock(async () => mockProvider),
-  removeProvider: mock(async () => {}),
-  clearProviderCache: mock(async () => {}),
-  getProviderCacheStats: mock(() => ({ size: 0, connections: [] })),
-}));
 
 const { POST } = await import("@/app/api/db/maintenance/route");
 

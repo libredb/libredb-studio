@@ -850,29 +850,8 @@ export function withMetadataEndpoint(
 }
 
 /**
- * `catalog` with the record of each engine `legacyProvider` names replaced by a frozen copy whose offer of the legacy
- * provider surface is the value given: a crafted catalog, which no composition answers and `installServerCatalog`
- * refuses, for the test that holds the install to refuse a record whose offer disagrees with its id.
- *
- * @throws {Error} Naming the engine, for an engine `catalog` holds no record of.
- */
-export function withLegacyProviderOffers(
-  catalog: ServerCatalog,
-  legacyProvider: Readonly<Record<string, boolean>>,
-): ServerCatalog {
-  const engines = new Map(catalog.engines);
-  for (const [id, offered] of Object.entries(legacyProvider)) {
-    const engine = engines.get(id);
-    if (engine === undefined) throw new Error(`the catalog holds no record of ${id}`);
-    engines.set(id, Object.freeze({ ...engine, offers: Object.freeze({ ...engine.offers, legacyProvider: offered }) }));
-  }
-  return Object.freeze({ engines, unavailable: catalog.unavailable });
-}
-
-/**
  * `catalog` with the record of engine `id` replaced by the frozen record `change` answers for it: a crafted catalog, for
- * the tests that hold a reader to the installed record rather than to Studio's tables. The install still holds each
- * record's legacy provider offer to its id, so `change` keeps the offer.
+ * the tests that hold a reader to the installed record rather than to Studio's tables.
  *
  * @throws {Error} Naming the engine, for an engine `catalog` holds no record of.
  */

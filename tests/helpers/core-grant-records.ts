@@ -27,10 +27,4 @@ export interface GrantRecordEntry {
 export const CLAIM_GRANTS = "src/lib/db/claim-grants.ts";
 
 /** Every grant record and projection keyed by engine id that core still exports, with what removes it. */
-export const CORE_GRANT_RECORDS: readonly GrantRecordEntry[] = [
-  {
-    module: CLAIM_GRANTS,
-    name: "legacyEngineGrants",
-    removedBy: [{ milestone: "M18", readers: ["src/lib/provider-host/legacy-adapter/records.ts"] }],
-  },
-];
+export const CORE_GRANT_RECORDS: readonly GrantRecordEntry[] = [];

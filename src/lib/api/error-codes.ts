@@ -23,9 +23,9 @@ export const ApiErrorCode = {
    */
   PROVIDER_UNAVAILABLE: "PROVIDER_UNAVAILABLE",
   /**
-   * The connection's type is an engine an admitted provider package serves, and the caller needs a legacy provider for
-   * it (501, `PackageEngineUnsupportedError`): the provider factory's legacy entry points, its open of a session among
-   * them, and a member of the published library's session-backed provider the package's declaration does not back.
+   * The connection's type is an engine an admitted provider package serves, and the caller asked a member of the
+   * published library's session-backed provider the package's declaration does not back (501,
+   * `PackageEngineUnsupportedError`).
    * Every request of this Studio serves such an engine or refuses it by its record's offer
    * (docs/providers/CONTRACT.md, clause C-107), so no request answers it. No setting is at fault and no retry succeeds.
    */

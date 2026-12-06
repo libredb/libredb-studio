@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { AgentRunDeadline } from "@/lib/agent/deadline";
 import { AgentRepairLedger } from "@/lib/agent/repair-ledger";
 import { readSchemaStatistics } from "@/lib/agent/schema-stats";
@@ -10,7 +10,7 @@ import { createCanonicalOperationRegistry } from "@/lib/db/operations/descriptor
 import { createTargetScope } from "@/lib/db/operations/policy";
 import { OperationRegistry } from "@/lib/db/operations/registry";
 import { QueryError } from "@/lib/db/errors";
-import type { DatabaseProvider, ProviderCapabilities } from "@/lib/db/types";
+import type { ProviderCapabilities } from "@/lib/db/types";
 import { TABLE_LABELS } from "../fixtures/provider-labels";
 import type { DatabaseConnection, QueryResult } from "@/lib/types";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
@@ -100,7 +100,6 @@ function context(
     executionTime: 1,
   }),
 ): AgentToolContext {
-  const provider = { queryReadOnly: mock(run) } as unknown as DatabaseProvider;
   const { sessions } = packageEngineSessions(servedEngineRecord(connection.type), {
     connection: { id: connection.id, name: connection.name, createdAt: connection.createdAt },
     answer: async () => asExecuteAnswer(await run()),
@@ -122,7 +121,6 @@ function context(
     deadline: new AgentRunDeadline(1, stubClock(0, 5_000)),
     repairs: new AgentRepairLedger(),
     sessions,
-    acquireProvider: mock(async () => provider),
     clock: stubClock(1_000, 1_010),
     ...overrides,
   };

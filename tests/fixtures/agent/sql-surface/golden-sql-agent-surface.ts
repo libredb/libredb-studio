@@ -10,39 +10,15 @@
  *
  *   bun tests/fixtures/agent/sql-surface/golden-sql-agent-surface.ts > tests/fixtures/agent/sql-surface/golden-sql-agent-surface.json
  *
- * Every provider is built unconnected through the real factory (`tests/helpers/census-connection.ts`) and only its
- * declarations are read; the drive reads through a double. That factory is why the test that reads this runs under
- * `tests/isolated/`.
+ * Its per-engine surfaces are empty: the SQL engines it drove left with their moves into their provider packages,
+ * whose suites hold their own answers, and the factory that built their providers went in M18a (#3204).
  */
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
-import { createLocalWorld } from "@workflow/world-local";
-import { forgetHeldSnapshots } from "@/lib/agent/context-snapshot";
-import { AgentRunDeadline } from "@/lib/agent/deadline";
-import { AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
 import { verifyRunGoal } from "@/lib/agent/goal-verifier";
-import { runInvestigation } from "@/lib/agent/investigation";
 import { promptedToolContract } from "@/lib/agent/prompted-tools";
-import { AgentRepairLedger } from "@/lib/agent/repair-ledger";
-import { AgentRunService } from "@/lib/agent/run-service";
-import { AgentRunStore } from "@/lib/agent/run-store";
 import { selectAgentTools } from "@/lib/agent/tools";
 import type { AgentRunEvent, AgentRunMode, AgentRunWorkflowType } from "@/lib/agent/types";
 import { classifyAgentWorkflow } from "@/lib/agent/workflow-classifier";
-import { ExecutionArtifactStore } from "@/lib/db/operations/artifacts";
-import { ExecutionBudgetTracker } from "@/lib/db/operations/budgets";
-import { createCanonicalOperationRegistry } from "@/lib/db/operations/descriptors";
-import { createTargetScope } from "@/lib/db/operations/policy";
-import { createDatabaseProvider } from "@/lib/db/factory";
-import type { DatabaseProvider } from "@/lib/db/types";
-import type { DatabaseType, QueryResult } from "@/lib/types";
-import { censusConnection } from "../../../helpers/census-connection";
-import { answersProse, modelOver, scriptedModel } from "../../../isolated/fixtures/agent-scripted-model";
-import { LEGACY_RUN_SESSIONS } from "../../../helpers/agent-engine-sessions";
 import { BUNDLED_CLIENT_PACKS } from "../../../helpers/bundled-agent-registry";
-import { createHostCore } from "@/lib/provider-host/core/host-core";
-import { installHostCore } from "@/lib/provider-host/instance";
 
 const MODES: readonly AgentRunMode[] = ["planning", "agent"];
 const WORKFLOWS: readonly AgentRunWorkflowType[] = [
@@ -52,134 +28,6 @@ const WORKFLOWS: readonly AgentRunWorkflowType[] = [
   "operations",
   "data-analysis",
 ];
-
-/**
- * The five SQL engines `AGENT_EXECUTION_ENGINES` named on the base commit but SQLite, SQL Server and MySQL, frozen here
- * rather than imported: the agent execution list gains engines that are not SQL, and the oracle has to keep reading
- * exactly these. SQLite, SQL Server, MySQL, DuckDB and PostgreSQL left with their moves into their provider packages,
- * whose suites hold their own answers, so none is left here.
- */
-const ENGINES: readonly DatabaseType[] = [];
-
-const OBJECTIVE = "Which customers ordered most last month?";
-
-/**
- * The drive's clock, fixed. The packed inventory states the epoch it was read at, so a wall clock would make every
- * generation differ from the last.
- */
-const clock = (): number => 10_000;
-
-/**
- * What one drive's first model request carried, as sent.
- *
- * `system` is lifted out for reading, but it is not the whole prompt: in agent mode it is the same for every engine,
- * and the engine's own words (the packed inventory and relations, the operations and planning notes, the schema
- * statistics, an ungrounded note, the prompted contract) go out as `user` messages. So `messages` is recorded in full,
- * and `request` holds every other field of the body (the model, the tool choice, the sampling settings) beside it.
- */
-interface SurfaceEntry {
-  readonly mode: AgentRunMode;
-  readonly workflowType: AgentRunWorkflowType;
-  readonly engine: DatabaseType;
-  readonly system: string;
-  readonly messages: unknown;
-  readonly tools?: unknown;
-  readonly request: Readonly<Record<string, unknown>>;
-}
-
-/**
- * Drives one run until its first model turn and returns that turn's body.
- *
- * The provider is built only for its declarations and is never connected; the drive reads through a double that
- * answers every read empty and lists one object of the engine's first declared kind, as the plan-mode drive in
- * `tests/unit/lib/agent/investigation.test.ts` builds it. The run id is literal so that nothing random reaches a prompt,
- * and distinct per drive because the store refuses to reopen a run id this process has closed.
- */
-async function driveFirstTurn(
-  mode: AgentRunMode,
-  workflowType: AgentRunWorkflowType,
-  engine: DatabaseType,
-): Promise<Record<string, unknown>> {
-  forgetHeldSnapshots();
-  const connection = censusConnection(engine);
-  const declared = await createDatabaseProvider(connection);
-  const capabilities = declared.getCapabilities();
-  const labels = declared.getLabels();
-  const [listed] = capabilities.objectKinds ?? [];
-  if (listed === undefined) throw new Error(`${engine} declares no object kind to list`);
-  const provider = {
-    // The engine it stands for, whose engine row the bridged session of the grounding walk reads.
-    type: engine,
-    // The provider answers the object model the run's context states, which its session states and every read is held to.
-    getCapabilities: () => capabilities,
-    queryReadOnly: async (): Promise<QueryResult> => ({ rows: [], fields: [], rowCount: 0, executionTime: 1 }),
-    // The statistics read a plan run takes under the operations profile, which arrives here rather than above.
-    query: async (): Promise<QueryResult> => ({ rows: [], fields: [], rowCount: 0, executionTime: 1 }),
-    listContainers: async () => [],
-    countObjects: async () => ({ [listed.id]: { count: 1 } }),
-    listObjects: async (_container: readonly string[], kind: string) =>
-      kind === listed.id ? [{ path: ["app"], name: "app", kind }] : [],
-    describeObjects: async () => ({ details: [] }),
-  } as unknown as DatabaseProvider;
-
-  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "agent-sql-surface-"));
-  try {
-    const store = new AgentRunStore({ world: createLocalWorld({ dataDir, recoverActiveRuns: false }) });
-    const tracker = new ExecutionBudgetTracker();
-    const artifacts = new ExecutionArtifactStore<QueryResult>({ ttlMs: 60_000, maxArtifacts: 16 });
-    const service = new AgentRunService({ store, resources: { tracker, artifacts } });
-    const run = await service.start({
-      runId: `run_golden_${mode}_${workflowType.replaceAll("-", "_")}_${engine}`,
-      mode,
-      workflowType,
-      // The engine the start route records from the connection's type, which picks the run's curated readings.
-      engine,
-      actor: { sessionId: "sess_1", role: "user" },
-      connectionId: connection.id,
-      objective: OBJECTIVE,
-    });
-    const script = scriptedModel(answersProse("Done."), answersProse("Done."));
-
-    await runInvestigation(run.runId, {
-      service,
-      model: await modelOver(script.fetch),
-      resources: {
-        connection,
-        capabilities,
-        labels,
-        registry: createCanonicalOperationRegistry(),
-        scope: createTargetScope(connection.id),
-        tracker,
-        artifacts,
-        deadline: new AgentRunDeadline(AGENT_WORKFLOW_BUDGETS[workflowType].runDeadlineMs, clock),
-        repairs: new AgentRepairLedger(),
-        sessions: LEGACY_RUN_SESSIONS,
-        acquireProvider: async () => provider,
-        clock,
-      },
-    });
-
-    const [first] = script.turns;
-    if (!first) throw new Error(`${mode}/${workflowType}/${engine} sent the model nothing`);
-    return first.body;
-  } finally {
-    fs.rmSync(dataDir, { recursive: true, force: true });
-  }
-}
-
-async function surfaceOf(
-  mode: AgentRunMode,
-  workflowType: AgentRunWorkflowType,
-  engine: DatabaseType,
-): Promise<SurfaceEntry> {
-  const body = await driveFirstTurn(mode, workflowType, engine);
-  const { messages, tools, ...request } = body;
-  const system = ((messages ?? []) as { role?: unknown; content?: unknown }[]).find(
-    (message) => message.role === "system",
-  )?.content;
-  if (typeof system !== "string") throw new Error(`${mode}/${workflowType}/${engine} sent no system message`);
-  return { mode, workflowType, engine, system, messages, ...(tools === undefined ? {} : { tools }), request };
-}
 
 /**
  * A chat-wire endpoint, because the request this records is read as Chat Completions `messages`; the `openai` kind
@@ -367,19 +215,13 @@ function verdicts(mode: AgentRunMode, runs: Readonly<Record<string, readonly Age
 /** The oracle's text: one JSON object, two spaces of indentation, and a final newline. */
 export async function goldenSqlAgentSurface(): Promise<string> {
   const { log, info, debug } = console;
-  // The factory logs one line per provider it builds and the drive logs one per run it ends, both to stdout, and the
-  // command-line form writes the oracle to stdout.
+  // The command-line form writes the oracle to stdout, so nothing else may write there.
   console.log = () => undefined;
   console.info = () => undefined;
   console.debug = () => undefined;
   try {
-    const surfaces: SurfaceEntry[] = [];
-    // One drive at a time: each starts from a cold snapshot cache, which is process state a parallel drive would share.
-    for (const mode of MODES) {
-      for (const workflowType of WORKFLOWS) {
-        for (const engine of ENGINES) surfaces.push(await surfaceOf(mode, workflowType, engine));
-      }
-    }
+    // No SQL engine's first turn is driven any more; see the module's docblock.
+    const surfaces: never[] = [];
     const prompted = MODES.flatMap((mode) =>
       WORKFLOWS.map((workflowType) => ({
         mode,
@@ -400,7 +242,5 @@ export async function goldenSqlAgentSurface(): Promise<string> {
 }
 
 if (import.meta.main) {
-  // The agent's statements run through the host core's read-only execute, so the command installs one, as the test does.
-  installHostCore(createHostCore(), "test");
   process.stdout.write(await goldenSqlAgentSurface());
 }

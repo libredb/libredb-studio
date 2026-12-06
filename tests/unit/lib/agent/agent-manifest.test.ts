@@ -18,7 +18,6 @@ import {
   planObjectiveOf,
   requiredVariant,
 } from "@/lib/agent/agent-manifest";
-import { legacyAgentEngine } from "../../../helpers/legacy-agent-engine";
 import { CLOSED_ENGINE, closedAgentEngine } from "../../../helpers/closed-agent-engine";
 import { composeDeclaredClientPack } from "@/lib/agent/languages/declared-client";
 import { servedAvailabilityTables, servedClientPacks } from "@/lib/agent/languages/server";
@@ -28,7 +27,6 @@ import { agentToolDefinition } from "@/lib/agent/tools";
 import { AGENT_WORKFLOW_PRESENTS_ANSWER, type AgentRunWorkflowType } from "@/lib/agent/types";
 import { OPERATIONS_VARIANT } from "@/lib/agent/workflow-tool-sets";
 import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
-import { createDatabaseProvider } from "@/lib/db/factory";
 import {
   forgetServerCatalog,
   installServerCatalog,
@@ -36,15 +34,12 @@ import {
   servedEngineRecord,
 } from "@/lib/db/server-catalog";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
-import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
 import { AGENT_PACKAGE_LANGUAGE, agentPackageLanguageCatalog } from "../../../helpers/agent-package-catalog";
-import { CENSUS_CONNECTION } from "../../../helpers/census-connection";
 import { servingCommittedPackages } from "../../../helpers/committed-package-catalog";
 import { publishedServerCatalog } from "../../../helpers/planted-client-catalog";
 import { nonEmptySubjects } from "../../../helpers/served-subjects";
 import { acmereadText } from "../../../helpers/declared-agent-language";
 import { admittedFor, admittedManifest, packageRow, withLoosestClaims } from "../../../helpers/package-catalog";
-import { legacyRegisterEngines, legacyStatementLanguageTable } from "../../../helpers/legacy-register";
 import {
   AGENT_LANGUAGE_COPY,
   AGENT_PLAN_ESTIMATE_OPERATION,
@@ -56,7 +51,6 @@ import {
 } from "../../../helpers/bundled-agent-registry";
 import { censusOf } from "../../../helpers/engine-census";
 import { legacyEngineIds } from "../../../helpers/shipped-engines";
-import { legacyRows } from "../../../helpers/legacy-rows";
 
 /** The published server catalog: every engine its listed provider packages serve. */
 const PUBLISHED = publishedServerCatalog();
@@ -89,11 +83,6 @@ function publishedTables(): AgentAvailabilityTables {
   }
 }
 
-/** The engines whose legacy row of the grant register grants agent execution, in catalog order. */
-const AGENT_EXECUTION = legacyRegisterEngines("agentExecution");
-
-const statementLanguage = legacyStatementLanguageTable();
-
 /**
  * The planted declared language `acmeread` (tests/helpers/declared-agent-language.ts), composed into a client facet
  * beside the bundled ones: a language other than SQL that no module of Studio's states, for the cases that need one.
@@ -101,36 +90,6 @@ const statementLanguage = legacyStatementLanguageTable();
 const ACMEREAD = "acmeread" as AgentDeclaredLanguageId;
 const DECLARED_TEXT = acmereadText();
 const DECLARED_PACKS = { ...BUNDLED_CLIENT_PACKS, acmeread: composeDeclaredClientPack(DECLARED_TEXT) };
-
-/**
- * The manifest against what each provider declares, as `engine-support.test.ts` holds each legacy row's agent
- * execution grant to the drivers: the record is the list, so it must answer exactly where a provider has a read-only statement path.
- */
-describe("the statement language review rows", () => {
-  test.each([...SHIPPED_DATABASE_TYPES])(
-    "%s has a language exactly when its provider has queryReadOnly",
-    async (type) => {
-      const provider = await createDatabaseProvider(legacyRows(CENSUS_CONNECTION)[type]);
-      const hasPath = typeof (provider as { queryReadOnly?: unknown }).queryReadOnly === "function";
-      expect(statementLanguage[type] !== null).toBe(hasPath);
-    },
-  );
-
-  test.each([...SHIPPED_DATABASE_TYPES])(
-    "%s: an sql language is a provider that declares queryLanguage sql",
-    async (type) => {
-      const provider = await createDatabaseProvider(legacyRows(CENSUS_CONNECTION)[type]);
-      if (statementLanguage[type] === "sql") expect(provider.getCapabilities().queryLanguage).toBe("sql");
-    },
-  );
-
-  // The start route reads the language and then the review record, so the two agree on every shipped engine and the
-  // record's own refusal there is reached only by an engine a later build drops from it.
-  test("an engine has a language exactly when the review record lists it", () => {
-    const withLanguage = SHIPPED_DATABASE_TYPES.filter((type) => statementLanguage[type] !== null);
-    expect<readonly string[]>([...withLanguage].sort()).toEqual([...AGENT_EXECUTION].sort());
-  });
-});
 
 describe("the requirement mirrors", () => {
   test("sql-composers names exactly the engines the composer registries serve", () => {
@@ -366,14 +325,6 @@ describe("workflowAvailability", () => {
     const tables = publishedTables();
     const none = PUBLISHED_IDS.filter((id) => openWorkflows("agent", publishedAgentEngine(id), tables).length === 0);
     expect(none).toEqual([]);
-  });
-
-  test("every legacy engine's availability engine offers a read-only statement session exactly as its record does", () => {
-    for (const type of SHIPPED_DATABASE_TYPES) {
-      expect(legacyAgentEngine(type).offers.readOnlyStatements, type).toBe(
-        servedEngineRecord(type).offers.readOnlyStatements,
-      );
-    }
   });
 
   test.each([["postgres", servedPostgres(), servedTables()]] as const)(
@@ -729,7 +680,7 @@ describe("workflow availability on a package engine's record", () => {
         packageRow(reading, "acmereading", { agentReadings: Object.freeze(["sessions"] as const) }),
         packageRow(language, "acmelanguage", { statementLanguage: "sql", agentExecution: false }),
       ],
-      LEGACY_ENGINE_IDS,
+      [],
     );
     const { engines } = composeServerCatalog([requesting, silent, reading, language], [], register);
     const record = (id: string) => {
@@ -815,7 +766,7 @@ describe("workflow availability on a package engine's record", () => {
           readRootsRequired: false,
         }),
       ],
-      LEGACY_ENGINE_IDS,
+      [],
     );
     const { engines } = composeServerCatalog([executing, unread, sqlRead], [], register);
     const reading = engines.get("acmeexecuting");

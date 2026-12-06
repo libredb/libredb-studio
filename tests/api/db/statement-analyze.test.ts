@@ -6,10 +6,8 @@
  * `resolveServedConnection`, under governance from a granted snapshot and without it from an inline record or the
  * operator's seed file. Every engine is a package engine's: PostgreSQL is served by its committed provider package
  * (#3177), and the stand-in is a planted one (#3182), and the route answers from the record (`recordCapabilities`)
- * without opening a session; the factory's declarations read, a legacy provider's, is wrapped to show that no case
- * reaches it. The declarations read, the record's capabilities read and `resolveServedConnection` are wrapped rather
- * than replaced: each wrapper
- * records what the route handed it. The query event sink and the admission gate are wrapped the same way, so a test can
+ * without opening a session. The record's capabilities read and `resolveServedConnection` are wrapped rather than
+ * replaced: each wrapper records what the route handed it. The query event sink and the admission gate are wrapped the same way, so a test can
  * see that the route reaches neither. Two tests make the record's capabilities read fail.
  *
  * Every expected answer is the one #2204 states for its case, never one computed from the code under test.
@@ -17,9 +15,6 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import path from "node:path";
 import * as auth from "@/lib/auth";
-import * as actualDb from "@/lib/db";
-import * as actualFactory from "@/lib/db/factory";
-import type { ProviderDeclarations } from "@/lib/db/factory";
 import * as actualResolve from "@/lib/seed/resolve-connection";
 import { DatabaseConfigError } from "@/lib/db/errors";
 import { withheldErrorMessage } from "@/lib/db/operations/provider-text";
@@ -62,23 +57,7 @@ function installStandInRecord(fields: StandInFields): () => void {
 }
 
 // The real functions, kept before their modules are replaced, so a wrapper never calls itself.
-const realReadProviderDeclarations = actualFactory.readProviderDeclarations;
 const realResolveServedConnection = actualResolve.resolveServedConnection;
-
-/**
- * Every declarations read the factory answered for a route here: what the route handed it. The read hands back data,
- * never a provider, so nothing the route holds can connect (FND-2 slice 5).
- */
-const built: Array<{ args: unknown[] }> = [];
-
-const readProviderDeclarations = mock(
-  async (...args: Parameters<typeof realReadProviderDeclarations>): Promise<ProviderDeclarations> => {
-    const declarations = await realReadProviderDeclarations(...args);
-    built.push({ args });
-    return declarations;
-  },
-);
-mock.module("@/lib/db", () => ({ ...actualDb, readProviderDeclarations }));
 
 const resolveServedConnection = mock(realResolveServedConnection);
 mock.module("@/lib/seed/resolve-connection", () => ({ ...actualResolve, resolveServedConnection }));
@@ -212,8 +191,6 @@ beforeAll(() => {
 
 beforeEach(() => {
   clearRateLimitState();
-  built.length = 0;
-  readProviderDeclarations.mockClear();
   recordCapabilities.mockClear();
   resolveServedConnection.mockClear();
   admitQueryExecution.mockClear();
@@ -298,11 +275,8 @@ describe("POST /api/db/statement/analyze under governance, on the connections gr
     ],
   ])("%s answers 200 with exactly its decision, from a provider it never connects", async (_label, body, expected) => {
     expect(await analyze(body)).toEqual({ status: 200, body: expected, retryAfter: null });
-    // Every record answers its capabilities with no declarations read and no session: PostgreSQL's and the stand-in's
-    // alike, each a package engine's. The stand-in's legacy record that read its provider's declarations once, built for
-    // Alice and never connected, left with LibreDB's move into its provider package (#3182); that read is the legacy
-    // factory's, deleted in M18a (backlog PP398).
-    expect(built).toEqual([]);
+    // Every record answers its capabilities with no session: PostgreSQL's and the stand-in's alike, each a package
+    // engine's.
     expect(recordCapabilities).toHaveBeenCalledTimes(1);
   });
 
@@ -321,11 +295,7 @@ describe("POST /api/db/statement/analyze under governance, on the connections gr
       body: { decision: "run", statement: "SELECT 1 FROM dual", range: { start: 0, end: 19 }, route: "query" },
       retryAfter: null,
     });
-    expect(built).toEqual([]);
   });
-
-  // PostgreSQL's provider built once with editorExecutionContext's answer was its legacy factory's declarations read,
-  // deleted in M18a (backlog PP398), as is the stand-in's, which left with LibreDB's move into its package (#3182).
 
   // The text is never trimmed: the range indexes into the text as it was sent, its leading blanks counted.
   test("a text with leading blank lines answers a range that counts them", async () => {
@@ -359,7 +329,6 @@ describe("POST /api/db/statement/analyze under governance, on the connections gr
     "a seed id not granted to the caller answers 404 CONNECTION_NOT_FOUND %s, and builds nothing",
     async (_l, body) => {
       expect(await analyze(body)).toEqual({ status: 404, body: NOT_FOUND_BODY, retryAfter: null });
-      expect(readProviderDeclarations).not.toHaveBeenCalled();
     },
   );
 
@@ -381,7 +350,6 @@ describe("POST /api/db/statement/analyze under governance, on the connections gr
     const body = { connectionId: "seed:orders-pg", text: TWO, ...at(19), ...fields };
 
     expect(await analyze(body)).toEqual({ status: 400, body: { error: sentence }, retryAfter: null });
-    expect(readProviderDeclarations).not.toHaveBeenCalled();
   });
 
   // H6: the bound is counted in UTF-16 code units, the unit of the offsets. This text is 1,000,001 units and 1,000,000
@@ -397,7 +365,6 @@ describe("POST /api/db/statement/analyze under governance, on the connections gr
       },
       retryAfter: null,
     });
-    expect(readProviderDeclarations).not.toHaveBeenCalled();
   });
 
   // The field checks come before the bound, so a text over it with a field of the wrong type names the field.
@@ -407,7 +374,6 @@ describe("POST /api/db/statement/analyze under governance, on the connections gr
     expect(
       await analyze({ connectionId: "seed:orders-pg", text, selection: { start: 0, end: 0 }, cursor: "3" }),
     ).toEqual({ status: 400, body: { error: "cursor must be an integer" }, retryAfter: null });
-    expect(readProviderDeclarations).not.toHaveBeenCalled();
   });
 
   test("a text of exactly 1,000,000 UTF-16 code units is analysed", async () => {
@@ -440,7 +406,6 @@ describe("POST /api/db/statement/analyze under governance, on the connections gr
       retryAfter: null,
     });
     expect(recordCapabilities).toHaveBeenCalledTimes(1);
-    expect(built).toHaveLength(0);
   });
 
   // H8.
@@ -458,7 +423,6 @@ describe("POST /api/db/statement/analyze under governance, on the connections gr
       },
       retryAfter: null,
     });
-    expect(built).toHaveLength(0);
   });
 
   // Only the run target's RangeError is the caller's: any other failure is the server's, answered by createErrorResponse.
@@ -531,9 +495,7 @@ describe("POST /api/db/statement/analyze under governance, on the connections gr
       const said = [...consoleSpies, ...loggerSpies].flatMap((spy) =>
         (spy.mock.calls as unknown[][]).map((args) => args.map(printed).join(" ")),
       );
-      // Not vacuous: the 404 and the 401 left audit lines. The factory's announcement of the stand-in's legacy provider,
-      // read here before LibreDB's move into its provider package (#3182), is the legacy factory's, deleted in M18a
-      // (backlog PP398): a package engine's record answers with no provider built.
+      // Not vacuous: the 404 and the 401 left audit lines.
       expect(said.filter((line) => line.includes(CANARY))).toEqual([]);
       const audited = getServerAuditBuffer().getAll().slice(auditBefore);
       expect(audited.length).toBeGreaterThan(0);
@@ -581,7 +543,6 @@ describe("POST /api/db/statement/analyze without governance", () => {
       retryAfter: null,
     });
     expect(resolveServedConnection).not.toHaveBeenCalled();
-    expect(readProviderDeclarations).not.toHaveBeenCalled();
   });
 
   // H2.
@@ -628,7 +589,6 @@ describe("POST /api/db/statement/analyze without governance", () => {
       },
       retryAfter: null,
     });
-    expect(readProviderDeclarations).not.toHaveBeenCalled();
   });
 
   // A name that is present and not a string is refused when the connection resolves, as on every route that resolves
@@ -646,7 +606,6 @@ describe("POST /api/db/statement/analyze without governance", () => {
       body: { error: "Valid connection configuration is required", code: "CONFIG_ERROR", statusCode: 400 },
       retryAfter: null,
     });
-    expect(readProviderDeclarations).not.toHaveBeenCalled();
   });
 
   // As every route that resolves a caller's connection answers it: a record with no type names no provider to read,
@@ -671,7 +630,6 @@ describe("POST /api/db/statement/analyze without governance", () => {
         },
         retryAfter: null,
       });
-      expect(readProviderDeclarations).not.toHaveBeenCalled();
     },
   );
 
@@ -692,7 +650,6 @@ describe("POST /api/db/statement/analyze without governance", () => {
       body: NOT_FOUND_BODY,
       retryAfter: null,
     });
-    expect(readProviderDeclarations).not.toHaveBeenCalled();
   });
 
   test("answers a tunnelled connection from its record without opening its tunnel (FND-2 slice 5)", async () => {
@@ -709,7 +666,6 @@ describe("POST /api/db/statement/analyze without governance", () => {
 
     expect(answer.status).toBe(200);
     expect(recordCapabilities).toHaveBeenCalledTimes(1);
-    expect(built).toHaveLength(0);
   });
 
   // C14: the analysis reads the name of the connection the route resolved, here the caller's own inline record.
@@ -730,10 +686,6 @@ describe("POST /api/db/statement/analyze without governance", () => {
     } finally {
       forgetStandIn();
     }
-    // The stand-in's record answers with no declarations read, a package engine's: the legacy record's one read, built
-    // with file access denied, left with LibreDB's move into its provider package (#3182; the legacy factory's read,
-    // backlog PP398).
-    expect(built).toEqual([]);
     expect(recordCapabilities).toHaveBeenCalledTimes(1);
   });
 });

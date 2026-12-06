@@ -1,11 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { readdirSync, readFileSync, statSync } from "node:fs";
-import { join, resolve, sep } from "node:path";
-import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { connectionFingerprint } from "@/lib/db/connection-fingerprint";
 import { TUNNEL_FAR_END, TUNNEL_ROUTE } from "@/lib/types";
-import type { DatabaseConnection, DatabaseType, SSHTunnelConfig, WithTunnelFarEnd, WithTunnelRoute } from "@/lib/types";
-import { providerTriad } from "../../../helpers/provider-layout";
+import type { DatabaseConnection, SSHTunnelConfig, WithTunnelFarEnd, WithTunnelRoute } from "@/lib/types";
 
 /**
  * The base connection every case below varies by exactly one field.
@@ -71,7 +69,7 @@ describe("connectionFingerprint", () => {
     expect(await connectionFingerprint(vary({ serviceName: "XEPDB1" }), [])).not.toBe(base);
     expect(await connectionFingerprint(vary({ instanceName: "SQLEXPRESS" }), [])).not.toBe(base);
     // The tenth, which the four above were audited without and which a review of THAT audit found
-    // one field away: the bastion is the ROUTE, and the `tunnelledConnection` call in `getOrCreateProvider`
+    // one field away: the bastion is the ROUTE, and the `tunnelledConnection` call in `openPackageEntry`
     // (`factory.ts`) rewrites `host` and `port`
     // to the tunnel's local endpoint before the provider is constructed, so the tunnel and not the
     // record decides which machine the sealed statement reaches.
@@ -100,7 +98,7 @@ describe("connectionFingerprint", () => {
     expect(ours).not.toBe(await connectionFingerprint(vary({ sshTunnel: { ...BASTION, port: 2222 } }), []));
     expect(ours).not.toBe(await connectionFingerprint(vary({ sshTunnel: { ...BASTION, username: "mallory" } }), []));
     // A DISABLED tunnel is not the same route as an enabled one to the same bastion, because
-    // the `decideTunnel` call in `getOrCreateProvider` in `factory.ts` reads exactly that flag and only the
+    // the `decideTunnel` call in `openPackageEntry` in `factory.ts` reads exactly that flag and only the
     // enabled arm rewrites the endpoint.
     expect(ours).not.toBe(await connectionFingerprint(vary({ sshTunnel: { ...BASTION, enabled: false } }), []));
     // And the tunnel's SECRETS are out, on the rule the database password already follows: rotating
@@ -118,7 +116,7 @@ describe("connectionFingerprint", () => {
 
   test("the tunnel's far end is what a rewritten connection frames (X23)", async () => {
     // X23 WAS THE OTHER HALF OF THE SSH ASYMMETRY, and this test used to pin it as a known gap.
-    // `getOrCreateProvider` hands the provider a connection whose `host` and `port` are the
+    // `openPackageEntry` hands the provider a connection whose `host` and `port` are the
     // tunnel's LOCAL endpoint, `base-provider.ts` stores that object as `this.config`, and every
     // provider seals its plan with `connectionFingerprint(this.config, [])` - while the routes
     // fingerprint the UNREWRITTEN record. The two could never be equal, so 100 percent of
@@ -127,8 +125,8 @@ describe("connectionFingerprint", () => {
     // The factory now carries the FORWARD'S far end under `TUNNEL_FAR_END` and this walk frames
     // it - the record's pre-rewrite endpoint whenever the two agree, and the forward's when they
     // do not (D86). Its case through the factory's cache left `tests/isolated/factory.test.ts` when PostgreSQL moved
-    // into its provider package, since no legacy engine left takes a tunnel (backlog PP398); it is driven against a
-    // real bastion in `tests/live/ssh-tunnel-edit-plan.ts`, and what is RUN here is the arithmetic.
+    // into its provider package, since no legacy engine left takes a tunnel (backlog PP398), and its live drive against a
+    // real bastion went with the legacy factory in M18a (#3204); what is RUN here is the arithmetic.
     const record = vary({ sshTunnel: BASTION });
     const asTheProviderSeesIt: DatabaseConnection & WithTunnelFarEnd = {
       ...record,
@@ -337,14 +335,14 @@ describe("the maps the WithTunnelFarEnd docblock calls exhaustive over keyof Dat
  * This test file cites `factory.ts`, and a citation by a hand-copied line number rots in silence: any insertion above
  * the cited line invalidates it from a hand nowhere near this file. It happened here, when a commit inserted
  * thirty-four lines above the tunnel branch and the pointers left behind named an unrelated line. So the prose names
- * the code instead, `getOrCreateProvider`, its `decideTunnel` call and its `tunnelledConnection` call, and
+ * the code instead, `openPackageEntry`, its `decideTunnel` call and its `tunnelledConnection` call, and
  * these tests hold that each name exists in `factory.ts` and that the prose names it.
  *
  * SCOPE IS THE TWO CONNECTION-FINGERPRINT FILES, on purpose; the repository-wide ban on a line-number citation is
  * `tests/unit/no-source-line-citations.test.ts`.
  */
 const FACTORY = "src/lib/db/factory.ts";
-const CITED_FACTORY_NAMES = ["getOrCreateProvider", "decideTunnel", "tunnelledConnection"];
+const CITED_FACTORY_NAMES = ["openPackageEntry", "decideTunnel", "tunnelledConnection"];
 
 describe("the factory.ts citations in the fingerprint module and its test", () => {
   const repoRoot = join(import.meta.dir, "../../../..");
@@ -352,12 +350,12 @@ describe("the factory.ts citations in the fingerprint module and its test", () =
 
   test("the module names the declared function, never a line", () => {
     const source = readFileSync(join(repoRoot, "src/lib/db/connection-fingerprint.ts"), "utf8");
-    expect(source.match(/`getOrCreateProvider`/g)?.length).toBe(2);
+    expect(source.match(/`openPackageEntry`/g)?.length).toBe(2);
     expect(source.match(/`src\/lib\/db\/factory\.ts`/g)?.length).toBe(2);
   });
 
   test("every name the prose cites exists in factory.ts", () => {
-    expect(factory).toContain("export async function getOrCreateProvider(");
+    expect(factory).toContain("async function openPackageEntry(");
     for (const name of CITED_FACTORY_NAMES) expect(factory).toContain(name);
   });
 
@@ -449,71 +447,5 @@ describe("the seal answers the digest main answered for a tunnel that is on, off
     const digest = await connectionFingerprint(elsewhere, []);
     expect(digest).not.toBe("c38eb156db750aba03eef3f457eb93bb2be1d68e8341c43eeedde4ee66a46194");
     expect(digest).not.toBe("0a6ad0c796153f04028d037f3008e2192fc193c18225f1ff4bd3d82ecb754568");
-  });
-});
-
-describe("a legacy provider framing its own config", () => {
-  /** The providers root, every legacy provider's code under it. */
-  const PROVIDERS = join(import.meta.dir, "../../../../src/lib/db/providers");
-
-  /** Every `.ts` file under `directory`, by path relative to the providers root. */
-  function sourceFiles(directory: string): string[] {
-    return readdirSync(directory, { recursive: true, encoding: "utf8" })
-      .filter((name) => name.endsWith(".ts"))
-      .map((name) => name.split(sep).join("/"));
-  }
-
-  /**
-   * The provider files whose own module calls `connectionFingerprint`: each passes `NO_DECLARED_FIELDS`, since it holds
-   * no engine record, and the edit routes recompute the digest with the engine record's `fingerprintFields`.
-   */
-  const callers = sourceFiles(PROVIDERS).filter((file) =>
-    readFileSync(join(PROVIDERS, file), "utf8").includes("connectionFingerprint("),
-  );
-
-  test("a legacy provider that frames its own config belongs to an engine that declares no fingerprint field", () => {
-    // No legacy provider frames its own config since PostgreSQL's, the last, moved into its provider package (#3177):
-    // the scan names none, and the check of the engines that declare a fingerprint field below still reads every one.
-    expect(callers).toEqual([]);
-    const root = join(import.meta.dir, "../../../..");
-    for (const file of callers) {
-      // The legacy engines whose provider code holds the caller: at least one, and none declares a fingerprint field.
-      const owners = [...LEGACY_ENGINES].filter(([id]) => {
-        const code = resolve(root, providerTriad(root, id as DatabaseType).code);
-        const path = join(PROVIDERS, file);
-        return path === code || path.startsWith(`${code}${sep}`);
-      });
-      if (owners.length === 0) {
-        throw new Error(`${file} calls connectionFingerprint, but no legacy engine's provider code holds it`);
-      }
-      for (const [id, engine] of owners)
-        expect([file, id, engine.connection.fingerprintFields]).toEqual([file, id, []]);
-      const text = readFileSync(join(PROVIDERS, file), "utf8");
-      expect([file, text.match(/connectionFingerprint\(this\.config(?:, NO_DECLARED_FIELDS)?\)/g)?.length]).toEqual([
-        file,
-        text.match(/connectionFingerprint\(/g)?.length,
-      ]);
-      expect([file, text.includes("connectionFingerprint(this.config)")]).toEqual([file, false]);
-    }
-    // A legacy engine that declares a fingerprint field is served by provider code that neither calls the function
-    // nor imports a module that does, so the route's digest and the provider's never differ by a declared field.
-    for (const [id, engine] of LEGACY_ENGINES) {
-      if (engine.connection.fingerprintFields.length === 0) continue;
-      const code = resolve(root, providerTriad(root, id as DatabaseType).code);
-      const files = statSync(code).isDirectory() ? sourceFiles(code).map((file) => join(code, file)) : [code];
-      for (const file of files) {
-        const text = readFileSync(file, "utf8");
-        expect([file, text.includes("connectionFingerprint(")]).toEqual([file, false]);
-        for (const caller of callers) {
-          // An import of the caller's module, by any relative or aliased path, ends in its last segment.
-          const last = caller
-            .replace(/(\/index)?\.ts$/, "")
-            .split("/")
-            .at(-1);
-          const imports = new RegExp(`/${last}(/index)?["']`).test(text);
-          expect([file, caller, imports]).toEqual([file, caller, false]);
-        }
-      }
-    }
   });
 });

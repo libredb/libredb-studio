@@ -19,7 +19,6 @@ import {
   servedPasteRows,
 } from "@/lib/db/connection-string";
 import type { ConnectionStringPaste } from "@/lib/db/connection-string/types";
-import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import { admittedManifest, type PlantedUrlForm, withUrlForm } from "../../../helpers/package-catalog";
 
 /** A served engine `id` whose admitted manifest states `form` as its paste, as the catalog serves its client facts. */
@@ -120,7 +119,7 @@ describe("a declared URL form", () => {
 
     // The walk: the bundled readers that claim their own spellings, then the declared forms, then every catch-all.
     const catchAll = formSource("acmeurlcatch", { schemes: [["acmeurlcatch", 9000, null]] }, true);
-    const rows = servedPasteRows([catchAll, ...LEGACY_ENGINES.values(), source]);
+    const rows = servedPasteRows([catchAll, source]);
     const bundled = CONNECTION_STRING_PASTES.map(({ type }) => type);
     const bundledCatchAlls = CONNECTION_STRING_PASTES.filter(({ paste }) => paste.catchAll).map(({ type }) => type);
     expect(rows.map(({ type }) => type)).toEqual([
@@ -187,23 +186,6 @@ describe("a declared URL form", () => {
 });
 
 describe("the served paste walk", () => {
-  test("the served walk over the bundled catalog is the bundled rows, reader for reader, in their order", () => {
-    const rows = servedPasteRows(LEGACY_ENGINES.values());
-
-    expect(rows.map(({ type }) => type)).toEqual(CONNECTION_STRING_PASTES.map(({ type }) => type));
-    rows.forEach((row, index) => {
-      if (row.reads !== "browser") throw new Error(`${row.type} is read on the server, which no bundled row is`);
-      const { paste } = row;
-      const bundled = CONNECTION_STRING_PASTES[index]?.paste;
-      expect(paste.claims).toBe(bundled?.claims as ConnectionStringPaste["claims"]);
-      expect(paste.names).toBe(bundled?.names as ConnectionStringPaste["names"]);
-      expect(paste.parse).toBe(bundled?.parse as ConnectionStringPaste["parse"]);
-      expect(paste.catchAll).toBe(bundled?.catchAll as boolean);
-      expect(paste.formats).toEqual(bundled?.formats as readonly string[]);
-    });
-    expect(Object.isFrozen(rows)).toBe(true);
-  });
-
   test("a catch-all form over http and https takes every such paste no bundled reader claims, on any port and in any case", () => {
     const source = formSource(
       "acmeurlweb",
@@ -218,7 +200,7 @@ describe("the served paste walk", () => {
       },
       true,
     );
-    const rows = servedPasteRows([...LEGACY_ENGINES.values(), source]);
+    const rows = servedPasteRows([source]);
     const secret = randomUUID();
     const typeOf = (text: string): string | undefined => parsePaste(text, rows)?.type;
 

@@ -1,38 +1,22 @@
 /**
- * The hints `inspect_schema` carries on one token's tools/list (#2252, part 3): the legacy rows' review of the engines
- * whose metadata read changes state the engine keeps, and the helper that reads its grant by the engines a token
- * reaches.
+ * The hints `inspect_schema` carries on one token's tools/list (#2252, part 3): the helper that reads the grant of
+ * the engines a token reaches whose metadata read changes state.
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { UnknownProviderError } from "@/lib/db/errors";
 import { unknownTypeSentence } from "@/lib/db/type-id";
 import { MCP_READ_ONLY_ANNOTATIONS } from "@/lib/mcp/output";
 import { metadataReadAnnotations } from "@/lib/mcp/tools/annotations";
 import type { DatabaseType } from "@/lib/types";
-import { legacyRegisterTable } from "../../helpers/legacy-register";
 import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
 import { servingCommittedPackages } from "../../helpers/committed-package-catalog";
-import { legacyRows } from "../../helpers/legacy-rows";
 
 // PostgreSQL is served from its provider package (#3177), as boot admits it: each case reads its engine from the
 // package's committed manifest.
 beforeAll(() => installServerCatalog(servingCommittedPackages("provider-postgres")));
 afterAll(forgetServerCatalog);
 
-const exposable = legacyRegisterTable("exposable");
-const metadataReadChangesState = legacyRegisterTable("metadataReadChangesState");
-
 const STATE_CHANGING = { readOnlyHint: false, destructiveHint: false, openWorldHint: false } as const;
-const TRUE_ROWS = SHIPPED_DATABASE_TYPES.filter((type) => metadataReadChangesState[type]);
-
-describe("the legacy rows' metadata read that changes state", () => {
-  // No legacy row holds true since LibreDB's, the last, moved into its provider package (#3182): the walk holds whatever
-  // row a later engine states, and the reader's grants are injected in the cases below.
-  test("holds true only where MCP offers the engine", () => {
-    for (const type of TRUE_ROWS) expect(legacyRows(exposable)[type]).toBe(true);
-  });
-});
 
 describe("metadataReadAnnotations", () => {
   test("without a reach answers the read-only hints the full handler registers", () => {
@@ -46,17 +30,11 @@ describe("metadataReadAnnotations", () => {
     expect(metadataReadAnnotations(new Set<DatabaseType>(["postgres"]))).toBe(MCP_READ_ONLY_ANNOTATIONS);
   });
 
-  test("answers not read-only and not destructive, closed-world, for a reach holding an engine whose row is true", () => {
-    for (const type of TRUE_ROWS) {
-      expect(metadataReadAnnotations(new Set<DatabaseType>(["postgres", type]))).toEqual(STATE_CHANGING);
-    }
-  });
-
   test("reads the grants of the reader it is given", () => {
     const changed =
       (change: Partial<Record<DatabaseType, boolean>>) =>
       (type: DatabaseType): { metadataReadChangesState: boolean } => ({
-        metadataReadChangesState: change[type] ?? metadataReadChangesState[type],
+        metadataReadChangesState: change[type] ?? false,
       });
     expect(metadataReadAnnotations(new Set<DatabaseType>(["postgres"]), changed({ postgres: true }))).toEqual(
       STATE_CHANGING,
@@ -82,6 +60,8 @@ describe("metadataReadAnnotations", () => {
 
   test("sets no idempotentHint in either answer", () => {
     expect(metadataReadAnnotations(new Set<DatabaseType>(["postgres"]))).not.toHaveProperty("idempotentHint");
-    expect(metadataReadAnnotations(new Set<DatabaseType>(TRUE_ROWS))).not.toHaveProperty("idempotentHint");
+    expect(
+      metadataReadAnnotations(new Set<DatabaseType>(["postgres"]), () => ({ metadataReadChangesState: true })),
+    ).not.toHaveProperty("idempotentHint");
   });
 });

@@ -40,7 +40,7 @@ export const PROTOCOL_VERSION = 5;
  */
 export type WireConnection = Omit<DatabaseConnection, "createdAt" | "type"> & { createdAt: string; type: string };
 
-/** Always explicit: getOrCreateProvider reads an absent posture as deny. */
+/** Always explicit: the provider factory reads an absent posture as deny. */
 export type Posture = Required<Pick<EditorExecutionContext, "allowExternalFileAccess">>;
 
 /**

@@ -15,12 +15,10 @@ import { checkProviderModule, type ExecuteRequest, type ProviderImpl } from "@li
 import { providerError } from "@libredb/provider-sdk/errors";
 import { AGENT_REQUIREMENT_ENGINES, openWorkflows, workflowAvailability } from "@/lib/agent/agent-manifest";
 import { composeCatalogRead, composeEstimatingExplain } from "@/lib/agent/composed-sql";
-import { agentEnginePack } from "@/lib/agent/languages/engines/index";
-import { engineServerDialect, engineServerOverlay, runServerPack } from "@/lib/agent/languages/engines/server";
-import { languageServerPack, servedAvailabilityTables } from "@/lib/agent/languages/server";
+import { languageServerPack, runServerPack, servedAvailabilityTables } from "@/lib/agent/languages/server";
+import { engineServerDialect } from "@/lib/agent/package-dialect";
 import { inspectSchemaTool } from "@/lib/agent/tools";
 import { composeTableProfile } from "@/lib/agent/table-profile";
-import { servedEngines } from "@/lib/db/server-catalog";
 import { identifierBacktickDoubled, literalDoubleAndBackslash } from "@/lib/db/sql-writing/shared";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
@@ -39,13 +37,6 @@ function dialectOf(engine: Record<string, Record<string, unknown>>): Record<stri
   const overlay = engine.agent?.overlay as Record<string, Record<string, unknown>> | undefined;
   if (overlay === undefined) throw new Error("the planted overlay states an agent overlay");
   return overlay.dialect as Record<string, unknown>;
-}
-
-/** Every served bundled engine's id whose overlay states a dialect, read at run time. */
-function bundledDialectEngines(): readonly string[] {
-  return [...servedEngines().values()]
-    .filter((engine) => engine.source.package === null && engineServerOverlay(engine.id).dialect !== undefined)
-    .map((engine) => engine.id);
 }
 
 describe("a package engine's SQL dialect", () => {
@@ -81,11 +72,6 @@ describe("a package engine's SQL dialect", () => {
       expect(dialect.catalogCapture).toBe("unsupported");
       // Composed once per record.
       expect(engineServerDialect(planted.id)).toBe(dialect);
-
-      // A bundled engine's dialect is its overlay's own object.
-      for (const id of bundledDialectEngines()) {
-        expect(engineServerDialect(id) as unknown).toBe(engineServerOverlay(id).dialect);
-      }
     });
 
     // A writer the declaration names is the one handed: a quote is written as that writer writes it.
@@ -349,9 +335,7 @@ describe("a package engine's SQL dialect", () => {
       // Every other member is the family's, and the facet is one object per record.
       expect(facet.adapter).toBe(base.adapter);
       expect(runServerPack("sql", planned.id)).toBe(facet);
-      expect(agentEnginePack(planned.id).server).toBe(facet);
-      // A run recorded in another family had LibreDB's libredbkv as its last subject: since LibreDB's move (#3182) SQL is
-      // the one module language, so no run here can be of another family.
+      expect(runServerPack(undefined, planned.id)).toBe(facet);
     });
 
     // An engine stating no planning reads its family's pack itself.

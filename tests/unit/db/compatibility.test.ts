@@ -9,7 +9,7 @@
  * enforcement mechanism for that rule, moved out of a policy sentence and into CI.
  */
 import { describe, test, expect } from "bun:test";
-import { legacyEngineGrants, STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
+import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import {
   WIRE_COMPATIBLE_ENGINES,
   compatibleEnginesFor,
@@ -20,32 +20,16 @@ import {
   isExternalDatabaseType,
   SHIPPED_DATABASE_TYPES,
 } from "@/lib/db/compatibility";
-import { createDatabaseProvider } from "@/lib/db/factory";
-import { catalogChoice } from "@/lib/db/catalog-scope";
-import { DatabaseConfigError } from "@/lib/db/errors";
-import { getDBConfig, isFileBased } from "@/lib/db-ui-config";
 import type { DatabaseType } from "@/lib/types";
 import { isQueryFenceTag } from "@/lib/sql/fence-tags";
 import { parse as parseYaml } from "yaml";
 import { BUNDLED_FENCE_TAGS } from "../../helpers/bundled-fence-tags";
-import { CENSUS_CONNECTION, censusConnection } from "../../helpers/census-connection";
 import { censusOf } from "../../helpers/engine-census";
 import { legacyEngineIds } from "../../helpers/shipped-engines";
-import { legacyRegisterTable } from "../../helpers/legacy-register";
 import { publishedServerCatalog } from "../../helpers/planted-client-catalog";
 import { nonEmptySubjects, publishedEngineIds } from "../../helpers/served-subjects";
 import { admittedFor, admittedManifest, withDeclaredRelative } from "../../helpers/package-catalog";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
-import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
-import { legacyRows } from "../../helpers/legacy-rows";
-
-const readRootsRequired = legacyRegisterTable("readRootsRequired");
-const readsFileAccessPosture = legacyRegisterTable("readsFileAccessPosture");
-const singleWriterFile = legacyRegisterTable("singleWriterFile");
-const opensLocalFile = legacyRegisterTable("opensLocalFile");
-const hostPathFields = legacyRegisterTable("hostPathFields");
-const serverLevelWithoutDatabase = legacyRegisterTable("serverLevelWithoutDatabase");
-const servesOneSession = legacyRegisterTable("servesOneSession");
 
 /**
  * The compose service that reproduces each registry entry, the union of every legacy engine's census
@@ -143,12 +127,9 @@ describe("wire-compatibility registry", () => {
     // before and what made it disagree with the number README.md publishes: the embedded
     // provider is a driver we ship and not a product anyone connects to, so counting it
     // here overstated the claim by one.
-    expect(connectableProductCount(LEGACY_ENGINES)).toBe(
-      EXTERNAL_DATABASE_TYPES.length + WIRE_COMPATIBLE_ENGINES.length,
-    );
-    expect(connectableProductCount(LEGACY_ENGINES)).toBe(
-      SHIPPED_DATABASE_TYPES.length + WIRE_COMPATIBLE_ENGINES.length,
-    );
+    const none = composeServerCatalog([], [], STUDIO_GRANT_REGISTER).engines;
+    expect(connectableProductCount(none)).toBe(EXTERNAL_DATABASE_TYPES.length + WIRE_COMPATIBLE_ENGINES.length);
+    expect(connectableProductCount(none)).toBe(SHIPPED_DATABASE_TYPES.length + WIRE_COMPATIBLE_ENGINES.length);
     // A package's external engine counts once, and each relative its manifest declares once more.
     const pkg = admittedFor(
       "acme-compat-count",
@@ -158,7 +139,7 @@ describe("wire-compatibility registry", () => {
     );
     expect(pkg.manifest.engines[0]?.location).toBe("external");
     const composed = composeServerCatalog([pkg], [], STUDIO_GRANT_REGISTER);
-    expect(connectableProductCount(composed.engines)).toBe(connectableProductCount(LEGACY_ENGINES) + 2);
+    expect(connectableProductCount(composed.engines)).toBe(connectableProductCount(none) + 2);
   });
 
   test("a query-only engine always carries a caveat saying so", () => {
@@ -269,114 +250,11 @@ describe("every served record's MCP agent credential requirement", () => {
   });
 });
 
-describe("the legacy rows' read roots requirement", () => {
-  test("is true exactly for the legacy engines whose census says agent and MCP read them beneath read roots", () => {
-    // The roots are a member of every seed's connection record, taken on a seed only where this grant states it, so
-    // the grant alone decides which engines read beneath them. The list may be empty: no engine reading beneath roots
-    // is a true statement, and the census states each engine's answer.
-    const stated = legacyEngineIds().filter((id) => censusOf(id).readsBeneathRoots);
-    expect(SHIPPED_DATABASE_TYPES.filter((type) => readRootsRequired[type])).toEqual([...stated]);
-  });
-});
+// The legacy rows' read roots requirement and local-file engines were held to each legacy engine's census and
+// connection form; the legacy rows went with the legacy adapter in M18a (#3204).
 
-/**
- * `connection.opensLocalFile`, as the legacy rows of the grant register review it (governance row admission,
- * docs/GOVERNANCE.md#row-admission-and-skip-codes): the engines whose connection is a file on Studio's own host.
- * Admission never governs one, whatever `GOVERNANCE_ALLOWED_ENGINES` says, and reads Studio's grant of the claim rather
- * than a type id. The governance layer must not load `src/lib/db-ui-config.ts`, which value-imports the React icon
- * components, so the rows are held equal here to that file's own answer: `isFileBased()`, the connection form's file
- * path in place of a server address.
- */
-describe("the legacy rows' local-file engines", () => {
-  test.each([...SHIPPED_DATABASE_TYPES])(
-    "%s: the legacy row answers what the connection form's file path declares",
-    (type) => {
-      expect(legacyRows(opensLocalFile)[type]).toBe(isFileBased(getDBConfig(type)));
-    },
-  );
-
-  // The engines whose census says they open a local file had LibreDB as their last legacy subject: no engine is
-  // served by the legacy path since its move into its provider package (#3182), and the legacy rows go with the
-  // legacy machinery (backlog PP398).
-});
-
-/**
- * `connection.hostPathFields`, as the legacy rows of the grant register review it: the connection fields that name a
- * file on Studio's own host which the provider reads, admitted by the provider factory beside the file a local-file
- * engine opens (`admittedHostPathConnection` in `src/lib/db/provider-files.ts`, held by
- * `tests/unit/lib/db/provider-files.test.ts`).
- */
-describe("the legacy rows' host path fields", () => {
-  test("each legacy row names exactly the host path fields its engine's census states", () => {
-    for (const type of legacyEngineIds()) {
-      expect([type, legacyRows(hostPathFields)[type]]).toEqual([type, censusOf(type).hostPathFields]);
-    }
-  });
-});
-
-/**
- * Whether `type`'s provider, built from the census connection with no database and no connection string, reports
- * `catalogSessions`: a session of its own to each database the caller picks (#1530). Nothing connects.
- *
- * A provider that refuses to be built without a database opens nothing without one, so it answers false. That the
- * refusal is about the database is shown by building the same census connection with its database, which must work.
- */
-async function reportsCatalogSessionsWithoutDatabase(type: DatabaseType): Promise<boolean> {
-  const withoutDatabase = { ...censusConnection(type), database: undefined, connectionString: undefined };
-  try {
-    return (await createDatabaseProvider(withoutDatabase)).getCapabilities().catalogSessions === true;
-  } catch {
-    await createDatabaseProvider(censusConnection(type));
-    return false;
-  }
-}
-
-/**
- * `connection.serverLevelWithoutDatabase`, as the legacy rows of the grant register review it (governance row
- * admission, docs/GOVERNANCE.md#row-admission-and-skip-codes): the engines whose provider reaches the whole server when
- * a connection names no database. Admission skips such a definition as SERVER_LEVEL_NOT_ALLOWED and reads Studio's grant
- * of the claim rather than a type id, so the rows are held equal to what every shipped provider declares.
- */
-describe("the legacy rows' server level without a database", () => {
-  test("the legacy rows' server level matches the engines whose provider reports catalogSessions without a database", async () => {
-    const reports = await Promise.all(SHIPPED_DATABASE_TYPES.map(reportsCatalogSessionsWithoutDatabase));
-    const measured = SHIPPED_DATABASE_TYPES.filter((_, index) => reports[index]);
-    expect(SHIPPED_DATABASE_TYPES.filter((type) => serverLevelWithoutDatabase[type])).toEqual(measured);
-    // By name: no legacy provider reports catalog sessions since PostgreSQL's move into its provider package (#3177;
-    // gap postgres/serverLevelCatalogs), so both sides are empty.
-    expect(measured).toEqual([]);
-  });
-
-  // PostgreSQL's provider, the one legacy provider that opened catalog sessions, left with its move into its provider
-  // package (#3177; gap postgres/serverLevelCatalogs), so no legacy provider is left to measure with a database or a
-  // connection string.
-
-  /**
-   * The record also bounds the catalog sessions a provider declares (`catalogChoice`, M-57): for every shipped engine
-   * the bound changes no answer. A connection without a database that its provider refuses to build is never handed
-   * to a gate, so only the census connection is read there.
-   */
-  test.each([...SHIPPED_DATABASE_TYPES])(
-    "%s: Studio honours catalog sessions exactly where its provider declares them, with and without a database",
-    async (type) => {
-      const withoutDatabase = {
-        ...legacyRows(CENSUS_CONNECTION)[type],
-        database: undefined,
-        connectionString: undefined,
-      };
-      const providers = [await createDatabaseProvider(legacyRows(CENSUS_CONNECTION)[type])];
-      const server = await createDatabaseProvider(withoutDatabase).catch((error: unknown) => {
-        if (error instanceof DatabaseConfigError) return null;
-        throw error;
-      });
-      if (server !== null) providers.push(server);
-      for (const provider of providers) {
-        const capabilities = provider.getCapabilities();
-        expect(catalogChoice(provider.config, capabilities) === "honoured").toBe(capabilities.catalogSessions === true);
-      }
-    },
-  );
-});
+// The legacy rows' host path fields and their server level without a database were held to what each shipped legacy
+// provider built by the provider factory declared; none was left to build, and the factory's build went in M18a (#3204).
 
 // The legacy rows' single-writer file had LibreDB as its last subject: no engine is served by the legacy path since
 // its move into its provider package (#3182); a package engine's single-writer grant is its manifest's, and the

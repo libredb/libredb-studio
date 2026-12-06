@@ -331,8 +331,8 @@ const rancherSubmittedCopy = (): string => {
 describe("every agent-mode engine sentence is the one engine list (#246)", () => {
   /**
    * The published engines granted agent execution are the list, a legacy row's grant or a listed provider package's
-   * register row's, read from the published catalog, and the sentences of `.env.example` and the factory's profile
-   * comment that name the engines agent mode executes on are derived from it. These said PostgreSQL and SQLite long
+   * register row's, read from the published catalog, and the sentence of `.env.example` that names the engines
+   * agent mode executes on is derived from it. These said PostgreSQL and SQLite long
    * after DuckDB and SQL Server joined, which no test could see. Every line break is joined away first,
    * with the comment marker that continues it, if any, and the indentation around it, so a
    * sentence may wrap where the file wraps: in a docblock, in a # comment, or in a block comment
@@ -357,10 +357,6 @@ describe("every agent-mode engine sentence is the one engine list (#246)", () =>
     expect(env).toContain(`AGENT MODE EXECUTES STATEMENTS ON ${list.toUpperCase()} ONLY.`);
     expect(env).toContain("grounded on every engine");
     expect(env).not.toContain("POSTGRESQL AND SQLITE ONLY");
-  });
-
-  test("the factory's profile comment states it", () => {
-    expect(prose("src/lib/db/factory.ts")).toContain(`implement that: ${list} (`);
   });
 
   // The case "each engine on the list has exactly one read-only provider file" read the legacy register rows that

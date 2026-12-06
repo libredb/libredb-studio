@@ -198,8 +198,8 @@ function isRequestReadRange(piece: unknown): boolean {
  * @throws {GeneratorRefusedError} With `PACKAGE_REQUEST_DECLINED_SENTENCE`, where the function answered null.
  * @throws {PackageFunctionError} Where the function threw or its answer was refused, logged once by
  * `callPackageFunction`, its text quoting nothing the function wrote.
- * @throws {TypeError} A host defect, as `callPackageFunction`'s: `engine` is served by no package, or its row names no
- * function for `form`, which every caller asks first (`requestFunctionNamed`).
+ * @throws {TypeError} A host defect, as `callPackageFunction`'s: its row names no function
+ * for `form`, which every caller asks first (`requestFunctionNamed`).
  */
 export function writePackageRequest(
   engine: EngineRecord,
@@ -235,8 +235,7 @@ export function isDeclaredRowAction(engine: EngineRecord, kind: string, actionId
  * @throws {Error} `objectSegment`'s sentence, for a path of no segments, before anything else is read.
  * @throws {TypeError} A host defect, before the package is called, where the engine's object model declares no action
  * `actionId` for `scope.kind` (`isDeclaredRowAction`): every caller checks the action first and refuses it in its own
- * words; and, as `callPackageFunction`'s, where `engine` is served by no package or its row names no row action
- * function.
+ * words; and, as `callPackageFunction`'s, where its row names no row action function.
  * @throws {GeneratorRefusedError} With `PACKAGE_REQUEST_DECLINED_SENTENCE`, where the function answered null.
  * @throws {PackageFunctionError} Where the function threw or its answer was refused, logged once by
  * `callPackageFunction`, its text quoting nothing the function wrote.

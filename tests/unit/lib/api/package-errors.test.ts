@@ -1,6 +1,6 @@
 /**
  * How a route answers a failure of a provider package's call (docs/providers/CONTRACT.md, clause C-112,
- * `packageFailureAnswer` in src/lib/api/package-errors.ts): a legacy record's failure and Studio's own failure, a
+ * `packageFailureAnswer` in src/lib/api/package-errors.ts): Studio's own failure, a
  * `DatabaseError` or a refusal the host core raises about Studio's own request, are answered as raised; a refusal of
  * what the package answered is the package's defect, answered and logged under `PACKAGE_DEFECT_PREFIX` on both grants,
  * its log line naming each pointer and the closes that failed, and its answer each pointer only where a row grants the
@@ -71,13 +71,12 @@ const scrub = providerTextScrub(
   "any",
 );
 
-/** An engine record holding only what `packageFailureAnswer` reads: whether it offers a legacy provider, and its grant. */
-function engineOf(legacyProvider: boolean, ownWords: "scrubbed" | "code-only"): EngineRecord {
-  return { id: randomUUID(), offers: { legacyProvider }, grants: { ownWords } } as unknown as EngineRecord;
+/** An engine record holding only what `packageFailureAnswer` reads: its grant. */
+function engineOf(ownWords: "scrubbed" | "code-only"): EngineRecord {
+  return { id: randomUUID(), grants: { ownWords } } as unknown as EngineRecord;
 }
-const LEGACY = engineOf(true, "scrubbed");
-const CODE_ONLY = engineOf(false, "code-only");
-const GRANTED = engineOf(false, "scrubbed");
+const CODE_ONLY = engineOf("code-only");
+const GRANTED = engineOf("scrubbed");
 
 /** The message a code-only engine's client gets for a package's defect: the rules it broke, and no pointer. */
 function codeOnlyDefectSentence(...rules: string[]): string {
@@ -115,24 +114,19 @@ function errorLines(run: () => void): string[] {
 }
 
 describe("packageFailureAnswer", () => {
-  test("packageFailureAnswer answers a legacy record's failure as raised, a Studio failure as itself, a package's host defect as its defect on both grants, and a package's open failure as a not-sent connection error by grant", () => {
-    // A legacy record's failure is Studio's own provider's: as raised, nothing logged here.
-    const legacyFailure = new Error(`legacy ${randomUUID()}`);
+  test("packageFailureAnswer answers a Studio failure as itself, a package's host defect as its defect on both grants, and a package's open failure as a not-sent connection error by grant", () => {
     const studioRefusal = new StudioOffsetRefusal(randomUUID());
     const studioDefect = refused([{ rule: "request-scope-not-offered", pointer: "/scope" }]);
     for (const call of ["open", "execute"] as const) {
       let answers: unknown[] = [];
       const lines = errorLines(() => {
-        answers = [
-          packageFailureAnswer(LEGACY, call, legacyFailure, scrub, ROUTE),
-          ...[CODE_ONLY, GRANTED].flatMap((engine) => [
-            packageFailureAnswer(engine, call, studioRefusal, scrub, ROUTE),
-            packageFailureAnswer(engine, call, studioDefect, scrub, ROUTE),
-          ]),
-        ];
+        answers = [CODE_ONLY, GRANTED].flatMap((engine) => [
+          packageFailureAnswer(engine, call, studioRefusal, scrub, ROUTE),
+          packageFailureAnswer(engine, call, studioDefect, scrub, ROUTE),
+        ]);
       });
-      expect(answers).toEqual([legacyFailure, studioRefusal, studioDefect, studioRefusal, studioDefect]);
-      expect(answers[2]).toBe(studioDefect);
+      expect(answers).toEqual([studioRefusal, studioDefect, studioRefusal, studioDefect]);
+      expect(answers[1]).toBe(studioDefect);
       expect(lines).toEqual([]);
     }
 
@@ -288,11 +282,6 @@ describe("packageFailureAnswer", () => {
         error.mockRestore();
       }
     }
-
-    // A legacy record's refused tree answer is Studio's own provider's: as raised, nothing logged here.
-    expect(
-      errorLines(() => expect(packageFailureAnswer(LEGACY, "tree read", malformed, scrub, ROUTE)).toBe(malformed)),
-    ).toEqual([]);
   });
 
   test("a health, panel, pool statistics, run or preview answer the core refused is the package's defect on both grants, and a package's own error of each is answered by its grant", () => {
@@ -346,11 +335,6 @@ describe("packageFailureAnswer", () => {
           error.mockRestore();
         }
       }
-
-      // A legacy record's refused answer is Studio's own provider's: as raised, nothing logged here.
-      expect(
-        errorLines(() => expect(packageFailureAnswer(LEGACY, call, malformed, scrub, ROUTE)).toBe(malformed)),
-      ).toEqual([]);
     }
   });
 
@@ -383,13 +367,10 @@ describe("packageFailureAnswer", () => {
         expect([(answered as Error).message, errorOutcome(answered)]).toEqual([client, "unknown"]);
         expect(logged).toEqual([[`A provider package's ${call} failed`, sentence]]);
       }
-      expect(
-        errorLines(() => expect(packageFailureAnswer(LEGACY, call, malformed, scrub, ROUTE)).toBe(malformed)),
-      ).toEqual([]);
     }
 
     // A package's own cancel error: Studio's sentence naming its code where no row grants its words, as raised where
-    // one does, logged once through core's scrub on both; a legacy record's as raised, nothing logged here.
+    // one does, logged once through core's scrub on both.
     for (const [engine, expected] of [
       [CODE_ONLY, "The provider package's cancel failed (INTERNAL_ERROR); the server's log holds its words."],
       [GRANTED, thrown.message],
@@ -405,9 +386,6 @@ describe("packageFailureAnswer", () => {
         error.mockRestore();
       }
     }
-    expect(errorLines(() => expect(packageFailureAnswer(LEGACY, "cancel", thrown, scrub, ROUTE)).toBe(thrown))).toEqual(
-      [],
-    );
   });
 
   test("a package's transaction failure is answered by its grant, and a refused transaction answer as the package's defect on both grants", () => {
@@ -434,7 +412,7 @@ describe("packageFailureAnswer", () => {
     }
 
     // A package's own transaction error: Studio's sentence naming its code where no row grants its words, as raised
-    // where one does, logged once through core's scrub on both; a legacy record's as raised, nothing logged here.
+    // where one does, logged once through core's scrub on both.
     for (const [engine, expected] of [
       [CODE_ONLY, "The provider package's transaction failed (INTERNAL_ERROR); the server's log holds its words."],
       [GRANTED, thrown.message],
@@ -450,9 +428,6 @@ describe("packageFailureAnswer", () => {
         error.mockRestore();
       }
     }
-    expect(
-      errorLines(() => expect(packageFailureAnswer(LEGACY, "transaction", thrown, scrub, ROUTE)).toBe(thrown)),
-    ).toEqual([]);
   });
 
   test("a granted package's refused member name reaches its client and the log only through core's scrub, on an execute and a tree read", () => {
@@ -501,13 +476,12 @@ describe("packageFailureAnswer", () => {
     const studioDefect = refused([{ rule: "request-scope-not-offered", pointer: "/scope" }]);
     const own = new Error(randomUUID());
     expect([
-      isPackageFailure(LEGACY, own),
-      isPackageFailure(CODE_ONLY, new StudioOffsetRefusal(randomUUID())),
-      isPackageFailure(GRANTED, studioDefect),
-      isPackageFailure(CODE_ONLY, defect),
-      isPackageFailure(GRANTED, own),
-      isPackageFailure(CODE_ONLY, "a thrown text"),
-    ]).toEqual([false, false, false, true, true, true]);
+      isPackageFailure(new StudioOffsetRefusal(randomUUID())),
+      isPackageFailure(studioDefect),
+      isPackageFailure(defect),
+      isPackageFailure(own),
+      isPackageFailure("a thrown text"),
+    ]).toEqual([false, false, true, true, true]);
   });
 
   test("a host defect Studio raised while serving a package call answers and logs as Studio's own internal error", async () => {
@@ -569,7 +543,7 @@ describe("packageFailureAnswer", () => {
     expect(answered).toEqual([refusal, refusal, refusal, refusal]);
     expect(answered.every((answer) => answer === refusal)).toBe(true);
     expect(lines).toEqual([]);
-    expect([isPackageFailure(CODE_ONLY, refusal), isPackageFailure(GRANTED, refusal)]).toEqual([false, false]);
+    expect(isPackageFailure(refusal)).toBe(false);
   });
 });
 
@@ -637,7 +611,7 @@ describe("a provider package's raised kind", () => {
     const withheld = answered(GRANTED, "open", providerError("authentication", { message: `${words} ${secret}` }));
     expect((withheld.answer as Error).message).toBe(PROVIDER_TEXT_WITHHELD);
     expect(granted.lines).toEqual(["A provider package's open failed"]);
-    expect(isPackageFailure(CODE_ONLY, thrown)).toBe(true);
+    expect(isPackageFailure(thrown)).toBe(true);
   });
 
   test("a package's authentication refusal keeps its fix statement, which Test Connection's body answers", async () => {
@@ -716,7 +690,7 @@ describe("a provider package's raised kind", () => {
             ],
           });
           expect(answer).not.toBe(thrown);
-          expect(isPackageFailure(engine, thrown)).toBe(true);
+          expect(isPackageFailure(thrown)).toBe(true);
         }
       }
 
@@ -875,38 +849,23 @@ describe("packageStatementFailure", () => {
     expect(defect.lines).toHaveLength(1);
   });
 
-  test("Studio's own failure and a legacy record's failure are answered as raised, and logged as no package's", () => {
+  test("Studio's own failure is answered as raised, and logged as no package's", () => {
     const studio = new StudioOffsetRefusal(randomUUID());
     const studioDefect = refused([{ rule: "request-scope-not-offered", pointer: "/scope" }]);
-    const legacy = new Error(randomUUID());
-    const answers = [
-      statementAnswer(CODE_ONLY, studio),
-      statementAnswer(GRANTED, studioDefect),
-      statementAnswer(LEGACY, legacy),
-    ];
-    expect(answers.map(({ answered }) => answered)).toEqual([studio, studioDefect, legacy]);
+    const answers = [statementAnswer(CODE_ONLY, studio), statementAnswer(GRANTED, studioDefect)];
+    expect(answers.map(({ answered }) => answered)).toEqual([studio, studioDefect]);
     expect(answers[0]?.answered).toBe(studio);
     expect(answers[1]?.answered).toBe(studioDefect);
-    expect(answers[2]?.answered).toBe(legacy);
     expect(answers.flatMap(({ lines }) => lines)).toEqual([]);
   });
 });
 
 describe("packageAnswers", () => {
   test("packageAnswers answers each failure as packageFailureAnswer answers it, and names logged exactly the answers it gave for a package's failure it logged", () => {
-    const legacyFailure = new Error(`legacy ${randomUUID()}`);
     const studioRefusal = new StudioOffsetRefusal(randomUUID());
     const malformed = refused([{ rule: "health-answer-unreadable", pointer: "/databaseSize" }]);
     const own = new Error(`own ${randomUUID()}`);
     const thrownText = `thrown ${randomUUID()}`;
-
-    // The record of a legacy engine answers as raised and logs nothing, so nothing it answered is logged.
-    const legacy = packageAnswers(LEGACY, scrub, ROUTE);
-    expect([legacy.engine, legacy.route]).toEqual([LEGACY, ROUTE]);
-    const legacyLines = errorLines(() => {
-      expect(legacy.answer("health", legacyFailure)).toBe(legacyFailure);
-    });
-    expect([legacyLines, legacy.logged(legacyFailure)]).toEqual([[], false]);
 
     for (const engine of [CODE_ONLY, GRANTED]) {
       const answers = packageAnswers(engine, scrub, ROUTE);

@@ -729,12 +729,6 @@ export async function openEvalRun(options: EvalRunOptions = {}): Promise<EvalRun
                 (request) => providerTree(provider, request),
               )
             : packageSessions(actor, connectionOf(engine, options), packageEngine),
-      acquireProvider: async () => {
-        if (packageEngine !== undefined) throw new Error("a package engine's run acquires no provider: a test defect");
-        const failure = options.acquireFails?.();
-        if (failure) throw failure;
-        return provider;
-      },
     };
 
     const outcome = await runInvestigation(record.runId, {

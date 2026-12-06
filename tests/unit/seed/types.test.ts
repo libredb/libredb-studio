@@ -27,7 +27,6 @@ import {
 } from "@/lib/db/server-catalog";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { logger } from "@/lib/logger";
-import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
 import { filterByRoles, withoutListedSecrets } from "@/lib/seed/connection-filter";
 import type { ManagedConnection } from "@/lib/seed/types";
 import type { DatabaseType } from "@/lib/types";
@@ -42,7 +41,6 @@ import {
   SeedConfigSchema,
   SeedDefaultsSchema,
 } from "@/lib/seed/types";
-import { legacyAgentCredentialTable, legacyRegisterTable } from "../../helpers/legacy-register";
 import {
   admittedFor,
   admittedManifest,
@@ -73,8 +71,6 @@ import { servingCommittedPackages, servingCommittedPackagesBeside } from "../../
 import { PACKAGE_STAND_IN } from "../../helpers/fake-package-provider";
 import { takeReservedScratch } from "../../helpers/reserved-file-paths";
 import { SYNTHETIC_PAIR } from "../../helpers/synthetic-credential-warnings";
-
-const agentCredentialRequired = legacyRegisterTable("agentCredentialRequired");
 
 /**
  * An engine whose provider keeps the read-only mode: LibreDB, served from its provider package (#3182) and granted no
@@ -133,8 +129,6 @@ function plantKeeping(): void {
     })),
   );
 }
-
-const agentCredential = legacyAgentCredentialTable();
 
 const standinmarker = ["not", "a", "real", "marker"].join("-");
 
@@ -1422,7 +1416,7 @@ describe("SeedConnectionSchema: an agent credential", () => {
 });
 
 describe("refuseInvalidAgentCredential: a dedicated agent user", () => {
-  const table = { ...agentCredential, postgres: { form: "dedicated-pair", supersededBy: [] } } as const;
+  const table = { postgres: { form: "dedicated-pair", supersededBy: [] } } as const;
   const schema = z
     .object({
       id: z.string(),
@@ -1458,7 +1452,7 @@ describe("refuseInvalidAgentCredential: a dedicated agent user", () => {
 });
 
 describe("refuseMcpWithoutAgentCredential", () => {
-  const required = { ...agentCredentialRequired, postgres: true };
+  const required: Readonly<Record<string, boolean>> = { postgres: true };
   const schema = z
     .object({
       id: z.string(),
@@ -1761,8 +1755,7 @@ describe("SeedConfigSchema: a seed of a provider package's engine", () => {
     grants: Partial<RegisterGrants> | null = null,
   ): void => {
     const pkg = admittedFor(`acme-${id}`, admittedManifest(id, edit));
-    const register =
-      grants === null ? STUDIO_GRANT_REGISTER : parseGrantRegister([packageRow(pkg, id, grants)], LEGACY_ENGINE_IDS);
+    const register = grants === null ? STUDIO_GRANT_REGISTER : parseGrantRegister([packageRow(pkg, id, grants)], []);
     installServerCatalog(composeServerCatalog([pkg], [], register));
   };
   /** The file holding `connections` parsed, its issues as path and message. */
@@ -2082,7 +2075,7 @@ describe("SeedConfigSchema: a seed of a provider package's engine", () => {
     const register =
       grants === null
         ? STUDIO_GRANT_REGISTER
-        : parseGrantRegister([packageRow(pkg, "acmeseedcheck", { ...pair.row, ...grants })], LEGACY_ENGINE_IDS);
+        : parseGrantRegister([packageRow(pkg, "acmeseedcheck", { ...pair.row, ...grants })], []);
     installServerCatalog(composeServerCatalog([pkg, ...others], [], register));
   };
   const seedEntry = { id: "acme", name: "Acme", type: "acmeseedcheck", host: "acme.internal", roles: ["admin"] };

@@ -662,10 +662,9 @@ describe("readSchemaStatistics — what it will not do", () => {
     // A planted SQL package engine with no dialect: LibreDB's legacy engine was this subject until its move (#3182).
     const planted = plantedSqlEngine();
     await withCatalog(planted.server, async () => {
-      const h = harness(planted.record.id as DatabaseType, async () => result([]));
+      const h = harness(planted.record.id as DatabaseType);
 
       expect(await readOf(h)).toEqual({ kind: "unavailable", reasonCode: "DIALECT_HAS_NO_STATISTICS" });
-      expect(h.statements()).toHaveLength(0);
     });
   });
 
@@ -673,10 +672,9 @@ describe("readSchemaStatistics — what it will not do", () => {
   // provider package serves since #3182. Db2 and DuckDB are served by their provider packages now.
   test.each(["libredb"] as const)("%s has no statistics this run reads, and no statement is sent", async (type) => {
     await withCatalog(servingCommittedPackages("provider-libredb"), async () => {
-      const h = harness(type, async () => result([]));
+      const h = harness(type);
 
       expect(await readOf(h)).toEqual({ kind: "unavailable", reasonCode: "DIALECT_HAS_NO_STATISTICS" });
-      expect(h.statements()).toHaveLength(0);
     });
   });
 
@@ -969,7 +967,7 @@ describe("packSchemaStatistics", () => {
     const statistics = await withCatalogInPlaceOf(
       () => SERVED_POSTGRES,
       planted.server,
-      () => statisticsOf(harness(planted.record.id as DatabaseType, async () => result([]))),
+      () => statisticsOf(harness(planted.record.id as DatabaseType)),
     );
 
     expect(packSchemaStatistics(TABLES, statistics, { detail: "rows" })).toContain(

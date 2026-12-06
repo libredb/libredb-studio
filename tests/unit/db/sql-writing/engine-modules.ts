@@ -84,16 +84,21 @@ export interface TypedLiteralModule {
   readonly repoPath: string;
 }
 
-/**
- * The siblings an engine's typed writer lives in (spec 5.3), found on disk: `typed-literals.ts` in an engine's
- * directory, or `<id>-typed-literals.ts`.
- */
-export const TYPED_LITERAL_MODULES: readonly TypedLiteralModule[] = (function find(dir: string): string[] {
+/** Every typed writer sibling under `dir`: `typed-literals.ts` in an engine's directory, or `<id>-typed-literals.ts`. */
+function typedLiteralFiles(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
     const full = join(dir, entry.name);
-    if (entry.isDirectory()) return find(full);
+    if (entry.isDirectory()) return typedLiteralFiles(full);
     return entry.name === "typed-literals.ts" || entry.name.endsWith("-typed-literals.ts") ? [full] : [];
   });
-})(PROVIDERS)
+}
+
+/**
+ * The siblings an engine's typed writer lives in (spec 5.3), found on disk. None since the provider directory's last
+ * files went in M18a (#3204), which left no directory to walk.
+ */
+export const TYPED_LITERAL_MODULES: readonly TypedLiteralModule[] = (
+  existsSync(PROVIDERS) ? typedLiteralFiles(PROVIDERS) : []
+)
   .sort()
   .map((absPath) => ({ ownerId: engineOfPath(absPath), absPath, repoPath: repoPathOf(absPath) }));

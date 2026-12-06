@@ -140,7 +140,7 @@ describe("describeExportScope", () => {
    * generates `SELECT * FROM app.orders;`, the limiter bounds it at the preview page size
    * (`wasLimited: true`, `limit: 50`) and a table of more than 50 rows fills it, and since
    * #1440 the route answers `hasMore: true` only when its probe found a row past the bound
-   * (`pageOfProbe` in `src/lib/api/page-probe.ts`). Elasticsearch measures identically. Both declare
+   * (`probePastPage` in `src/lib/api/page-probe.ts`). Elasticsearch measures identically. Both declare
    * `supportsResultPagination: false` — `prepareQuery` throws on any `offset > 0` — so the
    * grid correctly offers no control.
    *
@@ -163,8 +163,7 @@ describe("describeExportScope", () => {
 
   /**
    * A result that fit inside the route's bound has carried `wasLimited: false` since
-   * `POST /api/db/query` (`src/app/api/db/query/route.ts`) set it from the probe row, which
-   * `pageOfProbe` reads.
+   * `POST /api/db/query` (`src/app/api/db/query/route.ts`) set it from the probe row.
    */
   test("a limit the result fit inside is not a shortfall", () => {
     const scope = describeExportScope(

@@ -336,8 +336,6 @@ describe("a provider package's read-only statement session", () => {
     expect(names(hooks)).toEqual(["open"]);
     const [ctx] = openContexts(hooks);
     expect(ctx?.policy).toMatchObject({ readOnly: true, sendsStatements: true, allowExternalFileAccess: true });
-    expect(a.opened.form).toBe("session");
-    if (a.opened.form !== "session") throw new Error("not a session");
     expect(a.opened.session.readOnlyStatements).toBe(true);
     expect(a.engine).toBe(engineOf(MAIN));
     // A later call reads the cache.
@@ -356,7 +354,6 @@ describe("a provider package's read-only statement session", () => {
     for (const opened of openContexts(hooks).slice(1)) {
       expect(opened.policy).toMatchObject({ readOnly: false, sendsStatements: false });
     }
-    if (editor.opened.form !== "session") throw new Error("not a session");
     expect(editor.opened.session.readOnlyStatements).toBe(false);
     // Its frame is the editor's key, by which a removal's key scope names it.
     expect(a.frame).toBe(editor.frame);
@@ -443,7 +440,6 @@ describe("a provider package's read-only statement session", () => {
     const hooks = record(MAIN);
     const connection = connectionOf(MAIN);
     const { statements, tree } = await readOnlyStatementSession({ role: "admin" }, connection, engineOf(MAIN));
-    if (statements.form !== "session") throw new Error("not a session target");
     expect(statements.engine).toBe(engineOf(MAIN));
     expect(tree.session).toBe(statements.session);
     expect(tree.wholeServer()).toBeNull();
@@ -480,22 +476,6 @@ describe("a provider package's read-only statement session", () => {
       return [(error as StudioProfileRefusal).reasonCode, error.message];
     };
     const label = (id: string) => engineOf(id).displayName;
-
-    // A legacy record's statements go through the execution-profile acquisition: a host defect here. No legacy engine is
-    // left since LibreDB moved into its provider package (#3182), so the record is a package record crafted to offer a
-    // legacy provider.
-    const legacy = { ...engineOf(MAIN), offers: { ...engineOf(MAIN).offers, legacyProvider: true } } as EngineRecord;
-    const defect = await rejection(
-      getOrCreateReadOnlyStatementSession(
-        { id: "conn-legacy", name: "L", type: MAIN, host: "h" } as EngineConnection,
-        legacy,
-        ADMIN,
-      ),
-    );
-    expect(defect).not.toBeInstanceOf(StudioProfileRefusal);
-    expect((defect as Error).message).toBe(
-      "The factory opens a read-only statement session only through a provider package, and this caller handed it a legacy engine's record, whose statements go through the execution-profile acquisition: a host defect.",
-    );
 
     const unoffered = `The provider package of ${label(BARE)} takes no read-only execute (it does not list readOnly among the request fields it honours), so Studio opens no read-only statement session on it.`;
     expect(profileRefusal(await refusalOf(BARE))).toEqual(["PROFILE_UNSUPPORTED_BY_PROVIDER", unoffered]);
@@ -538,7 +518,6 @@ describe("a provider package's read-only statement session", () => {
     expect(statements).not.toBe(editor);
     expect(names(hooks)).toEqual(["open", "open"]);
     expect(openContexts(hooks)[1]?.policy).toMatchObject({ readOnly: true, sendsStatements: true });
-    if (statements.opened.form !== "session") throw new Error("not a session");
     expect(statements.opened.session.readOnlyStatements).toBe(true);
     // Once per key, in the profiled cache; the editor's entry stays cached beside it.
     expect(await getOrCreateReadOnlyStatementSession(connection, engineOf(ONE), ADMIN)).toBe(statements);
@@ -562,7 +541,6 @@ describe("a provider package's read-only statement session", () => {
     const statements = await getOrCreateReadOnlyStatementSession(connection, engineOf(ROOTS), ADMIN);
     const metadata = await getOrCreateReadOnlyMetadataSession(connection, engineOf(ROOTS), ADMIN);
     expect(statements).not.toBe(metadata);
-    if (statements.opened.form !== "session") throw new Error("not a session");
     expect(statements.opened.session.readOnlyStatements).toBe(true);
     expect(
       openContexts(hooks).map(({ policy, agentReadRoots }) => [
@@ -704,9 +682,8 @@ describe("a provider package's read-only statement session", () => {
 
     // A refinement that keeps readOnly is admitted and cached.
     const kept = refining(["readOnly"]);
-    const entry = await getOrCreateReadOnlyStatementSession(connection, engineOf(MAIN), ADMIN);
+    await getOrCreateReadOnlyStatementSession(connection, engineOf(MAIN), ADMIN);
     expect(kept).toEqual(["open"]);
-    expect(entry.opened.form).toBe("session");
     expect(getExecutionProfileCacheStats()).toEqual({ size: 1, connections: [connection.id] });
     await clearProviderCache();
   });
@@ -729,7 +706,6 @@ describe("a provider package's read-only metadata session", () => {
       sendsStatements: false,
       allowExternalFileAccess: true,
     });
-    if (a.opened.form !== "session") throw new Error("not a session");
     // It takes no read-only execute: it is no read-only statement session.
     expect(a.opened.session.readOnlyStatements).toBe(false);
     expect(await getOrCreateReadOnlyMetadataSession(connection, engineOf(MAIN), ADMIN)).toBe(a);
@@ -789,7 +765,6 @@ describe("a provider package's read-only metadata session", () => {
       [true, false],
       [false, false],
     ]);
-    if (readOnly.opened.form !== "session" || metadata.opened.form !== "session") throw new Error("not a session");
     expect(readOnly.opened.session.calls.monitoring.panel).toBe("not-offered");
     // The control: the declaration offers the panel, and the editor's metadata session, opened with no refinement,
     // keeps it.
@@ -823,7 +798,6 @@ describe("a provider package's read-only metadata session", () => {
       [true, false],
       [false, false],
     ]);
-    if (readOnly.opened.form !== "session" || editor.opened.form !== "session") throw new Error("not a session");
     expect(readOnly.opened.session.calls.monitoring.panel).toBe("not-offered");
     expect(editor.opened.session.calls.monitoring.panel).toBe("offered");
     await clearProviderCache();
@@ -847,7 +821,6 @@ describe("a provider package's read-only metadata session", () => {
       [false, false],
       [true, false],
     ]);
-    if (entry.opened.form !== "session") throw new Error("not a session");
     expect(entry.opened.session.readOnlyStatements).toBe(false);
     // The read-only statement session is a third entry; the editor's tree reads still run on the editor's session.
     const statements = await getOrCreateReadOnlyStatementSession(connection, engineOf(ONE), ADMIN);
@@ -865,20 +838,6 @@ describe("a provider package's read-only metadata session", () => {
     expect(names(one).filter((name) => name === "close")).toHaveLength(3);
     expect(getExecutionProfileCacheStats().size).toBe(0);
     expect(getProviderCacheStats().size).toBe(0);
-
-    // A legacy record's agent and MCP reads go through the execution-profile acquisition: a host defect here, read on a
-    // package record crafted to offer a legacy provider, since no legacy engine is left (#3182).
-    const defect = await rejection(
-      getOrCreateReadOnlyMetadataSession(
-        { id: "conn-legacy", name: "L", type: MAIN, host: "h" } as EngineConnection,
-        { ...engineOf(MAIN), offers: { ...engineOf(MAIN).offers, legacyProvider: true } } as EngineRecord,
-        ADMIN,
-      ),
-    );
-    expect(defect).not.toBeInstanceOf(StudioProfileRefusal);
-    expect((defect as Error).message).toBe(
-      "The factory opens a read-only metadata session only through a provider package, and this caller handed it a legacy engine's record, whose agent and MCP reads go through the execution-profile acquisition: a host defect.",
-    );
 
     // An agent credential in a form the record's grant does not take (clause M-58), on either capacity class.
     for (const [id, credential] of [MAIN, ONE].flatMap((id) =>

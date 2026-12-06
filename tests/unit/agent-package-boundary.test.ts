@@ -224,37 +224,16 @@ const declared = walkFrom("values-and-types");
  * `AgentRail.tsx` filed outside an `agent/` directory both match. Deliberately
  * over-broad — a false positive here is a conversation, a false negative is the
  * hole this file exists to close — and it costs nothing today: no module under
- * `src/` matches it except the agent modules themselves and the ones
- * `NOT_AGENT_CODE` names.
+ * `src/` matches it except the agent modules themselves.
  */
 function isAgentModule(file: string): boolean {
   const name = relative(file);
-  return !NOT_AGENT_CODE.has(name) && /(^|\/)(agent|use-agent)/i.test(name);
+  return /(^|\/)(agent|use-agent)/i.test(name);
 }
 
-/**
- * The false positives that conversation settled, by rule rather than by category: provider code under
- * `src/lib/db/providers/`, or a statement language's reader in its core family module under `src/lib/languages/`, which
- * the provider runs, whose file name starts with `agent` and which imports nothing from `src/lib/agent`. Such a module
- * is a provider's read-only profile (its bounded read, the boundary it proves at open, its curated readings), split out
- * of the provider beside it and shipped in the package with the provider. Only its own name is excused, and every
- * module it reaches is still walked and still checked. Read from the tree, so the set follows the providers that are
- * in it.
- */
-const NOT_AGENT_CODE: ReadonlySet<string> = new Set(
-  // src/lib/languages left with MongoDB's move, the last statement language family module there.
-  ["src/lib/db/providers"].flatMap((directory) =>
-    (fs.readdirSync(path.join(ROOT, directory), { recursive: true }) as string[])
-      .map((entry) => `${directory}/${entry.split(path.sep).join("/")}`)
-      .filter((file) => /\/agent[^/]*\.ts$/.test(file))
-      .filter((file) =>
-        edgesOf(fs.readFileSync(path.join(ROOT, file), "utf8")).every(({ specifier }) => {
-          const resolved = resolveToSource(specifier, path.join(ROOT, file));
-          return resolved === null || !relative(resolved).startsWith("src/lib/agent/");
-        }),
-      ),
-  ),
-);
+// The false positives that conversation settled, provider code under src/lib/db/providers/ whose file name starts with
+// `agent` and which imports nothing from src/lib/agent, left with that directory's last files in M18a (#3204): every
+// provider's read-only profile ships in its provider package, outside src/.
 
 // ---------------------------------------------------------------------------
 // The scanner itself, before anything is concluded from it

@@ -1380,8 +1380,8 @@ export function useQueryExecution({
    * that calls a VOLATILE function performing an `INSERT` is refused there and
    * performed here. No inspection of the text can tell those apart, so the replay is
    * no longer served by a route that lacks the boundary: it goes to
-   * `POST /api/agent/runs/[runId]/handover`, which runs it through `queryReadOnly`
-   * under `AGENT_HANDOVER_PROFILE` at the editor's default row limit and with no
+   * `POST /api/agent/runs/[runId]/handover`, which runs it on the engine's read-only
+   * statement session at the editor's default row limit and with no
    * statement timeout — the bounds the checkbox names, enforced by the database.
    *
    * The route is named as a literal rather than imported: `src/lib/agent/*` is out of

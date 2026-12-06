@@ -13,7 +13,7 @@ import type { EngineRecord } from "@/lib/db/server-catalog";
  * row grants the statement language its declaration requests; undefined otherwise, and for an overlay stated as null.
  */
 export function grantedOverlay(engine: EngineRecord): NonNullable<AgentOverlay> | undefined {
-  const agent = engine.source.package?.record.manifest.engines.find(({ id }) => id === engine.id)?.agent;
+  const agent = engine.source.package.record.manifest.engines.find(({ id }) => id === engine.id)?.agent;
   const granted = engine.grants.statementLanguage;
   if (agent === undefined || granted === null || granted !== agent.statementLanguage) return undefined;
   return agent.overlay ?? undefined;

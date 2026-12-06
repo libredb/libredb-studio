@@ -1,9 +1,8 @@
 /**
  * The agent readers of a grant read the grant of the engine's record (`servedEngineRecord` in
- * src/lib/db/server-catalog.ts), never a table of Studio's keyed by the engine's type: the engine pack resolver's
- * statement language (`agentEnginePack`), the run ledger's reading check (`RUN_HEADER_VOCABULARY.hasReading`), the
+ * src/lib/db/server-catalog.ts), never a table of Studio's keyed by the engine's type: the run ledger's reading check (`RUN_HEADER_VOCABULARY.hasReading`), the
  * readings a run is offered (`agentReadingsOf`) and the review record every statement-sending gate asserts
- * (`assertStatementsReviewed`), the language grant (`grantedAgentLanguage`) and the server overlay registry
+ * (`assertStatementsReviewed`), the language grant (`grantedAgentLanguage`) and the server facet one run reads
  * (`runServerPack`). So a package engine's grant reaches each of them through its register row
  * (docs/providers/CONTRACT.md, clause M-54): an engine its row grants a statement language reads that language's
  * family pack, since Studio holds no code overlay of a package's engine.
@@ -15,15 +14,13 @@ import { describe, expect, test } from "bun:test";
 import { parseGrantRegister, type RegisterGrants } from "@libredb/grant-register";
 import { grantedAgentLanguage } from "@/lib/agent/granted-language";
 import { agentLanguagePack } from "@/lib/agent/languages";
-import { agentEnginePack } from "@/lib/agent/languages/engines";
-import { runServerPack } from "@/lib/agent/languages/engines/server";
+import { runServerPack } from "@/lib/agent/languages/server";
 import { RUN_HEADER_VOCABULARY } from "@/lib/agent/run-ledger-ids";
 import { agentReadingsOf } from "@/lib/agent/tools";
 import { ExecutionProfileError, ProviderUnavailableError, UnknownProviderError } from "@/lib/db/errors";
 import { serverCatalogInstalled } from "@/lib/db/server-catalog";
 import { type AdmittedForCatalog, composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { assertStatementsReviewed } from "@/lib/db/statement-review";
-import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
 import type { DatabaseType } from "@/lib/types";
 import { servingCommittedPackages } from "../../../helpers/committed-package-catalog";
 import {
@@ -64,7 +61,7 @@ describe("the agent readers of a grant", () => {
     // below differs from.
     const servingPostgres = servingCommittedPackages("provider-postgres", "provider-libredb");
     await withCatalog(servingPostgres, () => {
-      expect(agentEnginePack("postgres").id).toBe("sql");
+      expect(grantedAgentLanguage("postgres")).toBe("sql");
       expect(RUN_HEADER_VOCABULARY.hasReading("libredb")).toBe(true);
       expect(agentReadingsOf("libredb").length).toBeGreaterThan(0);
       expect(thrownBy(() => assertStatementsReviewed("libredb"))).toBeNull();
@@ -80,9 +77,7 @@ describe("the agent readers of a grant", () => {
       servingPostgres,
     );
     await withCatalog(catalog, () => {
-      expect(thrownBy(() => agentEnginePack("postgres"))).toEqual(
-        new Error("no engine pack for postgres: Studio grants it no statement language"),
-      );
+      expect(grantedAgentLanguage("postgres")).toBeNull();
       expect(RUN_HEADER_VOCABULARY.hasReading("libredb")).toBe(false);
       expect(agentReadingsOf("libredb")).toEqual([]);
       expectNotReviewed(
@@ -95,7 +90,7 @@ describe("the agent readers of a grant", () => {
     expect(serverCatalogInstalled()).toBe(false);
   });
 
-  test("an admitted package's engine is read at its register row's grant by the statement review, the agent readings, the language grant and the engine pack resolvers, and at each claim's restrictive value where no row or another digest's row exists", async () => {
+  test("an admitted package's engine is read at its register row's grant by the statement review, the agent readings, the language grant and the run's server facet, and at each claim's restrictive value where no row or another digest's row exists", async () => {
     const rowed = admittedFor("acme-rowed", admittedManifest("acmerowed", withLoosestClaims));
     const bare = admittedFor("acme-bare", admittedManifest("acmebare", withLoosestClaims));
     const stale = admittedFor("acme-stale", admittedManifest("acmestale", withLoosestClaims));
@@ -110,7 +105,7 @@ describe("the agent readers of a grant", () => {
         // A row for another digest of the same package and engine grants nothing.
         packageRow({ ...stale, digest: generatedDigest() }, "acmestale", granted),
       ],
-      LEGACY_ENGINE_IDS,
+      [],
     );
     const catalog = composeServerCatalog([rowed, bare, stale] as readonly AdmittedForCatalog[], [], register);
 
@@ -133,22 +128,19 @@ describe("the agent readers of a grant", () => {
       // The row's language grant: the family pack itself, since Studio holds no code overlay of a package's engine.
       const sql = agentLanguagePack("sql");
       expect(grantedAgentLanguage("acmerowed")).toBe("sql");
-      expect(agentEnginePack("acmerowed")).toBe(sql);
       expect(runServerPack(undefined, "acmerowed")).toBe(sql.server);
-      // No row, or a row for another digest: no language, so no engine pack.
+      // No row, or a row for another digest: no language, so a run reads the family pack of its own record's language.
       for (const type of ["acmebare", "acmestale"]) {
         expect(grantedAgentLanguage(type)).toBeNull();
-        expect(thrownBy(() => agentEnginePack(type))).toEqual(
-          new Error(`no engine pack for ${type}: Studio grants it no statement language`),
-        );
+        expect(runServerPack(undefined, type)).toBe(sql.server);
       }
       // An engine the catalog does not serve is refused by the catalog's refusal.
-      expect(thrownBy(() => agentEnginePack("acmegone"))).toBeInstanceOf(UnknownProviderError);
+      expect(thrownBy(() => grantedAgentLanguage("acmegone"))).toBeInstanceOf(UnknownProviderError);
       expect(thrownBy(() => runServerPack(undefined, "acmegone"))).toBeInstanceOf(UnknownProviderError);
     });
     const refused = [{ name: "acme-rowed", version: "1.0.0", engines: ["acmerowed"], code: "PROVIDER_LOAD_FAILED" }];
     await withCatalog(composeServerCatalog([bare], refused, register), () => {
-      expect(thrownBy(() => agentEnginePack("acmerowed"))).toBeInstanceOf(ProviderUnavailableError);
+      expect(thrownBy(() => runServerPack(undefined, "acmerowed"))).toBeInstanceOf(ProviderUnavailableError);
       expect(thrownBy(() => grantedAgentLanguage("acmerowed"))).toBeInstanceOf(ProviderUnavailableError);
     });
     expect(serverCatalogInstalled()).toBe(false);

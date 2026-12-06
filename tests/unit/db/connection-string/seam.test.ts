@@ -84,8 +84,7 @@ function importFacts(path: string, source: string): ImportFact[] {
 }
 
 /**
- * The repository file a specifier names, or null for a package. A JSON import names its file with its extension (the
- * root package.json, which src/lib/provider-host/legacy-adapter/identity.ts reads for its version).
+ * The repository file a specifier names, or null for a package. A JSON import names its file with its extension.
  */
 function resolveLocal(from: string, specifier: string): string | null {
   const base = specifier.startsWith("@/")

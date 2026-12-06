@@ -378,9 +378,9 @@ describe("the claim record readers", () => {
         MOVED_TO_REGISTER.filter((name) => exportsName(file, name)).map((name) => `${file.path} exports ${name}`),
       ),
     ).toEqual([]);
-    // Vacuity: the parse reads the grant reader's named imports, the generated claim requests among them, and each
+    // Vacuity: the parse reads the grant reader's named imports, the body connection fields among them, and each
     // module's exported names, the grant reader's own register among them.
-    expect(imported).toContain("BUNDLED_CLAIM_REQUESTS");
+    expect(imported).toContain("BODY_CONNECTION_FIELDS");
     const grantReaderModule = modules.find((file) => file.path === GRANT_READER);
     if (grantReaderModule === undefined) throw new Error(`${GRANT_READER} is not among the modules read`);
     expect(exportsName(grantReaderModule, "STUDIO_GRANT_REGISTER")).toBe(true);

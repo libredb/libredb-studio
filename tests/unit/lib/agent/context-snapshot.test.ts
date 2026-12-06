@@ -53,7 +53,6 @@ import type {
   QueryResult,
 } from "@/lib/types";
 import {
-  type EngineConnection,
   type EngineRecord,
   forgetServerCatalog,
   installServerCatalog,
@@ -369,9 +368,6 @@ function harness(
       ),
       repairs: new AgentRepairLedger(),
       sessions: walked.sessions,
-      acquireProvider: mock(async () => {
-        throw new Error("a package engine's run acquires no provider: a test defect");
-      }),
       clock: frozenClock,
     },
     queryReadOnly,
@@ -1342,7 +1338,6 @@ describe("captureContextSnapshot — the provider's own inventory", () => {
     readonly context: AgentToolContext;
     /** The bulk column read, which is where an inventory's columns now come from. */
     readonly describeObjects: ReturnType<typeof mock>;
-    readonly profiles: () => unknown[];
     /** How many times each package session of the run was asked for. */
     readonly opened: () => PlantedRun["opened"];
   }
@@ -1392,14 +1387,6 @@ describe("captureContextSnapshot — the provider's own inventory", () => {
       })),
       describeObjects,
     } as unknown as DatabaseProvider;
-    // The profile is recorded here rather than read off the spy's call list, because
-    // it is the ARGUMENT that is under test: what the run is decides it
-    // (`groundsUnderExecutionProfile` in `src/lib/agent/tools.ts`), not the engine.
-    const profiles: unknown[] = [];
-    const acquireProvider = mock(async (_connection: EngineConnection, profile: unknown) => {
-      profiles.push(profile);
-      throw new Error("a package engine's run acquires no provider: a test defect");
-    });
     const walked = walkedRun(provider, objectCapabilities);
     const acquireThrows = options.acquireThrows;
 
@@ -1429,11 +1416,9 @@ describe("captureContextSnapshot — the provider's own inventory", () => {
             : failingOpen(() => {
                 throw acquireThrows;
               }),
-        acquireProvider,
         clock: frozenClock,
       },
       describeObjects,
-      profiles: () => profiles,
       opened: () => walked.opened,
     };
   }
@@ -1478,7 +1463,6 @@ describe("captureContextSnapshot — the provider's own inventory", () => {
     await captureContextSnapshot(h.context);
 
     expect(h.opened()).toEqual({ metadataTree: 1, monitoring: 0, readOnlyStatements: 0, composedStatements: 0 });
-    expect(h.profiles()).toEqual([]);
   });
 
   test("the inventory is the identity its own tables produce, so the hold accepts it", async () => {
@@ -2022,7 +2006,6 @@ describe("captureContextSnapshot — the object surface that says what each entr
     readonly countObjects: ReturnType<typeof mock>;
     readonly listContainers: ReturnType<typeof mock>;
     /** Every profile an acquisition asked the factory for, in order. */
-    readonly profiles: () => unknown[];
     /** How many times each package session of the run was asked for; every count zero on a legacy engine's run. */
     readonly opened: () => PlantedRun["opened"];
   }
@@ -2108,7 +2091,6 @@ describe("captureContextSnapshot — the object surface that says what each entr
       ...(options.omitObjectSurface === true ? {} : { listObjects, countObjects }),
       ...(options.omitContainerListing === true ? {} : { listContainers }),
     } as unknown as DatabaseProvider;
-    const profiles: unknown[] = [];
     if (options.type === "postgres") {
       const run = packageEngineRun(POSTGRES, {
         mode: "agent",
@@ -2127,7 +2109,6 @@ describe("captureContextSnapshot — the object surface that says what each entr
         listObjects,
         countObjects,
         listContainers,
-        profiles: () => profiles,
         opened: () => run.opened,
       };
     }
@@ -2153,16 +2134,11 @@ describe("captureContextSnapshot — the object surface that says what each entr
         ),
         repairs: new AgentRepairLedger(),
         sessions: walked.sessions,
-        acquireProvider: mock(async (_connection: EngineConnection, profile: unknown) => {
-          profiles.push(profile);
-          throw new Error("a package engine's run acquires no provider: a test defect");
-        }),
         clock: frozenClock,
       },
       listObjects,
       countObjects,
       listContainers,
-      profiles: () => profiles,
       opened: () => walked.opened,
     };
   }
@@ -2758,7 +2734,6 @@ describe("captureContextSnapshot — the object surface that says what each entr
       expect(harness.listObjects).not.toHaveBeenCalled();
       // No provider is acquired and no package session is opened, so no catalog statement is sent, and nothing is
       // charged.
-      expect(harness.profiles()).toEqual([]);
       expect(harness.opened()).toEqual({
         metadataTree: 0,
         monitoring: 0,
@@ -2915,8 +2890,6 @@ describe("captureContextSnapshot — the object surface that says what each entr
     const harness = objectHarness({ type: "postgres" });
 
     await captureContextSnapshot(harness.context);
-
-    expect(harness.profiles()).toEqual([]);
     expect(harness.opened()).toEqual({ metadataTree: 0, monitoring: 0, readOnlyStatements: 3, composedStatements: 0 });
   });
 

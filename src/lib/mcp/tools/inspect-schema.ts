@@ -7,7 +7,6 @@ import { machineColumns } from "@/lib/db/detailed-object";
 import { ExecutionProfileError } from "@/lib/db/errors";
 import {
   engineAuthor,
-  isStudioRefusal,
   providerSentence,
   type ProviderTextScrub,
   type ProviderWords,
@@ -27,19 +26,10 @@ import {
 import { mcpConnectionUnavailable } from "../availability";
 import type { ManagedConnection } from "@/lib/seed";
 import { metadataReadAnnotations } from "./annotations";
+import { DATABASE_ARGUMENT_DESCRIPTION, McpDatabaseChoiceError, packageDatabaseChoice } from "./database-choice";
 import {
-  DATABASE_ARGUMENT_DESCRIPTION,
-  databaseRequiredAnswer,
-  type McpDatabaseChoice,
-  McpDatabaseChoiceError,
-  packageDatabaseChoice,
-  providerInDatabase,
-} from "./database-choice";
-import {
-  acquireWithinCall,
   MCP_TIMEOUT_BOUNDS_MS,
   metadataTargetWithinCall,
-  mcpObjectTree,
   mcpTargetTree,
   type Raced,
   raceDeadline,
@@ -55,15 +45,12 @@ import {
   mcpTextScrub,
 } from "../context";
 import {
-  engineError,
   engineMessage,
   MCP_CANCELLED_TEXT,
-  MCP_ENGINE_ERROR_PREFIX,
   MCP_NOT_VISIBLE_TEXT,
   MCP_RESULT_CAP_BYTES,
   MCP_UNTRUSTED_NOTICE,
   ownWordsError,
-  ownWordsFailure,
   packageWordsAnswer,
   providerTextError,
   recordOrRefuse,
@@ -256,15 +243,9 @@ function treeStep(signal: AbortSignal): Step {
   return async (read) => stepOf(await treeReadWithinCall(read, signal));
 }
 
-/** The database choice, its listing's stop thrown as `InspectStopped`. */
-function choiceOf(choice: McpDatabaseChoice): Exclude<McpDatabaseChoice, { readonly kind: "cancelled" | "timeout" }> {
-  if (choice.kind === "cancelled" || choice.kind === "timeout") return stepOf<never>(choice);
-  return choice;
-}
-
 /**
- * The refusal of an engine that holds no table, naming it by its record's display name, a legacy engine's connection
- * form label, and the statement tool that reads it.
+ * The refusal of an engine that holds no table, naming it by its record's display name, and the statement tool that
+ * reads it.
  */
 function tablelessText(engine: EngineRecord, tool: McpStatementTool): string {
   return `${engine.displayName} holds no table for inspect_schema to list. Read this connection with ${tool}.`;
@@ -484,43 +465,6 @@ type PackageCall =
   | { readonly call: "tree read"; readonly raised: ReadonlyMap<unknown, ObjectRead> };
 
 /**
- * The tree of a connection whose record offers execution profiles: the provider acquired under agent-operations
- * within the call, in the database the call names on a connection that reaches a whole server (#1530), and its object
- * tree within the call (`mcpObjectTree`).
- */
-async function profiledTree(
-  args: InspectSchemaInput,
-  call: McpToolCall,
-  connection: ManagedConnection,
-  deadline: number,
-  step: Step,
-  scrub: ProviderTextScrub,
-  author: string,
-): Promise<CallTree> {
-  const acquired = stepOf(await acquireWithinCall(call, connection, "agent-operations", deadline));
-  // The race bounds the choice's catalog session open, which no tree read reaches; its listing ends at the same
-  // deadline and signal on the host, whichever settles first.
-  const choice = choiceOf(await step(() => providerInDatabase(acquired, args.database, call.signal, deadline)));
-  if (choice.kind === "provider-refused") {
-    return {
-      kind: "answered",
-      result: providerTextError("The database could not be opened: ", choice.error, scrub, author),
-      failure: "mcp_execution_failed",
-    };
-  }
-  // The databases the call could name are database content: behind the notice naming the provider, never spliced
-  // into Studio's sentence.
-  if (choice.kind === "database-required") {
-    return { kind: "answered", result: databaseRequiredAnswer(choice, author), failure: "mcp_execution_failed" };
-  }
-  return {
-    kind: "tree",
-    tree: mcpObjectTree(choice.provider, call.signal, deadline),
-    declaresForeignKeys: choice.provider.getCapabilities().declaresForeignKeys !== false,
-  };
-}
-
-/**
  * The tree of a provider package's connection: the database choice made before any open (`packageDatabaseChoice`), the
  * record's read-only metadata session opened within the call (`metadataTargetWithinCall`), and its object tree within
  * the call (`mcpTargetTree`) over the session's tree recording what it raised, with whether `engine`'s declared object
@@ -552,7 +496,7 @@ async function packageTree(
  * once), behind the notice naming the package where its register row grants the package its own words, and in
  * Studio's sentence with its error record otherwise. A refused execution profile on a granted engine is the package's
  * own refusal at any call of its session, the open or the tree read, so it reads in this tool's sentence behind the
- * notice, as a legacy provider's refusal does, and never as the database's failure.
+ * notice, and never as the database's failure.
  */
 function packageAnswer(
   engine: EngineRecord,
@@ -561,7 +505,7 @@ function packageAnswer(
   scrub: ProviderTextScrub,
   author: string,
 ): ToolResult | null {
-  if (failing === undefined || !isPackageFailure(engine, error)) return null;
+  if (failing === undefined || !isPackageFailure(error)) return null;
   if (failing.call === "tree read" && !raisedByTreeRead(failing.raised, error)) return null;
   const answered = packageFailureAnswer(engine, failing.call, error, scrub, MCP_ROUTE);
   if (answered instanceof ExecutionProfileError && engine.grants.ownWords === "scrubbed")
@@ -614,14 +558,12 @@ export async function inspectSchema(args: InspectSchemaInput, call: McpToolCall)
   const engine = servedEngineRecord(connection.type);
   // The listed connection's own values until the open has read Vault; then the open's scrub, over its secrets as
   // resolved, which every provider text this call answers with passes.
-  let scrub = mcpTextScrub(connection, engine);
+  let scrub = mcpTextScrub(connection);
   const author = engineAuthor(engine);
   const failing: { current?: PackageCall } = {};
   try {
     scrub = await step(() => call.context.textScrub(connection));
-    const opened = engine.offers.executionProfiles
-      ? await profiledTree(args, call, connection, deadline, step, scrub, author)
-      : await packageTree(engine, args, call, connection, deadline, failing);
+    const opened = await packageTree(engine, args, call, connection, deadline, failing);
     if (opened.kind === "answered") return finish(opened.result, opened.failure);
     if (call.signal.aborted) return finish(ownWordsError(MCP_CANCELLED_TEXT), "mcp_cancelled");
     const words: ProviderWords = { scrub, ownWords: engine.grants.ownWords, route: MCP_ROUTE };
@@ -648,21 +590,8 @@ export async function inspectSchema(args: InspectSchemaInput, call: McpToolCall)
     if (error instanceof McpDatabaseChoiceError) {
       return finish(ownWordsError(scrubProviderText(scrub, error.message)), "mcp_execution_failed");
     }
-    // On a package's engine, what the package's call did not raise is Studio's own, never the package's or the
-    // database's.
-    if (!engine.offers.executionProfiles) return finish(studioFailure(error, scrub), "mcp_execution_failed");
-    // #1462: the agent-operations profile runs the same role check as agent-read-only
-    // (factory.ts), so a superuser seed refuses here too. A refusal Studio wrote reads in
-    // Studio's words, scrubbed - no notice, no "The database refused or failed the call:"
-    // prefix; one a provider wrote comes behind a notice naming that provider, exactly as
-    // run_read_query answers each.
-    if (error instanceof ExecutionProfileError && !isStudioRefusal(error)) {
-      return finish(providerTextError(PROFILE_REFUSED_LEAD, error, scrub, author), "mcp_execution_failed");
-    }
-    if (error instanceof ExecutionProfileError) {
-      return finish(ownWordsFailure(scrubProviderText(scrub, error.message), error, scrub), "mcp_execution_failed");
-    }
-    return finish(engineError(MCP_ENGINE_ERROR_PREFIX, error, scrub, author), "mcp_execution_failed");
+    // What the package's call did not raise is Studio's own, never the package's or the database's.
+    return finish(studioFailure(error, scrub), "mcp_execution_failed");
   }
 }
 

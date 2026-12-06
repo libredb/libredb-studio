@@ -1,5 +1,5 @@
-import type { ClientCatalog } from "@/lib/catalog/client-catalog";
-import { NON_SQL_DESTRUCTIVE_VOCABULARY } from "@/lib/db/destructive-commands";
+import type { StatementConfirmation } from "@libredb/provider-sdk/manifest";
+import { type ClientCatalog, type ClientEngine, servedEngine } from "@/lib/catalog/client-catalog";
 import type { ServerCatalog } from "@/lib/db/server-catalog";
 import type { TypedConfirmationAsk } from "@/lib/db/types";
 import type { DatabaseType } from "@/lib/types";
@@ -17,17 +17,16 @@ import { publishedPlantedClientCatalog } from "./planted-client-catalog";
  * claim (`decidesAlone` false) and reads its texts as SQL (`readsSqlText`). It states no statement language as data,
  * so its catalog entry carries no confirmation part.
  *
- * A row of `NON_SQL_DESTRUCTIVE_VOCABULARY` is the only input the browser's readers of the gate's `typedConfirmation`
- * and `safetyAnalysis` fields, `QuerySafetyDialog`, and the editor's `refuse` and `maxTextBytes` readers take for an
- * engine whose catalog entry carries no confirmation part: they read it under the entry's id on each call
- * (`engineStatementLanguageRow`; #1089). The distribution's table holds no row, since every engine is served by its
- * provider package (#3182), and the table goes with the legacy machinery (backlog PP398); until then a test installs
- * the stand-in's row here, which pins each rule apart from any engine's own language, and removes it when it ends. A
- * test of a server reader, which reads the engine's record and never this table, hands the same row on the stand-in's
- * record instead (`tests/helpers/stand-in-record.ts`). Every test file runs in a bun process of its own, so no other
- * file ever reads the table while the row is in it.
+ * The browser's readers of the gate (`engineStatementLanguageRow` and the readers over it, `QuerySafetyDialog`, and the
+ * editor's `refuse` and `maxTextBytes` readers) compile an engine's row from the confirmation part its catalog entry
+ * carries, once per entry object (#1089). A browser test reads the stand-in's entry carrying a confirmation part of the
+ * test's own (`standInEntry`, or the catalog holding it, `standInClientCatalog`), which pins each rule apart from any
+ * engine's own language. The browser holds no package code, so a part whose reader is the package's own compiles to a
+ * row that reads nothing (`read` answering undefined), which the gate asks about, and states no typed ask and no
+ * refusal. A test of a server reader, which reads the engine's record, hands a row on the stand-in's record instead
+ * (`tests/helpers/stand-in-record.ts`).
  *
- * The row declares `decidesAlone: true`, and the stand-in's grants do not grant that claim, so the gate reads the
+ * The part declares `decidesAlone: true`, and the stand-in's grants do not grant that claim, so the gate reads the
  * stand-in's texts as SQL as well as through the row. A stand-in text is therefore one that holds no SQL write; a test
  * that needs the row to be the whole answer grants the claim on a package engine of its own.
  *
@@ -55,7 +54,7 @@ export function standInCatalog(): { readonly server: ServerCatalog; readonly cli
   return { server, client };
 }
 
-/** The fields a stand-in row declares; the rest of the row asks about nothing and decides alone. */
+/** The fields a stand-in row on the server's record declares; the rest of the row asks about nothing and decides alone. */
 export interface StandInFields {
   /**
    * The operations the row asks about: a text whose reading names one of them reaches the row's typed ask and the
@@ -73,14 +72,42 @@ export interface StandInFields {
   readonly maxTextBytes?: number;
 }
 
-/** Installs the stand-in row with `fields` and returns the function that removes it. */
-export function installStandInVocabulary(fields: StandInFields): () => void {
-  const table = NON_SQL_DESTRUCTIVE_VOCABULARY as unknown as Record<string, unknown>;
-  if (STAND_IN_TYPE in table) {
-    throw new Error(`A stand-in vocabulary row is already installed under "${STAND_IN_TYPE}": remove it first`);
-  }
-  table[STAND_IN_TYPE] = { operations: new Set<string>(), read: () => [], decidesAlone: true, ...fields };
-  return () => {
-    delete table[STAND_IN_TYPE];
+/** The statement language the stand-in's confirmation part is declared under. */
+const STAND_IN_LANGUAGE = "acmestandinql";
+
+/**
+ * The confirmation part a stand-in entry declares when a test changes nothing: it names no operation, reads none,
+ * decides alone, lets its statements reach the AI safety analysis and bounds no text.
+ */
+const STAND_IN_CONFIRMATION: StatementConfirmation = Object.freeze({
+  operations: Object.freeze([]),
+  reader: "names-no-operation",
+  decidesAlone: true,
+  safetyAnalysis: true,
+  maxTextBytes: null,
+});
+
+/**
+ * The stand-in's entry in the browser's copy of the stand-in's catalog (`standInCatalog`), a new object on each call,
+ * carrying the confirmation part `STAND_IN_CONFIRMATION` with `confirmation`'s members laid over it, as a package entry
+ * whose statement language is declared as data carries its part.
+ *
+ * @throws {UnknownProviderError} When the stand-in's catalog serves no stand-in, a defect of the stand-in's catalog.
+ */
+export function standInEntry(confirmation: Partial<StatementConfirmation> = {}): ClientEngine {
+  const standIn = servedEngine(standInCatalog().client, STAND_IN_TYPE);
+  return {
+    ...standIn,
+    client: {
+      ...standIn.client,
+      languageConfirmation: { name: STAND_IN_LANGUAGE, confirmation: { ...STAND_IN_CONFIRMATION, ...confirmation } },
+    },
   };
+}
+
+/** The browser's copy of the stand-in's catalog with the stand-in's entry `standInEntry(confirmation)`. */
+export function standInClientCatalog(confirmation: Partial<StatementConfirmation> = {}): ClientCatalog {
+  const { client } = standInCatalog();
+  const entry = standInEntry(confirmation);
+  return { ...client, engines: client.engines.map((engine) => (engine.id === STAND_IN_TYPE ? entry : engine)) };
 }

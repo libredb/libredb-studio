@@ -8540,8 +8540,8 @@ describe("MySQL object source", () => {
 
   test("escapes the address, because SHOW CREATE takes an identifier where a bind would go", async () => {
     // One of the three engines in the fleet where a caller-supplied name reaches statement
-    // TEXT: `SHOW CREATE` has no parameterised form at all. `SQLBaseProvider.escapeIdentifier`
-    // doubles the backtick, which is SUFFICIENT here and measured to be: on MariaDB 12.3.2 a
+    // TEXT: `SHOW CREATE` has no parameterised form at all. The `escapeIdentifier` of
+    // Studio's former SQL base provider doubled the backtick, which is SUFFICIENT here and measured to be: on MariaDB 12.3.2 a
     // backslash inside a backtick-quoted identifier is a LITERAL character and the closing
     // backtick still closes the identifier, which is the direct contrast with ClickHouse.
     const provider = await connectedTo(false);

@@ -197,7 +197,7 @@ describe("admitConnectionRows", () => {
       // Vacuity: the engine is a provider package's, read from the installed catalog, and its row grants what
       // admission reads.
       const record = servedEngineRecord(GOVERNED_ENGINE);
-      expect(record.offers.legacyProvider).toBe(false);
+      expect(record.source.package).not.toBeNull();
       const { exposable, opensLocalFile, singleWriterFile, serverLevelAtAdmission } = record.grants;
       expect([exposable, opensLocalFile, singleWriterFile, serverLevelAtAdmission]).toEqual([true, false, false, true]);
       return admit([row]);

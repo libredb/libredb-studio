@@ -19,7 +19,6 @@ import { clearRateLimitState } from "@/lib/api/rate-limit";
 import * as realAuth from "@/lib/auth";
 import * as realSeed from "@/lib/seed/resolve-connection";
 import * as realGate from "@/lib/agent/capability-gate";
-import * as realDb from "@/lib/db";
 import * as realManifest from "@/lib/agent/agent-manifest";
 import type { AgentDeclaredLanguageId } from "@/lib/agent/agent-manifest";
 import { servedAvailabilityTables } from "@/lib/agent/languages/server";
@@ -86,12 +85,6 @@ const realConnectBudget = await import("@/lib/db/connect-budget");
 const realConnectBudgetFor = realConnectBudget.connectBudgetFor;
 const realOpenDeadlineSentence = realConnectBudget.openDeadlineSentence;
 let budgetOverride: number | undefined;
-
-/** The real declaration read, captured before `@/lib/db` is replaced, recorded by the replacement below. */
-const realReadProviderDeclarations = realDb.readProviderDeclarations;
-const mockReadProviderDeclarations = mock((...args: Parameters<typeof realReadProviderDeclarations>) =>
-  realReadProviderDeclarations(...args),
-);
 
 const mockForCatalog = mock(async (_catalog: string) => ({}));
 // The provider stands for the connection it is handed, which `catalogChoice` reads (M-57).
@@ -239,12 +232,6 @@ function installMocks(): void {
     ...realSeed,
     resolveServedConnection: servedResolveOver(mockResolveConnection),
   }));
-  // Opening a database's session connects; the suite answers it instead (#1530).
-  mock.module("@/lib/db", () => ({
-    ...realDb,
-    getOrCreateProvider: mockGetOrCreateProvider,
-    readProviderDeclarations: mockReadProviderDeclarations,
-  }));
   mock.module("@/lib/db/connect-budget", () => ({
     openDeadlineSentence: realOpenDeadlineSentence,
     connectBudgetFor: (type: DatabaseType) => budgetOverride ?? realConnectBudgetFor(type),
@@ -301,7 +288,6 @@ beforeEach(() => {
   mockAdmitAgentModel.mockImplementation(async () => ({ kind: "allowed", protocol: "native" }));
   mockStart.mockClear();
   mockResolveConnection.mockClear();
-  mockReadProviderDeclarations.mockClear();
   mockPause.mockClear();
   mockUnpause.mockClear();
   mockWorkflowAvailability.mockClear();
@@ -1723,7 +1709,6 @@ describe("POST /api/agent/runs on a provider package's engine", () => {
     expect(refused.body).toEqual({
       error: "catalog names a database only on a connection that reaches a whole server, and this one names its own",
     });
-    expect(mockReadProviderDeclarations).not.toHaveBeenCalled();
     expect(mockForCatalog).not.toHaveBeenCalled();
     expect(mockAdmitAgentModel).not.toHaveBeenCalled();
     expect(mockStart).not.toHaveBeenCalled();

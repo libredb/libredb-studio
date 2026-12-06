@@ -2,21 +2,6 @@ import { beforeAll, afterAll, describe, test, expect, mock, beforeEach, afterEac
 import { createMockRequest, parseResponseJSON } from "../../helpers/mock-next";
 import { craftedCatalog } from "../../helpers/package-catalog";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
-import {
-  QueryError,
-  TimeoutError,
-  DatabaseError,
-  DatabaseConfigError,
-  ConnectionError,
-  AuthenticationError,
-  PoolExhaustedError,
-  isDatabaseError,
-  isConnectionError,
-  isQueryError,
-  isTimeoutError,
-  isAuthenticationError,
-} from "@/lib/db/errors";
-import { mapDatabaseError } from "@/lib/db/map-database-error";
 import { providerCacheKey, providerOwner } from "@/lib/db/provider-cache-key";
 import type { EditorExecutionContext } from "@/lib/db/types";
 import type { DatabaseConnection } from "@/lib/types";
@@ -48,27 +33,6 @@ mock.module("@/lib/db/factory", () => ({
   removeProvider: mockRemoveProvider,
   clearProviderCache: mock(async () => {}),
   getProviderCacheStats: mock(() => ({ size: 0, connections: [] })),
-}));
-
-mock.module("@/lib/db", () => ({
-  createDatabaseProvider: mock(async () => ({})),
-  getOrCreateProvider: mock(async () => ({})),
-  removeProvider: mockRemoveProvider,
-  clearProviderCache: mock(async () => {}),
-  getProviderCacheStats: mock(() => ({ size: 0, connections: [] })),
-  QueryError,
-  TimeoutError,
-  DatabaseError,
-  DatabaseConfigError,
-  ConnectionError,
-  AuthenticationError,
-  PoolExhaustedError,
-  isDatabaseError,
-  isConnectionError,
-  isQueryError,
-  isTimeoutError,
-  isAuthenticationError,
-  mapDatabaseError,
 }));
 
 // Named, so a test can read the lines the route logs about what a disconnect removed.

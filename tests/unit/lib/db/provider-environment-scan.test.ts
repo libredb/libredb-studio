@@ -3,11 +3,10 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import ts from "typescript";
-import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import { valueImportClosure, valueImportsOf } from "../../../helpers/value-import-closure";
 
 // Core owns the egress decision (FND-2, the provider plugins design section 0.1): one module reads
-// DB_HTTP_BLOCK_PRIVATE_HOSTS, the legacy adapter's open hands its decision to every provider that takes a context, and
+// DB_HTTP_BLOCK_PRIVATE_HOSTS, the package open context hands its decision to every package's open, and
 // the guard takes it as an argument, so no provider reads the setting or imports the module that does. Parsed, not
 // grepped, as the sign-in mode's scan (`tests/unit/lib/config/auth-provider-single-reader.test.ts`) is: comments and
 // sentences that name the variable are not reads. Imports are walked with the repository's own walker, so a type-only
@@ -16,11 +15,8 @@ const VARIABLE = "DB_HTTP_BLOCK_PRIVATE_HOSTS";
 const READER = "src/lib/db/egress-decision.ts";
 const PROVIDERS = "src/lib/db/providers/";
 const FACTORY = "src/lib/db/factory.ts";
-// The legacy adapter's open hands each legacy provider build core's egress decision and trust material, loading each
-// build through the generated legacy provider index, which imports every legacy provider entry module on demand; the
-// provider factory takes the egress decision before it caches, dials or builds anything.
-const LEGACY_OPEN = "src/lib/provider-host/legacy-adapter/open.ts";
-const LEGACY_PROVIDERS_INDEX = "src/lib/db/engine-catalog/legacy-providers.generated.ts";
+// The provider factory takes the egress decision before it caches, dials or opens anything. The legacy adapter's open,
+// which handed each legacy provider build the decision and the trust material, went in M18a (#3204).
 const BOOT_PREFLIGHT = "src/lib/config/egress-preflight.ts";
 // The one ordered open check is core and runs before every session of every engine opens:
 // `src/lib/db/open-check.ts` takes the egress decision among its checks, so an invalid setting is refused before
@@ -58,20 +54,11 @@ function trackedSources(...roots: string[]): string[] {
 }
 
 /**
- * The provider modules the reach tests below scan: every tracked module under `src/lib/db/providers/`. The population
- * tests hold that it is not empty and that every provider module the legacy provider index loads a build from lies
- * inside it, so a provider module that leaves the directory fails here instead of leaving the scan.
+ * The provider modules the reach tests below scan: every tracked module under `src/lib/db/providers/`, none since that
+ * directory's last files went in M18a (#3204); the packages' modules are held by the `packages/` tests beside them.
  */
 function providerModules(): string[] {
   return trackedSources(PROVIDERS).filter((name) => /\.tsx?$/.test(name));
-}
-
-/** The specifiers of the legacy provider index's dynamic `import()` calls, one for each module it loads a build from. */
-function legacyIndexDynamicImports(): string[] {
-  return new Bun.Transpiler({ loader: "ts" })
-    .scanImports(readFileSync(join(process.cwd(), LEGACY_PROVIDERS_INDEX), "utf8"))
-    .filter((entry) => entry.kind === "dynamic-import")
-    .map((entry) => entry.path);
 }
 
 /** The tracked TypeScript modules under `packages/` that value-import `module`. */
@@ -136,17 +123,6 @@ describe("a setting core owns has one reader, and no provider imports it (FND-2 
     expect(readsTheSetting(readFileSync(join(process.cwd(), READER), "utf8"), READER)).toBe(true);
   });
 
-  test("the provider population the reach tests scan is not empty and holds every provider module the legacy provider index loads a build from", () => {
-    const population = providerModules();
-    expect(population).not.toEqual([]);
-    // The legacy provider index loads no build since LibreDB, the last legacy engine, moved into its provider package
-    // (#3182), so the floors that refused an empty index left with it; the index goes in M18a (backlog PP398).
-    const dynamic = legacyIndexDynamicImports();
-    expect(dynamic.filter((specifier) => !specifier.startsWith("@/lib/db/providers/"))).toEqual([]);
-    const built = valueImportsOf(LEGACY_PROVIDERS_INDEX).filter((name) => name.startsWith(PROVIDERS));
-    expect(built.filter((name) => !population.includes(name))).toEqual([]);
-  });
-
   test("no module under src/lib/db/providers/ imports src/lib/db/egress-decision.ts", () => {
     expect(importersOfTheReader().filter((name) => name.startsWith(PROVIDERS))).toEqual([]);
   });
@@ -156,9 +132,9 @@ describe("a setting core owns has one reader, and no provider imports it (FND-2 
     expect(packageImportersOf(READER)).toEqual([]);
   });
 
-  test("the modules that import src/lib/db/egress-decision.ts are the boot preflight, the provider factory, the open check, the legacy adapter's open, the package open context and core's gRPC binding", () => {
+  test("the modules that import src/lib/db/egress-decision.ts are the boot preflight, the provider factory, the open check, the package open context and core's gRPC binding", () => {
     expect(importersOfTheReader()).toEqual(
-      [BOOT_PREFLIGHT, FACTORY, OPEN_CHECK, LEGACY_OPEN, PACKAGE_OPEN_CONTEXT, GRPC_BINDING].sort(),
+      [BOOT_PREFLIGHT, FACTORY, OPEN_CHECK, PACKAGE_OPEN_CONTEXT, GRPC_BINDING].sort(),
     );
   });
 
@@ -264,8 +240,8 @@ describe("the operator's CA bundle is read by core alone, and no provider reache
     expect(packageImportersOf(TRUST_READER)).toEqual([]);
   });
 
-  test("the modules that import src/lib/db/trust-material.ts are the CA bundle preflight, the legacy adapter's open and the package open context", () => {
-    expect(importersOfTheTrustReader()).toEqual([CA_PREFLIGHT, LEGACY_OPEN, PACKAGE_OPEN_CONTEXT].sort());
+  test("the modules that import src/lib/db/trust-material.ts are the CA bundle preflight and the package open context", () => {
+    expect(importersOfTheTrustReader()).toEqual([CA_PREFLIGHT, PACKAGE_OPEN_CONTEXT].sort());
   });
 
   test("no module under src/lib/db/providers/ reaches a module that reads NODE_EXTRA_CA_CERTS, or the CA bundle preflight, through its imports", () => {
@@ -298,8 +274,6 @@ const STATE_MEMBER_READERS: Readonly<Record<string, string>> = {
   "src/lib/db/provider-files.ts": "the database file admission reserves each served record's declared directory",
   "src/lib/db/server-catalog-compose.ts":
     "a package record holds its shipped manifest's declaration, and the set rule reads every declaration",
-  "src/lib/provider-host/legacy-adapter/records.ts": "a legacy record copies its engine facets row's declaration",
-  "src/lib/provider-host/legacy-adapter/open.ts": "the legacy open resolves the record's root for the build's host",
 };
 
 /** The tracked sources under `src/` and `vscode-extension/src/`, other than `reader`, that read `variable`. */
@@ -310,13 +284,6 @@ function readersOtherThan(reader: string, variable: string): string[] {
     const source = readFileSync(join(process.cwd(), name), "utf8");
     return source.includes(variable) && readsTheSetting(source, name, variable);
   });
-}
-
-/** The variables the legacy records' state directories declare. */
-function declaredVariables(): string[] {
-  return [...LEGACY_ENGINES.values()].flatMap((engine) =>
-    engine.stateDirectory === null ? [] : [engine.stateDirectory.environment],
-  );
 }
 
 /**
@@ -389,11 +356,8 @@ describe("Studio's storage location and a declared state directory's variable ar
     expect(readsTheSetting(source, STORAGE_READER, STORAGE_VARIABLE)).toBe(true);
   });
 
-  test("src/lib/db/provider-files.ts names no declared variable, and reads process.env by the declaration's environment member", () => {
+  test("src/lib/db/provider-files.ts reads process.env by the declaration's environment member", () => {
     const source = readFileSync(join(process.cwd(), STATE_READER), "utf8");
-    for (const variable of declaredVariables()) {
-      expect([variable, readsTheSetting(source, STATE_READER, variable)]).toEqual([variable, false]);
-    }
     expect(readsEnvironmentByDeclaration(source, STATE_READER)).toBe(true);
     expect(readsEnvironmentByDeclaration('const a = process.env["ACME_STATE_ROOT"];', "probe.ts")).toBe(false);
     expect(readsEnvironmentByDeclaration("const a = process.env[declared.environment];", "probe.ts")).toBe(true);
@@ -465,15 +429,14 @@ describe("the providers directory is read by core alone, and no provider reaches
 // modules a provider imports (`src/lib/db/connection-fingerprint.ts`, which frames a record's tunnel on the record side
 // of the edit-plan seal) read the field by design.
 const TUNNEL_FIELD = "sshTunnel";
+// The legacy provider modules under src/lib/db/providers/ went in M18a (#3204), so the roots are the shared modules.
 const TUNNEL_SCAN_ROOTS = [
-  PROVIDERS,
   "src/lib/db/http/",
   "src/lib/db/grpc/",
   "src/lib/db/graph/",
   "src/lib/db/utils/",
   "src/lib/db/auth/",
   "src/lib/db/vector/",
-  "src/lib/db/base-provider.ts",
 ];
 
 /** Every tracked module under the roots the tunnel scan names. */

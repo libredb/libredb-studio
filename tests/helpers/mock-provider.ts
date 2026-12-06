@@ -21,7 +21,7 @@ import type {
   ProviderLabels,
   TransactionProvider,
 } from "@/lib/db/types";
-import { isTransactionProvider } from "@/lib/db/types";
+import { DEFAULT_QUERY_TIMEOUT, isTransactionProvider } from "@/lib/db/types";
 import type { PoolStats } from "@libredb/provider-sdk/calls";
 import type { QueryResult, DatabaseConnection } from "@/lib/types";
 import type {
@@ -49,7 +49,7 @@ import {
 import { readPanel } from "@/lib/db/engine-facets/monitoring";
 import { openEngineOnce } from "@/lib/db/factory";
 import type { EngineRecord, ServerCatalog } from "@/lib/db/server-catalog";
-import { openedSession } from "@/lib/provider-host/open-engine";
+import type { OpenedPackageSession } from "@/lib/provider-host/open-engine";
 import type { ObjectsSession } from "@/lib/provider-host/core/objects";
 import { mockSelectResult } from "../fixtures/query-results";
 import { servingCommittedPackageOver } from "./committed-package-catalog";
@@ -452,7 +452,15 @@ export interface MockProviderSessions {
 export interface MockProviderEntry {
   readonly entry: TargetEntry;
   readonly connection: DatabaseConnection;
-  readonly opened: ReturnType<typeof openedSession>;
+  readonly opened: OpenedPackageSession;
+}
+
+/**
+ * The statement timeout a session over `provider` runs under: the double's own `config.queryTimeout`, else Studio's
+ * default, as its connection (`connectionOf`) states it to the target.
+ */
+export function statementTimeoutOf(provider: Pick<DatabaseProvider, "config">): number {
+  return provider.config.queryTimeout ?? DEFAULT_QUERY_TIMEOUT;
 }
 
 /**
@@ -490,9 +498,9 @@ export async function mockProviderSessions(
     current = provider;
     const connection = connectionOf(provider, type);
     const within = { deadline: Date.now() + 60_000, signal: new AbortController().signal };
-    const opened = openedSession(await openEngineOnce(connection, record as EngineRecord, {}, within, {}, 60_000));
+    const opened = await openEngineOnce(connection, record as EngineRecord, {}, within, 60_000);
     const entry: TargetEntry = {
-      opened: { form: "session", ...opened },
+      opened,
       engine: record as EngineRecord,
       lastUsed: Date.now(),
       running: 0,

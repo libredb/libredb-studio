@@ -1,10 +1,10 @@
 /**
  * A provider package engine's server dialect, composed from its record (docs/providers/CONTRACT.md, clauses M-32, M-67
  * and M-68): the members of the SQL server facet its admitted declaration states at `agent.overlay.dialect`, each a
- * composition Studio reads as it reads a bundled engine's overlay.
+ * composition Studio reads.
  *
- * Server tier, read through `engineServerDialect` and `everyEngineServerDialect` in ./languages/engines/server.ts and
- * the requirement lists of ./languages/server.ts. Only a provider package's engine whose register row grants the
+ * Server tier, read through `engineServerDialect` below, which every core reader of an engine's dialect calls,
+ * `servedPackageDialects`, which a rule across engines reads, and the requirement lists of ./languages/server.ts. Only a provider package's engine whose register row grants the
  * statement language its declaration requests, which the validator admits a dialect beside only for the SQL family, has
  * one; any other engine has none and none of its functions is ever called. Each function member calls the package's function through Studio's one entry
  * (`callPackageFunction` in src/lib/provider-host/package-functions.ts), by the slot it fills, never by a name, and
@@ -15,19 +15,17 @@
  * answer Studio's frozen copy of the catalog rows; and the capture builder the rows of
  * each kind its capture read and a resolver of the declared kind words, through `callCaptureBuilder`. Every other member
  * is the declared data: the estimating plan as stated, the profile's type patterns compiled here once, the statistics
- * probe and limit note, data of the exact bytes the engine's register row grants the language under, said where a
- * bundled engine's are, and a capture's kinds in declared order and its kind words as a null-prototype record, so a word
+ * probe and limit note, data of the exact bytes the engine's register row grants the language under, and a capture's kinds in declared order and its kind words as a null-prototype record, so a word
  * the declaration does not state, one an object inherits included, has no entry. Whether a capture's reads can be sent
- * is the read-only statement session's own answer, as for a bundled engine's capture. A member the declaration states as
+ * is the read-only statement session's own answer. A member the declaration states as
  * null is `"unsupported"`. The catalog read states no `commandShaped`: whether
  * its statement is admitted as a command is the engine record's grant, `grants.catalogReadCommandShaped`, which the
- * catalog read's admission reads (`catalogReadAdmission` in ./tools.ts), as it does for a bundled engine.
+ * catalog read's admission reads (`catalogReadAdmission` in ./tools.ts).
  *
- * Composed once per record and cached by it, so a reader holds one object per installed catalog's record, as a bundled
- * engine's dialect is one object.
+ * Composed once per record and cached by it, so a reader holds one object per installed catalog's record.
  *
  * The overlay's planning (`agent.overlay.planning`, data) is composed here too, by `packageServerFacet`: the
- * derivation of the family's grounding a bundled engine's overlay states as a function, which adds the declared rules
+ * derivation of the family's grounding, which adds the declared rules
  * as the plan run's planning rules and sets whether the relations block is shown. It is read under the same grant as
  * the dialect, of any family, and the SDK's validator refuses it beside a grounding derivation.
  */
@@ -45,7 +43,7 @@ import type {
 } from "@libredb/provider-sdk/agent";
 import type { ProfileTypePattern, SqlDialect } from "@libredb/provider-sdk/manifest";
 import { grantedDialect, grantedOverlay } from "@/lib/db/granted-dialect";
-import { type EngineRecord, servedEngines } from "@/lib/db/server-catalog";
+import { type EngineRecord, servedEngineRecord, servedEngines } from "@/lib/db/server-catalog";
 import { callCaptureBuilder, callPackageFunction } from "@/lib/provider-host/package-functions";
 import type { AgentEngineServerDialect, AgentLanguageGrounding, AgentLanguageServerPack } from "./languages/pack";
 
@@ -83,6 +81,26 @@ export function packageServerDialect(engine: EngineRecord): AgentEngineServerDia
     PACKAGE_DIALECTS.set(engine, dialect);
   }
   return dialect;
+}
+
+/** What an engine with no dialect answers: every member unsupported. */
+const NO_SERVER_DIALECT: AgentEngineServerDialect = Object.freeze({
+  catalogRead: "unsupported",
+  planEstimate: "unsupported",
+  profileComposition: "unsupported",
+  statistics: "unsupported",
+  catalogCapture: "unsupported",
+});
+
+/**
+ * Engine `id`'s dialect: its record's (`packageServerDialect`), or `NO_SERVER_DIALECT` for an engine whose record states
+ * none, as grounding and statistics need. The record is read first (`servedEngineRecord`), so an id the catalog serves
+ * no record of, `toString` included, is refused as the catalog refuses it.
+ *
+ * @throws {UnknownProviderError | ProviderUnavailableError} For an id the server's engine catalog serves no record of.
+ */
+export function engineServerDialect(id: string): AgentEngineServerDialect {
+  return packageServerDialect(servedEngineRecord(id)) ?? NO_SERVER_DIALECT;
 }
 
 /** Each served provider package engine's dialect (`packageServerDialect`), in catalog order. */
@@ -198,7 +216,7 @@ const PACKAGE_SERVER_FACETS = new WeakMap<EngineRecord, AgentLanguageServerPack>
  * with `relations` as declared and the declared rules as its `planningRules`, in order, which
  * `planningStatementContract` in ./investigation.ts says after the statement contract's own sentences; every other
  * member is the family's. Derived once per record, so every read of one record's facet is one object, and a
- * reinstalled catalog's record derives its own. Read by `runServerPack` (./languages/engines/server.ts), which hands
+ * reinstalled catalog's record derives its own. Read by `runServerPack` (./languages/server.ts), which hands
  * a package engine's run here only where the engine speaks the run's family.
  */
 export function packageServerFacet(engine: EngineRecord, base: AgentLanguageServerPack): AgentLanguageServerPack {

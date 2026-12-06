@@ -1,7 +1,6 @@
 /**
  * One implementation: the row helpers, the shared SQL writing functions core exports and binds, the composed
- * statement primitives and catalog rows module of agent mode, the declared column types collector the legacy SQL
- * providers import, Studio's SQL span and word readers with the grammar compiler, its statement splitter with the
+ * statement primitives and catalog rows module of agent mode, Studio's SQL span and word readers with the grammar compiler, its statement splitter with the
  * leading and operative keyword readers and the parenthesised run reader, the console's tagged JSON values, its
  * bounds, lexer, refused route sentences and body readers, and the vector family's pure layer are the SDK's own, by
  * identity,
@@ -23,7 +22,6 @@ import * as consoleRoutePattern from "@/lib/db/console/route-pattern";
 import * as taggedJson from "@/lib/db/console/tagged-json";
 import * as taggedReaders from "@/lib/db/console/tagged-readers";
 import { QueryError } from "@/lib/db/errors";
-import * as columnTypes from "@/lib/db/providers/sql/column-types";
 import * as leadingKeyword from "@/lib/sql/leading-keyword";
 import * as operativeKeyword from "@/lib/sql/operative-keyword";
 import * as parenthesised from "@/lib/sql/parenthesised";
@@ -132,11 +130,6 @@ describe("core's shared helpers are the SDK's", () => {
     // Core's by-type equalsClause wrote the clause the SDK's writes with the literal writer a bundled row names until
     // LibreDB, the last bundled engine, moved into its provider package (#3182): no bundled row is left to name one, and
     // the by-type writer goes with the legacy machinery in M18a (backlog PP398).
-  });
-
-  test("the declared column types collector core's column types module exports is the SDK's, by identity", () => {
-    expect(typeof sdkSql.declaredColumnTypes).toBe("function");
-    expect(columnTypes.declaredColumnTypes).toBe(sdkSql.declaredColumnTypes);
   });
 
   test("each name core's spans and words modules export is the SDK's reader of that name, and core's grammar compiler is the SDK's", () => {

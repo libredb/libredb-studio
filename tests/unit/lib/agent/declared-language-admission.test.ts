@@ -33,7 +33,6 @@ import { servedLanguageAdmission } from "@/lib/db/operations/served-language-dat
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { mcpStatementSurface } from "@/lib/mcp/tools/statement-arms";
 import type { PackageRequestReading } from "@/lib/provider-host/package-functions";
-import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
 import {
   mcpPackageLanguageCatalog,
   offByOneByte,
@@ -743,7 +742,7 @@ describe("a package reader's admission", () => {
     const rowless = composeServerCatalog(
       [admittedFor(`${id}-package`, manifest, { functions: { [id]: functions } })],
       [],
-      parseGrantRegister([], LEGACY_ENGINE_IDS),
+      parseGrantRegister([], []),
     );
     for (const catalog of [offByOne, rowless]) {
       await withCatalog(catalog, () => {

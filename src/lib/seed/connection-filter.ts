@@ -157,7 +157,7 @@ export function projectSeedConnection(conn: SeedConnection, userRoles: string[])
   assertAgentCredentialSeedIsManaged(conn);
   assertAgentCredentialNotSuperseded(conn);
   // Each field the connection's engine declares for itself that the entry sets, drawn by the dialog or not, read by its
-  // name, and no other: its engine's seed schema took exactly these besides core's fields (`legacySeedSchema` in
+  // name, and no other: its engine's seed schema took exactly these besides core's fields (`packageSeedSchema` in
   // ./types), and its grant lists every one (`grants.connectionFieldClasses`). A field declared with no dialog stays on
   // the server's copy: the managed list withholds it from the browser. A connection built in memory with a type the
   // catalog serves no record of has no engine to declare one, so it carries none.

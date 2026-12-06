@@ -71,7 +71,7 @@ function withheldSentences(engine: EngineRecord, reading: PasteReading): PasteRe
  *    kind.
  */
 export function readServedPaste(engine: EngineRecord, input: string): ServedPasteRead {
-  const declaration = engine.source.package?.manifest.engines.find((candidate) => candidate.id === engine.id);
+  const declaration = engine.source.package.manifest.engines.find((candidate) => candidate.id === engine.id);
   const paste = declaration?.connection.connectionString.paste;
   if (paste === undefined || paste === null || paste.reader === null || paste.claims === undefined) {
     return refused(400, NO_SERVER_PASTE);

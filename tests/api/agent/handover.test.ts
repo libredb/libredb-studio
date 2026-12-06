@@ -47,7 +47,6 @@ import { secretForms } from "@/lib/db/utils/server-text";
 import { DEFAULT_QUERY_LIMIT } from "@/lib/db/utils/query-limiter";
 import { logger } from "@/lib/logger";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
-import type { ReadOnlyStatementBudget } from "@/lib/db/types";
 import { filterByRoles } from "@/lib/seed/connection-filter";
 import { seedRolesOf } from "@/lib/seed/roles";
 import type { SeedConnection } from "@/lib/seed/types";
@@ -70,16 +69,6 @@ beforeAll(() => installHostCore(createHostCore(), "test"));
 afterAll(forgetHostCore);
 
 const ANSWER_SQL = "SELECT region, SUM(net_total) AS net_total FROM orders GROUP BY region";
-
-const RESULT = {
-  rows: [
-    { region: "north", net_total: 120 },
-    { region: "south", net_total: 90 },
-  ],
-  fields: ["region", "net_total"],
-  rowCount: 2,
-  executionTime: 14,
-};
 
 const mockGetSession = mock(
   async (): Promise<{ role: string; username: string } | null> => ({ role: "user", username: "ada" }),
@@ -150,25 +139,12 @@ const fileCatalog = () => servingCommittedPackages("provider-libredb");
 beforeAll(() => installServerCatalog(fileCatalog()));
 afterAll(forgetServerCatalog);
 
-type ProfiledProvider = { queryReadOnly?: typeof mockQueryReadOnly; query: typeof mockQuery };
-
 const mockResolveConnection = mock(
   async (_body: { connectionId?: string }, _session: { role: string; username: string }) => SEED_CONNECTION,
 );
-const mockQueryReadOnly = mock(async (_sql: string, _budget: ReadOnlyStatementBudget) => RESULT);
-const mockQuery = mock(async (_sql: string) => RESULT);
-const mockAcquire = mock<
-  (
-    connection: unknown,
-    profile: string,
-    options?: unknown,
-    requester?: unknown,
-    wait?: { readonly signal: AbortSignal },
-  ) => Promise<ProfiledProvider>
->(async () => ({
-  queryReadOnly: mockQueryReadOnly,
-  query: mockQuery,
-}));
+/** The read-only statement session open a replay would reach the database through, which no case here reaches. */
+// The factory's opener of a read-only statement session, recorded and handed on to the real one.
+const mockOpenStatements = mock(realFactory.getOrCreateReadOnlyStatementSession);
 
 function installMocks(): void {
   mock.module("@/lib/auth", () => ({
@@ -196,7 +172,7 @@ function installMocks(): void {
       }
     },
   }));
-  mock.module("@/lib/db/factory", () => ({ ...realFactory, acquireExecutionProfileProvider: mockAcquire }));
+  mock.module("@/lib/db/factory", () => ({ ...realFactory, getOrCreateReadOnlyStatementSession: mockOpenStatements }));
   mock.module("@/lib/db/connect-budget", () => ({
     openDeadlineSentence: realOpenDeadlineSentence,
     connectBudgetFor: (type: DatabaseType) => budgetOverride ?? realConnectBudgetFor(type),
@@ -222,10 +198,7 @@ beforeEach(() => {
   runs = new Map([["arun_1", fakeRun()]]);
   mockGetSession.mockResolvedValue({ role: "user", username: "ada" });
   mockResolveConnection.mockClear();
-  mockAcquire.mockClear();
-  mockQueryReadOnly.mockClear();
-  mockQuery.mockClear();
-  mockQueryReadOnly.mockResolvedValue(RESULT);
+  mockOpenStatements.mockClear();
   delete process.env[AGENT_ENABLED_ENV];
   configureAgentModel();
 });
@@ -260,7 +233,7 @@ describe("POST /api/agent/runs/[runId]/handover", () => {
 
     expect(res.status).toBe(409);
     expect(body.error).toContain("did not hand this statement over");
-    expect(mockAcquire).not.toHaveBeenCalled();
+    expect(mockOpenStatements).not.toHaveBeenCalled();
   });
 
   test("a run that was never opened with auto-execute is refused the same way", async () => {
@@ -269,7 +242,7 @@ describe("POST /api/agent/runs/[runId]/handover", () => {
     const res = await POST(request(), params());
 
     expect(res.status).toBe(409);
-    expect(mockAcquire).not.toHaveBeenCalled();
+    expect(mockOpenStatements).not.toHaveBeenCalled();
   });
 
   test("a declared language's answer, recorded with no hand-over, is never replayed on its engine", async () => {
@@ -298,8 +271,7 @@ describe("POST /api/agent/runs/[runId]/handover", () => {
       const res = await POST(request(), params());
 
       expect(res.status).toBe(409);
-      expect(mockQueryReadOnly).not.toHaveBeenCalled();
-      expect(mockAcquire).not.toHaveBeenCalled();
+      expect(mockOpenStatements).not.toHaveBeenCalled();
     } finally {
       mockResolveConnection.mockResolvedValue(SEED_CONNECTION);
     }
@@ -311,7 +283,7 @@ describe("POST /api/agent/runs/[runId]/handover", () => {
     const res = await POST(request(), params());
 
     expect(res.status).toBe(404);
-    expect(mockAcquire).not.toHaveBeenCalled();
+    expect(mockOpenStatements).not.toHaveBeenCalled();
   });
 
   test("another session cannot replay the statement, and is not told the run exists", async () => {
@@ -320,7 +292,7 @@ describe("POST /api/agent/runs/[runId]/handover", () => {
     const res = await POST(request(), params());
 
     expect(res.status).toBe(404);
-    expect(mockAcquire).not.toHaveBeenCalled();
+    expect(mockOpenStatements).not.toHaveBeenCalled();
   });
 
   test("an admin is not exempt", async () => {
@@ -337,7 +309,7 @@ describe("POST /api/agent/runs/[runId]/handover", () => {
     const res = await POST(request(), params());
 
     expect(res.status).toBe(401);
-    expect(mockAcquire).not.toHaveBeenCalled();
+    expect(mockOpenStatements).not.toHaveBeenCalled();
   });
 
   test("the surface does not exist once the operator switches the agent off", async () => {
@@ -346,7 +318,7 @@ describe("POST /api/agent/runs/[runId]/handover", () => {
     const res = await POST(request(), params());
 
     expect(res.status).toBe(404);
-    expect(mockAcquire).not.toHaveBeenCalled();
+    expect(mockOpenStatements).not.toHaveBeenCalled();
   });
 });
 
@@ -365,7 +337,7 @@ describe("a replay whose provider's text carries the connection's credential", (
     mockResolveConnection.mockRejectedValueOnce(new Error("the connection is gone"));
     const res = await POST(request(), params());
     expect(res.status).toBeGreaterThanOrEqual(400);
-    expect(mockAcquire).not.toHaveBeenCalled();
+    expect(mockOpenStatements).not.toHaveBeenCalled();
   });
 });
 
@@ -403,9 +375,8 @@ describe("the hand-over on a provider package's engine", () => {
           outcome: legacy.outcome,
         });
       }
-      expect(mockAcquire).not.toHaveBeenCalled();
-      expect(mockQueryReadOnly).not.toHaveBeenCalled();
-      expect(mockQuery).not.toHaveBeenCalled();
+      // The opener was asked once per engine, and refused each before any session opened.
+      expect(mockOpenStatements).toHaveBeenCalledTimes(Object.values(AGENT_PACKAGE_ENGINES).length);
     } finally {
       error.mockRestore();
     }

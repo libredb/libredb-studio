@@ -17,18 +17,15 @@ import {
   type AgentLanguageMcpTool,
   MODULE_MCP_TOOLS,
 } from "@/lib/agent/languages/mcp";
-import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import { serverLanguageClientPack } from "@/lib/agent/languages/server";
 import { namedList } from "@/lib/agent/engine-support";
 import { getDBConfig } from "@/lib/db-ui-config";
 import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { UnknownProviderError } from "@/lib/db/errors";
-import { createDatabaseProvider } from "@/lib/db/factory";
 import { forgetServerCatalog, installServerCatalog, servedEngineRecord } from "@/lib/db/server-catalog";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { typeIdRefusal, unknownTypeSentence } from "@/lib/db/type-id";
-import { relationKindIds } from "@/lib/db/object-kinds";
 import type { McpToolAction } from "@/lib/mcp/audit";
 import { MCP_ENGINE_NOT_OFFERED_TEXT } from "@/lib/mcp/availability";
 import type { McpConnectionContext } from "@/lib/mcp/context";
@@ -51,7 +48,6 @@ import {
   servingStatementArms,
 } from "@/lib/mcp/tools/statement-arms";
 import type { DatabaseType } from "@/lib/types";
-import { censusConnection } from "../../helpers/census-connection";
 import { admittedFor, admittedManifest, type EditableEngine, withCatalog } from "../../helpers/package-catalog";
 import { publishedServerCatalog } from "../../helpers/planted-client-catalog";
 import { nonEmptySubjects, publishedEngineIds } from "../../helpers/served-subjects";
@@ -59,14 +55,11 @@ import { servingCommittedPackages } from "../../helpers/committed-package-catalo
 import { mcpPackageLanguageCatalog, mcpPackageSqlCatalog } from "../../helpers/agent-package-catalog";
 import { plantedEngineId } from "../../helpers/generator-engine";
 import { acmereadData, acmereadReadingData } from "../../helpers/declared-agent-language";
-import { legacyRegisterTable, legacyStatementLanguageTable } from "../../helpers/legacy-register";
 import { AGENT_LANGUAGE_COPY } from "../../helpers/bundled-agent-registry";
 import { shippedEngines } from "../../helpers/shipped-engines";
 
-const statementRead = legacyRegisterTable("statementRead");
 /** The SDK's manifest schema, from this file's directory. */
 const SDK_SCHEMA = "../../../packages/provider-sdk/src/manifest/manifest.schema.json";
-const statementLanguage = legacyStatementLanguageTable();
 
 /**
  * The bundled set's arms: nothing is installed when this file loads, and every case that reads them runs with nothing
@@ -218,8 +211,6 @@ describe("the statement arms", () => {
     ).toBeGreaterThan(0);
     // LibreDB's record is its committed package's since it moved into it (#3182).
     expect(await withCatalog(SERVING_POSTGRES_AND_LIBREDB, () => mcpWithholdsDatabase("libredb"))).toBe(false);
-    // Every legacy record grants a statement language since Snowflake's move, so no legacy engine withholds its database
-    // for want of a reviewed facet (backlog PP392).
   });
 
   // A type that names no provider (FND-1) has no language row to read, and an inherited key such as `constructor` would
@@ -240,33 +231,11 @@ describe("the statement arms", () => {
   });
 
   test("the module languages' MCP tools boot hands the set rules are the tools the facet registry composes for them", () => {
-    // With nothing installed, the registry holds the module languages and the bundled languages declared as data.
-    const declared = new Set(
-      [...LEGACY_ENGINES.values()].flatMap((record) => record.statementLanguageData?.name ?? []),
-    );
-    // The bundled languages stated as data are the legacy part of the languages every shipped engine's declaration or
-    // manifest states as data.
-    const stated = shippedEngines().flatMap(({ layout, declaration }) =>
-      declaration.statementLanguageData === null ? [] : [{ layout, name: declaration.statementLanguageData.name }],
-    );
-    expect(stated.length).toBeGreaterThan(0);
-    expect([...declared].sort()).toEqual(
-      stated
-        .filter(({ layout }) => layout === "legacy")
-        .map(({ name }) => name)
-        .sort(),
-    );
-    const composed = Object.entries(agentLanguageMcpFacets()).flatMap(([language, facet]) =>
-      facet === null || declared.has(language) ? [] : [facet.tool],
-    );
+    // With nothing installed, the registry holds the module languages alone.
+    const composed = Object.values(agentLanguageMcpFacets()).flatMap((facet) => (facet === null ? [] : [facet.tool]));
     expect(composed.length).toBeGreaterThan(0);
     expect(MODULE_MCP_TOOLS).toEqual(composed);
     expect(Object.isFrozen(MODULE_MCP_TOOLS)).toBe(true);
-    // No bundled declared language's tool is among them: those the catalog's own set rule reads from the records.
-    for (const record of LEGACY_ENGINES.values()) {
-      const tool = record.statementLanguageData?.agent?.mcp?.tool;
-      if (tool !== undefined) expect(MODULE_MCP_TOOLS).not.toContain(tool);
-    }
   });
 
   test("finds an arm by its tool, and names the tool no language declares", () => {
@@ -280,7 +249,6 @@ describe("the statement arms", () => {
       expect(arm.argument).toBe(AGENT_LANGUAGE_COPY[arm.language].argument);
       expect(arm.inputSchema.shape).toHaveProperty(arm.argument);
       expect(arm.types).toEqual(mcpStatementEngines(arm.language).map((engine) => engine.id));
-      for (const type of arm.types) expect(statementLanguage[type as string as DatabaseType]).toBe(arm.language);
     },
   );
 
@@ -423,7 +391,7 @@ describe("the SQL arm", () => {
       const engine = servedEngineRecord(id);
       // The premise: a package's record, which offers no execution profile, takes a read-only execute, and holds
       // the forms it declares.
-      expect(engine.offers).toMatchObject({ executionProfiles: false, readOnlyStatements: true });
+      expect(engine.offers).toMatchObject({ readOnlyStatements: true });
       expect(engine.readQueryForms?.statements).toBe(statements);
       const served = mcpStatementEngines("sql");
       expect(served[served.length - 1]).toBe(engine);
@@ -466,23 +434,6 @@ describe("the SQL arm", () => {
 });
 
 describe("the tool each engine is read with", () => {
-  test("is the tool whose arm serves it, and null where none does", () => {
-    for (const type of SHIPPED_DATABASE_TYPES) {
-      const language = statementLanguage[type];
-      const arm = language === null ? null : BUNDLED_ARMS[language];
-      expect(mcpStatementToolFor(type)).toBe(arm !== null && arm.types.some((id) => id === type) ? arm.tool : null);
-    }
-  });
-
-  test("an engine of a served language whose own records keep it closed has no read tool", () => {
-    const closed = SHIPPED_DATABASE_TYPES.filter((type) => {
-      const language = statementLanguage[type];
-      return language !== null && BUNDLED_ARMS[language] !== null && !statementRead[type];
-    });
-    // No legacy engine keeps its read closed since Trino's move took the last, so this holds every engine to it.
-    for (const type of closed) expect(mcpStatementToolFor(type)).toBeNull();
-  });
-
   test("the tools registered are the arms that serve an engine", () => {
     expect(servingStatementArms()).toEqual(ARMS.filter((arm) => arm.types.length > 0));
   });
@@ -701,25 +652,6 @@ describe("listedStatementArms", () => {
 describe("the arms whose engines hold no table", () => {
   test("SQL does not declare it", () => {
     expect(RUN_READ_QUERY_ARM.holdsNoTables).toBe(false);
-  });
-
-  test.each(ARMS.flatMap((arm) => arm.types.map((type) => [arm.tool, type, arm] as const)))(
-    "%s on %s declares what the provider's own relation kinds say",
-    async (_tool, type, arm) => {
-      const capabilities = (
-        await createDatabaseProvider(censusConnection(type as string as DatabaseType))
-      ).getCapabilities();
-      expect(relationKindIds(capabilities).length === 0).toBe(arm.holdsNoTables);
-    },
-  );
-
-  test("names the statement tool of an engine whose arm holds no table, and null everywhere else", () => {
-    for (const type of SHIPPED_DATABASE_TYPES) {
-      const language = statementLanguage[type];
-      const arm = language === null ? null : BUNDLED_ARMS[language];
-      const served = arm !== null && arm.types.some((id) => id === type);
-      expect(mcpTablelessReadTool(type)).toBe(served && arm.holdsNoTables ? arm.tool : null);
-    }
   });
 
   test("inspect_schema's refusal names a tableless engine by its record's display name, the connection form label it named before", () => {

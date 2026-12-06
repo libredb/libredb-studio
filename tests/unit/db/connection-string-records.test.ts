@@ -1,11 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { CONNECTION_FORM_URI_MODE, CONNECTION_STRING_ACCEPTED, SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
-import { createDatabaseProvider } from "@/lib/db/factory";
 import { DB_UI_CONFIG } from "@/lib/db-ui-config";
-import type { DatabaseType } from "@/lib/types";
-import { CENSUS_CONNECTION } from "../../helpers/census-connection";
-import { censusOf } from "../../helpers/engine-census";
-import { legacyEngineIds, shippedEngines } from "../../helpers/shipped-engines";
+import { shippedEngines } from "../../helpers/shipped-engines";
 import { legacyRows } from "../../helpers/legacy-rows";
 import { publishedServerCatalog } from "../../helpers/planted-client-catalog";
 import { nonEmptySubjects } from "../../helpers/served-subjects";
@@ -49,17 +45,6 @@ describe("CONNECTION_FORM_URI_MODE against the connection form (Spec A section 7
   });
 });
 
-/**
- * The declared exceptions of Spec A section 7, where the record follows what the provider does with
- * `connectionString` instead of its `supportsConnectionString` flag: the legacy engines whose census states
- * `connectionStringFlagDisagrees`, each with the behaviour the record follows in its module's comment. The census holds
- * every other type to its flag; each type here is pinned by a behavioural test instead. None is left since SQL Server,
- * the last, moved into its provider package, so the list is read rather than bounded below.
- */
-const CENSUS_EXCEPTIONS: readonly DatabaseType[] = legacyEngineIds().filter(
-  (id) => censusOf(id).connectionStringFlagDisagrees,
-);
-
 describe("CONNECTION_STRING_ACCEPTED against each provider's own declaration (Spec A section 7)", () => {
   test("answers for every shipped type-id and for nothing else", () => {
     expect(Object.keys(CONNECTION_STRING_ACCEPTED).sort()).toEqual([...SHIPPED_DATABASE_TYPES].sort());
@@ -67,36 +52,6 @@ describe("CONNECTION_STRING_ACCEPTED against each provider's own declaration (Sp
 
   test("is frozen, so no reader can change an answer at run time", () => {
     expect(Object.isFrozen(CONNECTION_STRING_ACCEPTED)).toBe(true);
-  });
-
-  test.each(SHIPPED_DATABASE_TYPES.filter((type) => !CENSUS_EXCEPTIONS.includes(type)))(
-    "%s: the record answers what its provider declares",
-    async (type) => {
-      const provider = await createDatabaseProvider(legacyRows(CENSUS_CONNECTION)[type]);
-      expect(legacyRows(CONNECTION_STRING_ACCEPTED)[type]).toBe(
-        provider.getCapabilities().supportsConnectionString === true,
-      );
-    },
-  );
-
-  test("the record and the flag disagree on exactly the census exceptions", async () => {
-    // Measured, not restated: a third disagreement, or a flag corrected to match its provider, fails here.
-    const providers = await Promise.all(
-      SHIPPED_DATABASE_TYPES.map((type) => createDatabaseProvider(legacyRows(CENSUS_CONNECTION)[type])),
-    );
-    const disagreeing = SHIPPED_DATABASE_TYPES.filter(
-      (type, index) =>
-        legacyRows(CONNECTION_STRING_ACCEPTED)[type] !==
-        (providers[index].getCapabilities().supportsConnectionString === true),
-    );
-    expect<readonly string[]>([...disagreeing].sort()).toEqual([...CENSUS_EXCEPTIONS].sort());
-  });
-
-  test.each([...SHIPPED_DATABASE_TYPES])("%s declares supportsConnectionString as a boolean", async (type) => {
-    // The comparison above reads anything but `true` as not accepting, so only this can tell a provider that
-    // declared the flag some other way from one that declared false.
-    const provider = await createDatabaseProvider(legacyRows(CENSUS_CONNECTION)[type]);
-    expect(typeof provider.getCapabilities().supportsConnectionString).toBe("boolean");
   });
 
   test("accepts a connection string exactly where the legacy declaration states it accepted, and refuses it on every other shipped engine", () => {

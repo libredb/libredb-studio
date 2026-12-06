@@ -42,7 +42,6 @@ import {
   type HostCallPorts,
 } from "@/lib/provider-host/core/console";
 import { createPageBudget } from "@/lib/provider-host/core/page-budget";
-import { bridgedConsole } from "@/lib/provider-host/legacy-bridge";
 import { createMockProvider } from "../../../../helpers/mock-provider";
 
 let executeCall: ExecuteCall;

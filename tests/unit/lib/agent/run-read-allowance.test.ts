@@ -150,7 +150,7 @@ async function boot(dataDir: string, execute: Execute) {
     connection: { id: connection.id, name: connection.name, createdAt: connection.createdAt },
     answer: execute,
   });
-  const declared = await agentEngineDeclarations(POSTGRES, run.context.connection, {});
+  const declared = agentEngineDeclarations(POSTGRES);
   const resources = {
     connection,
     ...declared,
@@ -161,7 +161,6 @@ async function boot(dataDir: string, execute: Execute) {
     deadline: new AgentRunDeadline(AGENT_WORKFLOW_BUDGETS.investigation.runDeadlineMs, () => 10_000),
     repairs: new AgentRepairLedger(),
     sessions: run.context.sessions,
-    acquireProvider: run.context.acquireProvider,
   };
   return { store, service, resources };
 }

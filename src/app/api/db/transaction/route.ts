@@ -8,7 +8,7 @@ import { ApiErrorCode } from "@/lib/api/error-codes";
 import { resolveServedConnection } from "@/lib/seed/resolve-connection";
 import { guardRoute } from "@/lib/api/require-session";
 import { requestCatalog } from "@/lib/db/catalog-scope";
-import { type EngineConnection, type EngineRecord, legacyProviderType } from "@/lib/db/server-catalog";
+import type { EngineConnection, EngineRecord } from "@/lib/db/server-catalog";
 import { assertEditorFieldsOffered, cachedEditorConsoleTarget, editorTarget } from "@/lib/api/editor-provider";
 import type { ConsoleTarget } from "@/lib/api/session-target";
 import { editorExecutionContext } from "@/lib/api/execution-context";
@@ -416,7 +416,7 @@ export async function POST(req: NextRequest) {
     // differs between engines (docs/providers/CONTRACT.md, clause C-107). Every failure of the session's calls is
     // answered once through the request's record (`packageAnswers`, clause C-112), so the route writes no second line.
     const { connection, engine } = await resolveServedConnection(body, guard.session);
-    const connectionScrub = connectionTextScrub(connection, legacyProviderType(engine), "any");
+    const connectionScrub = connectionTextScrub(connection, undefined, "any");
     scrub = connectionScrub;
     const answering = packageAnswers(engine, connectionScrub, ROUTE);
     answers = answering;
@@ -641,7 +641,7 @@ export async function POST(req: NextRequest) {
     // outside a transaction with NO_ACTIVE_TRANSACTION anyway, so this is refused with that same sentence, before the
     // provider runs anything, and the editor reads it as the end of its transaction as it does the provider's.
     if (subject !== undefined && owner === null && IN_TRANSACTION_ACTIONS.has(action)) {
-      throw new QueryError(NO_ACTIVE_TRANSACTION, legacyProviderType(engine));
+      throw new QueryError(NO_ACTIVE_TRANSACTION);
     }
 
     // A call that changes the session is counted on the record before it is sent, and its mark taken after its own
@@ -689,7 +689,7 @@ export async function POST(req: NextRequest) {
         }
         // A server that accepted BEGIN and opened nothing holds no transaction to claim.
         if (opened.sessionState === "not-in-transaction") {
-          throw new QueryError(NO_TRANSACTION_OPENED, legacyProviderType(engine));
+          throw new QueryError(NO_TRANSACTION_OPENED);
         }
         claim();
         settleTransaction(owned, opened.sessionState, markTransaction(owned));

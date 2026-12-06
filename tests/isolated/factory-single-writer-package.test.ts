@@ -1,9 +1,9 @@
 /**
  * One writer per file for a provider package's session (#3146, the duckdb/singleWriterFile row): on an engine whose
  * record grants a single-writer file and the file access posture's read, the factory's editor cache records the file a
- * package's editor session holds, as it records a legacy provider's, so Test Connection beside that session opens its
- * own session read-only, and a reopen of the same connection under another key closes the stale session on the file
- * before it opens. A package's session is never lent: the borrow answers a legacy provider only.
+ * package's editor session holds, so Test Connection beside that session opens its own session read-only, and a
+ * reopen of the same connection under another key closes the stale session on the file before it opens. A package's
+ * session is never lent.
  *
  * The package is an in-memory record whose functions call the hooks a case sets and record each open's policy, planted
  * with the grants DuckDB's register row holds (`singleWriterFile`, `readsFileAccessPosture`, a denied posture confined
@@ -18,7 +18,6 @@ import type { OpenContext, ProviderImpl } from "@libredb/provider-sdk/calls";
 import { testConnection } from "@/lib/api/test-connection";
 import {
   clearProviderCache,
-  findOpenSingleWriterProvider,
   getOrCreateEditorSession,
   getProviderCacheStats,
   isSingleWriterFileOpen,
@@ -135,10 +134,10 @@ describe("a provider package's session on a single-writer file", () => {
     const engine = engineOf();
     // Vacuity: the plant is a package engine granted the rule.
     expect([
-      engine.offers.legacyProvider,
+      engine.source.package !== null,
       engine.grants.singleWriterFile,
       engine.grants.readsFileAccessPosture,
-    ]).toEqual([false, true, true]);
+    ]).toEqual([true, true, true]);
     const connection = fileConnection("beside.db");
     await getOrCreateEditorSession(connection, engine, ADMIN);
     expect(isSingleWriterFileOpen(connection)).toBe(true);
@@ -152,7 +151,7 @@ describe("a provider package's session on a single-writer file", () => {
   test("a reopen under the other posture closes the stale package session first", async () => {
     const engine = engineOf();
     const connection = fileConnection("reopen.db");
-    // Another connection on the same file is the separate case the stale close leaves alone, as for a legacy provider.
+    // Another connection on the same file is the separate case the stale close leaves alone.
     const other = fileConnection("reopen.db");
     await getOrCreateEditorSession(other, engine, ADMIN);
     await getOrCreateEditorSession(connection, engine, ADMIN);
@@ -168,8 +167,7 @@ describe("a provider package's session on a single-writer file", () => {
     const connection = fileConnection("lent.db");
     await getOrCreateEditorSession(connection, engine, ADMIN);
 
-    expect(findOpenSingleWriterProvider(connection, true)).toBeNull();
-    // Nothing is lent to a caller of the same posture either, so its test opens a session of its own, read-only, and
+    // Nothing is lent to a caller of the same posture, so its test opens a session of its own, read-only, and
     // closes only that one.
     await testConnection(connection, engine, ADMIN, "test", { logged: false });
     expect(seen).toEqual(["open h1 allowed", "open h2 denied read-only", "health", "close h2"]);

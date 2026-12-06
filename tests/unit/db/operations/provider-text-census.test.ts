@@ -48,7 +48,6 @@ const PROVIDER_CODE = join("src", "lib", "db", "providers") + sep;
 const READ_ALLOWANCE = join("src", "lib", "db", "read-allowance.ts");
 const PROVIDER_TEXT = join("src", "lib", "db", "operations", "provider-text.ts");
 const READ_ONLY_STATEMENT = join("src", "lib", "db", "operations", "read-only-statement.ts");
-const LEGACY_BRIDGE = join("src", "lib", "provider-host", "legacy-bridge.ts");
 /**
  * The one core place that constructs a provider's class on a package's behalf: the answer of a kind a provider package
  * raised as data (docs/providers/CONTRACT.md, clause E-9), since the SDK gives a package none of Studio's classes.
@@ -377,12 +376,11 @@ describe("who wrote a refusal", () => {
     expect(constructed("OffsetUnsupportedError", (file) => !file.provider)).toEqual([PACKAGE_KIND_ANSWER]);
   });
 
-  test("only the legacy bridge's read-only paging, the accessor's refusal of a package session's offset and the host's page writer's refusal of an offset on a statement it did not bound construct a StudioOffsetRefusal, and no provider module does", () => {
+  test("only the accessor's refusal of a package session's offset and the host's page writer's refusal of an offset on a statement it did not bound construct a StudioOffsetRefusal, and no provider module does", () => {
     expect(constructed("StudioOffsetRefusal", (file) => file.provider)).toEqual([]);
     expect(constructed("StudioOffsetRefusal", () => true).sort()).toEqual([
       `${join("src", "lib", "db", "host-paging.ts")}: unwrittenOffsetRefusal`,
       `${providerHost("access.ts")}: notOfferedError`,
-      `${LEGACY_BRIDGE}: pagedReadOnlyStatement`,
     ]);
   });
 
@@ -423,9 +421,8 @@ describe("who wrote a refusal", () => {
     const agentLayer = (file: { file: string }) => file.file.startsWith(join("src", "lib", "agent") + sep);
     expect(constructed("TimeoutError", agentLayer)).toEqual([]);
     expect(constructed("StudioTimeoutRefusal", agentLayer)).toEqual([
-      // The statistics read's own time limit, built by the `timeRefusal` of the grant its legacy arm hands
-      // `runComposedStatement` and its package arm hands `runComposedSessionStatement`.
-      `${join("src", "lib", "agent", "tools.ts")}: timeRefusal`,
+      // The statistics read's own time limit, built by the `timeRefusal` of the grant it hands
+      // `runComposedSessionStatement`.
       `${join("src", "lib", "agent", "tools.ts")}: timeRefusal`,
     ]);
   });
@@ -508,7 +505,7 @@ const CROSSINGS: readonly (readonly [file: string, declaration: string, callee: 
   [agent("runtime.ts"), "driveAgentRunOutcome", "connectionTextScrub"],
   [api("drive", "route.ts"), "driveFailure", "withholdProviderError"],
   [api("runs", "route.ts"), "POST", "connectionTextScrub"],
-  [api("runs", "[runId]", "handover", "route.ts"), "POST", "providerTextScrub"],
+  [api("runs", "[runId]", "handover", "route.ts"), "POST", "connectionTextScrub"],
   [api("runs", "[runId]", "handover", "route.ts"), "POST", "withScrubbedWarnings"],
   [join("src", "lib", "db", "operations", "read-only-statement.ts"), "logLateSettlement", "scrubProviderText"],
   [mcp("context.ts"), "mcpTextScrub", "connectionTextScrub"],
@@ -519,12 +516,9 @@ const CROSSINGS: readonly (readonly [file: string, declaration: string, callee: 
   [mcp("tools", "run-statement.ts"), "profileRefusal", "scrubProviderText"],
   [mcp("tools", "run-statement.ts"), "profileRefusal", "providerTextError"],
   [mcp("tools", "run-statement.ts"), "statementFailure", "providerTextError"],
-  [mcp("tools", "run-statement.ts"), "callDatabase", "providerTextError"],
   [mcp("tools", "run-statement.ts"), "executeOpened", "withScrubbedWarnings"],
   [mcp("tools", "inspect-schema.ts"), "inspectSchema", "textScrub"],
-  [mcp("tools", "inspect-schema.ts"), "inspectSchema", "providerTextError"],
   [mcp("tools", "inspect-schema.ts"), "inspectSchema", "scrubProviderText"],
-  [mcp("tools", "inspect-schema.ts"), "profiledTree", "providerTextError"],
   [mcp("tools", "inspect-schema.ts"), "inspectTable", "engineMessage"],
   // A provider package's sentence in a schema answer and its failure reach the client by its record's grant of its own
   // words (`providerSentence`, `packageFailureAnswer` in src/lib/api/package-errors.ts, each through core's scrub).
@@ -543,9 +537,7 @@ const CROSSINGS: readonly (readonly [file: string, declaration: string, callee: 
   [testConnectionCore, "testConnection", "connectionTextScrub"],
   [testConnectionCore, "test", "scrubProviderWarnings"],
   [testConnectionCore, "healthFailureSentence", "withheldProviderError"],
-  [testConnectionCore, "testConnectionCautions", "withholdProviderError"],
   [testConnectionCore, "packageCheckCautions", "withholdProviderError"],
-  [editorQuery, "editorPageBody", "withScrubbedWarnings"],
   // A provider package's warnings reach the client by its record's grant of its own words, a statement's page and a
   // unit of the editor's script alike: through core's scrub, or only as Studio's count sentence, each logged through
   // core's scrub (`packageWarnings` in src/lib/api/package-errors.ts, which calls `scrubProviderWarnings`).
@@ -583,12 +575,6 @@ const CROSSINGS: readonly (readonly [file: string, declaration: string, callee: 
   [dbRoute("objects", "inventory"), "POST", "scrubObjectDetail"],
   [dbRoute("objects", "inventory"), "POST", "providerSentence"],
   [dbRoute("objects", "source"), "POST", "scrubSourceDocument"],
-  [dbRoute("objects", "edit-plan"), "POST", "scrubObjectEditRefusal"],
-  [dbRoute("objects", "edit-plan"), "POST", "scrubObjectEditPlan"],
-  [dbRoute("objects", "edit-plan"), "POST", "scrubObjectEditPreimage"],
-  [dbRoute("objects", "edit-apply"), "POST", "withholdProviderError"],
-  [dbRoute("objects", "edit-apply"), "POST", "scrubObjectEditOutcome"],
-  [dbRoute("objects", "edit-apply"), "POST", "recordedProviderCode"],
   // A provider package's object edit: its sentences under the record's grant of its words, its failures withheld.
   [dbRoute("objects", "edit-plan"), "packagePlan", "readObjectEditRefusal"],
   [dbRoute("objects", "edit-plan"), "packagePlan", "readObjectEditPlan"],
@@ -625,42 +611,11 @@ const CROSSINGS: readonly (readonly [file: string, declaration: string, callee: 
   [factory, "withOneShotTunnel", "providerTextScrub"],
   [factory, "withEngineOneShotTunnel", "withholdProviderError"],
   [factory, "openCachedSession", "connectionTextScrub"],
-  [factory, "teardownProvider", "withholdProviderError"],
-  [factory, "keepsRunInFlight", "withholdProviderError"],
-  [factory, "evictIdleEntries", "withholdProviderError"],
-  [factory, "reusableEntry", "withholdProviderError"],
-  [factory, "openEditorProvider", "providerTextScrub"],
-  [factory, "closeStaleEntry", "withholdProviderError"],
-  [factory, "openProfiledProvider", "providerTextScrub"],
-  [factory, "disconnectShared", "withholdProviderError"],
 ];
 
 /** The reason a read of an inventory snapshot's provider sentence is no crossing of its own. */
 const SNAPSHOT_SENTENCE =
   "a snapshot's provider sentence: walkObjectInventory read it under the record's grant of its words at the capture, scrubSnapshotSentences before a prompt";
-
-/**
- * The reason the legacy bridge's tree reads are no crossing of their own: the bridge hands each answer by reference to
- * the host core's tree call, and the tree's caller, a route or the VS Code backend, scrubs it where it always did.
- */
-const LEGACY_TREE_ANSWER =
-  "a legacy tree answer carried by reference through the host core's tree call to its caller, which answers it through its core scrubs";
-
-/**
- * The reason the legacy bridge's maintenance reads are no crossing of their own: the bridge hands each answer by
- * reference to the host core's maintenance calls, and the maintenance facade hands it to its route, which scrubs it
- * where it always did.
- */
-const LEGACY_MAINTENANCE_ANSWER =
-  "a legacy maintenance answer carried by reference through the host core's maintenance calls and providerMaintenance to its route, which answers it through its core scrubs";
-
-/**
- * The reason the legacy bridge's source read is no crossing of its own: the bridge hands the provider's document by
- * reference to the host core's source call, which checks and cuts it, and the source route answers the core's document
- * through `scrubSourceDocument`.
- */
-const LEGACY_SOURCE_ANSWER =
-  "a legacy source document carried by reference to the host core's source call and objectSource, whose route answers it through scrubSourceDocument";
 
 /**
  * The reason the server engine catalog's refusal of a connection's type is no provider text: `servedEngineRefusal`
@@ -723,14 +678,6 @@ const NOT_PROVIDER_TEXT: Readonly<Record<string, string>> = {
     "a Vault error, read before any provider",
   [`${mcp("context.ts")}: load: logger.error(redactError(error))`]: "the seed file's own error",
   [`${mcp("tools", "run-statement.ts")}: build: raw.warnings`]: "a result executeOpened scrubbed before resultOf",
-  [`${providerHost("legacy-bridge.ts")}: answerOf: result.warnings`]:
-    "a legacy result's warnings carried into the execute answer, which runEditorQuery never renders: it answers the legacy result through withScrubbedWarnings",
-  [`${providerHost("legacy-bridge.ts")}: legacyTree: provider.countObjects`]: LEGACY_TREE_ANSWER,
-  [`${providerHost("legacy-bridge.ts")}: legacyTree: provider.describeObject`]: LEGACY_TREE_ANSWER,
-  [`${providerHost("legacy-bridge.ts")}: legacyDescribeMany: provider.describeObjects`]: LEGACY_TREE_ANSWER,
-  [`${providerHost("legacy-bridge.ts")}: legacyRun: provider.runMaintenance`]: LEGACY_MAINTENANCE_ANSWER,
-  [`${providerHost("legacy-bridge.ts")}: bridgedConsole: provider.previewMaintenance`]: LEGACY_MAINTENANCE_ANSWER,
-  [`${providerHost("legacy-bridge.ts")}: bridgedConsole: provider.readObjectSource`]: LEGACY_SOURCE_ANSWER,
   [`${join("src", "lib", "api", "editor-transaction.ts")}: readTransactionState: read.error.message`]:
     "the accessor's own sentence for a state read the host stopped waiting for or refused before the call, Studio's: no provider text reaches it",
   [`${providerHost("core", "console.ts")}: runExecute: answer.warnings`]:

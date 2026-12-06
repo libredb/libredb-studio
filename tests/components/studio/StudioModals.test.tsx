@@ -15,7 +15,7 @@ import { pathKey } from "@/lib/db/object-path";
 import type { ProviderCapabilities } from "@/lib/db/types";
 import { mockPostgresConnection } from "../../fixtures/connections";
 import { mockSchema } from "../../fixtures/schemas";
-import { installStandInVocabulary, STAND_IN_TYPE, standInCatalog } from "../../helpers/stand-in-vocabulary";
+import { STAND_IN_TYPE, standInClientCatalog } from "../../helpers/stand-in-vocabulary";
 
 // =============================================================================
 // StudioModals hands the profiler the masking its shell hands the grid (#1421)
@@ -42,6 +42,7 @@ const profile = {
 function renderModals(
   profilerMasking: React.ComponentProps<typeof StudioModals>["profilerMasking"],
   overrides: Partial<React.ComponentProps<typeof StudioModals>> = {},
+  catalog = standInClientCatalog(),
 ) {
   const noop = mock(() => {});
   return render(
@@ -77,7 +78,7 @@ function renderModals(
       onLoadAll={noop}
       {...overrides}
     />,
-    { catalog: standInCatalog().client },
+    { catalog },
   );
 }
 
@@ -147,20 +148,15 @@ describe("StudioModals: the connection's type reaches the Test Data and import d
 // =============================================================================
 
 describe("StudioModals: the safety check's typed confirmation", () => {
-  // The stand-in row keeps the statement from the analysis, so only the typed confirmation holds Proceed
+  // The stand-in's entry keeps the statement from the analysis, so only the typed confirmation holds Proceed
   // (tests/helpers/stand-in-vocabulary.ts).
-  let remove: () => void = () => {};
-
   afterEach(() => {
     cleanup();
-    remove();
-    remove = () => {};
   });
 
   test("hands the safety check's typed confirmation to the dialog, and its typed value to onProceedSafety", () => {
     const name = crypto.randomUUID();
     const onProceedSafety = mock((_typed?: string) => {});
-    remove = installStandInVocabulary({ safetyAnalysis: false });
     const { baseElement } = renderModals(
       { config: DEFAULT_MASKING_CONFIG, enabled: false, role: "admin" },
       {
@@ -172,6 +168,7 @@ describe("StudioModals: the safety check's typed confirmation", () => {
         safetyCheckTypedConfirmation: { type: "connection-name", expected: name, targets: ["/a"] },
         onProceedSafety,
       },
+      standInClientCatalog({ safetyAnalysis: false }),
     );
     const dialog = within(baseElement).getByRole("alertdialog");
     expect(dialog.textContent).toContain("/a");

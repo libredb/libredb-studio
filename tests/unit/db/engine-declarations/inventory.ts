@@ -44,16 +44,8 @@ function projected(member: string): string {
  */
 export const GRANTED_DESTINATION =
   "core-owned: Studio's grant of a claim, computed from the engine's request and Studio's grant for the engine (docs/providers/CONTRACT.md, clause M-54)";
-const STATEMENT_FAMILY =
-  "core-owned: the vocabulary of a statement language family, which core keeps once for every engine that speaks it";
 
 export const ENGINE_TABLE_INVENTORY: readonly InventoryEntry[] = [
-  {
-    module: "src/lib/agent/languages/engines/server.ts",
-    name: "ENGINE_SERVER_FACETS",
-    destination:
-      "core-owned: a cache of each engine's server facet, derived on first read from its agent language overlay, which holds the facts",
-  },
   {
     module: "src/lib/db-ui-config.ts",
     name: "DB_UI_CONFIG",
@@ -107,11 +99,6 @@ export const ENGINE_TABLE_INVENTORY: readonly InventoryEntry[] = [
     module: "src/lib/db/credential-warnings.ts",
     name: "CREDENTIAL_WARNINGS",
     destination: "engine declaration: connection.credentialWarnings",
-  },
-  {
-    module: "src/lib/db/destructive-commands.ts",
-    name: "NON_SQL_DESTRUCTIVE_VOCABULARY",
-    destination: STATEMENT_FAMILY,
   },
   {
     module: "src/lib/db/engine-catalog/catalog.generated.ts",
@@ -188,12 +175,6 @@ export const ENGINE_TABLE_INVENTORY: readonly InventoryEntry[] = [
     name: "LEGACY_ENGINE_FACETS",
     destination:
       "core-owned: the legacy module index, each legacy engine's facets row imported from the module beside its provider and read by ENGINE_FACETS; it leaves with the last legacy engine's move",
-  },
-  {
-    module: "src/lib/db/engine-catalog/legacy-providers.generated.ts",
-    name: "LEGACY_PROVIDERS",
-    destination:
-      "core-owned: the legacy provider index, each legacy engine's provider build loaded on demand from its entry module and read by openLegacyEngine; it leaves with the last legacy engine's move",
   },
   {
     module: "src/lib/db/engine-catalog/migration-ddl.generated.ts",

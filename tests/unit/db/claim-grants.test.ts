@@ -3,23 +3,13 @@
  * and M-83): the more restrictive of an engine's request and Studio's review of the claim for the engine, which
  * src/lib/db/claim-grants.ts states, the claim's restrictive value where no review row exists, by one rule per claim
  * shape. `grantEngineClaims`, the one per-engine call of the grant reader, is read here with hand-made requests and
- * register rows, each a shipped engine's legacy row with members changed, or no row for an id no shipped engine uses,
- * and the bundled grant tables are read against the register's legacy rows for every shipped engine.
- * `legacyGrantRows`, which reads the grant register's legacy rows the legacy engines are granted from, is read against
- * a register of two rows of the committed one, and `legacyAgentCredentials`, which narrows a row's agent credential to
- * the text fields a connection form draws, against committed rows and rows changed by hand.
+ * register rows, each LibreDB's row with members changed, or no row for an id no engine uses.
  */
 import { describe, expect, test } from "bun:test";
 import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import {
-  LEGACY_KEY,
-  parseGrantRegister,
-  type RegisterGrants,
-  type RegisterRow,
-  readGrantRegister,
-} from "@libredb/grant-register";
+import { LEGACY_KEY, parseGrantRegister, type RegisterGrants, type RegisterRow } from "@libredb/grant-register";
 import type { StatementRedaction } from "@libredb/provider-sdk/manifest";
 import type { McpClaims, PolicyClaims } from "@libredb/provider-sdk/manifest";
 import {
@@ -29,9 +19,6 @@ import {
   grantEngineClaims,
   type LanguageDataRequest,
   HOST_PATH_FIELD_NAME_FORM,
-  legacyAgentCredentials,
-  legacyEngineGrants,
-  legacyGrantRows,
   type SqlTextRequest,
   STATEMENT_LANGUAGE_NAME_FORM,
   STUDIO_GRANT_REGISTER,
@@ -44,8 +31,6 @@ import {
 } from "@/lib/db/claim-grants";
 import * as claimGrants from "@/lib/db/claim-grants";
 import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
-import { BODY_CONNECTION_FIELDS } from "@/lib/db/connection-fields";
-import { BUNDLED_DECLARED_FIELDS } from "@/lib/db/engine-catalog/connection.generated";
 import { BUNDLED_SQL_TEXT } from "@/lib/db/engine-catalog/sql-text.generated";
 import { CURATED_OPERATION_KINDS, type CuratedOperationKind } from "@/lib/db/operations/descriptors";
 import { type EngineRecord, forgetServerCatalog, installServerCatalog, serverEngine } from "@/lib/db/server-catalog";
@@ -62,7 +47,7 @@ import {
   withLoosestClaims,
 } from "../../helpers/package-catalog";
 import { type Input, moduleOf, valueInputs } from "../../helpers/value-inputs";
-import { legacyEngineIds, shippedEngineIds } from "../../helpers/shipped-engines";
+import { shippedEngineIds } from "../../helpers/shipped-engines";
 import { publishedPackagesAdmitted } from "../../helpers/planted-client-catalog";
 import { nonEmptySubjects } from "../../helpers/served-subjects";
 import { PLANTED_MASKING_EXEMPTION } from "../../helpers/package-engine-capabilities";
@@ -72,7 +57,7 @@ import {
   type InventoryEntry,
   REVIEW_RECORD_PHRASE,
 } from "./engine-declarations/inventory";
-import { type LegacyRowOf, legacyRows } from "../../helpers/legacy-rows";
+import { type LegacyRowOf } from "../../helpers/legacy-rows";
 
 /** An id no shipped engine uses, for a request no register row covers. */
 const UNRECORDED = "acmefoo";
@@ -98,11 +83,8 @@ const LIBREDB_ROW: RegisterRow = (() => {
   return Object.freeze({ legacy: LEGACY_KEY, engine: "libredb", grants: reviewed.grants });
 })();
 
-/** Every shipped engine's legacy row of the committed register, read once for the file, and LibreDB's row. */
-const LEGACY_ROWS: Readonly<Record<string, RegisterRow>> = {
-  ...legacyGrantRows(readGrantRegister(SHIPPED_DATABASE_TYPES), SHIPPED_DATABASE_TYPES),
-  libredb: LIBREDB_ROW,
-};
+/** The rows of the file's engines, keyed by engine: LibreDB's alone. */
+const LEGACY_ROWS: Readonly<Record<string, RegisterRow>> = { libredb: LIBREDB_ROW };
 
 /** The row of engine `engine`, from `LEGACY_ROWS`. */
 function legacyRow(engine: string): RegisterRow {
@@ -524,9 +506,6 @@ describe("Studio's grant of each policy and MCP claim", () => {
     for (const { record } of PUBLISHED) {
       expect([record.id, frozen(record.grants)]).toEqual([record.id, true]);
     }
-    expect(() => legacyEngineGrants(UNRECORDED)).toThrow(
-      `the grant reader holds no legacy grants for ${UNRECORDED}: the legacy adapter serves no engine of that id`,
-    );
     // A hand-made row's value is copied and frozen, never handed out.
     const row = { column: "^a$", reason: "Holds no protected value." };
     const granted = grantOf(
@@ -756,25 +735,6 @@ describe("Studio's grant of each connection claim", () => {
       ]);
     },
   );
-
-  test("a legacy engine's declared field is granted its class only where its register row grants that class", () => {
-    for (const type of SHIPPED_DATABASE_TYPES) {
-      const declared = legacyRows(BUNDLED_DECLARED_FIELDS)[type];
-      // The legacy grant is the grant of the fields the engine's declaration declares, read against its register row,
-      // as a package engine's manifest fields are read against its row.
-      const expected = grantOf(type, BASE, shippedRow(type), {
-        declaredFields: declared.map(({ name, class: asked, dialog }) => ({ name, class: asked, dialog })),
-      }).connectionFieldClasses;
-      expect({ type, classes: legacyEngineGrants(type).connectionFieldClasses }).toEqual({ type, classes: expected });
-      expect(legacyEngineGrants(type).connectionFieldClasses.map(({ field }) => field)).toEqual(
-        declared.map(({ name }) => name),
-      );
-      // Read against no row, every one of them is secret.
-      expect(
-        grantOf(type, BASE, null, { declaredFields: declared }).connectionFieldClasses.map((granted) => granted.class),
-      ).toEqual(declared.map(() => "secret"));
-    }
-  });
 
   test("a declared connection field is granted its class only where the row grants that class, and secret otherwise", () => {
     const declaredFields: ConnectionFieldRequest["declaredFields"] = [
@@ -1110,31 +1070,7 @@ describe("Studio's grant of each agent mode claim", () => {
   });
 });
 
-describe("the register's legacy rows the grant reader reads", () => {
-  /**
-   * A register of the rows of `engines` structured-cloned from the committed register, or crafted from LibreDB's for an
-   * engine it holds none for (`rowWith`): the committed register holds no legacy row since LibreDB's move, the last, so
-   * every row is LibreDB's package row re-keyed or a planted engine's.
-   */
-  const registerOf = (...engines: string[]) => {
-    const committed = readGrantRegister(SHIPPED_DATABASE_TYPES);
-    const rows = engines.map((engine) => committed.rowFor({ legacy: LEGACY_KEY, engine }) ?? rowWith(engine));
-    return parseGrantRegister(structuredClone(rows), engines);
-  };
-
-  test("legacyGrantRows answers each engine's legacy row of the register in the engines' order, frozen", () => {
-    const register = registerOf("libredb", "acmeplanted");
-    const rows = legacyGrantRows(register, ["acmeplanted", "libredb"]);
-
-    expect(Object.keys(rows)).toEqual(["acmeplanted", "libredb"]);
-    expect(rows.acmeplanted).toBe(register.rowFor({ legacy: LEGACY_KEY, engine: "acmeplanted" }) as never);
-    expect(rows.libredb).toBe(register.rowFor({ legacy: LEGACY_KEY, engine: "libredb" }) as never);
-    expect(Object.isFrozen(rows)).toBe(true);
-    expect(Object.isFrozen(rows.libredb)).toBe(true);
-    // Vacuity: the rows read are the register's, not empty grants.
-    expect(rows.libredb?.grants.writeReach).toBe(LIBREDB_ROW.grants.writeReach);
-  });
-
+describe("the register rows the grant reader reads", () => {
   test("grantEngineClaims refuses by name a register row of another engine", () => {
     expect(() => grantOf("libredb", request(), rowWith("acmeplanted"))).toThrow(
       "grantEngineClaims was handed the register row of acmeplanted for libredb",
@@ -1152,80 +1088,19 @@ describe("the register's legacy rows the grant reader reads", () => {
     );
   });
 
-  test("legacyEngineGrants refuses by name an id the legacy adapter does not serve", () => {
-    expect(() => legacyEngineGrants(UNRECORDED)).toThrow(
-      `the grant reader holds no legacy grants for ${UNRECORDED}: the legacy adapter serves no engine of that id`,
-    );
-    expect(() => legacyEngineGrants("toString")).toThrow(
-      "the grant reader holds no legacy grants for toString: the legacy adapter serves no engine of that id",
-    );
-    // A served engine's grants were its legacy row's, granted against its request; the legacy adapter serves no engine
-    // since LibreDB's move, the last (backlog PP398).
-    expect(legacyEngineIds()).toEqual([]);
-  });
-
-  test("legacyGrantRows refuses an engine the register holds no legacy row for, naming it", () => {
-    expect(() => legacyGrantRows(registerOf("acmeplanted"), ["acmeplanted", "libredb"])).toThrow(
-      "the grant register holds no legacy row for libredb, an engine the legacy adapter serves",
-    );
-  });
-
   /** LibreDB's grants with its agent credential superseded by `fields`. */
   function supersededBy(...fields: string[]): RegisterGrants {
     return { ...LIBREDB_ROW.grants, agentCredential: { form: "pair", supersededBy: fields } };
   }
 
-  test("legacyAgentCredentials answers each engine's agent credential of its legacy row, each superseding field found among the fields it is handed, frozen", () => {
-    // No row names a superseding field since Elasticsearch moved into its provider package, so a planted row is
-    // crafted to name the API key pair, beside LibreDB's row.
-    const credentials = legacyAgentCredentials(
-      {
-        libredb: LIBREDB_ROW.grants,
-        acmeplanted: supersededBy("apiKeyId", "apiKeySecret"),
-      },
-      BODY_CONNECTION_FIELDS,
-    );
-
-    expect(Object.keys(credentials)).toEqual(["libredb", "acmeplanted"]);
-    expect(credentials.acmeplanted).toEqual({ form: "pair", supersededBy: ["apiKeyId", "apiKeySecret"] });
-    expect(credentials.libredb).toBeNull();
-    expect(Object.isFrozen(credentials)).toBe(true);
-    expect(Object.isFrozen(credentials.libredb)).toBe(true);
-    expect(Object.isFrozen(credentials.libredb?.supersededBy)).toBe(true);
-  });
-
-  test("legacyAgentCredentials reads no engine's connection row: a drawn text field of another engine narrows, which the agent credential census refuses", () => {
-    // The census in tests/unit/db/agent-credential-capability.test.ts holds every legacy row's superseding fields
-    // among its engine's own connection fields; the load narrows against the vocabulary alone.
-    expect(legacyAgentCredentials({ libredb: supersededBy("apiKeyId") }, BODY_CONNECTION_FIELDS)).toEqual({
-      libredb: { form: "pair", supersededBy: ["apiKeyId"] },
-    });
-  });
-
-  test("legacyAgentCredentials refuses by name a superseding field the fields it is handed do not hold", () => {
-    expect(() => legacyAgentCredentials({ libredb: supersededBy("notAField") }, BODY_CONNECTION_FIELDS)).toThrow(
+  test("a row's agent credential is refused by name where it names a superseding field a connection form does not draw as text", () => {
+    expect(() => grantOf("libredb", request(), rowWith("libredb", supersededBy("notAField")))).toThrow(
       'the grant register\'s row for libredb names "notAField" among the fields superseding its agent credential, which is not a text field a connection form draws',
     );
     // A connection field the dialog's own layout draws, never a text field the renderer saves.
-    expect(() => legacyAgentCredentials({ libredb: supersededBy("host") }, BODY_CONNECTION_FIELDS)).toThrow(
+    expect(() => grantOf("libredb", request(), rowWith("libredb", supersededBy("host")))).toThrow(
       'the grant register\'s row for libredb names "host" among the fields superseding its agent credential, which is not a text field a connection form draws',
     );
-  });
-
-  test("the engines whose legacy rows grant agent execution are granted it, and each legacy engine's grants carry its row's one-session reason", () => {
-    const rows = legacyGrantRows(readGrantRegister(SHIPPED_DATABASE_TYPES), SHIPPED_DATABASE_TYPES);
-    const grantsOf = (engine: string) => (rows[engine] as RegisterRow).grants;
-
-    expect(SHIPPED_DATABASE_TYPES.map((engine) => legacyEngineGrants(engine).agentExecution)).toEqual(
-      SHIPPED_DATABASE_TYPES.map((engine) => grantsOf(engine).agentExecution),
-    );
-    const executing = SHIPPED_DATABASE_TYPES.filter((engine) => legacyEngineGrants(engine).agentExecution);
-    const oneSession = SHIPPED_DATABASE_TYPES.filter((engine) => legacyEngineGrants(engine).servesOneSession !== null);
-    expect(SHIPPED_DATABASE_TYPES.map((engine) => legacyEngineGrants(engine).servesOneSession)).toEqual(
-      SHIPPED_DATABASE_TYPES.map((engine) => grantsOf(engine).servesOneSession),
-    );
-    // No legacy row is left since LibreDB's move, the last, so both lists are empty (backlog PP398).
-    for (const list of [executing, oneSession]) expect(list).toEqual([]);
   });
 });
 
@@ -1762,20 +1637,12 @@ describe("the grant reader's inputs", () => {
   const GRANT_READER = "src/lib/db/claim-grants.ts";
 
   /**
-   * Every value the grant reader imports, `<name> from <specifier>`, with its role. The request and the register are
-   * its inputs, and the served set and the field-name vocabulary name no grant of any engine. A new value import fails
-   * until it is listed here with its role.
+   * Every value the grant reader imports, `<name> from <specifier>`, with its role. The register is its one imported
+   * input, the request reaching it as arguments, and the field-name vocabulary names no grant of any engine. A new value
+   * import fails until it is listed here with its role.
    */
   const GRANT_READER_INPUTS: Readonly<Record<string, string>> = {
-    "BUNDLED_CLAIM_REQUESTS from ./engine-catalog/claims.generated": "the request: every bundled engine's claims",
-    "BUNDLED_SQL_TEXT from ./engine-catalog/sql-text.generated":
-      "the request: every bundled engine's SQL text, read for its readsSqlText and its exempt forms",
-    "BUNDLED_DECLARED_FIELDS from ./engine-catalog/connection.generated":
-      "the request: every bundled engine's own connection fields, each the class it asks to be stored as",
-    "LEGACY_KEY from @libredb/grant-register": "the register: the key of a legacy row",
     "readGrantRegister from @libredb/grant-register": "the register: its reader",
-    "SHIPPED_DATABASE_TYPES from ./compatibility":
-      "the legacy adapter's served set: the engines the register's legacy rows are read for",
     "BODY_CONNECTION_FIELDS from ./connection-fields":
       "the field names a row's superseding fields are narrowed to, keyed by no engine",
   };
@@ -1826,9 +1693,9 @@ describe("the grant reader's inputs", () => {
     expect(unlisted(planted('const r = await import("./confirmation-claim-review");'))).toEqual([
       'import("./confirmation-claim-review")',
     ]);
-    // Vacuity: the real module's parse holds the request.
+    // Vacuity: the real module's parse holds the register's reader.
     expect(valueInputs(GRANT_READER, readerText()).map(({ input }) => input)).toContain(
-      "BUNDLED_CLAIM_REQUESTS from ./engine-catalog/claims.generated",
+      "readGrantRegister from @libredb/grant-register",
     );
   });
 });
@@ -1860,19 +1727,10 @@ function engineKeyedExports(exports: Readonly<Record<string, unknown>>): string[
 }
 
 describe("the grant reader's engine-keyed exports", () => {
-  test("claim-grants exports no engine-keyed projection, and its one reader by id is on the exit list", () => {
-    const exported = engineKeyedExports(claimGrants);
-    const listed = CORE_GRANT_RECORDS.filter((entry) => entry.module === CLAIM_GRANTS);
-    const exports = claimGrants as Record<string, unknown>;
-
-    // No value the module exports is keyed by engine, and the one listed entry is a function the module exports: the
-    // reader of a legacy engine's grants by id.
-    expect(exported).toEqual([]);
-    expect(listed.map((entry) => entry.name)).toEqual(["legacyEngineGrants"]);
-    expect(listed.every((entry) => typeof exports[entry.name] === "function")).toBe(true);
-    expect(
-      listed.filter((entry) => entry.removedBy.some((removal) => !("milestone" in removal))).map((entry) => entry.name),
-    ).toEqual([]);
+  test("claim-grants exports no engine-keyed projection, and the exit list names none of its exports", () => {
+    // No value the module exports is keyed by engine, and no reader by id is left on the exit list.
+    expect(engineKeyedExports(claimGrants)).toEqual([]);
+    expect(CORE_GRANT_RECORDS.filter((entry) => entry.module === CLAIM_GRANTS)).toEqual([]);
     // Vacuity: the shape passes over a vocabulary that holds no engine id.
     expect(engineKeyed(claimGrants.AGENT_READING_NAMES)).toBe(false);
     // The shape is read whether or not the value is frozen, and a value keyed by some engines is keyed by engine too:
@@ -1889,7 +1747,7 @@ describe("the grant reader's engine-keyed exports", () => {
         mixedList: ["libredb", "sql"],
         empty: {},
         emptyList: [],
-        reader: claimGrants.legacyEngineGrants,
+        reader: claimGrants.grantEngineClaims,
         sentence: "libredb",
       }),
     ).toEqual(["frozenTable", "list", "map", "set", "someEngines", "table"]);

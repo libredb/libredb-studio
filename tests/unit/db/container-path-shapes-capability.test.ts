@@ -2,9 +2,6 @@ import { describe, test, expect } from "bun:test";
 import * as fs from "fs";
 import * as path from "path";
 import ts from "typescript";
-import { createDatabaseProvider } from "@/lib/db/factory";
-import { censusConnection } from "../../helpers/census-connection";
-import { censusOf } from "../../helpers/engine-census";
 import { platformTimeoutMs } from "../../helpers/platform-timeout";
 import { legacyEngineIds } from "../../helpers/shipped-engines";
 
@@ -27,14 +24,6 @@ import { legacyEngineIds } from "../../helpers/shipped-engines";
  * does before it serialises `getCapabilities()`.
  */
 const TYPES = [...legacyEngineIds()];
-
-describe("containerPathShapes (#1147)", () => {
-  test.each(TYPES)("%s declares the container path shapes the issue's table names", async (type) => {
-    const capabilities = (await createDatabaseProvider(censusConnection(type))).getCapabilities();
-    const declared = Object.hasOwn(capabilities, "containerPathShapes") ? capabilities.containerPathShapes : "absent";
-    expect(declared).toBe(censusOf(type).containerPathShapes);
-  });
-});
 
 // Anchored to this file rather than to `process.cwd()`, because a runner that launched this
 // file from anywhere but the repository root would otherwise read nothing.
@@ -204,11 +193,6 @@ describe("the declaration has one reader (#1147)", () => {
         // read for the copy.
         ["src/lib/db/client-capabilities.ts", 1],
         ["src/lib/db/object-kinds.ts", 1],
-        // The legacy bridge's projection (`declaredObjectModel`) copies a provider's field into the declaration's form,
-        // absent written as `exact`, the reading `acceptedContainerShapes()` gives, and decides nothing on it: one read
-        // for the copy, and the field's name in each of its two member lists, which the object model census holds equal
-        // to the SDK's schema.
-        ["src/lib/provider-host/legacy-object-model.ts", 3],
       ]);
     },
     platformTimeoutMs(40_000),

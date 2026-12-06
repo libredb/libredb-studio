@@ -17,8 +17,6 @@ import { memberOf, type PanelMember, readDeclaredPanels } from "@/lib/db/engine-
 import type { MonitoringPanel } from "@/lib/db/engine-facets/types";
 import { errorCode, errorKind } from "@/lib/db/error-record";
 import { FacetNotOfferedError, markNotSent, waitedSeconds } from "@/lib/db/errors";
-import { mapDatabaseError } from "@/lib/db/map-database-error";
-import { legacyProviderType } from "@/lib/db/server-catalog";
 import type { MonitoringData, MonitoringOptions } from "@/lib/db/types";
 import { logger } from "@/lib/logger";
 import {
@@ -61,13 +59,9 @@ import { hostCore } from "@/lib/provider-host/instance";
  * A dashboard read is `readDeclaredPanels`, the declared panels' one orchestration, which `getMonitoringData` runs too,
  * here over the core's panel calls: it asks only the panels the session's engine offers and the caller requests, each
  * through one fresh panel request, holds each answer to the requested panel's form, and answers the four panel states.
- * It runs in the calling bundle, since the core holds no Studio class and no `mapDatabaseError`. A dashboard whose
- * panels failed with several sentences answers `mapDatabaseError` of the joined sentences for the engine's legacy type,
- * which is what every provider's own `mapError` does: no provider overrides it, which the legacy fleet's monitoring
- * census held until LibreDB, the last legacy engine, moved into its provider package (#3182). For a record with no
- * legacy type, a provider package's, the
- * joined sentences are answered as the plain `Error` the orchestration built, since each is already the answer the
- * request's `PackageAnswers` gave.
+ * It runs in the calling bundle, since the core holds no Studio class. A dashboard whose panels failed with several
+ * sentences answers the joined sentences as the plain `Error` the orchestration built, since each is already the answer
+ * the request's `PackageAnswers` gave.
  *
  * Deadlines. Each read waits until its own deadline, `executeDeadlineFor` taken at that read's start, the target's
  * statement timeout plus `EXECUTE_SLACK_MS`, and until the caller's signal, the request's: the rule each tree read
@@ -196,7 +190,7 @@ export function providerMonitoring(
   clock: () => number = Date.now,
 ): ProviderMonitoring {
   const { session } = target;
-  const { engine, route } = answers;
+  const { route } = answers;
   /** The caller's view of a read, under its deadline sentence. */
   function viewOf(read: MonitoringRead): CallerView {
     return {
@@ -247,12 +241,8 @@ export function providerMonitoring(
       const refusals = checkMonitoringFacet(session.calls, "panel");
       if (refusals.length > 0) throw refusalError({ kind: "refused", called: false, refusals }, viewOf("panel"));
       const read = (request: MonitoringPanelRequest) => readPanelOf(core, request, asAnswered);
-      // Several sentences joined are mapped for a legacy engine as its provider maps them; a package's are each already
-      // the answer `answers` gave, which a legacy driver's text rules have nothing to read in.
-      const type = legacyProviderType(engine);
-      return readDeclaredPanels(read, session.panels, options, (error) =>
-        type === undefined ? error : mapDatabaseError(error, type),
-      );
+      // Several sentences joined are answered as joined: each is already the answer `answers` gave.
+      return readDeclaredPanels(read, session.panels, options, (error) => error);
     },
     readPoolStats: async () => {
       const core = hostCore();

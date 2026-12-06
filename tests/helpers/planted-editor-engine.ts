@@ -35,7 +35,6 @@ import { HELD_EDITOR_LANGUAGES } from "@/lib/db/held-editor-languages";
 import type { EngineRecord, ServerCatalog } from "@/lib/db/server-catalog";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import type { ProviderCapabilities } from "@/lib/db/types";
-import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
 import { agentRailOfRecords } from "./bundled-agent-registry";
 import { composedCapabilities } from "./generator-engine";
 import {
@@ -340,7 +339,7 @@ export function plantedEditorEngine(options: PlantedEditorOptions = {}): Planted
               readsSqlText: false,
             }),
           ],
-          LEGACY_ENGINE_IDS,
+          [],
         )
       : STUDIO_GRANT_REGISTER;
   const server = composeServerCatalog([pkg], [], register);

@@ -75,14 +75,11 @@ interface PendingCrossing {
   readonly onlyImporter?: string;
 }
 
-/** The closed list of client modules that import the grant reader, each with the change that removes it. */
-const PENDING_GRANT_CROSSINGS: Readonly<Record<string, PendingCrossing>> = {
-  "src/lib/provider-host/legacy-adapter/records.ts": {
-    reason: "the published library's catalog is composed from the legacy records when its bundle loads",
-    removedBy: "M6, which composes the library's catalog when the library is built",
-    onlyImporter: LIBRARY_CATALOG,
-  },
-};
+/**
+ * The closed list of client modules that import the grant reader, each with the change that removes it: empty since the
+ * legacy records, the last, were deleted.
+ */
+const PENDING_GRANT_CROSSINGS: Readonly<Record<string, PendingCrossing>> = {};
 
 /** A language's agent, MCP or request-form data, and the composers of a declared language's facets from it. */
 const LANGUAGE_DATA_MODULES: readonly string[] = [
@@ -94,15 +91,11 @@ const LANGUAGE_DATA_MODULES: readonly string[] = [
   "packages/provider-sdk/src/manifest/declared-request-form.ts",
 ];
 
-/** The closed list of client modules that import a module of `LANGUAGE_DATA_MODULES`, each with the change removing it. */
-const PENDING_LANGUAGE_CROSSINGS: Readonly<Record<string, PendingCrossing>> = {
-  "src/lib/provider-host/legacy-adapter/records.ts": {
-    reason: "the published library's catalog is composed from the legacy records, which compile each row from the data",
-    removedBy:
-      "M6, which composes the library's catalog when the library is built, or item 9, which deletes the data module",
-    onlyImporter: LIBRARY_CATALOG,
-  },
-};
+/**
+ * The closed list of client modules that import a module of `LANGUAGE_DATA_MODULES`, each with the change removing it:
+ * empty since the legacy records, the last, were deleted.
+ */
+const PENDING_LANGUAGE_CROSSINGS: Readonly<Record<string, PendingCrossing>> = {};
 
 /** A source tree as the walk reads it: each repository-relative path, with forward slashes, and its text. */
 type Tree = ReadonlyMap<string, string>;
@@ -375,7 +368,7 @@ describe("the browser's import graph", () => {
     const entries = clientEntries(tree);
     expect(entries.length).toBeGreaterThan(100);
     const reached = walk(tree, workspace, entries);
-    expect(reached.parent.has("packages/grant-register/src/index.ts")).toBe(true);
+    expect([...reached.parent.keys()].some((file) => file.startsWith("packages/provider-sdk/"))).toBe(true);
     expect(importersOf(reached, (file) => file === GRANT_READER)).toEqual(Object.keys(PENDING_GRANT_CROSSINGS).sort());
   }, 60_000);
 
@@ -390,11 +383,8 @@ describe("the browser's import graph", () => {
     const workspace = repositoryWorkspace();
     const entries = clientEntries(tree);
     expect(languageCrossings(tree, workspace, entries, LANGUAGE_DATA_MODULES, PENDING_LANGUAGE_CROSSINGS)).toEqual([]);
-    // Vacuity: every target is a tracked module, and the walk reaches the listed crossing and through it the data.
+    // Vacuity: every target is a tracked module.
     for (const target of LANGUAGE_DATA_MODULES) expect([target, tree.has(target)]).toEqual([target, true]);
-    const reached = walk(tree, workspace, entries);
-    for (const listed of Object.keys(PENDING_LANGUAGE_CROSSINGS)) expect(reached.parent.has(listed)).toBe(true);
-    expect(reached.parent.has("src/lib/db/engine-catalog/statement-language.generated.ts")).toBe(true);
     // With the library's entries set apart, the app's pages reach none of the targets: they compose no declared
     // language. The statement language row module is allowed, and the app reaches it.
     const app = walk(

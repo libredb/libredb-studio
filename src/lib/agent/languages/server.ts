@@ -7,9 +7,7 @@
  * the repair ledger's identity of one call, and the advice a refused read carries back. The adapters reach
  * `node:crypto`, which is why they are separate modules and why nothing a client component imports may reach them.
  *
- * The record holds every module language (`AgentModuleLanguageId`): SQL's pack, and every other module language's from
- * the generated server facets index, whose rows `bun run engines:generate` writes from the declarations and each
- * language's own `server.ts`, so a module language's move edits nothing here; and then every language the installed
+ * The record holds every module language (`AgentModuleLanguageId`): SQL's pack; and then every language the installed
  * server catalog grants a served engine as data
  * (`servedLanguageData` in src/lib/db/operations/served-language-data.ts, branded by `composeDeclaredLanguages` in
  * `declared-registry.ts`), composed from its data by `declared-server.ts`; a declared language contributes nothing to the merged
@@ -35,10 +33,14 @@
  * language's recommendation card is composed here (`composeDeclaredCard` in `./declared-card.ts`) and handed to its
  * server facet, and what a resumed run is told of a stored card is `declaredCardPriorProgress`, read by the run's
  * language.
+ *
+ * And it answers the server facet one run reads, `runServerPack`: the family pack of the run's language, with the
+ * planning a provider package engine's overlay states as data (`packageServerFacet` in ../package-dialect.ts) where the
+ * engine speaks that family.
  */
-import { packageServerDialect } from "../package-dialect";
+import { packageServerDialect, packageServerFacet } from "../package-dialect";
 import { servedLanguageAdmission, servedLanguageData } from "@/lib/db/operations/served-language-data";
-import { servedEngines } from "@/lib/db/server-catalog";
+import { servedEngineRecord, servedEngines } from "@/lib/db/server-catalog";
 import {
   AGENT_REQUIREMENT_ENGINES,
   type AgentAvailabilityTables,
@@ -48,12 +50,11 @@ import {
 import { mergeDisjointMembers } from "../disjoint-merge";
 import { AGENT_ANSWER_CONTRACT, UNAVAILABLE_TEXT } from "../tool-contracts";
 import type { AgentRunWorkflowType } from "../types";
-import type { AgentClientPacks } from "./client";
+import { type AgentClientPacks, grantedAgentStatementLanguage, statementFamilyOf } from "./client";
 import type { DeclaredAgentLanguage } from "./declared-client";
 import { clientPacksOf, composeDeclaredLanguages } from "./declared-registry";
 import { composeDeclaredCard } from "./declared-card";
 import { composeDeclaredServerPack } from "./declared-server";
-import { LEGACY_LANGUAGE_SERVER_PACKS } from "./engines/legacy-language-server-packs.generated";
 import type { AgentLanguageClientPack, AgentLanguageServerAdapter, AgentLanguageServerPack } from "./pack";
 import { SQL_STATEMENT_DEFINITIONS } from "./sql/definitions";
 import { SQL_RECOMMEND_CHANGE } from "./sql/recommendation";
@@ -70,7 +71,6 @@ export const CURATED_CALL_LANGUAGE = "sql" as const satisfies AgentStatementLang
 
 const MODULE_SERVER_PACKS = Object.freeze({
   sql: SQL_SERVER_PACK,
-  ...LEGACY_LANGUAGE_SERVER_PACKS,
 } satisfies Record<AgentModuleLanguageId, AgentLanguageServerPack>);
 
 /**
@@ -140,8 +140,7 @@ function servedServerPacks(): ServedServerPacks {
  * The engines each listed requirement holds on, over the installed catalog: `AGENT_REQUIREMENT_ENGINES`, each list as it
  * is, with each served provider package engine that has a dialect (`packageServerDialect`, one whose register row grants
  * the SQL language) appended, in catalog order, to the SQL requirements its dialect supplies: `sql-catalog` where it
- * composes a catalog read, and `sql-composers` where it composes an estimating plan too, as the client dialects answer a
- * bundled engine's (`enginesSupporting`). Where no served package engine has a dialect it is `AGENT_REQUIREMENT_ENGINES`
+ * composes a catalog read, and `sql-composers` where it composes an estimating plan too. Where no served package engine has a dialect it is `AGENT_REQUIREMENT_ENGINES`
  * itself, by reference. No function of a package is called to decide it.
  */
 function servedRequirementEngines(): AgentAvailabilityTables["requirementEngines"] {
@@ -173,6 +172,25 @@ export function languageServerPack(language: AgentStatementLanguageId): AgentLan
   const pack = Object.hasOwn(packs, language) ? packs[language] : undefined;
   if (pack === undefined) throw new Error(`no server adapter for ${language}`);
   return pack;
+}
+
+/**
+ * The server facet one run reads: the family its persisted `language` names (`statementFamilyOf`), with the planning
+ * the overlay of engine `id` states as data (`packageServerFacet`) where the engine's granted language is that family,
+ * so a re-typed connection reads the family pack. Every engine is a provider package's, so no other overlay exists. An
+ * unknown language is `languageServerPack`'s named error.
+ *
+ * @throws {UnknownProviderError | ProviderUnavailableError} For an id the server's engine catalog serves no record of.
+ * @throws {AgentLanguageCompositionOrderError} While boot has begun and not yet installed the server's engine catalog.
+ * @throws {AgentLanguageCatalogBootUnfinishedError} After a boot that ended by an error before it installed the
+ *   server's engine catalog.
+ */
+export function runServerPack(language: AgentStatementLanguageId | undefined, id: string): AgentLanguageServerPack {
+  const engine = servedEngineRecord(id);
+  const family = statementFamilyOf(language);
+  const base = languageServerPack(family);
+  if (grantedAgentStatementLanguage(engine, servedClientPacks()) !== family) return base;
+  return packageServerFacet(engine, base);
 }
 
 /**

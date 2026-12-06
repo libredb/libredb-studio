@@ -31,7 +31,6 @@ import { canonicalJsonText } from "@/lib/db/canonical-json";
 import { grammarSha256 } from "@/lib/db/grammar-digest";
 import type { EngineRecord, ServerCatalog } from "@/lib/db/server-catalog";
 import { type AdmittedForCatalog, composeServerCatalog } from "@/lib/db/server-catalog-compose";
-import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
 import { agentRailOfRecords } from "./bundled-agent-registry";
 import {
   admittedFor,
@@ -142,7 +141,7 @@ export function plantedGateCatalog(): PlantedGateCatalog {
   const server = composeServerCatalog(
     [language, languageNoRow, sql, sqlReviewed, sqlLoose, languageSql],
     [],
-    parseGrantRegister(rows, LEGACY_ENGINE_IDS),
+    parseGrantRegister(rows, []),
   );
   const client: ClientCatalog = JSON.parse(
     canonicalJsonText(

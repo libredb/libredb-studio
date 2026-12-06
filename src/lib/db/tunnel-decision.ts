@@ -4,7 +4,7 @@ import { hostEndpointOf } from "./host-endpoint";
 import { isLinkLocalLiteral, LINK_LOCAL_HOST } from "./http/egress-policy";
 import { validateHost } from "./http/endpoint";
 import { assertTunnelRecordIsPlainData } from "./provider-connection";
-import { type EngineConnection, type EngineRecord, legacyProviderType } from "./server-catalog";
+import type { EngineConnection, EngineRecord } from "./server-catalog";
 
 /**
  * What core does with a connection's SSH tunnel: `open: false` when the connection carries no tunnel object or one
@@ -33,17 +33,14 @@ const FAR_END_WITHOUT_TUNNEL =
 
 const HIGHEST_PORT = 65535;
 
-/** A refusal with a fixed `sentence`, naming the engine as every refusal here does. */
-function engineRefusal(engine: EngineRecord, sentence: string): DatabaseConfigError {
-  return new DatabaseConfigError(sentence, legacyProviderType(engine));
+/** A refusal with a fixed `sentence`. */
+function engineRefusal(sentence: string): DatabaseConfigError {
+  return new DatabaseConfigError(sentence);
 }
 
 /** The refusal of one tunnel field, naming the field and what it must be, and never its value. */
-function fieldRefusal(engine: EngineRecord, field: string, expected: string): DatabaseConfigError {
-  return new DatabaseConfigError(
-    `The connection's sshTunnel.${field} must be ${expected}; nothing was sent.`,
-    legacyProviderType(engine),
-  );
+function fieldRefusal(field: string, expected: string): DatabaseConfigError {
+  return new DatabaseConfigError(`The connection's sshTunnel.${field} must be ${expected}; nothing was sent.`);
 }
 
 /**
@@ -89,8 +86,8 @@ function fieldRefusal(engine: EngineRecord, field: string, expected: string): Da
  *
  * A tunnel that is off is never refused for its engine or for a missing host and port, and its fields other than the
  * two the route frames are not read. Whether a tunnel was in fact opened is not decided here: the factory reads that
- * from `TUNNEL_FAR_END`, which only core sets after `createSSHTunnel` answered. It never writes to its argument. Each
- * refusal names the engine by `legacyProviderType(engine)` (./server-catalog), the type of a legacy engine's record.
+ * from `TUNNEL_FAR_END`, which only core sets after `createSSHTunnel` answered. It never writes to its argument. No
+ * refusal names a provider type: every engine is a provider package's, which a `DatabaseError` names by none.
  */
 export function decideTunnel(connection: EngineConnection, engine: EngineRecord): TunnelDecision {
   assertTunnelRecordIsPlainData(connection);
@@ -100,43 +97,43 @@ export function decideTunnel(connection: EngineConnection, engine: EngineRecord)
 
   const enabled = field("enabled");
   if (enabled !== true && enabled !== false && enabled !== undefined && enabled !== null) {
-    throw fieldRefusal(engine, "enabled", "true or false");
+    throw fieldRefusal("enabled", "true or false");
   }
   const on = enabled === true;
   const host = field("host");
-  if (typeof host !== "string") throw fieldRefusal(engine, "host", "text");
-  if (on && host === "") throw fieldRefusal(engine, "host", "the bastion's host name or address");
+  if (typeof host !== "string") throw fieldRefusal("host", "text");
+  if (on && host === "") throw fieldRefusal("host", "the bastion's host name or address");
   if (on) {
     const port = field("port");
     if (port !== undefined && !(Number.isInteger(port) && (port as number) >= 1 && (port as number) <= HIGHEST_PORT)) {
-      throw fieldRefusal(engine, "port", "a whole number from 1 to 65535");
+      throw fieldRefusal("port", "a whole number from 1 to 65535");
     }
   }
-  if (typeof field("username") !== "string") throw fieldRefusal(engine, "username", "text");
+  if (typeof field("username") !== "string") throw fieldRefusal("username", "text");
   if (!on) return NO_TUNNEL;
   const authMethod = field("authMethod");
   if (authMethod !== "password" && authMethod !== "privateKey") {
-    throw fieldRefusal(engine, "authMethod", "password or privateKey");
+    throw fieldRefusal("authMethod", "password or privateKey");
   }
 
   const refusal = engine.grants.sshTunnel;
-  if (refusal !== null) throw engineRefusal(engine, refusal);
+  if (refusal !== null) throw engineRefusal(refusal);
   // An empty host is read by no reader: it has nothing to forward to, whatever form the engine's host takes.
   const endpoint = connection.host ? hostEndpointOf(engine, connection.host) : null;
   if (endpoint !== null) {
     const host = endpoint.host.startsWith("[") ? endpoint.host.slice(1, -1) : endpoint.host;
-    assertFarEndNotLinkLocal(host, engine);
+    assertFarEndNotLinkLocal(host);
     return { open: true, tunnel: tunnel as SSHTunnelConfig, host, port: endpoint.port };
   }
-  if (!connection.host || !connection.port) throw engineRefusal(engine, UNOPENABLE);
+  if (!connection.host || !connection.port) throw engineRefusal(UNOPENABLE);
   validateHost(connection.host);
-  assertFarEndNotLinkLocal(connection.host, engine);
+  assertFarEndNotLinkLocal(connection.host);
   return { open: true, tunnel: tunnel as SSHTunnelConfig, host: connection.host, port: connection.port };
 }
 
-/** Step 6's always-on rule: a far end that is a link-local or metadata literal is refused, naming the engine. */
-function assertFarEndNotLinkLocal(host: string, engine: EngineRecord): void {
-  if (isLinkLocalLiteral(host)) throw engineRefusal(engine, LINK_LOCAL_HOST);
+/** Step 6's always-on rule: a far end that is a link-local or metadata literal is refused. */
+function assertFarEndNotLinkLocal(host: string): void {
+  if (isLinkLocalLiteral(host)) throw engineRefusal(LINK_LOCAL_HOST);
 }
 
 /**
@@ -166,8 +163,8 @@ export function assertProviderTunnel(
 ): void {
   const decision = decideTunnel(connection, engine);
   const opened = connection[TUNNEL_FAR_END] !== undefined;
-  if (!decision.open && opened) throw new DatabaseConfigError(FAR_END_WITHOUT_TUNNEL, legacyProviderType(engine));
+  if (!decision.open && opened) throw new DatabaseConfigError(FAR_END_WITHOUT_TUNNEL);
   if (decision.open && !opened && requireOpened) {
-    throw new DatabaseConfigError(NOT_OPENED, legacyProviderType(engine));
+    throw new DatabaseConfigError(NOT_OPENED);
   }
 }

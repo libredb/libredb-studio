@@ -158,7 +158,6 @@ import {
 } from "./tools";
 import { AGENT_EVIDENCE_CONTRACT, capturedSnapshot, citeSnapshot, handoverText } from "./tool-contracts";
 import { evidenceEventSpec, isPackEvidenceEvent, statementFamilyOf } from "./languages/client";
-import { runServerPack } from "./languages/engines/server";
 import { agentLanguagePack, type DeclaredReadingTool, declaredReadingTool } from "./languages/index";
 import type { ShortfallAdvice, ShortfallContext, ShortfallNotice } from "./languages/pack";
 import {
@@ -167,6 +166,7 @@ import {
   declaredShortfallNotice,
   LANGUAGE_SHORTFALL_NOTICES,
   languageServer,
+  runServerPack,
   serverLanguageClientPack,
   servedClientPacks,
 } from "./languages/server";

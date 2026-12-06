@@ -33,7 +33,7 @@ import type { AgentProfileComposition } from "@libredb/provider-sdk/agent";
 import { servedEngineRecord } from "@/lib/db/server-catalog";
 import type { ColumnSchema } from "@/lib/types";
 import { AgentComposedSqlError, MAX_CATALOG_SELECTOR_LENGTH } from "./composed-sql-primitives";
-import { engineServerDialect } from "./languages/engines/server";
+import { engineServerDialect } from "./package-dialect";
 import type { AgentInventoryObject } from "./types";
 
 /**

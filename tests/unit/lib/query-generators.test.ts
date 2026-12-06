@@ -13,16 +13,8 @@ import {
 import * as generators from "@/lib/query-generators";
 import type { ProviderCapabilities } from "@/lib/db/types";
 import type { ColumnSchema } from "@/lib/types";
-import { CENSUS_CONNECTION } from "../../helpers/census-connection";
-import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
-import { createDatabaseProvider } from "@/lib/db/factory";
-import { declaredLevels } from "@/lib/db/object-kinds";
-import {
-  GeneratorRefusedError,
-  LANGUAGE_GENERATORS,
-  LANGUAGE_GENERATORS_REFUSED_SENTENCE,
-} from "@/lib/db/query-generators";
-import { bundledGeneratorCatalog, generatorEngine, plantedSqlEngines } from "../../helpers/generator-engine";
+import { GeneratorRefusedError, LANGUAGE_GENERATORS_REFUSED_SENTENCE } from "@/lib/db/query-generators";
+import { generatorEngine, plantedSqlEngines } from "../../helpers/generator-engine";
 import { plantedEditorEngine } from "../../helpers/planted-editor-engine";
 import { plantedSqlEngine, withBacktickSqlWriting } from "../../helpers/planted-sql-engine";
 import { committedPackageEngine } from "../../helpers/committed-package-catalog";
@@ -908,27 +900,6 @@ describe("the dialects that address one key or collection, not a qualified name"
   });
 
   // LibreDB's bare key is its provider package's request function since its move (#3182).
-});
-
-/**
- * Studio hands the scope to a dialect row only (src/lib/query-generators.ts): an engine whose entry states no dialect
- * writes the same text with it and without it, from each provider's own declaration (#1089, section 3.3; R12 UX-10 and
- * CIC-10); a dialect row that reads it is held in its engine's own tests.
- */
-describe("the generator scope moves no text but a dialect row's (#1089)", () => {
-  const scope = { namesKey: true, kind: "orders" };
-  test.each(SHIPPED_DATABASE_TYPES)("%s", async (type) => {
-    const capabilities = (await createDatabaseProvider(CENSUS_CONNECTION[type])).getCapabilities();
-    const path = [...declaredLevels(capabilities).map((level) => `${level.id}_0`), "orders"];
-    const engine = generatorEngine(type);
-    const statesDialect = engine.client.editor.dialect !== null;
-    const scopedTable = generateTableQuery(path, engine, capabilities, sampleColumns, scope);
-    const plainTable = generateTableQuery(path, engine, capabilities, sampleColumns);
-    expect([type, scopedTable === plainTable || statesDialect]).toEqual([type, true]);
-    const scopedSelect = generateSelectQuery(path, sampleColumns, engine, capabilities, scope);
-    const plainSelect = generateSelectQuery(path, sampleColumns, engine, capabilities);
-    expect([type, scopedSelect === plainSelect || statesDialect]).toEqual([type, true]);
-  });
 });
 
 // ============================================================================

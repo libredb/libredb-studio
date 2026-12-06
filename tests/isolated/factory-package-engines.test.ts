@@ -1,20 +1,17 @@
 /**
  * The provider factory's entry points with a server catalog installed (src/lib/db/server-catalog.ts): an engine whose
- * provider package was refused at boot answers `PROVIDER_UNAVAILABLE` naming the refusal code, and an admitted
- * package's engine is refused at each entry point that answers a legacy provider, as the first statement of the entry
- * point, before any cache, tunnel or build (docs/providers/CONTRACT.md, clause C-107). The one-shot tunnel scope,
- * `withOneShotTunnel`, serves any record the catalog serves, a package's included.
+ * provider package was refused at boot answers `PROVIDER_UNAVAILABLE` naming the refusal code at the one-shot tunnel
+ * scope, `withOneShotTunnel`, before any cache, tunnel or build; the scope serves any record the catalog serves, a
+ * package's included.
  *
  * Each connection of those cases carries no id and an SSH tunnel that is on, so a check that ran after the type check
  * would answer another refusal (the id's, the tunnel's), and the callback a tunnel scope runs records its call. The
  * SSH tunnel module is stood in for: a dial answers a local end on the loopback address and records the far end, so no
  * case opens a socket.
  *
- * An admitted package's session lives in the factory's editor cache beside every legacy provider: cached under its
- * frame and its package's name, swept, removed, closed and counted as every entry is, its teardown read from the
- * entry's form. The package here is an in-memory record whose functions call the hooks a case sets. No legacy engine is
- * left beside it since LibreDB moved into its provider package (#3182), so the legacy halves of these cases went with
- * the legacy machinery (backlog PP398). The cut of a close that never settles is read under fake
+ * An admitted package's session lives in the factory's editor cache: cached under its frame and its package's name,
+ * swept, removed, closed and counted as every entry is. The package here is an in-memory record whose functions call
+ * the hooks a case sets. The cut of a close that never settles is read under fake
  * timers, advanced past the close deadline before the case awaits the close; no case awaits a timer.
  *
  * Three planted engines open a local file: one whose register row grants it, one that declares it with no row, and one
@@ -31,23 +28,18 @@ import path from "node:path";
 import { CLEANUP_DEADLINE_MS, type OpenContext, type ProviderImpl } from "@libredb/provider-sdk/calls";
 import * as dataDir from "@/lib/data-dir";
 import { UNGRANTED_STATE_DIRECTORY_SENTENCE } from "@/lib/db/claim-grants";
-import { DatabaseConfigError, PackageEngineUnsupportedError, ProviderUnavailableError } from "@/lib/db/errors";
+import { DatabaseConfigError, ProviderUnavailableError } from "@/lib/db/errors";
 import { DEFAULT_POOL_CONFIG } from "@/lib/db/types";
 import {
-  acquireExecutionProfileProvider,
   clearProviderCache,
-  createDatabaseProvider,
   editorCacheKey,
   evictIdleProviders,
   findCachedEditorEntry,
   getExecutionProfileCacheStats,
   getOrCreateEditorSession,
-  getOrCreateMetadataProvider,
   getOrCreateMetadataSession,
-  getOrCreateProvider,
   getProviderCacheStats,
   openEngineOnce,
-  readProviderDeclarations,
   removeProvider,
   withOneShotTunnel,
 } from "@/lib/db/factory";
@@ -66,7 +58,6 @@ import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { teardownContractSession } from "@/lib/provider-host/core/contract-session";
 import { TEARDOWN_CLOSE_MS } from "@/lib/provider-host/core/teardown";
 import { installHostCore } from "@/lib/provider-host/instance";
-import { openedProvider, openedSession } from "@/lib/provider-host/open-engine";
 import { closeProviderCaches, resetShutdownHooks } from "@/lib/shutdown";
 import type { DatabaseConnection } from "@/lib/types";
 import { errorOutcome } from "@/lib/db/error-record";
@@ -231,36 +222,21 @@ function connectionOf(type: string): DatabaseConnection {
 }
 
 /**
- * What each entry point answers for `type`, and whether a tunnel scope ran its callback: the entry points that answer a
- * legacy provider, and, where `tunnelScope`, the one-shot tunnel scope, which serves any record the catalog serves.
+ * What the one-shot tunnel scope, which serves any record the catalog serves, answers for `type`, and whether it ran
+ * its callback.
  */
-async function refusals(type: string, tunnelScope: boolean): Promise<{ errors: unknown[]; ran: number }> {
-  const connection = connectionOf(type);
+async function refusals(type: string): Promise<{ errors: unknown[]; ran: number }> {
   let ran = 0;
-  const entries: (() => Promise<unknown>)[] = [
-    () => createDatabaseProvider(connection),
-    () => readProviderDeclarations(connection),
-    ...(tunnelScope
-      ? [
-          () =>
-            withOneShotTunnel(connection, async () => {
-              ran += 1;
-            }),
-        ]
-      : []),
-    () => getOrCreateProvider(connection),
-    () => getOrCreateMetadataProvider(connection),
-    () => acquireExecutionProfileProvider(connection, "agent-read-only"),
-  ];
-  const errors: unknown[] = [];
-  for (const entry of entries) errors.push(await entry().catch((error: unknown) => error));
-  return { errors, ran };
+  const error = await withOneShotTunnel(connectionOf(type), async () => {
+    ran += 1;
+  }).catch((caught: unknown) => caught);
+  return { errors: [error], ran };
 }
 
 describe("the factory and a provider package's engine", () => {
-  test("an engine whose package was refused answers PROVIDER_UNAVAILABLE naming the refusal at each factory entry point, before any cache, tunnel or build", async () => {
-    const { errors, ran } = await refusals("acmefactorygone", true);
-    expect(errors.length).toBe(6);
+  test("an engine whose package was refused answers PROVIDER_UNAVAILABLE naming the refusal at the one-shot tunnel scope, before any cache, tunnel or build", async () => {
+    const { errors, ran } = await refusals("acmefactorygone");
+    expect(errors.length).toBe(1);
     for (const error of errors) {
       expect(error).toBeInstanceOf(ProviderUnavailableError);
       expect((error as ProviderUnavailableError).codes).toEqual(["PROVIDER_LOAD_FAILED"]);
@@ -268,20 +244,6 @@ describe("the factory and a provider package's engine", () => {
     expect(ran).toBe(0);
     expect(getProviderCacheStats().size).toBe(0);
     expect(getExecutionProfileCacheStats().size).toBe(0);
-  });
-
-  test("an admitted package's engine is refused at each factory entry point that answers a legacy provider, its session opening through the factory's editor session", async () => {
-    const { errors, ran } = await refusals("acmefactory", false);
-    expect(errors.length).toBe(5);
-    for (const error of errors) {
-      expect(error).toBeInstanceOf(PackageEngineUnsupportedError);
-      expect(error).not.toBeInstanceOf(DatabaseConfigError);
-      expect((error as Error).message).toBe(
-        "LibreDB Studio's provider factory builds no provider for an engine of a provider package; that engine's session opens through its package, and this caller does not serve one.",
-      );
-    }
-    expect(ran).toBe(0);
-    expect(getProviderCacheStats().size).toBe(0);
   });
 
   test("withOneShotTunnel hands a package engine's connection the tunnel's local end and far end, and a tunnelled connection built outside it is refused before any open", async () => {
@@ -307,7 +269,7 @@ describe("the factory and a provider package's engine", () => {
     const within = () => ({ deadline: Date.now() + 60_000, signal: new AbortController().signal });
 
     // Outside the scope the tunnel was never opened: the open check refuses it, not-sent, before any open or dial.
-    const refused = await openEngineOnce(connection, engine, {}, within(), {}, 60_000).catch((error: unknown) => error);
+    const refused = await openEngineOnce(connection, engine, {}, within(), 60_000).catch((error: unknown) => error);
     expect(refused).toBeInstanceOf(DatabaseConfigError);
     expect((refused as DatabaseConfigError).outcome).toBe("not-sent");
     expect(seen).toEqual([]);
@@ -316,7 +278,7 @@ describe("the factory and a provider package's engine", () => {
     // Inside it, one tunnel is dialled to the far end, the open is handed its local end and the far end, and the
     // session closes before the scope closes the tunnel.
     await withOneShotTunnel(connection, async (effective) => {
-      const opened = openedSession(await openEngineOnce(effective, engine, {}, within(), {}, 60_000));
+      const opened = await openEngineOnce(effective, engine, {}, within(), 60_000);
       const outcome = await teardownContractSession(opened.session, opened.env, opened.socketEgress, undefined);
       expect(outcome.close).toBe("done");
     });
@@ -345,7 +307,7 @@ describe("the factory and a provider package's engine", () => {
     const within = () => ({ deadline: Date.now() + 60_000, signal: new AbortController().signal });
 
     await withOneShotTunnel(connection, async (effective) => {
-      const opened = openedSession(await openEngineOnce(effective, engine, {}, within(), {}, 60_000));
+      const opened = await openEngineOnce(effective, engine, {}, within(), 60_000);
       const outcome = await teardownContractSession(opened.session, opened.env, opened.socketEgress, undefined);
       expect(outcome.close).toBe("done");
     });
@@ -410,8 +372,6 @@ function cutLine(connectionId: string): string {
 }
 
 describe("the factory's editor cache and a provider package's engine", () => {
-  // Its legacy half, a legacy engine's provider cached beside it and found by its key, left with LibreDB's legacy
-  // provider (#3182; backlog PP398).
   test("a package engine's session is cached in the factory's editor cache under its frame and its package's identity", async () => {
     await clearProviderCache();
     hooks = packageHooks();
@@ -429,7 +389,7 @@ describe("the factory's editor cache and a provider package's engine", () => {
     });
     expect(entry.frame).toBe(frame);
     expect([entry.connectionId, entry.engine, entry.running]).toEqual([connection.id, engine, 0]);
-    expect(openedSession(entry.opened).session.calls.console.execute).toBeDefined();
+    expect(entry.opened.session.calls.console.execute).toBeDefined();
     // The entry is found by its connection's id and its frame.
     expect(findCachedEditorEntry(connection.id, frame)).toBe(entry);
     // A second call reads the cache: no second open.
@@ -472,8 +432,7 @@ describe("the factory's editor cache and a provider package's engine", () => {
 
   // The cache key may not be a string the caller typed (GHSA-3wh2-8x78-jfw4): a connection id arrives in the request
   // body, so a caller naming another session's id, with credentials and a database of its own, must open a session of
-  // its own. The legacy provider cache's cases held it until LibreDB, the last legacy engine, moved into its provider
-  // package (#3182); a package engine's editor session holds it here.
+  // its own; a package engine's editor session holds it here.
   test("a caller naming another session's connection id is never handed that session, and never evicts it", async () => {
     await clearProviderCache();
     hooks = packageHooks();
@@ -517,25 +476,22 @@ describe("the factory's editor cache and a provider package's engine", () => {
     const editor = await getOrCreateEditorSession(connection, engine, ADMIN);
     const metadata = await getOrCreateMetadataSession(connection, engine, ADMIN);
     expect(metadata).not.toBe(editor);
-    expect(openedSession(editor.opened).engineUser).toBe(engineUser);
-    expect(openedSession(metadata.opened).engineUser).toBe(engineUser);
-    expect(openedSession(editor.opened)).toEqual({
+    expect(editor.opened.engineUser).toBe(engineUser);
+    expect(metadata.opened.engineUser).toBe(engineUser);
+    expect(editor.opened).toEqual({
       session: expect.anything(),
       env: expect.anything(),
       socketEgress: expect.anything(),
       engineUser,
+      singleWriterFile: null,
     });
 
     hooks = packageHooks();
     const unnamed = await getOrCreateEditorSession(packageConnection(), engine, ADMIN);
-    expect("engineUser" in openedSession(unnamed.opened)).toBe(false);
+    expect("engineUser" in unnamed.opened).toBe(false);
     expect("engineUser" in unnamed.opened).toBe(false);
     await clearProviderCache();
   });
-
-  // "the editor session of a legacy record is the provider getOrCreateProvider answers, in one entry" left with
-  // LibreDB's legacy provider (#3182): no legacy record is left, and the legacy entry goes with the legacy machinery
-  // (backlog PP398).
 
   test("a package engine's record keys its editor session by the frame editorCacheKey answers", async () => {
     await clearProviderCache();
@@ -603,9 +559,7 @@ describe("the factory's editor cache and a provider package's engine", () => {
     const within = () => ({ deadline: Date.now() + 1_000, signal: new AbortController().signal });
     hooks = packageHooks();
     seen.length = 0;
-    const { session } = openedSession(
-      await openEngineOnce(packageConnection(), engineOf("acmecached"), ADMIN, within(), {}, 60_000),
-    );
+    const { session } = await openEngineOnce(packageConnection(), engineOf("acmecached"), ADMIN, within(), 60_000);
     expect(typeof session.health).toBe("function");
     expect(seen).toEqual(["open"]);
     expect(getProviderCacheStats().size).toBe(0);
@@ -742,7 +696,7 @@ describe("the factory's metadata session of a provider package's engine", () => 
     expect(joined).toBe(first);
     expect(seen).toEqual(["open"]);
     expect([first.connectionId, first.engine, first.running]).toEqual([connection.id, engine, 0]);
-    expect(openedSession(first.opened).session.calls.console.execute).toBeDefined();
+    expect(first.opened.session.calls.console.execute).toBeDefined();
     // The metadata cache is not the editor's: the editor cache counts none of it, and the editor opens its own.
     expect(getProviderCacheStats().size).toBe(0);
     const editor = await getOrCreateEditorSession(connection, engine, ADMIN);
@@ -785,11 +739,7 @@ describe("the factory's metadata session of a provider package's engine", () => 
     hooks = packageHooks();
     const engine = engineOf("acmefiled");
     // Vacuity: the plant is a package engine granted a local file whose record names no reason to serve one session.
-    expect([engine.offers.legacyProvider, engine.grants.opensLocalFile, engine.grants.servesOneSession]).toEqual([
-      false,
-      true,
-      null,
-    ]);
+    expect([engine.grants.opensLocalFile, engine.grants.servesOneSession]).toEqual([true, null]);
 
     seen.length = 0;
     const memory = { id: `conn-${randomUUID()}`, name: "M", type: "acmefiled", database: ":memory:" };
@@ -920,10 +870,7 @@ describe("the local file of a provider package's engine", () => {
   ])[] = [
     ["the editor's session", (connection, engine) => getOrCreateEditorSession(connection, engine, ADMIN)],
     ["the metadata session", (connection, engine) => getOrCreateMetadataSession(connection, engine, ADMIN)],
-    [
-      "Test Connection's one open",
-      (connection, engine) => openEngineOnce(connection, engine, ADMIN, within(), {}, 60_000),
-    ],
+    ["Test Connection's one open", (connection, engine) => openEngineOnce(connection, engine, ADMIN, within(), 60_000)],
   ];
 
   /** Every way `open` of `engine` failed to refuse `fields` by `sentence`, not-sent and naming no provider, before the open. */

@@ -20,10 +20,7 @@
  *   provider manifest declares, so a package test such as `agent-provider.test.ts`, named for no engine, is not a
  *   type-id's integration test;
  * - a package whose manifest does not declare the type-id its directory names is refused, because the directory name
- *   would then claim a type-id the package does not serve;
- * - a package whose manifest's engine for its type-id states its statement language as data (`statementLanguageData`)
- *   keeps no agent leg in core, its overlay being its manifest's `agent.overlay`, so an overlay module left for that
- *   language (`src/lib/agent/languages/<language>/engines/<type-id>.ts`) is refused by name.
+ *   would then claim a type-id the package does not serve.
  *
  * A refusal about a package as a whole (the package rules above) carries no type-id prefix and reads the same whichever
  * type-id is resolved, so {@link providerTriadViolations} lists it once for a package serving several.
@@ -41,11 +38,6 @@ export interface ProviderTriad {
   /** The package's `src` directory. */
   readonly code: string;
   readonly integrationTest: string;
-  /**
-   * The agent leg's overlay module in core: null for every provider package, which keeps no agent leg in core. The
-   * member goes with the agent leg's machinery.
-   */
-  readonly agent: { readonly overlay: string } | null;
 }
 
 type Segments = readonly string[];
@@ -191,52 +183,12 @@ function resolve(root: string, type: string): Resolution {
   for (const leg of [test, manifest]) {
     if (!existsSync(path.join(root, ...leg))) problems.push(`${type}: ${relative(leg)} is missing.`);
   }
-  const declared = isFile(root, manifest) ? manifestLanguageData(root, manifest, type, problems) : undefined;
-  if (declared) {
-    const leg = ["src", "lib", "agent", "languages", declared, "engines", `${type}.ts`];
-    if (existsSync(path.join(root, ...leg))) {
-      problems.push(
-        `${type} declares ${declared} as data in ${relative(manifest)}, so ${relative(leg)} has no place: the change that writes a language as data deletes its agent leg.`,
-      );
-    }
-  }
   const triad: ProviderTriad = {
     type,
     code: path.join(root, ...packageCode),
     integrationTest: path.join(root, ...test),
-    agent: null,
   };
   return { triad: problems.length === 0 ? triad : null, problems };
-}
-
-/**
- * The statement language name the manifest file `manifest` under `root` states as data for its engine `type`, or null
- * when it states none; undefined, with the problem pushed onto `problems`, when the manifest declares no engine `type`
- * or that engine states no `statementLanguageData`, not even null (the manifest schema requires the member).
- */
-function manifestLanguageData(
-  root: string,
-  manifest: Segments,
-  type: string,
-  problems: string[],
-): string | null | undefined {
-  const parsed = JSON.parse(readFileSync(path.join(root, ...manifest), "utf8")) as {
-    readonly engines?: readonly {
-      readonly id?: unknown;
-      readonly statementLanguageData?: { readonly name: string } | null;
-    }[];
-  };
-  const engine = (parsed.engines ?? []).find((candidate) => candidate.id === type);
-  if (engine === undefined) {
-    problems.push(`${type}: ${relative(manifest)} declares no engine ${type}.`);
-    return undefined;
-  }
-  if (!Object.hasOwn(engine, "statementLanguageData")) {
-    problems.push(`${type}: ${relative(manifest)} states no statementLanguageData for ${type}, not even null.`);
-    return undefined;
-  }
-  const data = engine.statementLanguageData as { readonly name: string } | null;
-  return data === null ? null : data.name;
 }
 
 /** `type`'s triad, or an Error whose message lists every problem found for it, one per line. */

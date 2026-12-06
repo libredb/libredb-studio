@@ -1260,7 +1260,7 @@ export interface ProviderCapabilities {
    * re-fetch page one — issue #269's rule, applied to #816. Measured 2026-09-20 by
    * calling each provider's own `prepareQuery` with `offset: 50`: Cassandra and
    * Elasticsearch throw; MongoDB and Redis pin `offset` to 0 and return the statement
-   * untouched; LibreDB inherits `BaseDatabaseProvider.prepareQuery`, which echoes the
+   * untouched; LibreDB inherited the former base provider's `prepareQuery`, which echoed the
    * offset back while applying nothing — the silent case the refusals exist to prevent.
    * The other twelve emit a real offset clause. Pinned as a behaviour, not as a
    * declaration, over the legacy providers until LibreDB, the last, moved into its provider
@@ -1810,8 +1810,6 @@ export interface ProviderCapabilities {
    * in `src/lib/api/object-route.ts` apply one rule to one declaration. It governs an address, the
    * `container` a count or a listing names; the `parent` a container listing starts from is a tree
    * cursor and keeps the depth ceiling on every engine.
-   * The legacy bridge's projection (`declaredObjectModel` in `src/lib/provider-host/legacy-object-model.ts`) copies it
-   * into the declaration's form, absent written as `exact`, and decides nothing on it.
    *
    * Optional for the same published-interface reason as `containerLevels` (`src/exports/types.ts`):
    * a required field added after the fact stops every external implementer compiling.
@@ -1821,10 +1819,8 @@ export interface ProviderCapabilities {
    * The connection reaches a whole server and names no catalog (#1530): each request runs in the
    * catalog the caller picks through `forCatalog()`. Absent means requests run where it points.
    *
-   * Studio honours it only where the engine record's `serverLevelAtCatalogChoice` grant holds and the
-   * connection names no database and no connection string (`catalogChoice` in
-   * `src/lib/db/catalog-scope.ts`, docs/providers/CONTRACT.md clause M-57), and elsewhere refuses a
-   * caller's catalog by name; `assertNotWholeServer` reads it as declared.
+   * No provider package's record offers a catalog session, so Studio refuses a caller's catalog by name
+   * (docs/providers/CONTRACT.md clause M-57).
    */
   catalogSessions?: true;
   /**
@@ -2292,26 +2288,6 @@ export function newQueryCallScope(): string {
   return crypto.randomUUID();
 }
 
-/**
- * Whether this provider can end a transaction its own `query()` path left open.
- *
- * A runtime shape check, the same one `POST /api/db/transaction` uses for the interactive
- * session: the method is optional on `DatabaseProvider` because only a provider that can
- * name the session its statements ran on can answer truthfully (`endOpenQueryTransaction`'s
- * declaration argues why). No legacy provider implements it now: PostgreSQL and DuckDB end their scope in their
- * provider packages since their moves (`console.endScope`); on the rest a caller leaves the handle exactly as it found
- * it, because inventing a rollback there would be guessing at another engine's state. Apache Spark, which releases
- * the scope's Spark session and answers `"none"`, ends its scope in its provider package
- * since its move. Read by the legacy bridge alone, which offers `console.endScope` exactly where it
- * holds, so every caller that ends a run's scope asks the same provider the same question
- * (docs/providers/CONTRACT.md, clause C-60).
- */
-export function endsOpenQueryTransactions(
-  provider: DatabaseProvider,
-): provider is DatabaseProvider & Required<Pick<DatabaseProvider, "endOpenQueryTransaction">> {
-  return typeof provider.endOpenQueryTransaction === "function";
-}
-
 export interface DatabaseProvider {
   /** Database type identifier */
   readonly type: DatabaseType;
@@ -2657,7 +2633,7 @@ export interface DatabaseProvider {
    * OPTIONAL for exactly the reason `readObjectSource` is optional and undefaulted: a provider
    * that omits it answers everything about what the database holds and simply declares no
    * editable kind, which is the TRUE and measured state of fourteen of the seventeen type ids on
-   * day one. `BaseDatabaseProvider` declares no implementation, defaulted or otherwise, so a
+   * day one. The former base provider declared no implementation, defaulted or otherwise, so a
    * provider either writes the method or the property is `undefined`.
    *
    * ONE OPTIONS OBJECT and not four positional arguments, and the reason is measured in this
@@ -3015,42 +2991,6 @@ export interface ProviderBuildContext extends ProviderExecutionContext {
 export interface StateDirectoryDeclaration {
   readonly name: string;
   readonly environment: string;
-}
-
-/**
- * What core decides for a legacy provider build beyond its context, handed by the legacy adapter's open
- * (`openLegacyEngine` in src/lib/provider-host/legacy-adapter/open.ts) to every build, frozen: `stateDirectory`, the
- * root core resolved at this open for the state directory the engine's record declares (`stateDirectoryRoot` in
- * `./provider-files`), or undefined for an engine whose record declares none. A provider module cannot resolve it
- * itself, since no provider module reaches Studio's data directory. Internal: the package exports neither this type nor
- * `LegacyProviderBuild`.
- */
-export interface LegacyProviderHost {
-  readonly stateDirectory: string | undefined;
-}
-
-/**
- * A legacy engine's provider build, exported by its provider entry module as `<ID>_LEGACY_PROVIDER` and loaded through
- * the generated legacy provider index (src/lib/db/engine-catalog/legacy-providers.generated.ts): it constructs the
- * engine's provider, unconnected, from the connection copy, the options and the build context the legacy adapter's open
- * (`openLegacyEngine` in src/lib/provider-host/legacy-adapter/open.ts) prepared, and the host.
- */
-export type LegacyProviderBuild = (
-  connection: DatabaseConnection,
-  options: ProviderOptions,
-  context: ProviderBuildContext,
-  host: LegacyProviderHost,
-) => DatabaseProvider;
-
-// ============================================================================
-// Internal Types
-// ============================================================================
-
-export interface ConnectionState {
-  connected: boolean;
-  lastConnected?: Date;
-  lastError?: Error;
-  activeQueries: number;
 }
 
 // ============================================================================

@@ -140,7 +140,9 @@ function fakeContext(
   provider: Partial<DatabaseProvider>,
   type: DatabaseType = PACKAGE_STAND_IN.type,
   fields: Partial<ManagedConnection> = {},
-  acquire: () => Promise<DatabaseProvider> = async () => provider as DatabaseProvider,
+  statementTarget: () => Promise<never> = async () => {
+    throw new Error("this case opened a read-only statement session: a test defect");
+  },
 ): McpConnectionContext {
   if (provider.type === undefined) Object.assign(provider, { type });
   const connection = {
@@ -159,7 +161,7 @@ function fakeContext(
     visibleConnections: async () => [connection],
     resolve: async () => connection,
     textScrub: fakeTextScrub,
-    acquire,
+    statementTarget,
   } as unknown as McpConnectionContext;
 }
 
@@ -185,10 +187,10 @@ describe("the boundary", () => {
   // run_libredb_read: its provider package serves it since #3182, and a package engine's statement tool is held by
   // run-statement-package-engine.test.ts.
 
-  test("the statement core never calls query()", () => {
+  test("the statement core never calls query(): it runs a statement through the host core's read-only execute", () => {
     const source = readFileSync(join(import.meta.dir, "../../../src/lib/mcp/tools/run-statement.ts"), "utf8");
     expect(source).not.toMatch(/\.query\(/);
-    expect(source).toContain("queryReadOnly");
+    expect(source).toContain("runReadOnlyPage(");
   });
 });
 
@@ -264,7 +266,7 @@ describe("a connection no MCP open can serve for the caller", () => {
   ] as const)(
     "run_read_query answers %s token with the sentence list_connections lists, before anything is acquired",
     async (_, caller) => {
-      const acquisitions = countMethod(McpConnectionContext.prototype, "acquire");
+      const acquisitions = countMethod(McpConnectionContext.prototype, "statementTarget");
       try {
         const { unavailable, answer } = await listedThenCalled(caller, "run_read_query", {
           connection_id: "seed:shared",
@@ -297,7 +299,7 @@ describe("a connection no MCP open can serve for the caller", () => {
       expect(unavailable).toBeString();
       const others = servingStatementArms().filter((arm) => !arm.types.some((id) => id === planted.file.id));
       expect(others.length).toBeGreaterThan(0);
-      const acquisitions = countMethod(McpConnectionContext.prototype, "acquire");
+      const acquisitions = countMethod(McpConnectionContext.prototype, "statementTarget");
       try {
         for (const arm of others) {
           getServerAuditBuffer().clear();
@@ -327,12 +329,14 @@ describe("a connection no MCP open can serve for the caller", () => {
 
     test("a statement tool called before the host core is installed throws by name, writes no audit record and opens nothing", async () => {
       const resolve = mock(async () => null);
-      const acquire = mock(async () => ({}) as DatabaseProvider);
+      const statementTarget = mock(async () => {
+        throw new Error("this case opened a read-only statement session: a test defect");
+      });
       const context = {
         caller: { username: "alice", role: "admin" },
         resolve,
         textScrub: fakeTextScrub,
-        acquire,
+        statementTarget,
       } as unknown as McpConnectionContext;
       const connects = countMethod(FakePackageProvider.prototype, "connect");
       const real = hostCore();
@@ -344,7 +348,7 @@ describe("a connection no MCP open can serve for the caller", () => {
         expect(thrown).toBeInstanceOf(HostCoreBootOrderError);
         expect(mcpEvents()).toEqual([]);
         expect(resolve).not.toHaveBeenCalled();
-        expect(acquire).not.toHaveBeenCalled();
+        expect(statementTarget).not.toHaveBeenCalled();
 
         // Through the MCP handler, the SDK answers the throw with its message, and no provider is built.
         writeSeedFile(dir, [{ id: "sqlshop", type: planted.sql.id, host: "db.example.test" }]);
@@ -591,13 +595,13 @@ describe("a connection of an engine a provider package serves", () => {
       statementLanguage: "sql",
     });
     const marker = randomUUID();
-    const acquire = mock(async (): Promise<DatabaseProvider> => {
-      throw new Error("a package engine's connection was acquired");
+    const statementTarget = mock(async (): Promise<never> => {
+      throw new Error("a package engine's read-only statement session was opened");
     });
-    const context = fakeContext({}, STATEMENT_ROW_ENGINE as DatabaseType, {}, acquire);
+    const context = fakeContext({}, STATEMENT_ROW_ENGINE as DatabaseType, {}, statementTarget);
     const result = await direct({ connection_id: "seed:fake", sql: `SELECT '${marker}'` }, undefined, context);
     expect(result).toEqual({ content: [{ type: "text", text: notServed(engine.displayName) }], isError: true });
-    expect(acquire).not.toHaveBeenCalled();
+    expect(statementTarget).not.toHaveBeenCalled();
     expect(mcpEvents().map((event) => [event.action, event.reason])).toEqual([
       ["run_read_query", "mcp_execution_failed"],
     ]);

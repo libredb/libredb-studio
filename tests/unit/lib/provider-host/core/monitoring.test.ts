@@ -31,7 +31,6 @@ import {
   panelCall,
   poolStatsCall,
 } from "@/lib/provider-host/core/monitoring";
-import { bridgedConsole } from "@/lib/provider-host/legacy-bridge";
 import { createMockProvider } from "../../../../helpers/mock-provider";
 
 const HOUR = 3_600_000;

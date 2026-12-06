@@ -10,8 +10,9 @@
  *   (`entryConsoleTarget` in src/lib/api/session-target.ts), a fake whose execute applies the page it is sent and
  *   answers its rows as a rows source, so the host core's execute call, the SDK's pump with a turn of the event loop
  *   before every pull, and the facade's answer, then the route's `JSON.stringify`;
- * - today: the same answer composed from the same production helpers without the host, as `runEditorQuery` composed
- *   it for a legacy provider before the host: prepare, probe, query, `pageOfProbe`, `firstResultSet`,
+ * - today: the same answer composed without the host, as `runEditorQuery` composed it for a legacy provider before the
+ *   host: prepare, probe, query, the page read off the probe and the first result set (`pageOfProbe` and
+ *   `firstResultSet` below, the legacy path's own steps, kept here since that path went in M18a, #3204),
  *   `withScrubbedWarnings`, `rowsWithNonFiniteWords`, then `JSON.stringify`, over a fake legacy provider.
  *
  * The case compares both answers before it times anything, every answered row of both by the text the route writes
@@ -36,8 +37,7 @@ import {
 } from "@libredb/provider-sdk/calls";
 import { runEditorQuery } from "@/lib/api/editor-query";
 import { type ConsoleTarget, entryConsoleTarget, type TargetEntry } from "@/lib/api/session-target";
-import { firstResultSet } from "@/lib/api/first-result-set";
-import { pageOfProbe, probePastPage } from "@/lib/api/page-probe";
+import { probePastPage } from "@/lib/api/page-probe";
 import { providerTextScrub, withScrubbedWarnings } from "@/lib/db/operations/provider-text";
 import type { EngineConnection } from "@/lib/db/server-catalog";
 import { type DatabaseProvider, newQueryCallScope, type PreparedQuery, type QueryPrepareOptions } from "@/lib/db/types";
@@ -257,7 +257,23 @@ export interface AnswerBody {
   readonly [field: string]: unknown;
 }
 
-/** Today's answer body, composed from the production helpers as `runEditorQuery` composed it before the host. */
+/**
+ * The rows a probed run answers and whether a next page exists, read off `rows.length > limit`, as the legacy path read
+ * them: `hasMore` needs a bound that is ours (`wasLimited`).
+ */
+function pageOfProbe<Row>(prepared: PreparedQuery, rows: Row[]): { hasMore: boolean; rows: Row[] } {
+  const hasMore = prepared.wasLimited && rows.length > prepared.limit;
+  return { hasMore, rows: hasMore ? rows.slice(0, prepared.limit) : rows };
+}
+
+/** A query result as the legacy path's single-statement answer sent it: without `resultSets`. */
+function firstResultSet(result: QueryResult): Omit<QueryResult, "resultSets"> {
+  const first = { ...result };
+  delete first.resultSets;
+  return first;
+}
+
+/** Today's answer body, composed as `runEditorQuery` composed it for a legacy provider before the host. */
 async function todayBody(shape: Shape, rows: Record<string, unknown>[]): Promise<AnswerBody> {
   const provider = legacyProvider(shape, rows);
   const options = { ...OPTIONS };

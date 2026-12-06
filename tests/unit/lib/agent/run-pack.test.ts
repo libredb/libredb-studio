@@ -1,25 +1,18 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { legacyAgentEngine } from "../../../helpers/legacy-agent-engine";
 import { DEFAULT_STATEMENT_LANGUAGE, statementFamilyOf } from "@/lib/agent/languages/client";
-import { engineFamily } from "@/lib/agent/languages/engines/client";
-import { engineServerOverlay, runServerPack } from "@/lib/agent/languages/engines/server";
-import { CURATED_CALL_LANGUAGE, languageServerPack } from "@/lib/agent/languages/server";
+import { CURATED_CALL_LANGUAGE, languageServerPack, runServerPack } from "@/lib/agent/languages/server";
 import { AGENT_WORKFLOW_PRESENTS_ANSWER } from "@/lib/agent/types";
 import { UnknownProviderError } from "@/lib/db/errors";
 import { typeIdRefusal } from "@/lib/db/type-id";
-import type { DatabaseType } from "@/lib/types";
-import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
-import { legacyStatementLanguageTable } from "../../../helpers/legacy-register";
-import { AGENT_WORKFLOW_VARIANTS, BUNDLED_CLIENT_PACKS } from "../../../helpers/bundled-agent-registry";
-import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
+import { AGENT_WORKFLOW_VARIANTS } from "../../../helpers/bundled-agent-registry";
+import { forgetServerCatalog, installServerCatalog, servedEngines } from "@/lib/db/server-catalog";
 import { servingCommittedPackages } from "../../../helpers/committed-package-catalog";
+import { nonEmptySubjects } from "../../../helpers/served-subjects";
 
 // PostgreSQL is served from its provider package (#3177), as boot admits it: each case reads its engine from the
 // package's committed manifest.
 beforeAll(() => installServerCatalog(servingCommittedPackages("provider-postgres")));
 afterAll(forgetServerCatalog);
-
-const statementLanguage = legacyStatementLanguageTable();
 
 /**
  * The run resolver (#1821): the server facet one run reads, from its persisted statement language and its connection
@@ -27,7 +20,6 @@ const statementLanguage = legacyStatementLanguageTable();
  * before, on every engine and every language a record may persist, an absent one included.
  */
 
-const ALL_TYPES = SHIPPED_DATABASE_TYPES;
 const LANGUAGES = [undefined, "sql"] as const;
 
 describe("statementFamilyOf", () => {
@@ -50,47 +42,22 @@ describe("CURATED_CALL_LANGUAGE", () => {
   });
 });
 
-describe("engineFamily", () => {
-  test("an engine's family is the language the manifest maps it onto", () => {
-    for (const type of ALL_TYPES)
-      expect(engineFamily(legacyAgentEngine(type), BUNDLED_CLIENT_PACKS)).toBe(statementLanguage[type]);
-  });
-
-  test("a name that is no own key has no family", () => {
-    expect(engineFamily({ id: "toString", grants: { statementLanguage: null } }, BUNDLED_CLIENT_PACKS)).toBeNull();
-  });
-});
-
 describe("runServerPack", () => {
-  test("every member but the dialect and the overlay's own overrides is the family pack's, for every language and engine", () => {
+  test("every member but the grounding a package's planning derives is the family pack's, for every language and served engine", () => {
+    const engines = nonEmptySubjects("the served engines", [...servedEngines().keys()]);
     for (const language of LANGUAGES) {
       const family = languageServerPack(statementFamilyOf(language));
-      for (const type of ALL_TYPES) {
+      for (const type of engines) {
         const run = runServerPack(language, type);
-        // An engine of the run's family keeps the members its overlay overrides; held in engine-overlays.test.ts.
-        const overridden =
-          engineFamily(legacyAgentEngine(type), BUNDLED_CLIENT_PACKS) === statementFamilyOf(language)
-            ? Object.keys(engineServerOverlay(type)).filter((key) => key !== "dialect")
-            : [];
+        // The grounding of an engine whose overlay states planning is derived from the family's; held in
+        // package-sql-overlay.test.ts.
         for (const member of Object.keys(family) as (keyof typeof family)[]) {
-          if (overridden.includes(member)) expect(run[member]).not.toBe(family[member]);
-          else expect(run[member]).toBe(family[member]);
+          if (member !== "grounding") expect(run[member]).toBe(family[member]);
         }
-        expect(Object.keys(run).filter((key) => !Object.hasOwn(family, key))).toEqual(
-          "dialect" in run ? ["dialect"] : [],
-        );
+        expect(Object.keys(run).sort()).toEqual(Object.keys(family).sort());
       }
     }
   });
-
-  // Every shipped legacy engine has an agent family since Snowflake, the last that had none, moved into its provider
-  // package, so an engine with no family has no legacy subject (backlog PP392).
-
-  // An engine whose family is not the run's had LibreDB's libredbkv as its last subject: since LibreDB's move (#3182) SQL
-  // is the one module language, so no shipped engine and run can differ in family.
-
-  // An engine of the run's family carried its own overlay's dialect on PostgreSQL's legacy overlay: PostgreSQL moved
-  // into its provider package (#3177), and no legacy engine free to stand in has an overlay with a dialect.
 
   // Before the persisted language is read, so neither the SQL default nor another family's pack answers for a type
   // that names no provider (FND-1).
@@ -99,7 +66,7 @@ describe("runServerPack", () => {
       for (const language of [undefined, "sql", "cobol"] as const) {
         let thrown: unknown;
         try {
-          runServerPack(language as never, type as DatabaseType);
+          runServerPack(language as never, type as string);
         } catch (error) {
           thrown = error;
         }

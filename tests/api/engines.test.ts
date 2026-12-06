@@ -29,8 +29,6 @@ import {
 } from "@/lib/db/server-catalog";
 import { type AdmittedForCatalog, composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { grammarSha256 } from "@/lib/db/grammar-digest";
-import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
-import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import { committedDeclarations, MARKER, sentencesOf, stringsOf } from "../helpers/client-facts-census";
 import { shippedEngines } from "../helpers/shipped-engines";
 import { AGENT_PACKAGE_ENGINES, agentPackageCatalog } from "../helpers/agent-package-catalog";
@@ -165,7 +163,7 @@ function sqlManifest(keyword: string, id = "acmecatsql"): ProviderManifest {
 }
 
 /**
- * The catalog of the legacy records, two plain admitted packages, the language engine, the SQL engine, the reviewed SQL
+ * The catalog of two plain admitted packages, the language engine, the SQL engine, the reviewed SQL
  * engine and one refused package naming `acmecatgone`. With `reviewLanguage`, the language engine's register row
  * reviews its statement language data and grants its language, decides-alone and text-not-SQL; without, it has no row.
  * The SQL engine's row reviews no grammar; the reviewed SQL engine's reviews the grammar it declares.
@@ -205,7 +203,7 @@ function plantedCatalog(reviewLanguage: boolean) {
   const catalog = composeServerCatalog(
     admitted,
     [{ ...refused, code: "PROVIDER_LOAD_FAILED" }],
-    parseGrantRegister(rows, LEGACY_ENGINE_IDS),
+    parseGrantRegister(rows, []),
   );
   return { catalog, admitted, refused, data, keyword, reviewedKeyword };
 }
@@ -269,9 +267,9 @@ describe("GET /api/engines", () => {
   });
 
   test("it lists every served engine and every unavailable id with its codes and no package name", async () => {
-    // Nothing installed: the legacy records alone, and no unavailable id.
+    // Nothing installed: no engine, and no unavailable id.
     const bundled = await catalogOf(await get());
-    expect(bundled.catalog.engines.map(({ id }) => id)).toEqual([...LEGACY_ENGINES.keys()]);
+    expect(bundled.catalog.engines).toEqual([]);
     expect(bundled.catalog.unavailable).toEqual([]);
 
     const { catalog, admitted, refused } = plantedCatalog(false);
@@ -280,10 +278,8 @@ describe("GET /api/engines", () => {
     expect(response.status).toBe(200);
     const { catalog: body, text } = await catalogOf(response);
     expect(body.engines.map(({ id }) => id)).toEqual([...servedEngines().keys()]);
-    expect(body.engines.map(({ id }) => id).slice(LEGACY_ENGINES.size)).toEqual(
-      [...catalog.engines.keys()].slice(LEGACY_ENGINES.size),
-    );
-    expect(body.engines.length).toBe(LEGACY_ENGINES.size + 5);
+    expect(body.engines.map(({ id }) => id)).toEqual([...catalog.engines.keys()]);
+    expect(body.engines.length).toBe(5);
     for (const engine of body.engines) {
       const record = catalog.engines.get(engine.id);
       if (record === undefined) throw new Error(`no record of ${engine.id}`);

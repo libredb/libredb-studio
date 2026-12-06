@@ -1,11 +1,10 @@
 /**
- * The provider factory's import, its execution profiles' contexts, and its refusal of a connection whose type names no
- * provider.
+ * The provider factory's import, and its one-shot scope's refusal of a connection whose type names no provider.
  *
  * The legacy factory's cache, open in flight, waits, deadlines, removals, execution-profile acquisitions, single-writer
  * borrow, one-shot tunnel, metadata session and field and egress checks ran on a legacy engine until LibreDB, the last
- * one, moved into its provider package (#3182): no legacy engine is left for them to build, and M18a deletes the
- * machinery (backlog PP398). Each describe that left names the package-path tests that hold its mechanism where they
+ * one, moved into its provider package (#3182): no legacy engine is left for them to build, and the machinery went in
+ * M18a (#3204). Each describe that left names the package-path tests that hold its mechanism where they
  * exist, in the comment where it stood.
  *
  * WHY THIS FILE LIVES UNDER `tests/isolated/` AND NOT `tests/unit/db/` (#789).
@@ -43,32 +42,13 @@
  * the runner is what enforces it: one bun process per test file, no directory and no
  * registration, and `bun test tests/unit` is clean again.
  */
-import { describe, test, expect, mock, beforeEach, spyOn } from "bun:test";
+import { describe, test, expect, mock, beforeEach } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { DatabaseConnection } from "@/lib/db/types";
-import { ExecutionProfileError, UnknownProviderError } from "@/lib/db/errors";
+import { UnknownProviderError } from "@/lib/db/errors";
 import { ABSENT_TYPE_SENTENCE, unknownTypeSentence } from "@/lib/db/type-id";
 import type { SSHTunnelConfig } from "@/lib/types";
 import { setEgressFlag } from "../helpers/egress-flag";
-
-// ============================================================================
-// Helper: build a minimal DatabaseConnection for a given type
-// ============================================================================
-
-function makeConnection(type: string, overrides: Partial<DatabaseConnection> = {}): DatabaseConnection {
-  return {
-    id: `test-${type}`,
-    name: `Test ${type}`,
-    type,
-    host: "localhost",
-    port: 5432,
-    database: "testdb",
-    user: "test",
-    password: "test",
-    createdAt: new Date(),
-    ...overrides,
-  } as DatabaseConnection;
-}
 
 // ============================================================================
 // The SSH tunnel, stood in for so a case reads that no refused connection dials it. We do NOT mock provider module
@@ -127,16 +107,9 @@ const sigintListenersBefore = process.listeners("SIGINT");
 
 const nodeEnvBefore = process.env.NODE_ENV;
 (process.env as Record<string, string>).NODE_ENV = "production";
-const {
-  createDatabaseProvider,
-  getOrCreateProvider,
-  clearProviderCache,
-  getProviderCacheStats,
-  acquireExecutionProfileProvider,
-  executionContextFor,
-  getExecutionProfileCacheStats,
-  withOneShotTunnel,
-} = await import("@/lib/db/factory");
+const { clearProviderCache, getProviderCacheStats, getExecutionProfileCacheStats, withOneShotTunnel } = await import(
+  "@/lib/db/factory"
+);
 if (nodeEnvBefore === undefined) {
   delete (process.env as Record<string, string>).NODE_ENV;
 } else {
@@ -191,60 +164,10 @@ describe("importing the factory", () => {
   // never settles as not closed, by connection and package").
 });
 
-// ─── executionContextFor: what each profile opens its provider under (#1614) ──────
-
-describe("executionContextFor", () => {
-  test("all three profiles open read-only, and only the two that send statements say they do", () => {
-    expect(executionContextFor("agent-read-only")).toEqual({
-      readOnly: true,
-      sendsStatements: true,
-      allowExternalFileAccess: false,
-    });
-    expect(executionContextFor("agent-operations")).toEqual({
-      readOnly: true,
-      sendsStatements: false,
-      allowExternalFileAccess: false,
-    });
-    expect(executionContextFor("agent-handover")).toEqual({
-      readOnly: true,
-      sendsStatements: true,
-      allowExternalFileAccess: false,
-    });
-  });
-
-  test("the file-access posture is the requester's, and an absent one reads as denied", () => {
-    expect(executionContextFor("agent-read-only", { allowExternalFileAccess: true }).allowExternalFileAccess).toBe(
-      true,
-    );
-    expect(executionContextFor("agent-operations", { allowExternalFileAccess: true }).allowExternalFileAccess).toBe(
-      true,
-    );
-    expect(executionContextFor("agent-handover", { allowExternalFileAccess: false }).allowExternalFileAccess).toBe(
-      false,
-    );
-    expect(executionContextFor("agent-read-only", {}).allowExternalFileAccess).toBe(false);
-  });
-
-  test("an unknown profile is refused rather than defaulted, an inherited property name included", () => {
-    // A lookup that read `toString` or `constructor` off the table would answer a context with no `readOnly` in it,
-    // which is the editor's writable reach under a profile's name.
-    for (const profile of ["agent-read-write", "toString", "constructor", "__proto__"]) {
-      let error: unknown = null;
-      try {
-        executionContextFor(profile as never);
-      } catch (caught) {
-        error = caught;
-      }
-      expect(error).toBeInstanceOf(ExecutionProfileError);
-      expect((error as InstanceType<typeof ExecutionProfileError>).reasonCode).toBe("UNSUPPORTED_PROFILE");
-    }
-  });
-});
-
-// acquireExecutionProfileProvider (its agent read-only, operations and handover profiles, the agent credential forms and
-// the profiled cache), the single-writer file reuse, withOneShotTunnel on a legacy record, core's SSH tunnel decision,
-// the masking exemption a client is handed and assertReadOnlyHonoured read a legacy engine's provider and left with
-// LibreDB's (#3182, PP398). A package engine's read-only sessions are held by
+// executionContextFor and acquireExecutionProfileProvider (its agent read-only, operations and handover profiles, the
+// agent credential forms and the profiled cache), the single-writer file reuse, withOneShotTunnel on a legacy record, core's SSH tunnel decision,
+// the masking exemption a client is handed and assertReadOnlyHonoured read a legacy engine's provider, left with
+// LibreDB's (#3182) and went with the legacy machinery in M18a (#3204). A package engine's read-only sessions are held by
 // tests/isolated/factory-package-read-only-session.test.ts, its open checks (read-only honoured, the tunnel offered,
 // claims granted) by tests/isolated/editor-cache-package-engines.test.ts ("each open check refuses before the package's
 // open is called and before any file is read"), and LibreDB's one writer per file by its package's single-writer tests.
@@ -258,10 +181,6 @@ describe("a connection whose type names no provider (FND-1)", () => {
     authMethod: "password",
     password: randomUUID(),
   };
-
-  /** The lines `createDatabaseProvider` logs, one for every provider it builds. */
-  const buildLines = (log: { readonly mock: { readonly calls: readonly (readonly unknown[])[] } }) =>
-    log.mock.calls.filter(([line]) => String(line).startsWith("[DB] Creating"));
 
   const rejection = async (run: () => Promise<unknown>): Promise<unknown> => {
     try {
@@ -283,49 +202,33 @@ describe("a connection whose type names no provider (FND-1)", () => {
       createdAt: new Date(),
     }) as unknown as DatabaseConnection;
 
-  test("createDatabaseProvider refuses an unknown type by name before it builds anything", async () => {
-    const log = spyOn(console, "log").mockImplementation(() => {});
-    try {
-      const error = await rejection(() => createDatabaseProvider(makeConnection("acmefoo")));
-      expect(error).toBeInstanceOf(UnknownProviderError);
-      expect((error as UnknownProviderError).reason).toBe("unknown");
-      expect((error as UnknownProviderError).typeId).toBe("acmefoo");
-      expect((error as Error).message).toBe(unknownTypeSentence("acmefoo"));
-      expect(buildLines(log)).toEqual([]);
-    } finally {
-      log.mockRestore();
-    }
-  });
-
-  test("createDatabaseProvider refuses a connection with no type as absent, not with a TypeError", async () => {
-    const connection = makeConnection("libredb");
+  // The provider factory's build refused these by name before it built anything; its one-shot scope, the entry point
+  // left that takes a record of any type before any catalog lookup, refuses them the same way.
+  test("withOneShotTunnel refuses a connection with no type as absent, not with a TypeError", async () => {
+    const connection = tunnelled(undefined);
     delete (connection as { type?: unknown }).type;
-    const error = await rejection(() => createDatabaseProvider(connection));
+    const run = mock(async () => "ran");
+    const error = await rejection(() => withOneShotTunnel(connection, run));
     expect(error).toBeInstanceOf(UnknownProviderError);
     expect((error as UnknownProviderError).reason).toBe("absent");
     expect((error as Error).message).toBe(ABSENT_TYPE_SENTENCE);
+    expect(run).not.toHaveBeenCalled();
   });
 
   test.each(["constructor", "__proto__", "toString", "hasOwnProperty", "valueOf"])(
-    "createDatabaseProvider refuses the prototype key %p as unknown",
+    "withOneShotTunnel refuses the prototype key %p as unknown",
     async (type) => {
-      const error = await rejection(() => createDatabaseProvider(makeConnection(type)));
+      const error = await rejection(() => withOneShotTunnel(tunnelled(type), async () => "ran"));
       expect(error).toBeInstanceOf(UnknownProviderError);
       expect((error as UnknownProviderError).typeId).toBe(type);
     },
   );
 
-  test("an unknown type with readOnly: true is refused for its type, not for the mode", async () => {
-    const error = await rejection(() => createDatabaseProvider(makeConnection("acmefoo", { readOnly: true })));
-    expect(error).toBeInstanceOf(UnknownProviderError);
-    expect((error as Error).message).toBe(unknownTypeSentence("acmefoo"));
-  });
-
   test("an unknown type is refused for its type while LIBREDB_ENABLED_PROVIDERS is set", async () => {
     const before = process.env.LIBREDB_ENABLED_PROVIDERS;
     process.env.LIBREDB_ENABLED_PROVIDERS = "libredb";
     try {
-      const error = await rejection(() => createDatabaseProvider(makeConnection("acmefoo")));
+      const error = await rejection(() => withOneShotTunnel(tunnelled("acmefoo"), async () => "ran"));
       expect(error).toBeInstanceOf(UnknownProviderError);
       expect((error as Error).message).toBe(unknownTypeSentence("acmefoo"));
     } finally {
@@ -334,22 +237,14 @@ describe("a connection whose type names no provider (FND-1)", () => {
     }
   });
 
-  test("an unknown type is refused for its type while DB_HTTP_BLOCK_PRIVATE_HOSTS is invalid, by every entry point, before the tunnel", async () => {
+  test("an unknown type is refused for its type while DB_HTTP_BLOCK_PRIVATE_HOSTS is invalid, before the tunnel", async () => {
     const before = process.env.DB_HTTP_BLOCK_PRIVATE_HOSTS;
     setEgressFlag("yes");
     const run = mock(async () => "ran");
     try {
-      const built = await rejection(() => createDatabaseProvider(makeConnection("acmefoo")));
-      expect(built).toBeInstanceOf(UnknownProviderError);
-      expect((built as Error).message).toBe(unknownTypeSentence("acmefoo"));
-      for (const refused of [
-        await rejection(() => getOrCreateProvider(tunnelled("acmefoo"))),
-        await rejection(() => acquireExecutionProfileProvider(tunnelled("acmefoo"), "agent-operations")),
-        await rejection(() => withOneShotTunnel(tunnelled("acmefoo"), run)),
-      ]) {
-        expect(refused).toBeInstanceOf(UnknownProviderError);
-        expect((refused as Error).message).toBe(unknownTypeSentence("acmefoo"));
-      }
+      const refused = await rejection(() => withOneShotTunnel(tunnelled("acmefoo"), run));
+      expect(refused).toBeInstanceOf(UnknownProviderError);
+      expect((refused as Error).message).toBe(unknownTypeSentence("acmefoo"));
     } finally {
       setEgressFlag(before);
     }
@@ -357,38 +252,6 @@ describe("a connection whose type names no provider (FND-1)", () => {
     expect(mockReleaseUnopenedTunnel).not.toHaveBeenCalled();
     expect(mockCreateSSHTunnel).not.toHaveBeenCalled();
     expect(getProviderCacheStats().size).toBe(0);
-    expect(getExecutionProfileCacheStats().size).toBe(0);
-  });
-
-  test("a record with neither an id nor a type is refused for its type by both cached entry points", async () => {
-    const connection = { name: "Neither", host: "db.internal", port: 5432 } as unknown as DatabaseConnection;
-    const cached = await rejection(() => getOrCreateProvider(connection));
-    expect(cached).toBeInstanceOf(UnknownProviderError);
-    const profiled = await rejection(() => acquireExecutionProfileProvider(connection, "agent-operations"));
-    expect(profiled).toBeInstanceOf(UnknownProviderError);
-    expect(getProviderCacheStats().size).toBe(0);
-    expect(getExecutionProfileCacheStats().size).toBe(0);
-  });
-
-  test("getOrCreateProvider refuses an unknown tunnelled type before the tunnel and the cache", async () => {
-    const log = spyOn(console, "log").mockImplementation(() => {});
-    try {
-      const error = await rejection(() => getOrCreateProvider(tunnelled("acmefoo")));
-      expect(error).toBeInstanceOf(UnknownProviderError);
-      expect(buildLines(log)).toEqual([]);
-    } finally {
-      log.mockRestore();
-    }
-    expect(mockReleaseUnopenedTunnel).not.toHaveBeenCalled();
-    expect(mockCreateSSHTunnel).not.toHaveBeenCalled();
-    expect(getProviderCacheStats().size).toBe(0);
-  });
-
-  test("acquireExecutionProfileProvider refuses an unknown tunnelled type before the tunnel and the cache", async () => {
-    const error = await rejection(() => acquireExecutionProfileProvider(tunnelled("acmefoo"), "agent-operations"));
-    expect(error).toBeInstanceOf(UnknownProviderError);
-    expect(mockReleaseUnopenedTunnel).not.toHaveBeenCalled();
-    expect(mockCreateSSHTunnel).not.toHaveBeenCalled();
     expect(getExecutionProfileCacheStats().size).toBe(0);
   });
 

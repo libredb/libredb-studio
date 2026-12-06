@@ -1,5 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { legacyEngineGrants } from "@/lib/db/claim-grants";
 import { clientCapabilities } from "@/lib/db/client-capabilities";
 import { UnknownProviderError } from "@/lib/db/errors";
 import { unknownTypeSentence } from "@/lib/db/type-id";
