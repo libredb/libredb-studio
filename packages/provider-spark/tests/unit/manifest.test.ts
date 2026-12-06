@@ -57,12 +57,11 @@ describe("the manifest", () => {
   });
 
   test("the engine equals the legacy declaration but the members the move states as data", () => {
-    // Besides the paste, the typed literal writer and the migration writers, each difference is a fact the legacy
+    // Besides the paste's claims, the typed literal writer and the migration writers, each difference is a fact the legacy
     // provider stated in code or in the register and the package states as data: the schema refresh pattern, the object
     // model, the grants, the presentation, the statement facts and the forms Studio writes.
     expect(differences(legacyDeclaration, engine)).toEqual([
-      "/connection/connectionString/paste",
-      "/connection/dialog/hints",
+      "/connection/connectionString/paste/claims (added)",
       "/editor/schemaRefresh (added)",
       "/grants (added)",
       "/migrationDdl/addForeignKey",
@@ -88,14 +87,21 @@ describe("the manifest", () => {
     expect(engine?.connection.credentialWarnings).toEqual([]);
   });
 
-  test("states no paste, so a pasted sc:// address fills no field, its token included", () => {
-    // The legacy reader was Studio's own function for the engine. A URL form read Spark's slashless
-    // sc://host;token=<token> as the host "host;token=<token>", putting the token in the unmasked Host box (review F1),
-    // so the paste is withheld until the post-move sweep (#3146) gives the SDK a member for the parameters.
-    expect(legacyDeclaration.connection.connectionString.paste.reader).toBe("pasteReader");
-    expect(engine?.connection.connectionString.paste).toBeNull();
+  test("the paste is read by the package's reader under the legacy name, and the Host hint names Paste URL again", () => {
+    // The legacy reader was Studio's own function for the engine; the package's reader reads the address on Studio's
+    // server, ending the host at the first ;, so a token never reaches the unmasked Host box (review F1). The claims are
+    // held by tests/unit/paste.test.ts.
+    expect(legacyDeclaration.connection.connectionString.paste).toEqual({
+      reader: "pasteReader",
+      catchAll: false,
+      formats: ["sc://"],
+    });
+    expect(engine?.connection.connectionString.paste).toMatchObject(
+      legacyDeclaration.connection.connectionString.paste,
+    );
+    expect(engine?.connection.dialog.hints).toEqual(legacyDeclaration.connection.dialog.hints);
     const host = engine?.connection.dialog.hints.find(({ field }) => field === "host")?.text ?? "";
-    expect(host).not.toContain("Paste URL");
+    expect(host).toEndWith("Paste an sc:// address with Paste URL.");
   });
 
   test("the SQL INSERT export writes no typed literal and no composite literal", () => {
@@ -114,7 +120,11 @@ describe("the manifest", () => {
   });
 
   test("the grants equal the legacy register row", () => {
-    expect(engine?.grants).toEqual({ grants: legacyRow.grants, reasons: legacyRow.reasons } as never);
+    // The register gained metadataEndpoint after the move, false for an engine whose package declares no metadata endpoint.
+    expect(engine?.grants).toEqual({
+      grants: { ...legacyRow.grants, metadataEndpoint: false },
+      reasons: legacyRow.reasons,
+    } as never);
     // The row's grammar digest is the SHA-256 of the canonical text of the grammar the manifest states, so the
     // reviewed claims stay granted.
     const digest = createHash("sha256").update(canonicalJsonText(engine?.sqlText?.grammar, "grammar")).digest("hex");

@@ -5,8 +5,8 @@ import { parseConnectionString, detectConnectionStringType, ENGINE_URI_SCHEMES }
 
 /*
   PostgreSQL's paste reader, its libpq keywords, its sslmode reading and its scheme spellings left with PostgreSQL for
-  its provider package (#3177), which states its URL forms as data (gap postgres/pasteReader), and its cases with it; the
-  trim of a pasted text was held only on a PostgreSQL URL here, and no engine left on the legacy path is free to stand in.
+  its provider package (#3177), whose own paste reader Studio's server runs, and its cases with it
+  (packages/provider-postgres/tests/unit/paste.test.ts); the trim of a pasted text was held only on a PostgreSQL URL here, and no engine left on the legacy path is free to stand in.
   The case-insensitive scheme of #1916 is Studio's reader's, held over a planted URL form in declared-url-form.test.ts.
 */
 describe("parseConnectionString", () => {

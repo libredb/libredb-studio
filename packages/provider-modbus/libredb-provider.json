@@ -788,7 +788,8 @@
               "field": "registerMap",
               "class": "public"
             }
-          ]
+          ],
+          "metadataEndpoint": false
         },
         "reasons": {
           "connectionFieldClasses": "The register map names the points a read decodes and holds no credential, since Modbus TCP defines no authentication, and it was stored public before Modbus declared it for itself, so every stored record reads as before.",

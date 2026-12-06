@@ -12,6 +12,7 @@ import {
   readGoogleError,
 } from "../../src/errors";
 import type { GoogleCredentials } from "../../src/google/credentials";
+import { GOOGLE_TOKEN_SOURCE_SENTENCES } from "../../src/google/token-source";
 import type { FirestoreTarget } from "../../src/names";
 import { buildRequest, type FirestoreRequest } from "../../src/requests";
 import type { LaneKind } from "../../src/seams";
@@ -145,11 +146,13 @@ describe("firestore transport API lanes", () => {
     });
   });
 
-  test("the metadata lane is plain HTTP with the flavor header, and dials through the egress service as every lane does", async () => {
+  test("the credential chain's last step dials the metadata server through the metadata egress, and is refused by name where the open holds none", async () => {
     const seams = fakeSeams({ answer: routed(() => jsonAnswer({})) });
     const egress = recordingEgress();
+    const metadataEgress = recordingEgress();
     await createFirestoreClient(target, google({ type: "metadata", host: "meta.internal:8080" }), seams, {
       egress,
+      metadataEgress,
     }).send({ kind: "database" }, { signal, context });
     expect(seams.lanes.map((lane) => lane.lane)).toEqual(["metadata", "api"]);
     expect(seams.lanesOf("metadata")[0].options).toEqual({
@@ -161,9 +164,22 @@ describe("firestore transport API lanes", () => {
       headers: { "metadata-flavor": "Google" },
       refusesUpgrade: true,
     });
-    // No lane carries a link-local flag: the service decides the metadata address as it decides every other (D3).
-    expect(seams.lanesOf("metadata")[0].options.lookup("meta.internal")).toBe(egress.answered[1]);
-    expect(egress.asked).toEqual(["firestore.googleapis.com", "meta.internal"]);
+    // The metadata server is asked through the metadata egress alone; the socket egress, which refuses a link-local
+    // address, is asked for the API's host only.
+    expect(seams.lanesOf("metadata")[0].options.lookup("meta.internal")).toBe(metadataEgress.answered[0]);
+    expect(metadataEgress.asked).toEqual(["meta.internal"]);
+    expect(egress.asked).toEqual(["firestore.googleapis.com"]);
+
+    const bare = fakeSeams({ answer: routed(() => jsonAnswer({})) });
+    const refused = await failureOf(
+      createFirestoreClient(target, google({ type: "metadata", host: "meta.internal" }), bare, {
+        egress: recordingEgress(),
+      }).send({ kind: "database" }, { signal, context }),
+    );
+    expect(refused).toBeInstanceOf(DatabaseConfigError);
+    expect(refused.message).toBe(GOOGLE_TOKEN_SOURCE_SENTENCES.noMetadataEgress);
+    // Nothing was dialled: no metadata lane and no API lane were built.
+    expect(bare.lanes).toEqual([]);
   });
 
   test("each bearer gets its own lane, and a replaced lane closes once its requests finish", async () => {

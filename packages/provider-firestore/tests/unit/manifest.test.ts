@@ -85,12 +85,21 @@ describe("the manifest", () => {
     const digest = createHash("sha256")
       .update(canonicalJsonText(engine.statementLanguageData, "statement language"))
       .digest("hex");
-    expect(stated.grants).toEqual({ ...legacyRow.grants, languageSha256: digest } as never);
+    // The register gained metadataEndpoint after the move. The package declares the metadata server the legacy
+    // provider's metadata lane dialled with the link-local refusal off, behind the same opt-in, and its row grants it.
+    expect(stated.grants).toEqual({ ...legacyRow.grants, metadataEndpoint: true, languageSha256: digest } as never);
     expect(legacyRow.grants.languageSha256).toBeNull();
     expect(legacyRow.engine).toBe("firestore");
-    // The reasons are the legacy row's; the digest's own reason names what its review covered, the package's modules.
-    const { languageSha256: reviewed, ...reasons } = stated.reasons as Record<string, string>;
+    expect(manifest.runtime.metadataEndpoint).toEqual({
+      optInEnv: "FIRESTORE_SERVER_CREDENTIALS",
+      hostEnv: "GCE_METADATA_HOST",
+      defaultHost: "metadata.google.internal",
+    });
+    // The reasons are the legacy row's; the digest's own reason names what its review covered, the package's modules,
+    // and the metadata endpoint's names the legacy lane it restores.
+    const { languageSha256: reviewed, metadataEndpoint: why, ...reasons } = stated.reasons as Record<string, string>;
     expect(reasons).toEqual(legacyRow.reasons);
+    expect(why).toContain("FIRESTORE_SERVER_CREDENTIALS=true");
     expect(reviewed).toStartWith("Firestore: the provider's structural closed request table (src/requests.ts)");
     // No legacy reason names a module of Studio's, so none is restated.
     for (const reason of Object.values(reasons)) {

@@ -1972,20 +1972,7 @@ describe("the function table", () => {
   });
 
   test("a name at an overlay slot Studio binds no function for is refused before the import", async () => {
-    const DIALECT_AT = "/engines/0/agent/overlay/dialect";
     const cases: [string, (manifest: Manifest) => void, string, number][] = [
-      [
-        "retry",
-        (manifest) =>
-          withSqlOverlay(manifest, (dialect) => {
-            (dialect.catalogRead as Record<string, unknown>).retry = {
-              matches: "retryMatches",
-              rewrite: "retryRewrite",
-            };
-          }),
-        `${DIALECT_AT}/catalogRead/retry/matches`,
-        1,
-      ],
       [
         "grounding",
         (manifest) => {

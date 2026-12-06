@@ -2,8 +2,8 @@ import type { DatabaseType, SSLMode } from "@/lib/types";
 
 /**
  * One query parameter kept in the spelling it was pasted in. The lookup is
- * case-insensitive, but the banner quotes the parameter back at the user, so what it echoes
- * has to be their text and not a normalised form of it.
+ * case-insensitive, but a TLS reading hands an unmapped parameter back as written (`TLSIntent`),
+ * so what a caution names is the person's text and not a normalised form of it.
  */
 export interface RawParam {
   readonly name: string;
@@ -76,57 +76,6 @@ export interface ParsedConnection {
    */
   sslMode?: SSLMode;
   /**
-   * A TLS parameter the pasted string carried that SSLMode cannot express, kept verbatim
-   * (`sslmode=prefer`, `ssl-mode=PREFERRED`, `Encrypt=Maybe`) so the form can say which one
-   * it declined to act on.
-   *
-   * Two classes end up here and both must leave `sslMode` untouched rather than fall to the
-   * form's "disable" default. The opportunistic values are a security decision, not a
-   * translation, and the measurements make the trap concrete: against postgres 18 with no
-   * server certificate `?sslmode=prefer` connects with `pg_stat_ssl.ssl = f` while
-   * `?sslmode=require` is refused outright ("server does not support SSL, but SSL was
-   * required"), so prefer -> require breaks a connection that works; against MySQL over TCP
-   * with its default self-signed certificate `--ssl-mode=PREFERRED` negotiates
-   * TLS_AES_128_GCM_SHA256 while DISABLED leaves Ssl_cipher empty, so PREFERRED -> disable
-   * silently downgrades a connection that was encrypted. The second class is any spelling the
-   * maps below do not know: guessing there is the same defect with less information.
-   */
-  unmappedTLSParam?: string;
-  /**
-   * A MongoDB TLS parameter naming a file path (`tlsCAFile`, the only one reported so far,
-   * #842) rather than a value SSLMode could express, kept verbatim for the same reason
-   * `unmappedTLSParam` is.
-   *
-   * The driver reads this as a path on the machine running the server process, which in a
-   * container is not the machine the string was pasted on (measured: mongodb 7.6.0's
-   * `fs.readFile` throws ENOENT before any network traffic when the file is absent there).
-   * The parameter stays in the URI, and the form already has a place for the certificate's
-   * contents - the CA box under SSL / TLS, `ssl.caCert` in the connection config - which
-   * wins over it: the driver loads the file only when no `ca` option is set (`options.ca ??=`
-   * in mongo_client.js), so the fix is to point the user there. Kept separate from
-   * `unmappedTLSParam`: that field is documented around SSLMode's own value space, and a
-   * file path is not a value SSLMode could ever express.
-   */
-  tlsFileParam?: string;
-  /**
-   * Set when a pasted MongoDB URI's credentials segment has more than one unescaped `@`,
-   * which makes the auth/host split ambiguous: `mongodb://user:p@ss@host/db` reads as
-   * password `p`, host `ss` (#842) instead of refusing. A properly percent-encoded password
-   * (`p%40ss`) never sets this - the encoded form has exactly one literal `@`.
-   *
-   * `user`, `password` and `host` are left unset rather than populated with the wrong
-   * guess; `connectionString` still carries the pasted URI with its scheme lower-cased
-   * and everything after `://` unchanged (#1916).
-   */
-  credentialsAmbiguous?: boolean;
-  /**
-   * The SqlClient protocol prefix of an ADO.NET `Server` that tedious cannot speak, kept as
-   * it was pasted (`np` for named pipes, `lpc` for shared memory). tedious reaches SQL
-   * Server over TCP only (#1211), so `host` and `port` are left unset rather than filled
-   * with `np:myserver`, which would only fail later as a misleading `ENOTFOUND`.
-   */
-  unsupportedServerProtocol?: string;
-  /**
    * The warehouse statements run on, for the form's Warehouse box, where the pasted text names one.
    */
   warehouse?: string;
@@ -143,9 +92,20 @@ export interface ParsedConnection {
   discardPaste?: true;
   /**
    * A sentence the form shows beside a successful paste, for a parameter that was applied with a meaning the field
-   * alone does not show.
+   * alone does not show. A paste a provider package's reader read on the server carries its notices here, joined.
    */
   notice?: string;
+  /**
+   * The connection fields a provider package's paste reader filled beyond the members above, by connection field name:
+   * its connection fields and the fields its engine declares for itself, each one Studio's server held to the engine's
+   * declaration before answering.
+   */
+  fields?: Readonly<Record<string, string>>;
+  /**
+   * Sentences a provider package's paste reader wrote about what it did not apply and why, which the form shows as a
+   * warning beside the fields it filled.
+   */
+  cautions?: readonly string[];
 }
 
 /**
@@ -178,6 +138,23 @@ export interface ConnectionStringPaste {
    * The forms the connection dialog's Paste URL box names for this row, in the words its hint and its refusal both
    * use: only forms `parse` connects with, so the box never promises a paste the form cannot honour.
    */
+  readonly formats: readonly string[];
+}
+
+/**
+ * How a provider package's engine whose paste names a reader claims a pasted text, in the browser and in the VS Code
+ * extension's backend: by the prefixes its paste declares (`claims`), data with no package code. A text it claims is
+ * read on Studio's server by the package's reader (src/app/api/connections/paste/route.ts), never where it is claimed.
+ */
+export interface ServerReadPaste {
+  /** As `ConnectionStringPaste.catchAll`: the row sits after every other row in the order. */
+  readonly catchAll: boolean;
+  /**
+   * Whether this row claims `text`, the trimmed paste with its scheme lower-cased: whether it starts with one of the
+   * declared claims, its first characters compared without letter case (`claimsText`).
+   */
+  readonly claims: (text: string) => boolean;
+  /** As `ConnectionStringPaste.formats`, as the paste declares them. */
   readonly formats: readonly string[];
 }
 
@@ -225,9 +202,11 @@ export interface ConnectionStringSpec {
 export type UrlTlsReader = NonNullable<ConnectionStringSpec["readTls"]>;
 
 /**
- * An engine's paste reader, the function a declaration's `connection.connectionString.paste.reader` names, or Studio's
- * own reader over the URL form a paste states in its place (./url-form): the three operations of a paste under one
- * name, which its row's paste holds beside the declared catch-all flag and formats.
+ * An engine's paste reader held in Studio's own connection string function table, by the name a declaration's
+ * `connection.connectionString.paste.reader` gives, or Studio's own reader over the URL form a paste states in its
+ * place (./url-form): the three operations of a paste under one name, which its row's paste holds beside the declared
+ * catch-all flag and formats. A provider package's reader is no such reader: it runs on Studio's server
+ * (`ServerReadPaste`).
  */
 export type ConnectionStringPasteReader = Pick<ConnectionStringPaste, "claims" | "names" | "parse">;
 

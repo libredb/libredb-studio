@@ -52,11 +52,11 @@ import {
 } from "@/lib/mcp/tools/statement-arms";
 import type { DatabaseType } from "@/lib/types";
 import { censusConnection } from "../../helpers/census-connection";
-import { admittedFor, admittedManifest, withCatalog } from "../../helpers/package-catalog";
+import { admittedFor, admittedManifest, type EditableEngine, withCatalog } from "../../helpers/package-catalog";
 import { servingCommittedPackages } from "../../helpers/committed-package-catalog";
 import { mcpPackageLanguageCatalog, mcpPackageSqlCatalog } from "../../helpers/agent-package-catalog";
 import { plantedEngineId } from "../../helpers/generator-engine";
-import { acmereadData } from "../../helpers/declared-agent-language";
+import { acmereadData, acmereadReadingData } from "../../helpers/declared-agent-language";
 import { legacyRegisterTable, legacyStatementLanguageTable } from "../../helpers/legacy-register";
 import { AGENT_LANGUAGE_COPY } from "../../helpers/bundled-agent-registry";
 import { shippedEngines } from "../../helpers/shipped-engines";
@@ -351,6 +351,21 @@ describe("the tool names MCP keeps are the arms' own", () => {
     );
   });
 
+  test("a package language that states a curated reading adds no MCP tool for it", async () => {
+    // A reading is agent mode's alone: the language's statement tool is its one MCP tool, and the reading's tool is no
+    // MCP tool, whatever the language states.
+    const data = acmereadReadingData("acmereadingarmql", "run_acmereadingarm_read");
+    await withCatalog(mcpPackageLanguageCatalog({ id: "acmereadingarm", data }), () => {
+      const tools = Object.keys(mcpToolInputSchemas());
+      expect(tools).toContain("run_acmereadingarm_read");
+      expect(tools).not.toContain("sample_widgets");
+      expect(tools).toEqual([
+        ...SHARED_TOOLS,
+        ...Object.values(mcpStatementSurface().arms).flatMap((arm) => (arm === null ? [] : [arm.tool])),
+      ]);
+    });
+  });
+
   test("the route's schema map holds the shared tools, then exactly the arms' tools, in record order", () => {
     expect(Object.keys(mcpToolInputSchemas())).toEqual([...SHARED_TOOLS, ...ARMS.map((arm) => arm.tool)]);
   });
@@ -417,6 +432,32 @@ describe("the SQL arm", () => {
       expect(mcpStatementToolFor(id as DatabaseType)).toBe("run_read_query");
       expect(arm?.fence("DROP TABLE t", id as DatabaseType)).toEndWith(
         `On this engine run_read_query runs one read-only statement: ${statements}.`,
+      );
+    });
+  });
+
+  test("run_read_query serves a package engine that states session paging, and its description names it", async () => {
+    const id = plantedEngineId();
+    const statements = `a SELECT, or a planted ${randomUUID()}`;
+    const paging = `ORDER BY ... SKIP m ROWS TAKE n ROWS ${randomUUID()}`;
+    const declare = (engine: EditableEngine) => {
+      delete (engine.sqlText as { paging?: unknown }).paging;
+      engine.sqlText.readQueryForms = { statements, sessionPaging: { paging, pagesWithOffset: true } };
+    };
+    await withCatalog(mcpPackageSqlCatalog({ id, statements: null, declare }), () => {
+      const engine = servedEngineRecord(id);
+      // The premise: Studio writes none of its pages, and the record holds the forms the declaration states.
+      expect(engine.paging).toBeNull();
+      expect(engine.readQueryForms).toEqual({ statements, paging, pagesWithOffset: true });
+      const served = mcpStatementEngines("sql");
+      expect(served[served.length - 1]).toBe(engine);
+      const arm = mcpStatementSurface().arms.sql;
+      expect<readonly string[] | undefined>(arm?.types).toEqual([...RUN_READ_QUERY_TYPES, id]);
+      expect(arm?.paging).toBe("offset");
+      expect(arm?.description).toContain(engine.displayName);
+      expect(mcpStatementToolFor(id as DatabaseType)).toBe("run_read_query");
+      expect(arm?.moreRows("SELECT n FROM t", id as DatabaseType, { maxRows: 5, shown: 5, cut: "max_rows" })).toBe(
+        `More rows exist than this result holds, and this query cannot be paged with offset. Page it in SQL: ${paging}.`,
       );
     });
   });

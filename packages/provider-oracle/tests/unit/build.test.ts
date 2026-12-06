@@ -1,10 +1,12 @@
 /**
- * The package's build, `node build.mjs`: one ES module with the driver bundled, which the pack step, the lock and
- * admission take with no exception to the rule that an artifact loads nothing it does not hold.
+ * The package's build, `node build.mjs`: one ES module with the driver bundled, and beside it Thick mode's loader and
+ * the driver's Thick mode addon of each target the manifest's `runtime.native` declares, which the pack step, the lock
+ * and admission take with no exception to the rule that an artifact loads nothing it does not hold.
  *
  * The bundle is built once, into a temporary directory, by the same function the CLI runs; the CLI's argument
- * refusals run `node build.mjs` itself in a child, since they end its process. The real build takes seconds, so each
- * test that waits on it carries an explicit bound.
+ * refusals run `node build.mjs` itself in a child, since they end its process. Every load of an addon runs in a
+ * Node.js child bounded in memory and time, so no native addon is ever loaded into this test process. The real build
+ * takes seconds, so each test that waits on it carries an explicit bound.
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -12,12 +14,24 @@ import { builtinModules } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { build } from "esbuild";
-import { buildPackage, leaveOutThickMode, THICK_MODE_LEFT_OUT, USAGE } from "../../build-steps.mjs";
+import {
+  addonsToCopy,
+  buildPackage,
+  installedDriver,
+  loadThickModeFromPackage,
+  THICK_ADDON_SPECIFIER,
+  USAGE,
+} from "../../build-steps.mjs";
+import manifest from "../../libredb-provider.json" with { type: "json" };
 import { renderNotices } from "../../notices.mjs";
 
 const PACKAGE = path.resolve(import.meta.dir, "../..");
 const BUILTINS = new Set(builtinModules);
 const BUILD_BOUND_MS = 120_000;
+const NATIVE = manifest.runtime.native;
+const TARGETS = NATIVE.flatMap((entry) => entry.targets.map((target) => ({ ...target, package: entry.package })));
+/** The loader's sentence for a platform the package carries no addon for, as native/thick-addon.cjs words it. */
+const NO_TARGET = "The Oracle provider package carries no Thick mode addon for ";
 
 let scratch = "";
 let bundle = "";
@@ -25,6 +39,8 @@ let inputs: string[] = [];
 /** The bundle's static imports, as esbuild recorded them: a minified bundle puts no import on a line of its own. */
 let imported: string[] = [];
 let notices = "";
+/** Thick mode's loader as the build wrote it beside the bundle. */
+let loader = "";
 
 beforeAll(async () => {
   scratch = mkdtempSync(path.join(tmpdir(), "oracle-build-"));
@@ -42,6 +58,7 @@ beforeAll(async () => {
       .map((edge) => edge.path),
   );
   notices = readFileSync(path.join(scratch, "out", "THIRD_PARTY_NOTICES.txt"), "utf8");
+  loader = readFileSync(path.join(scratch, "out", "dist", "oracledb", "thick-addon.cjs"), "utf8");
 }, BUILD_BOUND_MS);
 
 afterAll(() => {
@@ -56,6 +73,58 @@ function filesUnder(directory: string): string[] {
     .sort();
 }
 
+/** Every `require()` call of the CommonJS text `source`, by the specifier esbuild reads, and whether one is computed. */
+async function requireCalls(source: string): Promise<{ calls: string[]; shim: boolean }> {
+  const calls: string[] = [];
+  const reread = await build({
+    stdin: { contents: source, loader: "js", sourcefile: "module.cjs" },
+    bundle: true,
+    format: "cjs",
+    platform: "node",
+    write: false,
+    logLevel: "silent",
+    plugins: [
+      {
+        name: "record-require-calls",
+        setup(esbuild) {
+          esbuild.onResolve({ filter: /.*/ }, (args) => {
+            if (args.kind === "require-call") calls.push(args.path);
+            return { path: args.path, namespace: "recorded" };
+          });
+          esbuild.onLoad({ filter: /.*/, namespace: "recorded" }, () => ({ contents: "", loader: "js" }));
+        },
+      },
+    ],
+  });
+  return { calls, shim: (reread.outputFiles?.[0]?.text ?? "").includes("typeof require") };
+}
+
+/** The declared target of this host's platform, by the loader's own reading of its libc, or undefined. */
+function hostTarget(): (typeof TARGETS)[number] | undefined {
+  const glibc = (process.report?.getReport() as { header?: { glibcVersionRuntime?: string } } | undefined)?.header
+    ?.glibcVersionRuntime;
+  const libc = process.platform === "linux" ? (glibc ? "glibc" : "musl") : undefined;
+  return TARGETS.find(
+    (target) =>
+      target.os === process.platform &&
+      target.cpu === process.arch &&
+      ("libc" in target ? target.libc : undefined) === libc,
+  );
+}
+
+/** Runs `probe`, an ES module text, under Node.js in `cwd`, bounded in memory and time. */
+function runNode(probe: string, cwd: string) {
+  const node = Bun.which("node");
+  if (node === null) throw new Error("node is not on PATH: the package's build runs under Node.js");
+  const run = Bun.spawnSync([node, "--max-old-space-size=256", "--input-type=module", "-e", probe], {
+    cwd,
+    stdout: "pipe",
+    stderr: "pipe",
+    timeout: 60_000,
+  });
+  return { exitCode: run.exitCode, stdout: run.stdout.toString().trim(), stderr: run.stderr.toString() };
+}
+
 /** The directory of node-oracledb as the install holds it, which the bundle's inputs come from. */
 function driverDirectory(): string {
   const input = inputs.find((name) => /(^|\/)node_modules\/oracledb\/lib\/oracledb\.js$/.test(name));
@@ -65,15 +134,22 @@ function driverDirectory(): string {
 
 describe("the build", () => {
   test(
-    "the build writes one ES module with no createRequire, whose every static import is a Node built-in",
+    "the build writes one ES module with no createRequire, whose every static import is a Node built-in or Thick mode's loader beside it",
     () => {
-      expect(filesUnder(path.join(scratch, "out"))).toEqual(["THIRD_PARTY_NOTICES.txt", "dist/index.mjs"]);
+      expect(filesUnder(path.join(scratch, "out"))).toEqual(
+        [
+          "THIRD_PARTY_NOTICES.txt",
+          "dist/index.mjs",
+          "dist/oracledb/thick-addon.cjs",
+          ...TARGETS.map((target) => target.file),
+        ].sort(),
+      );
       expect(bundle).not.toContain("createRequire");
       // No module name computed at run time: every require() and import() the bundle calls names a string.
       expect(bundle.match(/\brequire\(\s*[^"'`\s)]/g)).toBeNull();
       expect(bundle.match(/\bimport\(\s*[^"'`\s)]/g)).toBeNull();
       expect(imported.length).toBeGreaterThan(0);
-      expect(imported.filter((name) => !BUILTINS.has(name.replace(/^node:/, "")))).toEqual([]);
+      expect(imported.filter((name) => !BUILTINS.has(name.replace(/^node:/, "")))).toEqual([THICK_ADDON_SPECIFIER]);
       // The driver is in the bundle, never loaded beside it.
       expect(inputs.some((input) => /(^|\/)node_modules\/oracledb\/lib\/thin\//.test(input))).toBe(true);
     },
@@ -81,21 +157,79 @@ describe("the build", () => {
   );
 
   test(
-    "Thick mode's binary load is left out: no __require shim, no __dirname and no webpack probe, and initOracleClient throws the build's sentence",
-    () => {
+    "the bundle loads Thick mode's addon from the package's declared native files",
+    async () => {
       // `_initCLib` loaded the native binary through `require` or webpack's `__non_webpack_require__` from paths beside
-      // `__dirname`; its body is the build's throw now, and nothing else in the driver reads any of them. The minified
+      // `__dirname`; its body calls Thick mode's loader now, which the bundle imports from beside it. The minified
       // bundle renames esbuild's `__require` shim, so the shim's own `typeof require` test is its mark (measured: with
-      // the removal left out, the bundle holds that test, `__dirname` and the webpack probe).
+      // the replacement left out, the bundle holds that test, `__dirname` and the webpack probe).
       expect(bundle).not.toContain("__require");
       expect(bundle).not.toContain("typeof require");
       expect(bundle).not.toContain("__dirname");
       expect(bundle).not.toContain("__webpack_require__");
       expect(bundle).not.toContain("__non_webpack_require__");
-      expect(bundle).toContain(JSON.stringify(THICK_MODE_LEFT_OUT));
+      expect(imported).toContain(THICK_ADDON_SPECIFIER);
+      expect(THICK_ADDON_SPECIFIER).toBe(`./${path.posix.relative("dist", "dist/oracledb/thick-addon.cjs")}`);
+      // The loader's literals are the manifest's addon files, relative to the loader in dist/oracledb/.
+      const calls = await requireCalls(loader);
+      expect(calls.shim).toBe(false);
+      expect(loader).not.toContain("createRequire");
+      expect([...calls.calls].sort()).toEqual(
+        TARGETS.map((target) => `./${path.posix.relative("dist/oracledb", target.file)}`).sort(),
+      );
+      // The declared package is the installed driver, at its version, and each copy is the driver's own file.
+      const driver = installedDriver(PACKAGE);
+      expect(NATIVE.map((entry) => [entry.package, entry.version])).toEqual([["oracledb", driver.version]]);
+      for (const target of TARGETS) {
+        const copied = readFileSync(path.join(scratch, "out", ...target.file.split("/")));
+        const source = readFileSync(path.join(driver.directory, "build", "Release", path.posix.basename(target.file)));
+        expect(copied.equals(source)).toBe(true);
+      }
+      // On this host's target the loader answers the addon's exports, Thick mode's client init among them.
+      const host = hostTarget();
+      const probe = [
+        `const load = (await import("./dist/oracledb/thick-addon.cjs")).default;`,
+        "try { console.log(typeof load().initOracleClient); } catch (error) { console.log(error.message); }",
+      ].join("\n");
+      const run = runNode(probe, path.join(scratch, "out"));
+      expect([run.exitCode, run.stderr]).toEqual([0, ""]);
+      expect(run.stdout).toEqual(host === undefined ? expect.stringContaining(NO_TARGET) : "function");
     },
     BUILD_BOUND_MS,
   );
+
+  test(
+    "on a platform the manifest declares no target for, the loader refuses in its own sentence, naming the platform",
+    () => {
+      const probe = [
+        'Object.defineProperty(process, "platform", { value: "aix" });',
+        `const load = (await import("./dist/oracledb/thick-addon.cjs")).default;`,
+        'try { load(); console.log("loaded"); } catch (error) { console.log(error.message); }',
+      ].join("\n");
+      const run = runNode(probe, path.join(scratch, "out"));
+      expect(run.exitCode).toBe(0);
+      expect(run.stdout).toBe(
+        `${NO_TARGET}aix-${process.arch}: it ships addons for ${TARGETS.map((target) => [target.os, target.cpu, ...("libc" in target ? [target.libc] : [])].join("-")).join(", ")}.`,
+      );
+    },
+    BUILD_BOUND_MS,
+  );
+
+  test("the driver's addons are copied only when the manifest declares each, at the installed version", () => {
+    const files = TARGETS.map((target) => path.posix.basename(target.file));
+    expect(addonsToCopy(files, "26.0.0", NATIVE).map((copy: { to: string }) => copy.to)).toEqual(
+      TARGETS.map((target) => target.file),
+    );
+    expect(() => addonsToCopy(files, "26.1.0", NATIVE)).toThrow(
+      "oracledb@26.1.0 is installed, and the manifest's runtime.native declares 26.0.0.",
+    );
+    expect(() => addonsToCopy([...files, "oracledb-26.0.0-linux-s390x.node"], "26.0.0", NATIVE)).toThrow(
+      "oracledb-26.0.0-linux-s390x.node is an addon of the installed driver, and the manifest's runtime.native does not declare it.",
+    );
+    expect(() => addonsToCopy(files.slice(1), "26.0.0", NATIVE)).toThrow(
+      `${files[0]} is declared in the manifest's runtime.native, and the installed driver holds no such addon.`,
+    );
+  });
 
   test(
     "the driver's source carries the repository's patch into the bundle: a packet refused is refused on the stream it came from",
@@ -234,14 +368,16 @@ describe("the build", () => {
   test("a driver whose _initCLib or the comment line after it moved fails the build naming the file", () => {
     const file = "node_modules/oracledb/lib/oracledb.js";
     const text = "function _initCLib(options) {\n  return load();\n}\n\n// top-level functions\n";
-    expect(leaveOutThickMode(text, file)).toBe(
-      `function _initCLib(options) {\n  throw new Error(${JSON.stringify(THICK_MODE_LEFT_OUT)});\n}\n\n// top-level functions\n`,
-    );
-    expect(() => leaveOutThickMode("function _initCLib(opts) {}\n// top-level functions\n", file)).toThrow(
+    const replaced = loadThickModeFromPackage(text, file);
+    expect(replaced).toStartWith("function _initCLib(options) {\n");
+    expect(replaced).toContain("errors.throwErr(errors.ERR_CANNOT_LOAD_BINARY");
+    expect(replaced).toEndWith("}\n\n// top-level functions\n");
+    expect(replaced).not.toContain("return load();");
+    expect(() => loadThickModeFromPackage("function _initCLib(opts) {}\n// top-level functions\n", file)).toThrow(
       `${file}: expected exactly one "function _initCLib(options) {", found 0`,
     );
-    expect(() => leaveOutThickMode(`${text}${text}`, file)).toThrow(`${file}: expected exactly one`);
-    expect(() => leaveOutThickMode("\n// top-level functions\nfunction _initCLib(options) {}\n", file)).toThrow(
+    expect(() => loadThickModeFromPackage(`${text}${text}`, file)).toThrow(`${file}: expected exactly one`);
+    expect(() => loadThickModeFromPackage("\n// top-level functions\nfunction _initCLib(options) {}\n", file)).toThrow(
       "precedes _initCLib",
     );
   });

@@ -73,9 +73,16 @@ describe("the manifest", () => {
     });
   });
 
-  test("the grants equal the legacy register row but readsSqlText, decidesAlone and languageSha256", () => {
+  test("the grants equal the legacy register row but readsSqlText, decidesAlone, languageSha256 and metadataEndpoint", () => {
     const grants = engine?.grants?.grants as Record<string, unknown> | undefined;
-    expect(differences(legacyRow.grants, grants)).toEqual(["/decidesAlone", "/languageSha256", "/readsSqlText"]);
+    // The register gained metadataEndpoint after the move, false for an engine whose package declares no metadata endpoint.
+    expect(differences(legacyRow.grants, grants)).toEqual([
+      "/decidesAlone",
+      "/languageSha256",
+      "/metadataEndpoint (added)",
+      "/readsSqlText",
+    ]);
+    expect(grants?.metadataEndpoint).toBe(false);
     expect(grants?.readsSqlText).toBe(false);
     expect(grants?.decidesAlone).toBe(true);
     expect(grants?.languageSha256).toMatch(/^[0-9a-f]{64}$/);

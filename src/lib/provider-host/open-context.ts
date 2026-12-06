@@ -65,7 +65,13 @@
  * - `tls`: a copy of the connection's `ssl` when it sets one whose mode the declaration lists (`connection.tls.modes`),
  *   refused by name otherwise.
  * - `egress`: core's egress decision (src/lib/db/egress-decision.ts), and `socketEgress`, the socket egress service built
- *   from it (`packageSocketEgress`), which every later call of the session gets too. `trust`: core's trust material
+ *   from it (`packageSocketEgress`), which every later call of the session gets too.
+ * - `metadataEgress`: exactly where the package's manifest states a metadata endpoint (`runtime.metadataEndpoint`), the
+ *   record's grant holds `metadataEndpoint`, the connection is an operator's seed whose credential text the server side
+ *   wrote (`managed` exactly true and not a seed file row read in literal mode, the facts `policy.managed` and
+ *   `policy.literalSeedFile` hand on) and the opt-in variable the endpoint names reads exactly `true` through the
+ *   package's declared environment, a metadata egress service for the one host the endpoint declares
+ *   (`metadataEgressOf`), and no key on any other open. It is handed on the open alone; `socketEgress` is unchanged. `trust`: core's trust material
  *   (src/lib/db/trust-material.ts) when the declaration reads it, an empty list otherwise, so the file
  *   `NODE_EXTRA_CA_CERTS` names is read only for such an engine.
  * - `policy`: a read-only statement session (both `readOnly` and `sendsStatements`) exactly where the caller's
@@ -93,6 +99,7 @@
  *   `openEngine` refuses as a host defect. It is no deadline, and the package bounds its connect's waits by it.
  * No `tunnelRoute` or `timezone`: a tunnel core opens is handed as above.
  */
+import { lookup as runtimeLookup } from "node:dns";
 import type { LookupFunction } from "node:net";
 import {
   type ConnectionFieldValue,
@@ -104,7 +111,7 @@ import {
   type SocketEgress,
   type TlsSettings,
 } from "@libredb/provider-sdk/calls";
-import type { ProviderManifest } from "@libredb/provider-sdk/manifest";
+import type { MetadataEndpoint, ProviderManifest } from "@libredb/provider-sdk/manifest";
 import { callStudioVersion } from "@/lib/app-version";
 import { egressDecision } from "@/lib/db/egress-decision";
 import { DatabaseConfigError, markNotSent } from "@/lib/db/errors";
@@ -163,6 +170,27 @@ export function packageEnvironment(manifest: ProviderManifest): EnvReader {
 }
 
 /**
+ * `error` marked not-sent, and recorded as core's own refusal where it is a `DatabaseConfigError`
+ * (`recordSocketEgressRefusal` in ./socket-egress-refusals), so a package call that rejects with it is answered in the
+ * sentence and code core raised it with.
+ */
+function recordedRefusal<E>(error: E): E {
+  markNotSent(error);
+  if (error instanceof DatabaseConfigError) recordSocketEgressRefusal(error);
+  return error;
+}
+
+/** `checked`, with every error it hands the socket's callback marked and recorded as `recordedRefusal` does. */
+function recordingLookup(checked: LookupFunction): LookupFunction {
+  return (hostname, options, callback) => {
+    checked(hostname, options, (error, ...answer) => {
+      if (error !== null) recordedRefusal(error);
+      (callback as (...args: unknown[]) => void)(error, ...answer);
+    });
+  };
+}
+
+/**
  * The socket egress service a package's calls are handed (clause C-109): core's socket rule, the one the legacy socket
  * dialers apply, `socketEgress` with link-local and metadata addresses always refused, under `decision`, which the
  * service holds and nothing else; it reads no setting itself. `lookup(host)` throws core's refusal for a literal the
@@ -181,24 +209,88 @@ function packageSocketEgress(decision: EgressDecision): SocketEgress {
       try {
         lookup = socketEgress(host, { refusesLinkLocal: true }, decision);
       } catch (error) {
-        markNotSent(error);
-        if (error instanceof DatabaseConfigError) recordSocketEgressRefusal(error);
-        throw error;
+        throw recordedRefusal(error);
       }
       if (lookup === undefined) {
         throw new Error("Core's socket rule answered no lookup with link-local refusal on, a host defect.");
       }
-      const checked = lookup;
-      return (hostname, options, callback) => {
-        checked(hostname, options, (error, ...answer) => {
-          if (error !== null) markNotSent(error);
-          if (error instanceof DatabaseConfigError) recordSocketEgressRefusal(error);
-          (callback as (...args: unknown[]) => void)(error, ...answer);
-        });
-      };
+      return recordingLookup(lookup);
     },
   });
 }
+
+/** The form of a metadata host variable's value: a host, an IPv6 literal in brackets, and an optional :port. */
+const METADATA_HOST_VALUE = /^(\[[^\]]+\]|[^:[\]/@?#\s]+)(?::\d{1,5})?$/;
+
+/** `host` as the metadata egress service compares it: lower case, an IPv6 literal's brackets removed. */
+function comparedHost(host: string): string {
+  const lower = host.toLowerCase();
+  return lower.startsWith("[") && lower.endsWith("]") ? lower.slice(1, -1) : lower;
+}
+
+/**
+ * The one host `endpoint` declares, as `comparedHost` writes it: the host part of the value of the variable its
+ * `hostEnv` names, read through `env` and trimmed, where that is set and not empty, else its `defaultHost`; null where
+ * the value is not a host with an optional :port, so the service answers no host at all (the package's own reading of
+ * the variable refuses such a value in its words before it dials).
+ */
+function declaredMetadataHost(endpoint: MetadataEndpoint, env: EnvReader): string | null {
+  const value = endpoint.hostEnv === null ? undefined : env.get(endpoint.hostEnv)?.trim();
+  if (value === undefined || value === "") return comparedHost(endpoint.defaultHost);
+  const match = METADATA_HOST_VALUE.exec(value);
+  return match === null ? null : comparedHost(match[1] as string);
+}
+
+/**
+ * The metadata egress service: `lookup(host)` answers only for `declared`, the one host the package's metadata
+ * endpoint declares, compared as `comparedHost` writes both, with core's socket rule under `decision` and its
+ * link-local refusal off, the rule a legacy metadata lane dialled with (the private host guard, where the decision
+ * blocks private hosts, still refuses in its own sentence), and the runtime's own lookup where that rule answers none;
+ * every other host, and every host where `declared` is null, is refused with `METADATA_HOST_REFUSED` before any socket
+ * exists. Every refusal is not-sent and recorded as the socket egress service's are (`recordedRefusal`).
+ */
+function packageMetadataEgress(declared: string | null, decision: EgressDecision): SocketEgress {
+  return Object.freeze({
+    lookup(host: string): LookupFunction {
+      if (declared === null || comparedHost(host) !== declared) {
+        throw recordedRefusal(new DatabaseConfigError(METADATA_HOST_REFUSED));
+      }
+      let lookup: LookupFunction | undefined;
+      try {
+        lookup = socketEgress(host, { refusesLinkLocal: false }, decision);
+      } catch (error) {
+        throw recordedRefusal(error);
+      }
+      return recordingLookup(lookup ?? (runtimeLookup as unknown as LookupFunction));
+    },
+  });
+}
+
+/**
+ * The metadata egress service of an open of `connection` on `engine`, or undefined: handed only where the package's
+ * manifest states a metadata endpoint, the record's grant holds `metadataEndpoint`, `connection` is server-written (its
+ * `managed` exactly true, and not a seed file row read in literal mode) and the endpoint's opt-in variable reads exactly
+ * `true` through `env`, the package's declared environment, which is read only once the other three hold.
+ */
+function metadataEgressOf(
+  connection: EngineConnection & WithLiteralSeedFile,
+  engine: EngineRecord,
+  decision: EgressDecision,
+  env: EnvReader,
+): SocketEgress | undefined {
+  const endpoint = servedPackage(engine).manifest.runtime.metadataEndpoint;
+  if (endpoint === undefined || !engine.grants.metadataEndpoint) return undefined;
+  if (connection.managed !== true || connection[LITERAL_SEED_FILE] === true) return undefined;
+  if (env.get(endpoint.optInEnv) !== "true") return undefined;
+  return packageMetadataEgress(declaredMetadataHost(endpoint, env), decision);
+}
+
+/**
+ * Core's sentence for a host the metadata egress service does not answer: every host but the one metadata server the
+ * package declares (`metadataEgressOf`). It names no host, so no connection's address reaches it.
+ */
+export const METADATA_HOST_REFUSED =
+  "Studio dials only the metadata server the provider package declares through its metadata egress service, and this host is not that server, so nothing was sent.";
 
 /** A not-sent configuration error with `sentence`: the open was never called. */
 function refused(sentence: string): DatabaseConfigError {
@@ -382,6 +474,8 @@ export function packageOpenContext(request: PackageOpenRequest): OpenContext & {
   const hostPaths = packageHostPaths(connection, engine);
   const stateDirectory = stateDirectoryOf(engine);
   const studioVersion = callStudioVersion();
+  const env = packageEnvironment(servedPackage(engine).manifest);
+  const metadataEgress = metadataEgressOf(connection, engine, decision, env);
   return {
     engine: engine.id,
     connectionId: connection.id,
@@ -395,6 +489,7 @@ export function packageOpenContext(request: PackageOpenRequest): OpenContext & {
     ...(tls !== undefined && { tls }),
     egress: decision,
     socketEgress: packageSocketEgress(decision),
+    ...(metadataEgress !== undefined && { metadataEgress }),
     trust: engine.connection.readsTrustMaterial ? trustMaterial() : { certificates: [] },
     policy: {
       readOnly,
@@ -407,7 +502,7 @@ export function packageOpenContext(request: PackageOpenRequest): OpenContext & {
     pool: poolOf(request.pool, owner, execution),
     deadline: request.deadline,
     signal: request.signal,
-    env: packageEnvironment(servedPackage(engine).manifest),
+    env,
     ...(studioVersion !== undefined && { studioVersion }),
     ...(request.statementTimeoutMs !== undefined && { statementTimeoutMs: request.statementTimeoutMs }),
   };

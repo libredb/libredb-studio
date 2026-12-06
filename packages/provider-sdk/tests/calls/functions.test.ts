@@ -28,6 +28,11 @@ import {
   CONNECTION_IMPORT_SENTENCE_MAX_CHARACTERS,
   CONNECTION_IMPORT_TEXT_MAX_BYTES,
   CONNECTION_IMPORT_VALUE_MAX_CHARACTERS,
+  CONNECTION_PASTE_FIELDS_MAX,
+  CONNECTION_PASTE_SENTENCE_MAX_CHARACTERS,
+  CONNECTION_PASTE_SENTENCES_MAX,
+  CONNECTION_PASTE_TEXT_MAX_BYTES,
+  CONNECTION_PASTE_VALUE_MAX_CHARACTERS,
   type ColumnSchema,
   DIALECT_REQUEST_MAX_BYTES,
   type DialectRequestFunction,
@@ -62,6 +67,9 @@ const CONNECTION_IMPORTER = "/connection/import/importer";
 const ROW_ACTION = "/editor/dialect/requestFunctions/rowAction";
 const CARD_CHECK = "/statementLanguageData/agent/card/check";
 const MAP_ROWS = "/agent/overlay/dialect/catalogRead/mapRows";
+const RETRY_MATCHES = "/agent/overlay/dialect/catalogRead/retry/matches";
+const RETRY_REWRITE = "/agent/overlay/dialect/catalogRead/retry/rewrite";
+const PASTE_READER = "/connection/connectionString/paste/reader";
 
 /** Rows of two kinds, three rows in all, as Studio hands a capture builder. */
 function captureRows(): Map<string, readonly Record<string, unknown>[]> {
@@ -83,9 +91,9 @@ function verdict(slot: AnsweredFunctionSlot, answer: unknown, handed: readonly u
 }
 
 describe("readFunctionSlots", () => {
-  test("reads the names an engine states at the table's twenty-two slots in their order, once at each slot", () => {
-    expect(FUNCTION_TABLE_SLOTS).toHaveLength(22);
-    expect(FUNCTION_TABLE_SLOTS.slice(-9)).toEqual([
+  test("reads the names an engine states at the table's twenty-three slots in their order, once at each slot", () => {
+    expect(FUNCTION_TABLE_SLOTS).toHaveLength(23);
+    expect(FUNCTION_TABLE_SLOTS.slice(-10)).toEqual([
       READER,
       TREE_CLICK,
       GENERATE_QUERY,
@@ -95,6 +103,7 @@ describe("readFunctionSlots", () => {
       CONNECTION_IMPORTER,
       ROW_ACTION,
       CARD_CHECK,
+      PASTE_READER,
     ]);
     const engine = {
       agent: {
@@ -124,7 +133,12 @@ describe("readFunctionSlots", () => {
         },
       },
       connection: {
-        connectionString: { accepted: false, urlTls: "readUrlTls", seedCheck: "checkSeed" },
+        connectionString: {
+          accepted: false,
+          urlTls: "readUrlTls",
+          seedCheck: "checkSeed",
+          paste: { reader: "readPaste", catchAll: false, formats: ["acme://"], claims: ["acme://"] },
+        },
         import: { label: "Import a profile", importer: "importProfile" },
       },
       sqlText: { readsSqlText: true, redaction: { kind: "command", reader: "redactionReader" } },
@@ -148,6 +162,7 @@ describe("readFunctionSlots", () => {
         { slot: CONNECTION_IMPORTER, name: "importProfile" },
         { slot: ROW_ACTION, name: "rowActionRequest" },
         { slot: CARD_CHECK, name: "checkCard" },
+        { slot: PASTE_READER, name: "readPaste" },
       ],
       unread: [],
     });
@@ -708,6 +723,96 @@ describe("checkFunctionAnswer", () => {
     expect(reading(Promise.resolve({ kind: "unreadable" }))).toBe("thenable");
   });
 
+  test("a paste reader answers unclaimed, the fields it read with notices and cautions, or a refusal, each held to its form and bound", () => {
+    expect(FUNCTION_ANSWER_FORMS[PASTE_READER]).toBe("paste-reading");
+    expect([
+      CONNECTION_PASTE_TEXT_MAX_BYTES,
+      CONNECTION_PASTE_FIELDS_MAX,
+      CONNECTION_PASTE_VALUE_MAX_CHARACTERS,
+      CONNECTION_PASTE_SENTENCES_MAX,
+      CONNECTION_PASTE_SENTENCE_MAX_CHARACTERS,
+    ]).toEqual([16_384, 32, 16_384, 8, 2_000]);
+    const marker = randomUUID();
+    const read = (change: Record<string, unknown> = {}): Record<string, unknown> => ({
+      outcome: "read",
+      fields: { host: "db.example.test", port: "5432", password: marker, sslMode: "verify-full" },
+      notices: ["The application name was applied."],
+      cautions: [],
+      ...change,
+    });
+    const pasted = (value: unknown) => verdict(PASTE_READER, value, ["text"]);
+
+    // Each outcome of the form is read as Studio's own frozen copy equal to it.
+    for (const value of [
+      { outcome: "unclaimed" },
+      read(),
+      read({ fields: {}, notices: [], cautions: ["The sslmode prefer was not applied."] }),
+      { outcome: "refused", sentence: "Paste the URL without the token.", discardPaste: true },
+      { outcome: "refused", sentence: "This form is not read.", discardPaste: false },
+    ]) {
+      const checked = checkFunctionAnswer(PASTE_READER, value, ["text"]);
+      expect(checked).toEqual({ kind: "read", answer: value as never });
+      if (checked.kind !== "read") throw new Error("the paste reading was refused");
+      expect(checked.answer).not.toBe(value);
+      expect(Object.isFrozen(checked.answer)).toBe(true);
+      if (checked.answer.outcome === "read") {
+        expect([
+          Object.isFrozen(checked.answer.fields),
+          Object.isFrozen(checked.answer.notices),
+          Object.isFrozen(checked.answer.cautions),
+        ]).toEqual([true, true, true]);
+      }
+    }
+    expect(pasted(Promise.resolve({ outcome: "unclaimed" }))).toBe("thenable");
+
+    // A value of another form is refused, and a getter is never called.
+    let getterCalls = 0;
+    const withGetter = Object.defineProperty({ fields: {}, notices: [], cautions: [] }, "outcome", {
+      enumerable: true,
+      get() {
+        getterCalls += 1;
+        return "read";
+      },
+    });
+    for (const [name, value] of [
+      ["null", null],
+      ["a text", "unclaimed"],
+      ["no outcome", { fields: {} }],
+      ["an unknown outcome", { outcome: "failed" }],
+      ["unclaimed with an extra key", { outcome: "unclaimed", note: "x" }],
+      ["read with no cautions", { outcome: "read", fields: {}, notices: [] }],
+      ["read with an extra key", read({ name: "x" })],
+      ["fields that are a list", read({ fields: ["host"] })],
+      ["a field key off the name form", read({ fields: { "read-roots": "x" } })],
+      ["a field value that is no text", read({ fields: { port: 5432 } })],
+      ["a TLS mode the schema does not list", read({ fields: { sslMode: "prefer" } })],
+      ["a notice that is no text", read({ notices: [5] })],
+      ["a refusal with no discardPaste", { outcome: "refused", sentence: "No." }],
+      ["a discardPaste that is no boolean", { outcome: "refused", sentence: "No.", discardPaste: "yes" }],
+      ["a getter outcome", withGetter],
+    ] as const) {
+      expect({ name, verdict: pasted(value) }).toEqual({ name, verdict: "wrong-form" });
+    }
+    expect(getterCalls).toBe(0);
+
+    // A sentence holding a line break, a format character or nothing is refused by kind.
+    expect(pasted(read({ notices: ["one\ntwo"] }))).toBe("control-character");
+    expect(pasted(read({ cautions: ["one\u202etwo"] }))).toBe("format-character");
+    expect(pasted({ outcome: "refused", sentence: "", discardPaste: false })).toBe("empty");
+
+    // Past each bound is over-bound.
+    const many = Object.fromEntries(Array.from({ length: 33 }, (_, index) => [`field${index}`, "x"]));
+    for (const [name, value] of [
+      ["33 fields", read({ fields: many })],
+      ["a value past 16,384 code units", read({ fields: { password: "x".repeat(16_385) } })],
+      ["9 notices", read({ notices: Array.from({ length: 9 }, () => "A notice.") })],
+      ["9 cautions", read({ cautions: Array.from({ length: 9 }, () => "A caution.") })],
+      ["a sentence past 2,000 code units", { outcome: "refused", sentence: "x".repeat(2_001), discardPaste: false }],
+    ] as const) {
+      expect({ name, verdict: pasted(value) }).toEqual({ name, verdict: "over-bound" });
+    }
+  });
+
   test("the import slot's answer is checked", () => {
     expect(FUNCTION_ANSWER_FORMS[CONNECTION_IMPORTER]).toBe("connection-import");
     expect([
@@ -1004,7 +1109,7 @@ describe("checkFunctionAnswer", () => {
       expect({ name, verdict: verdict(BUILD, answer, [rows]) }).toEqual({ name, verdict: refusal });
     }
     expect(calls).toBe(0);
-    expect(Object.keys(FUNCTION_ANSWER_FORMS)).toHaveLength(19);
+    expect(Object.keys(FUNCTION_ANSWER_FORMS)).toHaveLength(22);
   });
 
   test("a capture builder's answer is held to its form: tables by name, each with columns, indexes and foreign keys, within the bounds", () => {
@@ -1405,6 +1510,38 @@ describe("dialectRequestArguments", () => {
     expect(scope).toEqual({ namesKey: false, readOnly: false });
     expect(Object.keys(scope)).toEqual(["namesKey", "readOnly"]);
     expect(Object.isFrozen(scope)).toBe(true);
+  });
+});
+
+describe("a catalog read's retry", () => {
+  test("a retry's match answers a boolean and its rewrite a composed statement, held as a catalog composer's answer is", () => {
+    expect([FUNCTION_ANSWER_FORMS[RETRY_MATCHES], FUNCTION_ANSWER_FORMS[RETRY_REWRITE]]).toEqual([
+      "match",
+      "statement",
+    ]);
+    expect([verdict(RETRY_MATCHES, true), verdict(RETRY_MATCHES, false)]).toEqual(["read", "read"]);
+    const matchCases: [string, unknown, string][] = [
+      ["a text", "true", "wrong-form"],
+      ["a number", 1, "wrong-form"],
+      ["null", null, "wrong-form"],
+      ["a boxed boolean", Object(true), "wrong-form"],
+      ["a promise", Promise.resolve(true), "thenable"],
+    ];
+    for (const [name, answer, refusal] of matchCases) {
+      expect({ name, verdict: verdict(RETRY_MATCHES, answer) }).toEqual({ name, verdict: refusal });
+    }
+    const rewritten = "SELECT name FROM acme_columns";
+    const check = checkFunctionAnswer(RETRY_REWRITE, rewritten, [rewritten]);
+    expect(check).toEqual({ kind: "read", answer: rewritten });
+    const rewriteCases: [string, unknown, string][] = [
+      ["an empty text", "", "empty"],
+      ["a text past the composed statement bound", "x".repeat(COMPOSED_STATEMENT_MAX_BYTES + 1), "over-bound"],
+      ["null", null, "wrong-form"],
+      ["a promise", Promise.resolve(rewritten), "thenable"],
+    ];
+    for (const [name, answer, refusal] of rewriteCases) {
+      expect({ name, verdict: verdict(RETRY_REWRITE, answer) }).toEqual({ name, verdict: refusal });
+    }
   });
 });
 

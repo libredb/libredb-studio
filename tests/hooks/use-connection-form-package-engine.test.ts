@@ -3,7 +3,8 @@
  * engine's entry in the page's engine catalog by the real composer (src/lib/db/connection-form.ts), so what is held
  * here is what a browser runs. The planted engine (`withDialogFacts` in tests/helpers/package-catalog.ts) names, by the
  * very names Studio's form table binds for its own engines, a check, a Host hint, a Host identity, an import and a
- * paste reader, and Studio binds none of them for it (docs/providers/CONTRACT.md, clause M-32).
+ * paste reader, and Studio binds none of them for it in the browser (docs/providers/CONTRACT.md, clause M-32): its
+ * import and its paste are read on Studio's server by the functions its package exports.
  */
 import "../setup-dom";
 
@@ -217,14 +218,30 @@ describe("a provider package's engine in the connection form hook", () => {
     expect(saved).toEqual([]);
   });
 
-  test("a package engine's paste that names a reader is never read and its formats never named", () => {
-    const { result } = renderForm();
+  test("a package engine's paste that names a reader is never read in the browser but sent to the server, and its formats are named", async () => {
+    const asked: [string, string][] = [];
+    const { result } = renderHook(
+      () =>
+        useConnectionForm({
+          isOpen: true,
+          onClose: () => {},
+          onConnect: () => {},
+          onReadConnectionPaste: async (type, text) => {
+            asked.push([type, text]);
+            return { outcome: "unclaimed" };
+          },
+        }),
+      { catalog: CATALOG },
+    );
     act(() => result.current.setPasteInput("acmeform://acme.example:7443/main"));
-    act(() => result.current.handlePasteConnectionString());
+    await act(async () => {
+      await result.current.handlePasteConnectionString();
+    });
+    expect(asked).toEqual([[PACKAGE_ENGINE, "acmeform://acme.example:7443/main"]]);
+    // The reader answered that it does not read the text, and no other row claims it.
     expect(result.current.type).toBeNull();
     expect(result.current.testResult?.tone).toBe("error");
     expect(result.current.testResult?.message).toStartWith("Could not parse connection string. Supported formats: ");
-    expect(result.current.testResult?.message).not.toContain("acmeform");
-    expect(result.current.pasteFormats).not.toContain("acmeform");
+    expect(result.current.pasteFormats.split(", ")).toContain("acmeform://");
   });
 });

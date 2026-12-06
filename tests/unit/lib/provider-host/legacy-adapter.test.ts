@@ -164,6 +164,10 @@ const GRANT_TABLES: Readonly<Record<keyof EngineRecord["grants"], Readonly<Recor
       ];
     }),
   ) as Readonly<Record<DatabaseType, unknown>>,
+  // A legacy engine has no manifest, so it states no metadata endpoint and is granted none.
+  metadataEndpoint: Object.fromEntries(SHIPPED_DATABASE_TYPES.map((id) => [id, false])) as Readonly<
+    Record<DatabaseType, false>
+  >,
   // A legacy engine's request equals its row, so the language and the readings granted are the row's.
   statementLanguage: legacyRegisterTable("statementLanguage"),
   agentReadings: legacyRegisterTable("agentReadings"),

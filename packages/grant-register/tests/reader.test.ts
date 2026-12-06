@@ -326,6 +326,26 @@ describe("refusals", () => {
     ]);
   });
 
+  test("a row grants the metadata endpoint as true or false, and a row without the member is refused", () => {
+    for (const metadataEndpoint of [true, false]) {
+      expect(() =>
+        parseGrantRegister([legacyRow(ENGINE_A, { grants: grants({ metadataEndpoint }) })], SERVED),
+      ).not.toThrow();
+    }
+    expect(
+      refusalLines(() =>
+        parseGrantRegister([legacyRow(ENGINE_A, { grants: omit(grants(), "metadataEndpoint") })], SERVED),
+      ),
+    ).toEqual(['missing-key at /0/grants: the key "metadataEndpoint" is missing, which the schema requires here']);
+    expect(
+      refusalLines(() =>
+        parseGrantRegister([legacyRow(ENGINE_A, { grants: grants({ metadataEndpoint: null }) })], SERVED),
+      ),
+    ).toEqual([
+      "wrong-type at /0/grants/metadataEndpoint: the value is not of the type the schema defines here, boolean",
+    ]);
+  });
+
   test("a register that is not a list is refused at the top level", () => {
     expect(refusalLines(() => parseGrantRegister({ rows: [] }, SERVED))).toEqual([
       "wrong-type at the top level: the value is not of the type the schema defines here, array",

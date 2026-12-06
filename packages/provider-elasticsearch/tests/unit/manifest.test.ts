@@ -98,7 +98,8 @@ describe("the manifest", () => {
     (id) => {
       const row = legacyRow(id);
       const grants = engine(id).grants;
-      expect(grants?.grants).toEqual(row.grants as never);
+      // The register gained metadataEndpoint after the move, false for an engine whose package declares no metadata endpoint.
+      expect(grants?.grants).toEqual({ ...row.grants, metadataEndpoint: false } as never);
       expect(Object.keys(grants?.reasons ?? {}).sort()).toEqual(Object.keys(row.reasons).sort());
       // Every grant member, the grammar digest among them, is the register's, so `bun run providers:key` answers the
       // same digest for the package's grammar as for the legacy declaration's.

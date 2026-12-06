@@ -694,7 +694,8 @@
               "field": "hostKeyFingerprint",
               "class": "identity"
             }
-          ]
+          ],
+          "metadataEndpoint": false
         },
         "reasons": {
           "connectionFieldClasses": "The host key pin is public key material, never a credential, and it was stored identity before NETCONF declared it for itself, so every stored record keeps the digest its sealed values were bound to.",

@@ -46,8 +46,10 @@
  * - `readQueryForms`: what `run_read_query` tells a caller about the engine's SQL, the statements it runs and its paging
  *   words (`ReadQueryForms` in src/lib/sql/read-query-forms.ts): a legacy engine's row of Studio's hand table
  *   (`READ_QUERY_FORMS`) by reference, null where the table holds none, and a package engine's composed once
- *   (`composeReadQueryForms`) from the statements its declaration's `sqlText.readQueryForms` states and the clause of
- *   `paging`, null where it states none or `paging` is null;
+ *   (`composeReadQueryForms`) from the statements its declaration's `sqlText.readQueryForms` states and either the
+ *   clause of `paging` or the session's own paging words the forms state (`sessionPaging`), null where it states none,
+ *   where its grants review no grammar or read no SQL text, or, for forms that state no session paging, where `paging`
+ *   is null;
  * - `schemaRefreshPattern`: the source of the pattern its declaration's `editor.schemaRefresh` states, after which a
  *   statement re-reads the engine's object tree, null where it states none and for every legacy engine, whose
  *   provider answers its own;
@@ -531,8 +533,10 @@ export interface EngineRecord {
    * What `run_read_query` tells a caller about the engine's SQL (docs/providers/CONTRACT.md, clause S-27): for a legacy
    * engine its row of Studio's hand table (`READ_QUERY_FORMS` in src/lib/sql/read-query-forms.ts), by reference, null
    * where the table holds none; for a package, composed once by `composeReadQueryForms` from the statements its
-   * declaration's `sqlText.readQueryForms` states and the paging words of `paging`'s clause, null where it states none
-   * or `paging` is null. Every reader of the tool's words reads it through `readQueryFormsOf`
+   * declaration's `sqlText.readQueryForms` states and either the paging words of `paging`'s clause or the session's own
+   * the forms state (`sessionPaging`), null where it states none, where its grants review no grammar or read no SQL
+   * text, or, for forms that state no session paging, where `paging` is null. Every reader of the tool's words reads it
+   * through `readQueryFormsOf`
    * (src/lib/mcp/tools/read-query-limits.ts). The browser is served none of it.
    */
   readonly readQueryForms: ReadQueryForms | null;

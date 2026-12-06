@@ -234,9 +234,10 @@ export function handoverLanguageOf(
  * The agent rail's words `engine` is served for its granted statement language, composed from the registry `packs`
  * that granted it (the server's `servedClientPacks()`, as the server's client catalog hands it): null where the
  * engine is granted no language or a module language, whose words the browser holds as Studio's code; for a declared
- * language, the reads arm's words of its facet filled with `STATEMENT_BOUNDS`, and its plan arm's words where its facet
- * has one (the language's data states a plan posture), frozen. A language that states none carries no `plan` member,
- * so its entry is the one it was before a language could state one.
+ * language, the reads arm's words of its facet filled with `STATEMENT_BOUNDS`, its plan arm's words where its facet
+ * has one (the language's data states a plan posture), and the words of the curated readings it states where it states
+ * one (`readingWords`, by reference, frozen by its composer), frozen. A language that states none of the last two carries
+ * no `plan` or `readings` member, so its entry is the one it was before a language could state one.
  *
  * @throws {Error} `agentLanguageOfGrant`'s, naming the engine and the language, where `packs` holds no facet for the
  *   granted language.
@@ -266,6 +267,7 @@ export function agentRailOf(
     ...(plan === undefined
       ? {}
       : { plan: Object.freeze({ qualifier: plan.qualifier, title: plan.title, body: plan.body }) }),
+    ...(pack.readingWords === undefined ? {} : { readings: pack.readingWords }),
   });
 }
 

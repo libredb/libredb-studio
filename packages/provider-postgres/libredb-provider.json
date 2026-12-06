@@ -59,29 +59,16 @@
           "scheme": "postgres",
           "urlTls": null,
           "paste": {
-            "reader": null,
+            "reader": "pasteReader",
             "catchAll": false,
             "formats": [
               "postgres://",
               "postgresql://"
             ],
-            "urlForm": {
-              "schemes": [
-                {
-                  "scheme": "postgres",
-                  "defaultPort": 5432,
-                  "tls": null
-                },
-                {
-                  "scheme": "postgresql",
-                  "defaultPort": 5432,
-                  "tls": null
-                }
-              ],
-              "user": true,
-              "database": true,
-              "queryParameter": null
-            }
+            "claims": [
+              "postgres://",
+              "postgresql://"
+            ]
           },
           "seedCheck": null
         },
@@ -206,7 +193,10 @@
                 "statistics": "catalogStatistics"
               },
               "declaredSchema": null,
-              "retry": null,
+              "retry": {
+                "matches": "retryMatches",
+                "rewrite": "retryRewrite"
+              },
               "commandShaped": false,
               "mapRows": null
             },
@@ -780,7 +770,8 @@
           "decidesAlone": false,
           "grammarSha256": "0f541b8aa712365a939312edb0917ee7bb560b0975319092f6c789eac066dbdf",
           "languageSha256": null,
-          "connectionFieldClasses": []
+          "connectionFieldClasses": [],
+          "metadataEndpoint": false
         },
         "reasons": {
           "agentExecution": "This engine bounds a statement with its own read-only mechanism: it refuses the write inside `BEGIN READ ONLY`.",

@@ -29,6 +29,7 @@ import {
   type AgentEmailShapeTest,
   equalsClause,
 } from "@libredb/provider-sdk/agent";
+import { pasteReader } from "./paste";
 
 /**
  * `LIKE` for the email shape (B26, `PROFILE_SHAPES`). LIKE is spelled the same way on MySQL and MariaDB, `_` meaning
@@ -181,7 +182,10 @@ export const catalogStatistics: AgentCatalogComposer = (selector, quoteLiteral) 
   narrowing(selector, quoteLiteral, "table_schema", "table_name") +
   " ORDER BY table_schema, table_name";
 
-/** The record's function table: mysql's six overlay functions, under the names its manifest states. */
+/**
+ * The record's function table: mysql's six overlay functions and its paste reader (`paste.ts`), under the names its
+ * manifest states.
+ */
 export const MYSQL_FUNCTIONS = {
   mysql: {
     catalogColumns,
@@ -190,5 +194,6 @@ export const MYSQL_FUNCTIONS = {
     catalogStatistics,
     emailShapeTest,
     digitRunShapeTest,
+    pasteReader,
   },
 };

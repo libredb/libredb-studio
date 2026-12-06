@@ -2318,10 +2318,55 @@ describe("the set rules", () => {
     for (const order of permutations([one, two, quiet])) expect(named(order)).toEqual(expected);
   });
 
-  test("a URL form listing a scheme no reader claims is kept, and a named reader is not read by the rule", () => {
+  /** A package `name` serving engine `id`, whose paste names a reader claiming `claims`, a catch-all where stated. */
+  const readerPackage = (name: string, id: string, claims: readonly string[], catchAll = false) =>
+    admittedFor(
+      name,
+      admittedManifest(id, (engine) => {
+        engine.connection.connectionString = {
+          accepted: true,
+          dialogOffersUri: false,
+          scheme: null,
+          urlTls: null,
+          paste: { reader: "pasteReader", catchAll, formats: [`${id}://`], claims: [...claims] },
+          seedCheck: null,
+        };
+      }),
+    );
+
+  test("two packages whose readers claim one prefix, or a prefix of the other's claim or URL form, are both refused as paste-scheme", () => {
+    const quiet = readerPackage("acme-claim-quiet", "acmeclaimquiet", ["acmeclaimquiet://"]);
+    const cases: [string, AdmittedForCatalog, AdmittedForCatalog][] = [
+      [
+        "one claim",
+        readerPackage("acme-claim-one", "acmeclaimone", ["acmeclaimone://", "server="]),
+        readerPackage("acme-claim-two", "acmeclaimtwo", ["server="]),
+      ],
+      [
+        "a prefix of the other's claim",
+        readerPackage("acme-claim-one", "acmeclaimone", ["acmeshared"]),
+        readerPackage("acme-claim-two", "acmeclaimtwo", ["acmeshared+tls://"]),
+      ],
+      [
+        "a claim of the other's URL form",
+        readerPackage("acme-claim-one", "acmeclaimone", ["acmeclaimtwo://h"]),
+        formPackage("acme-claim-two", "acmeclaimtwo", ["acmeclaimtwo"]),
+      ],
+    ];
+    for (const [name, one, two] of cases) {
+      const expected = ["acme-claim-one 1.0.0 paste-scheme", "acme-claim-two 1.0.0 paste-scheme"];
+      for (const order of permutations([one, two, quiet]))
+        expect({ name, refused: named(order) }).toEqual({ name, refused: expected });
+    }
+    // A catch-all reader's claims overlap nothing: it is offered a text only after every other row.
+    const all = readerPackage("acme-claim-all", "acmeclaimall", ["server=", "acmeclaimquiet://"], true);
+    expect(named([quiet, all, readerPackage("acme-claim-own", "acmeclaimown", ["server="])])).toEqual([]);
+  });
+
+  test("a URL form listing a scheme no reader claims is kept, and a catch-all named reader's claims are not read by the rule", () => {
     const form = formPackage("acme-url-kept", "acmeurlkept", ["acmeurlkept", "acmeurlkept+tls"]);
-    // The named reader lists the kept form's scheme: were the rule to read a named reader's formats, the two would
-    // conflict. No bundled scheme is left to list since PostgreSQL's moved into its provider package (#3177).
+    // The catch-all named reader claims the kept form's scheme: were the rule to read a catch-all's claims, the two
+    // would conflict. No bundled scheme is left to list since PostgreSQL's moved into its provider package (#3177).
     const reader = admittedFor(
       "acme-url-reader",
       admittedManifest("acmeurlreader", (engine) => {
@@ -2330,7 +2375,12 @@ describe("the set rules", () => {
           dialogOffersUri: false,
           scheme: "acmeurlreader",
           urlTls: null,
-          paste: { reader: "pasteReader", catchAll: true, formats: ["acmeurlreader://", "acmeurlkept://"] },
+          paste: {
+            reader: "pasteReader",
+            catchAll: true,
+            formats: ["acmeurlreader://", "acmeurlkept://"],
+            claims: ["acmeurlreader://", "acmeurlkept://"],
+          },
           seedCheck: null,
         };
       }),
@@ -2451,6 +2501,7 @@ describe("a package engine's register row", () => {
     sshTunnel: UNGRANTED_SSH_TUNNEL_SENTENCE,
     agentCredential: null,
     connectionFieldClasses: [],
+    metadataEndpoint: false,
     statementLanguage: null,
     agentReadings: [],
     ownWords: "code-only",
@@ -2503,6 +2554,7 @@ describe("a package engine's register row", () => {
     grammarSha256: null,
     languageSha256: null,
     connectionFieldClasses: [],
+    metadataEndpoint: false,
   } as const satisfies RegisterGrants;
 
   test("a package record's grants are its register row for its name, version, digest and engine, and the restrictive value of every claim where no row exists", () => {
@@ -2532,6 +2584,7 @@ describe("a package engine's register row", () => {
       sshTunnel: null,
       agentCredential: { form: "pair", supersededBy: [] },
       connectionFieldClasses: [],
+      metadataEndpoint: false,
       statementLanguage: "sql",
       // The request's readings the row holds, in the row's order.
       agentReadings: ["health", "sessions"],
@@ -3091,7 +3144,7 @@ describe("a package engine's register row", () => {
   test("a package engine's read query forms are its declared statements with its clause's paging words where Studio writes its pages, and null otherwise, logged once", () => {
     const statements = `planted ${randomUUID()}`;
     const NOT_SERVED =
-      "A provider package's engine states sqlText.readQueryForms, and run_read_query does not serve it: Studio does not write its pages";
+      "A provider package's engine states sqlText.readQueryForms, and run_read_query does not serve it: no register row reviewed the grammar it declares, Studio does not read its text as SQL, or Studio does not write the pages it states sqlText.paging for";
     const formed = (engine: EditableEngine) => {
       withHostPaging()(engine);
       withReadQueryForms(statements)(engine);

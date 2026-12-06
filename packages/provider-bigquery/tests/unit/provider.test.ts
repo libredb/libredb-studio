@@ -100,7 +100,7 @@ class FakeTransport implements BigQueryTransport {
 }
 
 let fake = new FakeTransport();
-const createCalls: [string, BigQueryCredentials, SocketEgress | undefined, AuthEnv][] = [];
+const createCalls: [string, BigQueryCredentials, SocketEgress | undefined, SocketEgress | undefined, AuthEnv][] = [];
 
 /** The credential chain's IO: the open's environment snapshot, and no ADC file anywhere. */
 const noAdcFile = (env: AuthEnv): GoogleCredentialIo => ({
@@ -207,10 +207,12 @@ describe("construction and metadata", () => {
 describe("connect / disconnect", () => {
   test("detects the location and probes with it", async () => {
     const provider = await connected();
-    const [project, creds, egress, env] = createCalls[0];
+    const [project, creds, egress, metadataEgress, env] = createCalls[0];
     expect(project).toBe("my-proj");
     expect(creds).toEqual({ type: "access_token", token });
     expect(egress).toBeDefined();
+    // The open's context holds no metadata egress service, so the transport is handed none.
+    expect(metadataEgress).toBeUndefined();
     expect(env).toEqual({});
     expect(fake.calls[0].sql).toBe("SELECT 1");
     expect(fake.calls[0].options.location).toBe("EU");
@@ -239,7 +241,7 @@ describe("connect / disconnect", () => {
     );
     expect(seeded.isConnected()).toBe(true);
     expect(createCalls[0][1]).toEqual({ type: "metadata", host: "metadata.google.internal" });
-    expect(createCalls[0][3]).toEqual({ BIGQUERY_SERVER_CREDENTIALS: "true" });
+    expect(createCalls[0][4]).toEqual({ BIGQUERY_SERVER_CREDENTIALS: "true" });
   });
 
   test("a datasets listing the principal may not read leaves the location to BigQuery", async () => {

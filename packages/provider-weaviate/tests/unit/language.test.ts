@@ -403,7 +403,7 @@ describe("the language's words", () => {
   });
 
   test("says how to narrow a cut result in Weaviate's words, never with a stage, a clause or an offset", () => {
-    const readPast = filled(mcp.text.readPast, { shown: String(legacy.mcp.readPast.shown) });
+    const readPast = filled(mcp.text.readPast!, { shown: String(legacy.mcp.readPast.shown) });
     expect(readPast).toBe(legacy.mcp.readPast.text);
     expect(readPast).toBe(
       "read past the 7 rows returned, read one collection, tenant or alias at a time, since a Weaviate read is never paged.",

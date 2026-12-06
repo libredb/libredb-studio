@@ -1498,7 +1498,9 @@ describe("planted violations yield exactly their findings", () => {
     const planted = prepend(TOOLS, 'import { agentLanguagePack } from "./languages";');
     const index = `${LANGUAGES}/index.ts`;
     const executions = `${LANGUAGES}/engines/legacy-language-executions.generated.ts`;
+    // The run loop's entry re-exports the declared readings' tool, which runs through tools.ts: a cycle closes there.
     expect(layeringFindings(planted)).toEqual([
+      `R3 cycle: ${LANGUAGES}/declared-execution.ts -> ${TOOLS} -> ${index} -> ${LANGUAGES}/declared-execution.ts`,
       `R3 cycle: ${index} -> ${LANGUAGES}/sql/index.ts -> ${TOOLS} -> ${index}`,
       `R3 server: ${AGENT}/context-snapshot.ts reaches ${index} through ${AGENT}/context-snapshot.ts -> ${TOOLS} -> ${index}`,
       `R3 server: ${AGENT}/schema-stats.ts reaches ${index} through ${AGENT}/schema-stats.ts -> ${TOOLS} -> ${index}`,
@@ -1510,7 +1512,9 @@ describe("planted violations yield exactly their findings", () => {
     const planted = plantInFunction(TOOLS, "agentToolDefinition", 'void import("./languages/index");');
     const index = `${LANGUAGES}/index.ts`;
     const executions = `${LANGUAGES}/engines/legacy-language-executions.generated.ts`;
+    // The run loop's entry re-exports the declared readings' tool, which runs through tools.ts: a cycle closes there.
     expect(layeringFindings(planted)).toEqual([
+      `R3 cycle: ${LANGUAGES}/declared-execution.ts -> ${TOOLS} -> ${index} -> ${LANGUAGES}/declared-execution.ts`,
       `R3 cycle: ${index} -> ${LANGUAGES}/sql/index.ts -> ${TOOLS} -> ${index}`,
       `R3 server: ${AGENT}/context-snapshot.ts reaches ${index} through ${AGENT}/context-snapshot.ts -> ${TOOLS} -> ${index}`,
       `R3 server: ${AGENT}/schema-stats.ts reaches ${index} through ${AGENT}/schema-stats.ts -> ${TOOLS} -> ${index}`,
@@ -1531,6 +1535,7 @@ describe("planted violations yield exactly their findings", () => {
     // `tools.ts` reads the server registry, which composes its client facets with the module languages' through
     // `declared-registry.ts`: a cycle closes there too, and through the manifest the server registry reads. It is the
     // entry of a curated reading's resume sentence (`declared-readings.ts`), which reads that registry: one more closes.
+    // It composes a declared recommendation card (`declared-card.ts`), which reads the same registry: and one more.
     // The verdict reads the module languages' client facets to tell a declared language's rule form, so its closure
     // reaches them directly.
     // `tools.ts` reads `statementFamilyOf` itself too, so the shortest cycle through the client packs closes on it.
@@ -1546,6 +1551,7 @@ describe("planted violations yield exactly their findings", () => {
       `R3 cycle: ${manifest} -> ${engines} -> ${clients} -> ${client} -> ${TOOLS} -> ${manifest}`,
       `R3 cycle: ${clients} -> ${client} -> ${TOOLS} -> ${clients}`,
       `R3 cycle: ${clients} -> ${client} -> ${TOOLS} -> ${LANGUAGES}/engines/server.ts -> ${clients}`,
+      `R3 cycle: ${clients} -> ${client} -> ${TOOLS} -> ${LANGUAGES}/server.ts -> ${LANGUAGES}/declared-card.ts -> ${LANGUAGES}/declared-registry.ts -> ${clients}`,
       `R3 cycle: ${clients} -> ${client} -> ${TOOLS} -> ${LANGUAGES}/server.ts -> ${LANGUAGES}/declared-readings.ts -> ${LANGUAGES}/declared-registry.ts -> ${clients}`,
       `R3 cycle: ${clients} -> ${client} -> ${TOOLS} -> ${LANGUAGES}/server.ts -> ${LANGUAGES}/declared-registry.ts -> ${clients}`,
       `R3 verifier: ${claims} reaches ${TOOLS} through ${claims} -> ${toTools}`,

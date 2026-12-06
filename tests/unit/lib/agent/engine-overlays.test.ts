@@ -407,10 +407,10 @@ describe("engineServerDialect", () => {
     // package: a package's row mapper is held by "a package engine's stated row mapper maps its catalog read's rows
     // through the package's function" in tests/unit/lib/agent/package-sql-overlay.test.ts. A command-shaped read and a
     // row mapper were driven through the run loop by a crafted legacy SQL overlay until PostgreSQL's and DuckDB's moves
-    // into their provider packages left no legacy SQL engine to craft (backlog PP398). No engine states a
-    // retry since PostgreSQL, the one that did, moved into its provider package (#3177), whose manifest states none:
-    // Studio binds no function at the retry slots (gap postgres/agentCatalogRetry), so the equality above holds it at
-    // none.
+    // into their provider packages left no legacy SQL engine to craft (backlog PP398). No legacy census
+    // states a retry since PostgreSQL, the one that did, moved into its provider package (#3177), so the equality above
+    // holds it at none; a package's retry is held by "a package's catalog retry sends the rewritten statement once,
+    // through the fence" in tests/unit/lib/agent/package-sql-overlay.test.ts.
     for (const type of SQL_ENGINES) {
       const catalogRead = engineServerDialect(type).catalogRead;
       if (catalogRead === "unsupported") throw new Error("catalog read missing");

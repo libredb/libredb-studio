@@ -547,7 +547,8 @@
           "decidesAlone": false,
           "grammarSha256": "b3a9996d6632deb419846df4acb1b56f2957e6c78192acdf2025bd0abe262308",
           "languageSha256": null,
-          "connectionFieldClasses": []
+          "connectionFieldClasses": [],
+          "metadataEndpoint": false
         },
         "reasons": {
           "writeReach": "As Druid: the SQL grammar has no write, and Studio sends whatever the editor holds.",
@@ -1115,7 +1116,8 @@
           "decidesAlone": false,
           "grammarSha256": "0a90dd07fd435c4eb44f486b0084dc69ab307860c77153ccd1b7cbae163f0f5d",
           "languageSha256": null,
-          "connectionFieldClasses": []
+          "connectionFieldClasses": [],
+          "metadataEndpoint": false
         },
         "reasons": {
           "writeReach": "As Elasticsearch, and the server's own DELETE can be switched on in 2.x.",

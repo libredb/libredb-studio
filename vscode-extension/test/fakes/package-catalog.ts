@@ -9,7 +9,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { RegisterConnectionFieldClass, RegisterGrants } from "@libredb/grant-register";
-import type { ProviderImpl } from "@libredb/provider-sdk/calls";
+import type { ProviderFunction, ProviderImpl } from "@libredb/provider-sdk/calls";
 import {
   STUDIO_GRANT_REGISTER,
   UNGRANTED_DENIED_FILE_ACCESS_SENTENCE,
@@ -85,6 +85,7 @@ const RESTRICTIVE_GRANTS: RegisterGrants = Object.freeze({
   grammarSha256: null,
   languageSha256: null,
   connectionFieldClasses: Object.freeze([]),
+  metadataEndpoint: false,
 });
 
 /**
@@ -177,13 +178,15 @@ export type Editable = Record<string, unknown> & {
  * mode, then changed by `edit`, which a case hands to state more of the engine before it is validated. With `granted`,
  * Studio's register gains a row for the package's engine granting those connection field classes, every other member at
  * its restrictive value (`RESTRICTIVE_GRANTS`); without it the register holds no row, so every field the engine declares
- * for itself is granted `secret`.
+ * for itself is granted `secret`. `functions` is the planted engine's function table, as admission copies one: none
+ * unless a case names them.
  *
  * @throws {Error} Naming the first refusal, for a manifest the validator refuses.
  */
 export function plantedPackageCatalog(
   edit: (engine: Editable) => void = () => undefined,
   granted: readonly RegisterConnectionFieldClass[] | null = null,
+  functions: Readonly<Record<string, ProviderFunction>> = {},
 ): ServerCatalog {
   const raw = JSON.parse(readFileSync(MINIMAL_MANIFEST_FILE, "utf8")) as Record<string, unknown> & {
     engines: Editable[];
@@ -230,9 +233,14 @@ export function plantedPackageCatalog(
           contract: "0.1",
           manifest,
           impl: {} as ProviderImpl<unknown>,
-          // Studio's copy of a table that exports no function: an empty record per engine, as admission builds one.
+          // Studio's copy of the table: a null-prototype record per engine, as admission builds one.
           functions: Object.freeze(
-            Object.fromEntries(manifest.engines.map((declared) => [declared.id, Object.freeze(Object.create(null))])),
+            Object.fromEntries(
+              manifest.engines.map((declared) => [
+                declared.id,
+                Object.freeze(Object.assign(Object.create(null), declared.id === PACKAGE_ENGINE ? functions : {})),
+              ]),
+            ),
           ),
         },
       },
@@ -253,6 +261,20 @@ export function plantedPackageCatalog(
  * @throws {Error} Naming the package, for a manifest the validator refuses.
  */
 export function committedPackageCatalog(...directories: readonly string[]): ServerCatalog {
+  return committedPackageCatalogWith({}, ...directories);
+}
+
+/**
+ * {@link committedPackageCatalog} with `functions`, a stand-in function table by engine id, as admission copies one: a
+ * case whose host call reaches a package function, such as a paste reader, hands it the function it plants, since no
+ * package code is imported here.
+ *
+ * @throws {Error} Naming the package, for a manifest the validator refuses.
+ */
+export function committedPackageCatalogWith(
+  functions: Readonly<Record<string, Readonly<Record<string, ProviderFunction>>>>,
+  ...directories: readonly string[]
+): ServerCatalog {
   const validator = hostManifestValidator(readFileSync(SCHEMA_FILE));
   let register = STUDIO_GRANT_REGISTER;
   const admitted = directories.map((directory) => {
@@ -277,9 +299,14 @@ export function committedPackageCatalog(...directories: readonly string[]): Serv
         contract: "0.1" as const,
         manifest,
         impl: {} as ProviderImpl<unknown>,
-        // Studio's copy of a table that exports no function: an empty record per engine, as admission builds one.
+        // Studio's copy of the table: the planted functions of each engine, else an empty record, as admission builds one.
         functions: Object.freeze(
-          Object.fromEntries(manifest.engines.map((declared) => [declared.id, Object.freeze(Object.create(null))])),
+          Object.fromEntries(
+            manifest.engines.map((declared) => [
+              declared.id,
+              Object.freeze(Object.assign(Object.create(null), functions[declared.id] ?? {})),
+            ]),
+          ),
         ),
       },
     };

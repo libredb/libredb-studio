@@ -11,11 +11,13 @@
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { AgentComposedSqlError } from "@libredb/provider-sdk/agent";
-import { checkProviderModule, type ProviderImpl } from "@libredb/provider-sdk/calls";
+import { checkProviderModule, type ExecuteRequest, type ProviderImpl } from "@libredb/provider-sdk/calls";
+import { providerError } from "@libredb/provider-sdk/errors";
 import { AGENT_REQUIREMENT_ENGINES, openWorkflows, workflowAvailability } from "@/lib/agent/agent-manifest";
 import { composeCatalogRead, composeEstimatingExplain } from "@/lib/agent/composed-sql";
-import { engineServerDialect, engineServerOverlay } from "@/lib/agent/languages/engines/server";
-import { servedAvailabilityTables } from "@/lib/agent/languages/server";
+import { agentEnginePack } from "@/lib/agent/languages/engines/index";
+import { engineServerDialect, engineServerOverlay, runServerPack } from "@/lib/agent/languages/engines/server";
+import { languageServerPack, servedAvailabilityTables } from "@/lib/agent/languages/server";
 import { inspectSchemaTool } from "@/lib/agent/tools";
 import { composeTableProfile } from "@/lib/agent/table-profile";
 import { servedEngines } from "@/lib/db/server-catalog";
@@ -26,7 +28,7 @@ import { PackageFunctionError } from "@/lib/provider-host/package-functions";
 import type { ColumnSchema } from "@/lib/types";
 import { withCatalog } from "../../../helpers/package-catalog";
 import { PLANTED_ESTIMATE_PREFIX } from "../../../helpers/planted-sql-agent";
-import { plantedOverlayRun, plantedSqlOverlay } from "../../../helpers/planted-sql-overlay";
+import { plantedAnswer, plantedOverlayRun, plantedSqlOverlay } from "../../../helpers/planted-sql-overlay";
 
 // The catalog read of a run goes through the host core's calls, so the file installs one for its cases.
 beforeAll(() => installHostCore(createHostCore(), "test"));
@@ -229,6 +231,139 @@ describe("a package engine's SQL dialect", () => {
       const read = engineServerDialect(unmapped.id).catalogRead;
       if (read === "unsupported") throw new Error("the planted overlay states a catalog read");
       expect(read.mapRows).toBeUndefined();
+    });
+  });
+
+  test("a package's catalog retry sends the rewritten statement once, through the fence", async () => {
+    const marker = `m${crypto.randomUUID().replaceAll("-", "")}`;
+    // The match reads the refusal's message as the engine's grant lets Studio relay it: its own words, scrubbed.
+    const planted = plantedSqlOverlay({
+      ownWords: "scrubbed",
+      retry: {
+        matches: (message) => message.includes(marker),
+        rewrite: (sql) => sql.replace("acme_columns", "acme_columns_plain"),
+      },
+    });
+    await withCatalog(planted.catalog, async () => {
+      const refusing = (request: ExecuteRequest) => {
+        if (request.statement.includes("acme_columns_plain"))
+          return Promise.resolve(plantedAnswer(planted, request, 1));
+        return Promise.reject(providerError("query", { message: `relation ${marker} does not exist` }));
+      };
+      const run = plantedOverlayRun(planted, { mode: "agent", answer: refusing });
+      const outcome = await inspectSchemaTool(run.context, { table: "orders" });
+      expect(outcome.kind).toBe("completed");
+      // The refused read, then the rewrite, once.
+      expect(run.requests.map(({ statement }) => statement)).toEqual([
+        "SELECT name, detail FROM acme_columns WHERE kind = 'object' AND name = 'orders'",
+        "SELECT name, detail FROM acme_columns_plain WHERE kind = 'object' AND name = 'orders'",
+      ]);
+      const retried = planted.calls.filter(({ name }) => name === "retryMatches" || name === "retryRewrite");
+      expect(retried.map(({ name }) => name)).toEqual(["retryMatches", "retryRewrite"]);
+      expect(retried[1]?.args).toEqual([run.requests[0]?.statement]);
+
+      // A rewrite the engine refuses again is not retried a second time: the read answers the second refusal.
+      const twice = plantedOverlayRun(planted, {
+        mode: "agent",
+        answer: () => Promise.reject(providerError("query", { message: `relation ${marker} does not exist` })),
+      });
+      const again = await inspectSchemaTool(twice.context, { table: "orders" });
+      expect(again).toMatchObject({ kind: "refused", refusal: { class: "database-error" } });
+      expect(twice.requests).toHaveLength(2);
+
+      // An error the match declines is the read's answer as it is, and nothing more is sent.
+      const declined = plantedOverlayRun(planted, {
+        mode: "agent",
+        answer: () => Promise.reject(providerError("query", { message: "permission denied for acme_columns" })),
+      });
+      const refused = await inspectSchemaTool(declined.context, { table: "orders" });
+      expect(refused).toMatchObject({ kind: "refused", refusal: { class: "database-error" } });
+      expect(declined.requests).toHaveLength(1);
+    });
+
+    // A match or a rewrite that throws is the read's failure, raised by name; nothing more is sent.
+    for (const retry of [
+      {
+        matches: () => {
+          throw new Error(marker);
+        },
+        rewrite: (sql: string) => sql,
+      },
+      {
+        matches: () => true,
+        rewrite: () => {
+          throw new Error(marker);
+        },
+      },
+    ]) {
+      const throwing = plantedSqlOverlay({ retry });
+      // oxlint-disable-next-line no-await-in-loop -- one catalog at a time.
+      await withCatalog(throwing.catalog, async () => {
+        const run = plantedOverlayRun(throwing, {
+          mode: "agent",
+          answer: () => Promise.reject(providerError("query", { message: "relation does not exist" })),
+        });
+        const failed = await inspectSchemaTool(run.context, { table: "orders" }).then(
+          () => undefined,
+          (error: unknown) => error,
+        );
+        expect(failed).toBeInstanceOf(PackageFunctionError);
+        expect(String((failed as Error).message)).toMatch(/names for its catalog read retry's (match|rewrite) threw/);
+        expect(String((failed as Error).message)).not.toContain(marker);
+        expect(run.requests).toHaveLength(1);
+      });
+    }
+  });
+
+  test("a rewrite the fence refuses is refused and nothing more is sent", async () => {
+    const marker = `m${crypto.randomUUID().replaceAll("-", "")}`;
+    const planted = plantedSqlOverlay({
+      retry: { matches: () => true, rewrite: () => `DELETE FROM acme_columns WHERE tag = '${marker}'` },
+    });
+    await withCatalog(planted.catalog, async () => {
+      const run = plantedOverlayRun(planted, {
+        mode: "agent",
+        answer: () => Promise.reject(providerError("query", { message: "relation does not exist" })),
+      });
+      const outcome = await inspectSchemaTool(run.context, { table: "orders" });
+      expect(outcome.kind).toBe("refused");
+      // The composed read was sent; the rewrite met the statement fence as a model's statement does, and was not sent.
+      expect(run.requests).toHaveLength(1);
+      expect(run.requests.some(({ statement }) => statement.includes(marker))).toBe(false);
+      expect(planted.calls.filter(({ name }) => name === "retryRewrite")).toHaveLength(1);
+    });
+  });
+
+  test("a package's declared planning rules are its run's grounding over the family's, composed once per record, and read only under its language grant", async () => {
+    const rules = [`Name each table as space.table ${crypto.randomUUID()}.`, "Read one table per statement."];
+    const planning = { relations: false, rules };
+    const statePlanning = (engine: Record<string, Record<string, unknown>>) => {
+      Object.assign(engine.agent?.overlay as Record<string, unknown>, { grounding: null, planning });
+    };
+    const base = languageServerPack("sql");
+    const planned = plantedSqlOverlay({ edit: statePlanning });
+    await withCatalog(planned.catalog, () => {
+      const facet = runServerPack("sql", planned.id);
+      expect(facet.grounding).toEqual({ ...base.grounding, relations: false, planningRules: rules });
+      expect(Object.isFrozen(facet.grounding)).toBe(true);
+      // Every other member is the family's, and the facet is one object per record.
+      expect(facet.adapter).toBe(base.adapter);
+      expect(runServerPack("sql", planned.id)).toBe(facet);
+      expect(agentEnginePack(planned.id).server).toBe(facet);
+      // A run recorded in another family had LibreDB's libredbkv as its last subject: since LibreDB's move (#3182) SQL is
+      // the one module language, so no run here can be of another family.
+    });
+
+    // An engine stating no planning reads its family's pack itself.
+    const plain = plantedSqlOverlay();
+    await withCatalog(plain.catalog, () => {
+      expect(runServerPack("sql", plain.id)).toBe(base);
+    });
+
+    // Under a row that grants no language, nothing of the overlay is read.
+    const ungranted = plantedSqlOverlay({ edit: statePlanning, grantsLanguage: false });
+    await withCatalog(ungranted.catalog, () => {
+      expect(runServerPack("sql", ungranted.id)).toBe(base);
     });
   });
 

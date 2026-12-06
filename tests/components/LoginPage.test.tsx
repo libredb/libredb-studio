@@ -481,8 +481,11 @@ describe("LoginPage showcase (issue #425)", () => {
       const scheme = (getByTestId("connection-signature").textContent ?? "").split("://")[0];
       expect(uris.map((uri) => uri.scheme)).toContain(`${scheme}://`);
       const rows = servedPasteRows(servedEngines().values());
+      // An engine whose package reads its paste on Studio's server is chosen by its declared claims before the server
+      // is asked, so the server's answer here only stands in for a reading of the fields.
+      const readOnServer = () => ({ outcome: "read" as const, fields: {}, notices: [], cautions: [] });
       for (const uri of uris) {
-        expect<string | undefined>(parsePaste(`${uri.scheme}${uri.rest}`, rows)?.type).toBe(uri.type);
+        expect<string | undefined>(parsePaste(`${uri.scheme}${uri.rest}`, rows, readOnServer)?.type).toBe(uri.type);
       }
     });
   });

@@ -188,8 +188,10 @@ export function apiOrigin(env: AuthEnv): HttpOrigin {
 
 /**
  * BigQuery's transport for one connection. `socketEgress` is the call's egress service, which every socket of every
- * lane dials through; `env` is the open's environment snapshot, read for `BIGQUERY_EMULATOR_HOST`; `createTransport`
- * builds every lane, the API's and the token source's.
+ * lane but the metadata server's dials through; `metadataEgress` is the open's metadata egress service, which the
+ * metadata server's lane dials through, or undefined where the open holds none, and the metadata step is then refused
+ * by name; `env` is the open's environment snapshot, read for `BIGQUERY_EMULATOR_HOST`; `createTransport` builds every
+ * lane, the API's and the token source's.
  *
  * @throws {DatabaseConfigError} When the project id is not one, or the call carries no egress service, before any
  * transport is built.
@@ -198,6 +200,7 @@ export function createBigQueryTransport(
   project: string,
   creds: BigQueryCredentials,
   socketEgress: SocketEgress | undefined,
+  metadataEgress: SocketEgress | undefined,
   env: AuthEnv,
   createTransport: BigQueryTransportFactory = createTextTransport,
 ): BigQueryTransport {
@@ -206,13 +209,15 @@ export function createBigQueryTransport(
   }
   const egress = requireEgress(socketEgress);
   const lookup: LookupSource = (host) => egressLookup(egress, host);
+  const metadataLookup: LookupSource | null =
+    metadataEgress === undefined ? null : (host) => egressLookup(metadataEgress, host);
   const tls = (identity: string) => ({ rejectUnauthorized: true, identity });
   const api = apiOrigin(env);
   // The emulator checks no credential, so none is minted and none leaves the process. The token source builds its
   // auth lane on the first refresh, and a pasted access token builds none.
   const tokens = emulatorHost(env)
     ? null
-    : createGoogleTokenSource(creds, bigQueryTokenSourceDeps(lookup, createTransport));
+    : createGoogleTokenSource(creds, bigQueryTokenSourceDeps(lookup, metadataLookup, createTransport));
   // An authorized user's quota project bills the API calls; the token requests never carry it.
   const quota = quotaProjectHeaders(creds);
   const base = `${new URL(`${api.scheme}://${api.host}:${api.port}`).origin}/bigquery/v2/projects/${encodeURIComponent(project)}`;

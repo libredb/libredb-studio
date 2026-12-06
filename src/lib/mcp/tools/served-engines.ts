@@ -21,9 +21,9 @@ import { type EngineRecord, servedEngines } from "@/lib/db/server-catalog";
  * - a provider package's record, which offers none, is served by a tool fenced by its language's own admission (the
  *   language's MCP facet's `fence`), or by `run_read_query`, whose fence is the read-only statement fence, only where
  *   its record holds read query forms (`EngineRecord.readQueryForms`), since the tool's refusal and paging texts read
- *   them and Studio holds them only where it writes the engine's pages under a grammar a register row reviewed
- *   (docs/providers/CONTRACT.md, clause S-27); only where its package takes a read-only execute
- *   (`offers.readOnlyStatements`), since its statements go through the read-only statement session its package opens.
+ *   them and Studio holds them only under a grammar a register row reviewed, where it writes the engine's pages or the
+ *   engine's session writes its own (docs/providers/CONTRACT.md, clause S-27); only where its package takes a read-only
+ *   execute (`offers.readOnlyStatements`), since its statements go through the read-only statement session its package opens.
  *   A record that requires an agent credential is served as a legacy one is: its read-only statement session opens as
  *   the seed's agent credential, and MCP's open refuses a connection that carries none
  *   (`assertAgentCredentialWhereRequired` in ../context). A record that requires read roots is served as a legacy one is

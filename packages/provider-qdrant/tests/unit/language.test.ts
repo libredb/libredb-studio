@@ -334,7 +334,7 @@ describe("the language's words", () => {
 
   test("says how to read past a cut result in Qdrant's words, as the legacy facet said it for a cut by size", () => {
     const shown = String(legacy.mcp.readPast.shown);
-    const readPast = filled(mcp.text.readPast, { shown });
+    const readPast = filled(mcp.text.readPast!, { shown });
     // The data's readPast has one fill, the rows shown: the legacy words for a result cut by its size. The legacy
     // words for a cut at max_rows also told the model to raise max_rows, and for one row said "row" (answer change).
     expect(readPast).toBe(legacy.mcp.readPast.resultBytes);

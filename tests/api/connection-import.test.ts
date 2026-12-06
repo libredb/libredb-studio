@@ -66,6 +66,15 @@ beforeAll(() => {
       plant(SILENT, {}, (engine) => {
         withDialogFacts(engine);
         engine.connection.import = null;
+        // A paste of its own would claim the importing engine's prefix, which the paste-scheme set rule refuses.
+        engine.connection.connectionString = {
+          accepted: true,
+          dialogOffersUri: false,
+          scheme: null,
+          urlTls: null,
+          paste: null,
+          seedCheck: null,
+        };
       }),
     ],
     [],

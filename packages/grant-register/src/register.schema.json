@@ -258,6 +258,10 @@
           "items": {
             "$ref": "#/$defs/connectionFieldClass"
           }
+        },
+        "metadataEndpoint": {
+          "description": "Whether the engine's provider package is handed a metadata egress service for the one cloud metadata server its manifest declares (runtime.metadataEndpoint), granted only where the manifest declares one as well; the host hands it only on an open of an operator-seeded connection whose operator set the declared opt-in variable to exactly true. False, the restrictive value, hands none.",
+          "type": "boolean"
         }
       },
       "required": [
@@ -289,7 +293,8 @@
         "decidesAlone",
         "grammarSha256",
         "languageSha256",
-        "connectionFieldClasses"
+        "connectionFieldClasses",
+        "metadataEndpoint"
       ],
       "additionalProperties": false
     },
@@ -340,7 +345,8 @@
         "decidesAlone": { "$ref": "#/$defs/text" },
         "grammarSha256": { "$ref": "#/$defs/text" },
         "languageSha256": { "$ref": "#/$defs/text" },
-        "connectionFieldClasses": { "$ref": "#/$defs/text" }
+        "connectionFieldClasses": { "$ref": "#/$defs/text" },
+        "metadataEndpoint": { "$ref": "#/$defs/text" }
       },
       "additionalProperties": false
     }

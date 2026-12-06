@@ -1099,7 +1099,8 @@
           "decidesAlone": false,
           "grammarSha256": "7d16c13b865d95eaf352ec9957fd47046d2ffb41fae75d54d2c999eb67b1e1ed",
           "languageSha256": "c1a20e0789af943f1c29c78a619204279673cc707728e4ba7b7643f6c2c9f289",
-          "connectionFieldClasses": []
+          "connectionFieldClasses": [],
+          "metadataEndpoint": false
         },
         "reasons": {
           "statementRead": "Opened on its own: run_redis_read runs under the boundary agent mode uses, the closed table of metadata reads and an ACL user the server refuses every write probe before every command, on that command's own connection, with every answer projected to counts, types and sizes (src/agent-read.ts, src/read-only-proof.ts, src/metadata-read.ts).",

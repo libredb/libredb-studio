@@ -26,6 +26,9 @@
     "monitoring": {
       "panel": "offered",
       "poolStats": "not-offered"
+    },
+    "agent": {
+      "reading": "offered"
     }
   },
   "engines": [
@@ -55,23 +58,15 @@
           "scheme": "mongodb",
           "urlTls": null,
           "paste": {
-            "reader": null,
+            "reader": "pasteReader",
             "catchAll": false,
             "formats": [
               "mongodb://"
             ],
-            "urlForm": {
-              "schemes": [
-                {
-                  "scheme": "mongodb",
-                  "defaultPort": 27017,
-                  "tls": null
-                }
-              ],
-              "user": true,
-              "database": true,
-              "queryParameter": null
-            }
+            "claims": [
+              "mongodb://",
+              "mongodb+srv://"
+            ]
           },
           "seedCheck": null
         },
@@ -412,6 +407,247 @@
                 " rows returned, skip them with a find's \"skip\" or a $skip stage."
               ],
               "rowOverCap": "One row of this result is larger than the 32 KiB result limit. Narrow the read to fewer or smaller fields, and run it again."
+            }
+          },
+          "readings": [
+            {
+              "id": "plan",
+              "cost": "light",
+              "rowCeiling": 1,
+              "input": [
+                {
+                  "name": "command",
+                  "kind": "request",
+                  "required": true
+                }
+              ],
+              "tool": {
+                "name": "explain_command",
+                "description": "Ask the engine for the ESTIMATED plan of one read-only command envelope, written under command as the JSON text run_read_query takes, with dates and ObjectIds written the same way: a range over a date field written with strings plans an index scan over strings, which matches no document. The engine plans the command with the explain command at queryPlanner verbosity and returns no result rows; where several plans are candidates it tries each for a bounded trial, under the same deadline your reads have. No timings are produced."
+              },
+              "text": {
+                "label": [
+                  "query plan of a command"
+                ],
+                "overCeiling": [
+                  "That plan holds more than ",
+                  {
+                    "fill": "ceiling"
+                  },
+                  " row, the most it may carry, so none of it was kept. Explain a narrower command."
+                ],
+                "overBudget": [
+                  "That plan holds more than the ",
+                  {
+                    "fill": "allowed"
+                  },
+                  " bytes this run may carry, so none of it was kept. Explain a narrower command, with fewer pipeline stages."
+                ]
+              },
+              "refusals": [],
+              "evidence": {
+                "event": "command-explained",
+                "timeline": {
+                  "headline": [
+                    "Read the plan of a command"
+                  ],
+                  "detail": [
+                    "The plan the engine would choose, at queryPlanner verbosity; no documents were read."
+                  ]
+                },
+                "priorProgress": [
+                  "A command's plan was already read, artifact ",
+                  {
+                    "fill": "artifact"
+                  },
+                  ". That plan is recorded; explain again only a different command."
+                ],
+                "heldNotice": "You have a plan in hand, and this workflow is judged on it: a report answers when an index recommendation cites that plan, or when the report cites it and says nothing needs to change. Before you call compose_report, either call recommend_change with change \"collection-index\" citing the explain_command artifact, if the plan scans the whole collection (COLLSCAN), or, if it already uses an index (IXSCAN), compose the report citing that artifact in a claim that says so."
+              },
+              "workflow": {
+                "type": "query-optimization",
+                "classifierDescription": "a specific command that is too slow, and how the engine reaches its documents",
+                "objective": "Your objective is a command that is too slow. What matters is HOW the engine reaches its documents, and what change would make it reach them differently.",
+                "toolRule": "explain_command runs the explain command at queryPlanner verbosity: it answers with the plan the engine would choose for a command and returns none of its documents, and where several plans are candidates the engine tries each for a bounded trial, under the same deadline your reads have. What a plan names is this engine's own vocabulary - COLLSCAN, IXSCAN, the index it chose - and that is what an index changes. Before you report, read the plan: if it scans the whole collection (COLLSCAN), call recommend_change for an index citing the explain_command artifact whose access path it would change; if it already reaches its documents through an index (IXSCAN), nothing needs to change, so recommend nothing and cite that explain_command artifact in a claim that says so. Never recommend an index the collection already has. A different filter or a different shape of the command is a finding for your report, not a card. Every plan you can obtain is an estimate with no timings in it. Say so rather than implying a measurement. recommend_change offers the index to the user and never creates it: this run is read-only by construction. The inventory names each collection with its database in front, as in app.orders; a command names the collection alone, as in \"collection\": \"orders\", and reads the database this run's connection is bound to. Where an aggregation reads a field's value, as $group and $project do, write \"$<field>\", with the dollar sign, as in {\"$sum\": \"$total\"}: a bare \"total\" is the string itself, which $sum ignores, so the sum reads 0. A filter, in a find or a $match stage, names its fields without the dollar sign."
+              },
+              "goal": {
+                "verifier": "agent-query-optimization-mongo.2",
+                "bar": "cited",
+                "shortfalls": {
+                  "none": {
+                    "id": "no-command-explained",
+                    "sentence": "No command was explained, so how the engine reaches its documents was never established.",
+                    "notice": "This workflow is judged on plans: a report is scored on whether it shows HOW the engine reaches its documents, and this run has explained no command, so it would be scored as having established nothing. Your compose_report call was not run. Call explain_command on the command in question, then either recommend_change for an index citing that plan's artifact id, or, if the plan already uses an index, cite it in a claim that nothing needs to change, and then call compose_report."
+                  },
+                  "uncited": {
+                    "id": "no-explain-cited",
+                    "sentence": "The report rests on no plan of this run.",
+                    "notice": "This workflow answers with how the engine reaches its documents, and this run holds a plan that neither an index recommendation nor the report cites, so the report would be scored as having established nothing. Your compose_report call was not run. If the plan scans the whole collection (COLLSCAN), call recommend_change for an index citing its explain_command artifact; if it already uses an index (IXSCAN), nothing needs to change: cite that artifact in a claim that says so. Then call compose_report."
+                  }
+                }
+              }
+            },
+            {
+              "id": "profile",
+              "cost": "heavy",
+              "rowCeiling": 200,
+              "input": [
+                {
+                  "name": "collection",
+                  "kind": "text",
+                  "required": true,
+                  "maxLength": 255
+                }
+              ],
+              "tool": {
+                "name": "profile_collection",
+                "description": "Profile one collection of the database this connection is bound to: pass collection, its bare name. The fields are inferred from a sample of its documents, as the inventory's are, and one aggregation counts them: one row per field, with the documents in the collection, how many hold a value in that field, and, for a field the sample typed as a string, how many values have an email shape and how many hold a run of nine or more digits. Only COUNTS are returned: no value is ever read out of any field."
+              },
+              "text": {
+                "label": [
+                  "profile of collection ",
+                  {
+                    "fill": "collection"
+                  }
+                ],
+                "overCeiling": [
+                  "That profile holds more than ",
+                  {
+                    "fill": "ceiling"
+                  },
+                  " fields, the most it may carry, so none of it was kept. Read the fields in question with run_read_query instead."
+                ],
+                "overBudget": [
+                  "That profile holds more than the ",
+                  {
+                    "fill": "allowed"
+                  },
+                  " bytes this run may carry, so none of it was kept. Read the fields in question with run_read_query instead."
+                ]
+              },
+              "refusals": [],
+              "evidence": {
+                "event": "collection-profiled",
+                "timeline": {
+                  "headline": [
+                    "Profiled the collection ",
+                    {
+                      "fill": "collection"
+                    }
+                  ],
+                  "detail": [
+                    {
+                      "fill": "rows"
+                    },
+                    " field(s) counted; no value was read."
+                  ]
+                },
+                "priorProgress": [
+                  "The collection ",
+                  {
+                    "fill": "collection"
+                  },
+                  " was already profiled, artifact ",
+                  {
+                    "fill": "artifact"
+                  },
+                  ". That profile is recorded; profile again only a different collection."
+                ]
+              },
+              "workflow": {
+                "type": "database-assessment",
+                "classifierDescription": "the state of the data itself: where it is incomplete, inconsistent or surprising",
+                "objective": "Your objective is the state of this MongoDB database itself: where its documents are incomplete, inconsistent or surprising.",
+                "toolRule": "You must call profile_collection on at least one collection before you report: this workflow answers with the counts that tool takes, and counts you compose yourself with run_read_query do not establish them. Only COUNTS come back. No value is read out of any field, so do not claim what a field contains: claim what its counts show. MongoDB declares no foreign keys and no nullability: a field may be absent or null, and the profile's counts are the honest way to tell which is which. Grade what you find against completeness, uniqueness, consistency and validity, and say which of the four each finding speaks to. The inventory names each collection with its database in front, as in app.orders; a command names the collection alone, as in \"collection\": \"orders\", and reads the database this run's connection is bound to. Where an aggregation reads a field's value, as $group and $project do, write \"$<field>\", with the dollar sign, as in {\"$sum\": \"$total\"}: a bare \"total\" is the string itself, which $sum ignores, so the sum reads 0. A filter, in a find or a $match stage, names its fields without the dollar sign."
+              },
+              "goal": {
+                "verifier": "agent-database-assessment-mongo.1",
+                "bar": "held",
+                "shortfalls": {
+                  "none": {
+                    "id": "no-collection-profile",
+                    "sentence": "No collection was profiled, so the state of the data was never established.",
+                    "notice": "This workflow answers with the counts profile_collection takes, and no collection has been profiled, so the report would be scored as having established nothing. Your compose_report call was not run. Call profile_collection on the collection in question, and then call compose_report again."
+                  }
+                }
+              }
+            }
+          ],
+          "card": {
+            "change": "collection-index",
+            "reading": "plan",
+            "tool": {
+              "description": "Propose one index for the user to create themselves: change is \"collection-index\", and you state the collection by its bare name, the index keys as their JSON text, as in {\"status\": 1, \"created_at\": -1}, and any options as their JSON text, as in {\"name\": \"status_created\"}, never holding key. Nothing is applied by this run and nothing here changes the database: the recommendation is data the user reads, not a command this editor runs. State what the explained plan showed about how the collection is reached, and cite it."
+            },
+            "fields": [
+              {
+                "name": "collection",
+                "kind": "text",
+                "required": true,
+                "maxLength": 255
+              },
+              {
+                "name": "keys",
+                "kind": "text",
+                "required": true,
+                "maxLength": 1024
+              },
+              {
+                "name": "options",
+                "kind": "text",
+                "required": false,
+                "maxLength": 1024
+              }
+            ],
+            "check": "mongoIndexCardCheck",
+            "checkRefusals": {
+              "failed": {
+                "code": "index-unchecked",
+                "sentence": "The index could not be checked, so the recommendation was not recorded."
+              },
+              "answered": [
+                {
+                  "code": "not-index-keys",
+                  "sentence": "The keys are not an index keys document: write a JSON object of at least one field, each value 1, -1 or an index type such as \"text\", as in {\"status\": 1}."
+                },
+                {
+                  "code": "not-index-options",
+                  "sentence": "The options are not an index options document: write a JSON object, as in {\"name\": \"status_1\"}, and never key in it: the keys go in keys."
+                }
+              ]
+            },
+            "text": {
+              "recorded": [
+                "Recommendation recorded: one index on collection ",
+                {
+                  "fill": "collection"
+                },
+                ", offered to the user and not created. It is theirs to apply, in their own tool."
+              ],
+              "priorProgress": [
+                "An index on collection ",
+                {
+                  "fill": "collection"
+                },
+                " with keys ",
+                {
+                  "fill": "keys"
+                },
+                " was already recommended and is recorded. Do not propose it a second time."
+              ]
+            },
+            "timeline": {
+              "headline": "Index recommended",
+              "caveat": "Not created: nothing here changes the database.",
+              "quoted": [
+                {
+                  "fill": "collection"
+                },
+                ": ",
+                {
+                  "fill": "keys"
+                }
+              ]
             }
           }
         }
@@ -767,14 +1003,15 @@
           "confirmExemptForms": [],
           "decidesAlone": false,
           "grammarSha256": "7d16c13b865d95eaf352ec9957fd47046d2ffb41fae75d54d2c999eb67b1e1ed",
-          "languageSha256": "de56578972914c0e939832af699bc2cccfcd145f3a330442f138ffbeec7fb0a3",
-          "connectionFieldClasses": []
+          "languageSha256": "046a1172c52969062c7cdeb60ebcf97d9375af7f6784e4266a5e71d641ba1470",
+          "connectionFieldClasses": [],
+          "metadataEndpoint": false
         },
         "reasons": {
           "agentExecution": "This engine has no read-only session: the connection's user is the boundary, proven, when a connection that sends statements opens, by the server's own account of its privileges and by a write the server must refuse, with the provider's command reader in front of the engine and `maxTimeMS` plus Studio's kill of a read's session as its deadline.",
           "redaction": "The JSON document the provider parses: its keys and the names it runs on are kept.",
           "readsSqlText": "A MongoDB command is a JSON document the provider parses, and it never reaches the SQL readers on the query path (#297).",
-          "languageSha256": "MongoDB: the package's command envelope reader (src/envelope.ts), five reads (find, findOne, aggregate, count, distinct) with the keys each takes, read pipeline stages only at every depth, and no server-side JavaScript or internal operator, which agent mode's request reader (src/agent-request.ts) and the provider both read before anything is sent; when a connection that sends statements opens, the server must report that its user holds only read privileges on its database and must refuse a write from it (src/agent-boundary.ts). The confirmation reader (src/confirmation.ts) is the legacy row's and does not decide alone."
+          "languageSha256": "MongoDB: the package's command envelope reader (src/envelope.ts), five reads (find, findOne, aggregate, count, distinct) with the keys each takes, read pipeline stages only at every depth, and no server-side JavaScript or internal operator, which agent mode's request reader (src/agent-request.ts) and the provider both read before anything is sent; when a connection that sends statements opens, the server must report that its user holds only read privileges on its database and must refuse a write from it (src/agent-boundary.ts). Its two curated readings run on that same session: the plan reading explains a command that request reader admits, at queryPlanner verbosity, through the same bounded read, and the profile reading samples one collection's field names and types and counts them in one $group, so only counts cross (src/readings.ts, src/profile.ts); the index card's check reads the keys and options texts alone (src/card.ts). The confirmation reader (src/confirmation.ts) is the legacy row's and does not decide alone."
         }
       },
       "presentation": {

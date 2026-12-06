@@ -25,8 +25,8 @@ import { withCatalog, withEngineRecord } from "../../../helpers/package-catalog"
  * installed catalog (src/lib/agent/languages/declared-verifiers.ts) and resolved by `hasGoalRule` and `verifyRunGoal`
  * after the core's and the module languages' rules: the held bar (the investigation baseline with the reading's
  * artifacts counted though empty, then a reading held) and the cited bar (the same, then a report claim citing a
- * reading), each read off the run's `declared-evidence` events alone, the cited rule's recommendation card half
- * excepted.
+ * reading), each read off the run's `declared-evidence` events alone; the cited rule's recommendation card half, which
+ * reads the run's recorded cards, is held by tests/unit/lib/agent/declared-execution.test.ts.
  *
  * The planted language `acmeread` (tests/helpers/declared-agent-language.ts) states two readings on a package engine:
  * `sample`, under the held bar in the database assessment workflow, and `gauge`, under the cited bar in the query

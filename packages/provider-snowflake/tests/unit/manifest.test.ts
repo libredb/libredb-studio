@@ -54,12 +54,14 @@ describe("the manifest", () => {
     expect(manifest.runtime.entry).toBe("dist/index.mjs");
   });
 
-  test("each member but the dialog functions, the paste, the SQL writing functions and the migration slots equals the legacy declaration", () => {
-    // Besides those four, each difference is a fact the legacy provider stated in code or in the register and the
+  test("each member but the dialog functions, the paste's claims and formats, the SQL writing functions, the migration slots and the billed compute equals the legacy declaration", () => {
+    // Besides those five, each difference is a fact the legacy provider stated in code or in the register and the
     // package states as data: the schema refresh pattern, the withheld column profile, the page, the statement facts,
     // the writing forms it did not offer, the object model, the grants and the presentation.
     expect(differences(legacyDeclaration, engine)).toEqual([
-      "/connection/connectionString/paste",
+      "/connection/billedCompute (added)",
+      "/connection/connectionString/paste/claims (added)",
+      "/connection/connectionString/paste/formats",
       "/connection/fieldRules",
       "/connection/hostHint",
       "/connection/hostIdentity",
@@ -80,16 +82,14 @@ describe("the manifest", () => {
     ]);
   });
 
-  test("the dialog functions, the paste reader and the SQL writing functions are Studio's own, so none is stated", () => {
-    // Studio binds a host check, a host hint and a host identity only from its own function tables, reads a paste with
-    // its own reader or a URL form no Snowflake address fits, and writes no typed literal or sample declaration a
-    // package names. The host rule keeps its required sentence; the open still refuses an unreadable account.
+  test("the dialog functions and the SQL writing functions are Studio's own, so none is stated", () => {
+    // Studio binds a host check, a host hint and a host identity only from its own function tables, and writes no typed
+    // literal or sample declaration a package names. The host rule keeps its required sentence; the open still refuses
+    // an unreadable account.
     expect(legacyDeclaration.connection.hostHint).toBe("hostHint");
     expect(legacyDeclaration.connection.hostIdentity).toBe("hostIdentity");
-    expect(legacyDeclaration.connection.connectionString.paste.reader).toBe("pasteReader");
     expect(engine?.connection.hostHint).toBeNull();
     expect(engine?.connection.hostIdentity).toBeNull();
-    expect(engine?.connection.connectionString.paste).toBeNull();
     expect(engine?.connection.connectionString.seedCheck).toBe("seedCheck");
     const legacyHost = legacyDeclaration.connection.fieldRules.find((rule) => rule.field === "host");
     expect(legacyHost?.check).toBe("hostCheck");
@@ -101,6 +101,22 @@ describe("the manifest", () => {
     expect(engine?.sqlWriting?.export.typedLiteral).toBeNull();
     expect(engine?.sqlWriting?.export.declareFromSample).toBeNull();
     expect(engine?.sqlWriting?.export.insertForm).toBe("select");
+  });
+
+  test("the paste is read by the package's reader under the legacy name, which claims the two schemes and https://", () => {
+    // The legacy reader also claimed a bare Snowflake host, which starts with no prefix a claim can name, so the box
+    // names an account URL alone; an https:// text whose host is not Snowflake's is answered unclaimed and walks on.
+    expect(legacyDeclaration.connection.connectionString.paste).toEqual({
+      reader: "pasteReader",
+      catchAll: false,
+      formats: ["jdbc:snowflake://", "snowflake://", "a Snowflake account URL or host"],
+    });
+    expect(engine?.connection.connectionString.paste).toEqual({
+      reader: "pasteReader",
+      catchAll: false,
+      formats: ["jdbc:snowflake://", "snowflake://", "a Snowflake account URL"],
+      claims: ["jdbc:snowflake://", "snowflake://", "https://"],
+    });
   });
 
   test("the migration declines an index change in the legacy writers' words and modifies a column in Studio's standard form", () => {
@@ -117,8 +133,20 @@ describe("the manifest", () => {
     expect(INDEX_DECLINE).toBe(`-- ${legacyDeclaration.migrationDdl.reasons[0]}`);
   });
 
+  test("Snowflake states that every connection resumes billed compute, so Studio holds its reads and background checks until the person uses it", () => {
+    // The legacy provider answered `resumesBilledCompute` true from `getCapabilities()` for every connection
+    // (src/lib/db/providers/sql/snowflake/index.ts at fd6431523), a statement on any connection can resume its
+    // warehouse; the legacy declaration held no member for it, so the package states it as data.
+    expect(engine?.connection.billedCompute).toEqual({ resumedWhen: "always" });
+    expect(legacyDeclaration.connection).not.toHaveProperty("billedCompute");
+  });
+
   test("the grants equal the legacy register row with its three reasons byte for byte", () => {
-    expect(engine?.grants).toEqual({ grants: legacyRow.grants, reasons: legacyRow.reasons } as never);
+    // The register gained metadataEndpoint after the move, false for an engine whose package declares no metadata endpoint.
+    expect(engine?.grants).toEqual({
+      grants: { ...legacyRow.grants, metadataEndpoint: false },
+      reasons: legacyRow.reasons,
+    } as never);
     expect(Object.keys(legacyRow.reasons).sort()).toEqual([
       "agentCredential",
       "confirmExemptForms",

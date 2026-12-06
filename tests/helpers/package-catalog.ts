@@ -374,6 +374,7 @@ const RESTRICTIVE_ROW: RegisterGrants = Object.freeze({
   grammarSha256: null,
   languageSha256: null,
   connectionFieldClasses: Object.freeze([]),
+  metadataEndpoint: false,
 });
 
 /**
@@ -831,6 +832,24 @@ export function withStateDirectory(name: string, environment: string): (manifest
 }
 
 /**
+ * A manifest edit stating `runtime.metadataEndpoint` with `optInEnv`, `hostEnv` and `defaultHost`, and declaring the
+ * variables it names in `runtime.env`, as the validator requires.
+ */
+export function withMetadataEndpoint(
+  optInEnv: string,
+  hostEnv: string | null,
+  defaultHost: string,
+): (manifest: EditableManifest) => void {
+  return (manifest) => {
+    const runtime = manifest.runtime as Record<string, unknown>;
+    const env = (runtime.env as Record<string, unknown>[] | undefined) ?? [];
+    const declared = [optInEnv, ...(hostEnv === null ? [] : [hostEnv])];
+    runtime.env = [...env, ...declared.map((name) => ({ name, purpose: "The metadata endpoint's variable." }))];
+    runtime.metadataEndpoint = { optInEnv, hostEnv, defaultHost };
+  };
+}
+
+/**
  * `catalog` with the record of each engine `legacyProvider` names replaced by a frozen copy whose offer of the legacy
  * provider surface is the value given: a crafted catalog, which no composition answers and `installServerCatalog`
  * refuses, for the test that holds the install to refuse a record whose offer disagrees with its id.
@@ -988,7 +1007,7 @@ export function withDialogFacts(engine: EditableEngine): void {
     dialogOffersUri: false,
     scheme: "acmeform",
     urlTls: null,
-    paste: { reader: "pasteReader", catchAll: false, formats: ["acmeform://"] },
+    paste: { reader: "pasteReader", catchAll: false, formats: ["acmeform://"], claims: ["acmeform://"] },
     seedCheck: null,
   };
 }

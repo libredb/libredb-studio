@@ -3,7 +3,9 @@
  * calls a function of the table on its server, never through the record. MongoDB's engine exports its command
  * redaction reader under the name the manifest's `sqlText.redaction.reader` states, which its granted redaction names
  * too, mongo's confirmation and agent request readers under the names its `statementLanguageData` states, and the
- * dialect's request functions under the names its `editor.dialect.requestFunctions` states. The SDK refuses a table
+ * dialect's request functions under the names its `editor.dialect.requestFunctions` states, its paste reader under the
+ * name its `connection.connectionString.paste.reader` states, and its recommendation card's check under the name its
+ * `statementLanguageData.agent.card.check` states. The SDK refuses a table
  * holding a name the manifest states at no slot, so each name joins the table with its slot.
  */
 import { describe, expect, test } from "bun:test";
@@ -11,9 +13,11 @@ import { readFunctionSlots } from "@libredb/provider-sdk/calls";
 import type { ProviderManifest } from "@libredb/provider-sdk/manifest";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
 import { readMongoAgentRequest } from "../../src/agent-request";
+import { mongoIndexCardCheck } from "../../src/card";
 import { mongoConfirmation } from "../../src/confirmation";
 import { MONGODB_FUNCTIONS } from "../../src/functions";
 import { mongodbSelect, mongodbTable } from "../../src/generators";
+import { pasteReader } from "../../src/paste";
 import { redactMongoCommand } from "../../src/redaction";
 
 const [engine] = (manifestJson as unknown as ProviderManifest).engines;
@@ -24,9 +28,11 @@ describe("the function table", () => {
     const { names, unread } = readFunctionSlots(engine);
     expect(unread).toEqual([]);
     expect([...names].sort((a, b) => a.slot.localeCompare(b.slot))).toEqual([
+      { slot: "/connection/connectionString/paste/reader", name: "pasteReader" },
       { slot: "/editor/dialect/requestFunctions/select", name: "mongodbSelect" },
       { slot: "/editor/dialect/requestFunctions/table", name: "mongodbTable" },
       { slot: "/sqlText/redaction/reader", name: "redactionReader" },
+      { slot: "/statementLanguageData/agent/card/check", name: "mongoIndexCardCheck" },
       { slot: "/statementLanguageData/agent/request/reader", name: "mongoAgentRequest" },
       { slot: "/statementLanguageData/confirmation/function", name: "mongoConfirmation" },
     ]);
@@ -38,6 +44,8 @@ describe("the function table", () => {
     expect(MONGODB_FUNCTIONS.mongodb.mongodbSelect).toBe(mongodbSelect);
     expect(MONGODB_FUNCTIONS.mongodb.mongoConfirmation).toBe(mongoConfirmation);
     expect(MONGODB_FUNCTIONS.mongodb.mongoAgentRequest).toBe(readMongoAgentRequest);
+    expect(MONGODB_FUNCTIONS.mongodb.pasteReader).toBe(pasteReader);
+    expect(MONGODB_FUNCTIONS.mongodb.mongoIndexCardCheck).toBe(mongoIndexCardCheck);
     expect(Object.isFrozen(MONGODB_FUNCTIONS) && Object.isFrozen(MONGODB_FUNCTIONS.mongodb)).toBe(true);
   });
 });

@@ -28,7 +28,7 @@ import {
 } from "@/hooks/use-connection-payload";
 import { applyStatementName } from "@/components/agent/rail-parts";
 import { useAgentRun } from "@/components/agent/use-agent-run";
-import { fillAgentText } from "@/lib/agent/languages/declared-client";
+import { fillAgentText } from "@/lib/agent/languages/declared-words";
 import type { ClientCatalog } from "@/lib/catalog/client-catalog";
 import { servedClientCatalog } from "@/lib/catalog/served-client-catalog";
 import { forgetServerCatalog, installServerCatalog, servedEngines } from "@/lib/db/server-catalog";
@@ -6520,7 +6520,7 @@ describe("AgentRail", () => {
             400,
           ),
         ) as unknown as typeof fetch;
-        const hook = renderHook(() => useAgentRun());
+        const hook = renderHook(() => useAgentRun({ engines: [], unavailable: [] }));
 
         await act(async () => {
           await hook.result.current.start({

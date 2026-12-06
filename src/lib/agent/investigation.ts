@@ -159,10 +159,12 @@ import {
 import { AGENT_EVIDENCE_CONTRACT, capturedSnapshot, citeSnapshot, handoverText } from "./tool-contracts";
 import { evidenceEventSpec, isPackEvidenceEvent, statementFamilyOf } from "./languages/client";
 import { runServerPack } from "./languages/engines/server";
-import { agentLanguagePack } from "./languages/index";
+import { agentLanguagePack, type DeclaredReadingTool, declaredReadingTool } from "./languages/index";
 import type { ShortfallAdvice, ShortfallContext, ShortfallNotice } from "./languages/pack";
 import {
+  declaredCardPriorProgress,
   declaredPriorProgress,
+  declaredShortfallNotice,
   LANGUAGE_SHORTFALL_NOTICES,
   languageServer,
   serverLanguageClientPack,
@@ -181,6 +183,7 @@ import {
   type AgentRunStopReason,
   type AgentRunTerminalStatus,
   type AgentRunWorkflowType,
+  isStudioRecommendation,
 } from "./types";
 import {
   UNTRUSTED_CONTENT_BEGIN,
@@ -872,12 +875,20 @@ const SHORTFALL_NOTICES = mergeDisjoint([CORE_SHORTFALL_NOTICES, LANGUAGE_SHORTF
  * rule applied per case: `no-report` is impossible here (a report is being submitted),
  * `cancelled` is not the model's to fix, and the shortfalls that already have a purpose-
  * written notice keep it, because those carry ids this generic sentence cannot.
+ *
+ * A shortfall a curated reading of the run's language `language` states is told in its declared notice
+ * (`declaredShortfallNotice`), read first, and narrowed: the reading's tool is its variant's narrowed extra, so the
+ * tool the notice asks for stays in reach, as kubectl's notices were narrowed before its language moved into its
+ * package. A declared id never shares a spelling with Studio's, which the manifest validator refuses.
  */
 function shortfallNotice(
   shortfall: AgentGoalShortfall,
   table: string | undefined,
   context: ShortfallContext,
+  language: AgentStatementLanguageId | undefined,
 ): ShortfallAdvice | null {
+  const declared = declaredShortfallNotice(language, shortfall);
+  if (declared !== undefined) return { said: declared, narrow: true };
   const notice = Object.hasOwn(SHORTFALL_NOTICES, shortfall) ? SHORTFALL_NOTICES[shortfall] : undefined;
   return notice === undefined ? null : notice(table, context);
 }
@@ -2027,10 +2038,23 @@ function describeSettled(event: AgentSettledStepEvent, toolName: string, connect
 }
 
 /**
- * A recommendation a resumed run already made, told apart by its `change`. Every name in it is the model's own
- * argument to an earlier call (a container and its owner, a collection, a statement), so none of it is database text.
+ * A recommendation a resumed run already made, told apart by its `change`: first by the card the run's language
+ * `language` declares, in the card's own words or in Studio's sentence for a card its provider package no longer
+ * declares (`declaredCardPriorProgress`), then by Studio's own cards. Every name in it is the model's own argument to an
+ * earlier call (a container and its owner, a collection, a statement, a declared card's values), so none of it is
+ * database text.
  */
-function describePriorRecommendation(event: Extract<AgentRunEvent, { kind: "recommendation" }>): string {
+function describePriorRecommendation(
+  event: Extract<AgentRunEvent, { kind: "recommendation" }>,
+  language: AgentStatementLanguageId | undefined,
+): string {
+  const declared = declaredCardPriorProgress(language, event);
+  if (declared !== undefined) return declared;
+  if (!isStudioRecommendation(event)) {
+    throw new Error(
+      `A recommendation of the card ${JSON.stringify(event.change)} is read as no card of Studio's own and was not read as a declared one: a host defect.`,
+    );
+  }
   switch (event.change) {
     case "resources":
       return `New requests and limits for container ${event.container} of ${event.ownerKind}/${event.ownerName} were already recommended and are recorded. Do not propose them a second time.`;
@@ -2113,7 +2137,7 @@ function describePriorProgress(record: AgentRunRecord, connection: EngineConnect
       // or in Studio's sentence naming the stored spelling where the language no longer declares it.
       lines.push(declaredPriorProgress(record.statementLanguage, event));
     } else if (event.kind === "recommendation") {
-      lines.push(describePriorRecommendation(event));
+      lines.push(describePriorRecommendation(event, record.statementLanguage));
     }
   }
 
@@ -2502,9 +2526,17 @@ const AGENT_INSTRUMENT_RESULT: Readonly<Partial<Record<AgentToolName, AgentRunEv
 const AGENT_NARROWED_INSTRUMENT_USES = 3;
 
 function usedUp(record: AgentRunRecord, name: AgentToolName, since: number): boolean {
-  const result = AGENT_INSTRUMENT_RESULT[name];
+  const events = record.events.slice(since);
+  // A curated reading the run's own language declares counts its own evidence events, read by its spelling.
+  const reading = declaredReadingTool(record.statementLanguage, name);
+  if (reading !== undefined) {
+    const spelling = reading.declared.evidence;
+    const held = events.filter((event) => event.kind === "declared-evidence" && event.event === spelling);
+    return held.length >= AGENT_NARROWED_INSTRUMENT_USES;
+  }
+  const result = Object.hasOwn(AGENT_INSTRUMENT_RESULT, name) ? AGENT_INSTRUMENT_RESULT[name] : undefined;
   if (result === undefined) return false;
-  return record.events.slice(since).filter((event) => event.kind === result).length >= AGENT_NARROWED_INSTRUMENT_USES;
+  return events.filter((event) => event.kind === result).length >= AGENT_NARROWED_INSTRUMENT_USES;
 }
 
 /** The tool set the SDK is given: the server's selection, declared but never executed by it. */
@@ -3508,6 +3540,10 @@ export async function runInvestigation(
       measurement harness read that as a transport fault and threw two whole cells away.
     */
     let planBarDue = false;
+    // A curated reading's held notice, seeded the same way: the ledger records it delivered as `usage-bar`.
+    let heldNoticeAnnounced = delivered["usage-bar"] > 0;
+    /** The held notice THIS turn earned, announced after the turn's results for the reason the plan bar is. */
+    let heldNoticeDue: string | null = null;
     /** Tool calls this run has completed on a plan-judged workflow without inspecting a plan. */
     let planlessCalls = 0;
     /** Whether a tool this run HOLDS has been called; see `remindToReport`. */
@@ -3593,6 +3629,19 @@ export async function runInvestigation(
       planBarAnnounced = true;
       messages.push({ role: "user", content: notice(AGENT_PLAN_BAR_NOTICE) });
       await issueGuidance("plan-bar");
+    };
+
+    /**
+     * Tells a run, once, what its report is judged on, at the moment it holds the evidence of a curated reading whose
+     * language states a held notice for it (`evidence.heldNotice`): the reading of the run's own language. Safe for the
+     * reasons `announcePlanBar` is. Due only on a reading that answered rows: a refused reading gave the run nothing to
+     * cite, and telling it that it holds a reading would be false.
+     */
+    const announceHeldNotice = async (): Promise<void> => {
+      if (heldNoticeDue === null || heldNoticeAnnounced) return;
+      heldNoticeAnnounced = true;
+      messages.push({ role: "user", content: notice(heldNoticeDue) });
+      await issueGuidance("usage-bar");
     };
 
     /**
@@ -4325,18 +4374,23 @@ export async function runInvestigation(
             event.kind === "context-captured" && event.snapshot !== undefined ? event.snapshot.objects : [],
           );
           const spoken = would.flatMap((shortfall) => {
-            const advice = shortfallNotice(shortfall, tableToProfile(inventory, previewClaims(call.input)), {
-              // Counted the way `compareBeforeReportNotice` counts them below: a plan is a
-              // completed step under a plan-estimate operation, not an event kind of its own.
-              plans: inspectedPlans(sofar.events),
-              readingsHeld: sofar.events.filter((event) => event.kind === "tool-completed").length,
-              readings: agentReadingsOf(record.engine),
-              // Asked of the same function `present_answer` asks, so "presentable" cannot
-              // drift between the notice and the tool it points at.
-              holdsPresentable: presentableArtifact(sofar.events) !== undefined,
-              holdsCompare: holdsTool("compare_plans"),
-              noun: serverLanguageClientPack(statementFamilyOf(record.statementLanguage)).copy.noun,
-            });
+            const advice = shortfallNotice(
+              shortfall,
+              tableToProfile(inventory, previewClaims(call.input)),
+              {
+                // Counted the way `compareBeforeReportNotice` counts them below: a plan is a
+                // completed step under a plan-estimate operation, not an event kind of its own.
+                plans: inspectedPlans(sofar.events),
+                readingsHeld: sofar.events.filter((event) => event.kind === "tool-completed").length,
+                readings: agentReadingsOf(record.engine),
+                // Asked of the same function `present_answer` asks, so "presentable" cannot
+                // drift between the notice and the tool it points at.
+                holdsPresentable: presentableArtifact(sofar.events) !== undefined,
+                holdsCompare: holdsTool("compare_plans"),
+                noun: serverLanguageClientPack(statementFamilyOf(record.statementLanguage)).copy.noun,
+              },
+              record.statementLanguage,
+            );
             return advice === null ? [] : [{ shortfall, advice }];
           })[0];
           if (spoken !== undefined) {
@@ -4498,9 +4552,19 @@ export async function runInvestigation(
           if (call.toolName === "inspect_plan") planBarDue = true;
           else if (++planlessCalls >= 2) planBarDue = true;
         }
+        const reading = declaredReadingTool(record.statementLanguage, call.toolName);
+        if (reading?.declared.heldNotice !== undefined && !heldNoticeAnnounced && heldNoticeDue === null) {
+          const { record: sofar } = await service.resume(context.runId);
+          const spelling = reading.declared.evidence;
+          const holds = sofar.events.some(
+            (event) => event.kind === "declared-evidence" && event.event === spelling && event.artifact !== undefined,
+          );
+          if (holds) heldNoticeDue = reading.declared.heldNotice;
+        }
       }
       // After every result this turn owes, never between two of them.
       await announcePlanBar();
+      await announceHeldNotice();
       return null;
     };
 
@@ -4570,6 +4634,10 @@ async function handleCall(input: {
   // own inventory rather than from the model's arguments, so its step identity is
   // the table and depth it names. Handled here, where the run record is in hand.
   if (call.toolName === "profile_table") return profileTable(service, context, call, known);
+  // A curated reading the run's own language declares reaches the engine as a database tool does, and writes its
+  // declared event beside the step; read by the run's language first, so its name never resolves to another's tool.
+  const reading = declaredReadingTool(context.statementLanguage, call.toolName);
+  if (reading !== undefined) return readDeclaredReading(service, context, call, known, reading);
 
   const name = call.toolName as DatabaseToolName;
   const language = statementFamilyOf(context.statementLanguage);
@@ -4699,6 +4767,64 @@ export async function profileTable(
     };
   }
   return { kind: "answered", text: indeterminateText(result.stepId, "profile_table") };
+}
+
+/**
+ * One curated reading a declared language states, settled as a step and recorded as the event its goal rule reads.
+ *
+ * Modelled on `profileTable`: the step settles through `service.runStep`, so a replay, a cancellation and the audit
+ * trail treat it as every other reach, and the event is written inside the settled step, so a reader never sees
+ * evidence whose read was not also recorded. A completed reading writes its `declared-evidence` event with the artifact
+ * and the values the model wrote (`tool.completed`); a declared refusal that states an event writes it with the values
+ * and no artifact (`tool.refused`), since a refusal alone cannot tell the goal rule that the engine, not the run, is
+ * why the reading was never taken.
+ *
+ * The step id is derived from the PARSED arguments where they parse, so two calls that differ only in key order are
+ * one step; arguments that do not parse keep their raw form and the tool answers them as invalid, writing no event.
+ */
+async function readDeclaredReading(
+  service: AgentRunService,
+  context: AgentToolContext,
+  call: { readonly input: unknown },
+  known: Set<string>,
+  tool: DeclaredReadingTool,
+): Promise<CallResult> {
+  const parsed = tool.input.safeParse(call.input);
+  const covered = parsed.success ? parsed.data : undefined;
+  const stepId = deriveStepId(tool.name, covered ?? call.input);
+  known.add(stepId);
+
+  let modelText = "";
+  const result = await service.runStep(
+    context.runId,
+    { stepId, tool: tool.name, operationId: tool.operationId },
+    async () => {
+      const outcome = await tool.run(context, call.input);
+      modelText = outcome.modelText;
+      const event =
+        covered === undefined
+          ? null
+          : outcome.kind === "completed"
+            ? tool.completed(outcome.artifact, covered)
+            : outcome.kind === "refused"
+              ? tool.refused(outcome.refusal, covered)
+              : null;
+      if (event !== null) await service.recordEvent(context.runId, event);
+      return settlementOf(outcome);
+    },
+    context.readAllowance,
+  );
+
+  if (result.kind === "cancelled") return { kind: "cancelled" };
+  if (result.kind === "paused") return { kind: "paused" };
+  if (result.kind === "performed") return { kind: "answered", text: modelText };
+  if (result.kind === "replayed") {
+    return {
+      kind: "answered",
+      text: `This exact call was already made in this run. ${describeSettled(result.event, tool.name, context.connection)}`,
+    };
+  }
+  return { kind: "answered", text: indeterminateText(result.stepId, tool.name) };
 }
 
 /**

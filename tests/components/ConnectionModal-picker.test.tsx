@@ -1,7 +1,7 @@
 import "../setup-dom";
 
 import { afterEach, describe, expect, test } from "bun:test";
-import { cleanup, fireEvent, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { MotionGlobalConfig } from "framer-motion";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -13,6 +13,7 @@ import { pasteFormatsText } from "@/lib/connection-paste-formats";
 import { PACKAGE_ENGINE_ICON } from "@/lib/engine-presentation";
 import type { DatabaseConnection } from "@/lib/types";
 import { defaultClientCatalog, renderWithEngineCatalog as render } from "../helpers/engine-catalog";
+import { mockGlobalFetch, restoreGlobalFetch } from "../helpers/mock-fetch";
 import { plantedClientCatalog, publishedPlantedClientCatalog } from "../helpers/planted-client-catalog";
 
 /**
@@ -96,7 +97,7 @@ describe("the connection dialog's engine picker", () => {
     expect(within(picker()).queryByText("acmegone")).toBeNull();
   });
 
-  test("a new connection names no engine until one is chosen", () => {
+  test("a new connection names no engine until one is chosen", async () => {
     const view = open();
     const nothingChosen = () => {
       expect(screen.getByText(PROMPT)).toBeTruthy();
@@ -123,14 +124,21 @@ describe("the connection dialog's engine picker", () => {
     view.reopen();
     nothingChosen();
 
-    // A paste with no engine chosen chooses the engine it names and fills its form.
-    fireEvent.click(screen.getByRole("button", { name: /Paste URL/ }));
-    const box = screen.getByPlaceholderText(/postgres:\/\/user:pass@host/);
-    fireEvent.change(box, { target: { value: "postgres://reader@db.example.test:6543/sales" } });
-    fireEvent.click(screen.getByRole("button", { name: "Parse" }));
-    expect(pressed()).toEqual(["PostgreSQL"]);
-    expect((document.getElementById("host") as HTMLInputElement).value).toBe("db.example.test");
-    expect((document.getElementById("port") as HTMLInputElement).value).toBe("6543");
+    // A paste with no engine chosen chooses the engine it names and fills its form, with what PostgreSQL's package
+    // read on Studio's server.
+    const fields = { host: "db.example.test", port: "6543", user: "reader", database: "sales" };
+    mockGlobalFetch({ "/api/connections/paste": { json: { outcome: "read", fields, notices: [], cautions: [] } } });
+    try {
+      fireEvent.click(screen.getByRole("button", { name: /Paste URL/ }));
+      const box = screen.getByPlaceholderText(/postgres:\/\/user:pass@host/);
+      fireEvent.change(box, { target: { value: "postgres://reader@db.example.test:6543/sales" } });
+      fireEvent.click(screen.getByRole("button", { name: "Parse" }));
+      await waitFor(() => expect(pressed()).toEqual(["PostgreSQL"]));
+      expect((document.getElementById("host") as HTMLInputElement).value).toBe("db.example.test");
+      expect((document.getElementById("port") as HTMLInputElement).value).toBe("6543");
+    } finally {
+      restoreGlobalFetch();
+    }
   });
 
   test("a paste no reader claims, with no engine chosen, names the catalog's formats and keeps no engine", () => {

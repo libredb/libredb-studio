@@ -48,14 +48,13 @@ describe("the manifest", () => {
 
   test("the engine entry equals Db2's legacy declaration but the rows this package states as data", () => {
     // Each difference is a row the move states as data in place of a function Studio held under the engine's id: the
-    // paste as a URL form of one scheme with no URL TLS reader, the three migration declines, the statement facts
+    // paste's claims for the package's own paste reader, with no URL TLS reader, the three migration declines, the statement facts
     // that quote with a double quote and bound with LIMIT under Studio's default generators, and the schema refresh
     // pattern, the implicit commits and the writing forms the legacy provider answered in code; and the object model,
     // the grants and the presentation it stated in code and in the register. The connection string joins the fields:
     // the legacy provider read it off the whole connection, and the host hands a package only the fields it declares.
     expect(differences(legacyDeclaration, engine)).toEqual([
-      "/connection/connectionString/paste/reader",
-      "/connection/connectionString/paste/urlForm (added)",
+      "/connection/connectionString/paste/claims (added)",
       "/connection/connectionString/urlTls",
       "/connection/fields",
       "/editor/implicitCommit (added)",
@@ -68,24 +67,20 @@ describe("the manifest", () => {
       "/objects (added)",
       "/presentation (added)",
       "/sqlStatements (added)",
+      "/sqlText/readQueryForms (added)",
       "/sqlWriting/forms (added)",
     ]);
   });
 
-  test("a pasted db2:// URL fills the host, the port, the user and the database, and no TLS mode", () => {
-    // The legacy reader also read `security=SSL` and `ssl=` into the form's TLS mode; a stored connection string's TLS
-    // parameters are still read by the session itself (src/connection.ts).
+  test("a pasted db2:// URL is read by the package's reader on Studio's server", () => {
+    // The reader reads `security=SSL` and `ssl=` into the form's TLS mode, as the legacy reader did (tests/unit/paste);
+    // a stored connection string's TLS parameters are read by the session itself (src/connection.ts).
     expect(engine?.connection.connectionString.urlTls).toBeNull();
     expect(engine?.connection.connectionString.paste).toEqual({
-      reader: null,
+      reader: "pasteReader",
       catchAll: false,
       formats: ["db2://"],
-      urlForm: {
-        schemes: [{ scheme: "db2", defaultPort: 50000, tls: null }],
-        user: true,
-        database: true,
-        queryParameter: null,
-      },
+      claims: ["db2://"],
     });
     expect(engine?.connection.connectionString.accepted).toBe(true);
     expect(engine?.connection.readsTrustMaterial).toBe(true);
@@ -102,9 +97,21 @@ describe("the manifest", () => {
       multiRowInsert: true,
     });
     expect(engine?.sqlGenerators).toBeNull();
-    // Studio writes no page for Db2: the session writes its own FETCH FIRST, so no paging clause and no read query forms.
+  });
+
+  test("Db2 states the read query forms run_read_query served it by", () => {
+    // Byte-equal to the legacy row of src/lib/sql/read-query-forms.ts at 704cd08d5. Studio writes no page for Db2: its
+    // session writes its own FETCH FIRST and OFFSET ... FETCH inside the derived table its read path sends, so no
+    // paging clause, and the paging words and the row limiting clause are the session's own.
     expect(engine?.sqlText?.paging).toBeUndefined();
-    expect(engine?.sqlText?.readQueryForms).toBeUndefined();
+    expect(engine?.sqlText?.readQueryForms).toEqual({
+      statements: "a SELECT (a WITH is fine), or VALUES",
+      sessionPaging: {
+        paging: "ORDER BY ... OFFSET m ROWS FETCH NEXT n ROWS ONLY",
+        pagesWithOffset: true,
+        rowLimit: { own: "FETCH FIRST, OFFSET ... FETCH or LIMIT", add: "FETCH FIRST n ROWS ONLY" },
+      },
+    });
   });
 
   test("the migration declines dropping an index or a foreign key and altering a column, each reason listed once", () => {
@@ -169,7 +176,8 @@ describe("the manifest", () => {
   });
 
   test("the grants equal the legacy register row but the statementRead reason, which names the package's own module", () => {
-    expect(engine?.grants?.grants).toEqual(legacyRow.grants as never);
+    // The register gained metadataEndpoint after the move, false for an engine whose package declares no metadata endpoint.
+    expect(engine?.grants?.grants).toEqual({ ...legacyRow.grants, metadataEndpoint: false } as never);
     expect(engine?.grants?.reasons).toEqual({
       ...legacyRow.reasons,
       statementRead: legacyRow.reasons.statementRead.replace(

@@ -664,6 +664,7 @@ describe("each projection of the admitted declarations, built with and without a
             { declaredFields: [] },
             Object.hasOwn(legacyRows, id) ? legacyRows[id] : null,
             { stated: false, shipped: true },
+            false,
           ),
         ]),
       );
@@ -704,6 +705,7 @@ describe("each projection of the admitted declarations, built with and without a
       sshTunnel: tunnel.refusal,
       agentCredential: null,
       connectionFieldClasses: [],
+      metadataEndpoint: false,
       statementLanguage: null,
       agentReadings: [],
       ownWords: "code-only",

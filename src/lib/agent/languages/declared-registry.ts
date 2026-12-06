@@ -16,7 +16,12 @@
  */
 import type { StatementLanguageData } from "@libredb/provider-sdk/manifest";
 import { type AgentClientPacks, MODULE_CLIENT_PACKS } from "./client";
-import { composeDeclaredClientPack, type DeclaredAgentLanguage, declaredAgentLanguages } from "./declared-client";
+import {
+  composeDeclaredClientPack,
+  type DeclaredAgentLanguage,
+  declaredAgentLanguages,
+  offeredDeclaredReadings,
+} from "./declared-client";
 import type { AgentLanguageClientPack } from "./pack";
 
 /** Each composition of `composeDeclaredLanguages`, by the array of data it was composed from. */
@@ -46,13 +51,19 @@ export function composeDeclaredLanguages(
 const DECLARED_CLIENT_PACKS = new WeakMap<DeclaredAgentLanguage["agent"], AgentLanguageClientPack>();
 
 /**
- * The client facet of declared language `language`, composed from its text once per agent part
+ * The client facet of declared language `language`, composed from its text, the curated readings it offers
+ * (`offeredDeclaredReadings`), its recommendation card and the words of every reading it states, once per agent part
  * (`composeDeclaredClientPack`), so every registry composed from one data object holds one facet for it.
  */
 export function declaredClientPack(language: DeclaredAgentLanguage): AgentLanguageClientPack {
   let pack = DECLARED_CLIENT_PACKS.get(language.agent);
   if (pack === undefined) {
-    pack = composeDeclaredClientPack(language.agent.text);
+    pack = composeDeclaredClientPack(
+      language.agent.text,
+      offeredDeclaredReadings(language.agent),
+      language.agent.readings ?? [],
+      language.agent.card,
+    );
     DECLARED_CLIENT_PACKS.set(language.agent, pack);
   }
   return pack;

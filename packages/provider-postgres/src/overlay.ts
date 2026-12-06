@@ -1,11 +1,10 @@
 /**
- * PostgreSQL's agent overlay functions: the eight names its manifest states under `agent.overlay.dialect`, served in the
+ * PostgreSQL's agent overlay functions: the ten names its manifest states under `agent.overlay.dialect`, served in the
  * record's function table (`POSTGRES_FUNCTIONS`), which Studio calls from its own copy of the table to compose agent
- * mode's catalog reads, its table profile's shape tests, its statistics reading and its grounding capture, and the
- * catalog read's retry (`retryMatches`, `retryRewrite`), which the manifest does not state: Studio binds no function at
- * the retry slots, and its admission refuses a package naming one there, so the retry is ported and tested here but
- * not served until Studio binds the slot. Ported from Studio's legacy overlay
- * (src/lib/agent/languages/sql/engines/postgres.ts at 704cd08d5) with its statements unchanged.
+ * mode's catalog reads, its table profile's shape tests, its statistics reading and its grounding capture, and to
+ * retry a catalog read once on a server without the extension catalogs (`retryMatches`, `retryRewrite`). Ported from
+ * Studio's legacy overlay (src/lib/agent/languages/sql/engines/postgres.ts at 704cd08d5, whose retry was
+ * `isMissingExtensionCatalogError` and `withoutExtensionOwnershipTest`) with its statements unchanged.
  *
  * Every other overlay member is data in the manifest:
  * - The estimating plan is the prefix `EXPLAIN (FORMAT JSON)`: `EXPLAIN` executes only with `ANALYZE`, so the prefix
@@ -36,6 +35,7 @@ import {
   text,
   truthy,
 } from "@libredb/provider-sdk/agent";
+import { pasteReader } from "./paste";
 
 /** `LIKE` for the email shape (B26, `PROFILE_SHAPES`). */
 export const emailShapeTest: AgentEmailShapeTest = (quoted, likePattern) => `${quoted} LIKE '${likePattern}'`;
@@ -565,7 +565,10 @@ export const captureBuild: AgentCaptureBuilder = (rows, kindOf) => {
   return tables;
 };
 
-/** The record's function table: postgres's eight overlay functions, under the names its manifest states. */
+/**
+ * The record's function table: postgres's ten overlay functions and its paste reader (`paste.ts`), under the names its
+ * manifest states.
+ */
 export const POSTGRES_FUNCTIONS = {
   postgres: {
     captureBuild,
@@ -573,8 +576,11 @@ export const POSTGRES_FUNCTIONS = {
     catalogRelations,
     catalogIndexes,
     catalogStatistics,
+    retryMatches,
+    retryRewrite,
     emailShapeTest,
     digitRunShapeTest,
     statisticsBuild,
+    pasteReader,
   },
 };

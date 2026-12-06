@@ -7,11 +7,12 @@ import { openConnectionDialog } from "./helpers/connection-dialog";
 /**
  * What a user sees in the connection dialog when choosing Apache Spark.
  *
- * No assertion here reaches Spark: the paste is parsed in the browser, the form's own rules refuse before Test
- * Connection sends anything (each refusal proves it by counting the requests to the test route), the plaintext-token
- * and nothing-listening refusals come from the real route, which the provider raises before or at its first socket, and
- * the one refusal that needs a Spark server (the version floor) is answered by route interception. It runs on the
- * second server (the chromium-spark project of playwright.config.ts) for the reason snowflake-provider.spec.ts does.
+ * No assertion here reaches Spark: the paste is read by the package's reader on Studio's server, the form's own rules
+ * refuse before Test Connection sends anything (each refusal proves it by counting the requests to the test route), the
+ * plaintext-token and nothing-listening refusals come from the real route, which the provider raises before or at its
+ * first socket, and the one refusal that needs a Spark server (the version floor) is answered by route interception.
+ * It runs on the second server (the chromium-spark project of playwright.config.ts) for the reason
+ * snowflake-provider.spec.ts does.
  *
  * Apache Spark is served from its provider package, which this spec may not import (tests/unit/package-imports.test.ts),
  * so each word it expects is a literal copied from the package, its source named beside it.

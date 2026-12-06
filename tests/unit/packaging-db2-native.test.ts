@@ -55,8 +55,9 @@ describe("db2-node dependency", () => {
 
 describe("the images", () => {
   test.each([
-    // The addon count holds DuckDB's too: the slim image keeps none of DuckDB's native files.
-    ["Dockerfile", "glibc", "gnu", 2],
+    // The addon count holds DuckDB's too, and on glibc Oracle's Thick mode addon: the slim image keeps none of DuckDB's
+    // native files, and no musl image holds an Oracle addon, since the package declares glibc alone on Linux.
+    ["Dockerfile", "glibc", "gnu", 3],
     ["Dockerfile.alpine", "musl", "musl", 2],
     ["Dockerfile.alpine-slim", "musl", "musl", 1],
   ])(

@@ -1,11 +1,9 @@
 import assert from "node:assert/strict";
-import { parsePaste } from "@/lib/connection-string-parser";
-import { servedPasteRows } from "@/lib/db/connection-string";
 import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
 import { type BackendFactory, createHandlers } from "../../../src/backend/handlers";
 import { TEST_PASSWORD } from "../../fakes/credentials";
 import {
-  committedPackageCatalog,
+  committedPackageCatalogWith,
   PACKAGE_ENGINE,
   PACKAGE_FORM,
   plantedPackageCatalog,
@@ -31,24 +29,39 @@ const json = (value: unknown) => JSON.parse(JSON.stringify(value));
 const answerOf = (text: string) => json(createHandlers(FACTORY, RUNTIME).parsePastedConnection({ text }));
 
 describe("connection/parse", () => {
-  // PostgreSQL's URL form is its provider package's (#3177), read over the paste rows of its committed catalog,
-  // installed while the case reads it.
-  const cases: [string, string, string][] = [
-    [`postgresql://app:${TEST_PASSWORD}@db.example:6543/shop?sslmode=require`, "postgres", "PostgreSQL"],
-  ];
-  for (const [text, type, label] of cases) {
-    it(`answers the served paste reading of ${text}, with its type's label`, () => {
-      const catalog = committedPackageCatalog("provider-postgres");
-      installServerCatalog(catalog);
-      try {
-        const parsed = parsePaste(text, servedPasteRows(catalog.engines.values()));
-        assert.equal(parsed?.type, type);
-        assert.deepEqual(answerOf(text), json({ parsed, label }));
-      } finally {
-        forgetServerCatalog();
-      }
-    });
-  }
+  // PostgreSQL's paste is read by its provider package's reader: the committed manifest's claims choose the engine, and
+  // the reader, a stand-in here since no package code is imported (packages/provider-postgres holds its own cases), is
+  // handed the claimed text in this process.
+  it("hands a committed package engine's claimed paste to its reader, and answers the reading with its type's label", () => {
+    const text = `  POSTGRESQL://app:${TEST_PASSWORD}@db.example:6543/shop?sslmode=require `;
+    const handed: string[] = [];
+    const pasteReader = (claimed: string) => {
+      handed.push(claimed);
+      return {
+        outcome: "read",
+        fields: { host: "db.example", port: "6543", user: "app", database: "shop", sslMode: "require" },
+        notices: [],
+        cautions: [],
+      };
+    };
+    installServerCatalog(committedPackageCatalogWith({ postgres: { pasteReader } }, "provider-postgres"));
+    try {
+      assert.deepEqual(answerOf(text), {
+        parsed: {
+          type: "postgres",
+          host: "db.example",
+          port: "6543",
+          user: "app",
+          database: "shop",
+          sslMode: "require",
+        },
+        label: "PostgreSQL",
+      });
+      assert.deepEqual(handed, [`postgresql://app:${TEST_PASSWORD}@db.example:6543/shop?sslmode=require`]);
+    } finally {
+      forgetServerCatalog();
+    }
+  });
 
   // No bundled reader refuses a paste since Snowflake's, the last, moved into its provider package, so the refusal's
   // label has no bundled subject (backlog PP392).

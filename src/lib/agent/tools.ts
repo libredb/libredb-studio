@@ -77,6 +77,7 @@ import {
 import { z } from "zod";
 import { type GrantedObjectTree, grantedObjectTree } from "@/lib/api/object-tree";
 import {
+  type AgentReadingTarget,
   type ComposedStatementsTarget,
   type MonitoringTarget,
   type ObjectRead,
@@ -308,7 +309,29 @@ export type AgentToolName =
    * the one place a tool set is decided, and only that workflow's verdict asks for an
    * answer.
    */
-  | "present_answer";
+  | "present_answer"
+  /** The tool of a curated reading a statement language declares as data, offered in the reading's workflow alone. */
+  | AgentDeclaredToolName;
+
+declare const declaredTool: unique symbol;
+
+/**
+ * The tool of a curated reading a statement language declares as data (`statementLanguageData.agent.readings`), named
+ * by the package, branded so only the composers of a declared language's facets (`declared-client.ts`,
+ * `declared-server.ts`) build one. A record keyed by `AgentToolName` is never indexed with one: a reader resolves it
+ * through the run's language first (`declaredReadingTool` in languages/declared-execution.ts), and reads Studio's own
+ * records with `Object.hasOwn`.
+ */
+export type AgentDeclaredToolName = string & { readonly [declaredTool]: true };
+
+declare const declaredReadingOperation: unique symbol;
+
+/**
+ * The operation of a curated reading a statement language declares as data, `<language>.<reading id>.read`
+ * (`declaredReadingDescriptor` in src/lib/db/operations/declared-reading.ts), branded so only the composer of the
+ * reading's tool builds one.
+ */
+export type AgentDeclaredReadingOperation = `${string}.${string}.read` & { readonly [declaredReadingOperation]: true };
 
 /**
  * The canonical operations a tool may drive. `sql.explain.analyze` is a member so
@@ -333,7 +356,9 @@ export type AgentOperationId =
   /** Every module family's own operations, one row per family in `AgentFamilyOperationIds`. */
   | AgentFamilyOperationIds[keyof AgentFamilyOperationIds]
   /** The read of each statement language an engine declares as data, which has no row. */
-  | AgentDeclaredReadOperation;
+  | AgentDeclaredReadOperation
+  /** Each curated reading a statement language declares as data, which has no row either. */
+  | AgentDeclaredReadingOperation;
 
 export interface AgentToolDefinition {
   readonly name: AgentToolName;
@@ -357,13 +382,18 @@ export type AgentProviderAcquirer = (
  * a composed statements target, which the statistics read's composed statements are sent on
  * (`readStatisticsForGrounding`, clause M-69), all of one entry; and the package's read-only statement session
  * (`readOnlyStatementSession`), its statements target and its tree target on one entry, which the grounding walk of a
- * statement-sending run and its statements open. The drive builds all four for every record; only a package engine's
- * walk, readings, statements and composed statements call them.
+ * statement-sending run and its statements open, and its agent reading target, which a declared curated reading is
+ * read on (`declaredReadingTool` in languages/declared-execution.ts). The drive builds all four for every record; only
+ * a package engine's walk, readings, statements and composed statements call them.
  */
 export interface AgentEngineSessions {
   metadataTree(): Promise<TreeTarget>;
   monitoring(): Promise<MonitoringTarget>;
-  readOnlyStatements(): Promise<{ readonly statements: ReadOnlyStatementTarget; readonly tree: TreeTarget }>;
+  readOnlyStatements(): Promise<{
+    readonly statements: ReadOnlyStatementTarget;
+    readonly tree: TreeTarget;
+    readonly agent: AgentReadingTarget;
+  }>;
   composedStatements(): Promise<ComposedStatementsTarget>;
 }
 
@@ -494,7 +524,7 @@ function legacyRunType(context: Pick<AgentToolContext, "connection">): DatabaseT
  * the call, and the run's read allowance. Every agent read that takes a budget builds it here, so
  * no read of a run can reach the provider without the allowance the rest of the run spends.
  */
-function readOnlyBudgetFor(context: AgentToolContext, budget: ExecutionBudget): ReadOnlyStatementBudget {
+export function readOnlyBudgetFor(context: AgentToolContext, budget: ExecutionBudget): ReadOnlyStatementBudget {
   return {
     statementTimeoutMs: budget.statementTimeoutMs,
     maxResultRows: budget.maxResultRows,
@@ -1101,15 +1131,22 @@ export const AGENT_TOOL_DEFINITIONS: Readonly<Record<AgentToolName, AgentToolDef
  *
  * Every SQL run, and every run recorded before languages existed, reads the record above unchanged, which is what
  * keeps the SQL tool schemas byte-identical. A workflow on a later language overrides only the entries whose argument
- * it names differently; the lookup is here so that the run loop's offer and its dispatch read the same definition.
+ * it names differently, and a declared language's reading workflow defines its reading's tool there, which the record
+ * above never holds; the lookup is here so that the run loop's offer and its dispatch read the same definition. Both
+ * records are read with `Object.hasOwn`, so a declared tool name never reads an inherited member.
+ *
+ * @throws {Error} A host defect, naming the tool: a name neither the workflow's overrides nor Studio's record holds.
  */
 export function agentToolDefinition(
   language: AgentStatementLanguageId | undefined,
   workflow: AgentRunWorkflowType,
   name: AgentToolName,
 ): AgentToolDefinition {
-  return (
-    languageServerPack(statementFamilyOf(language)).toolOverrides[workflow]?.[name] ?? AGENT_TOOL_DEFINITIONS[name]
+  const overrides = languageServerPack(statementFamilyOf(language)).toolOverrides[workflow];
+  if (overrides !== undefined && Object.hasOwn(overrides, name)) return overrides[name] as AgentToolDefinition;
+  if (Object.hasOwn(AGENT_TOOL_DEFINITIONS, name)) return AGENT_TOOL_DEFINITIONS[name];
+  throw new Error(
+    `The tool ${JSON.stringify(name)} has no definition for a ${workflow} run of ${statementFamilyOf(language)}: a host defect.`,
   );
 }
 
@@ -1786,7 +1823,7 @@ export interface AuditedAgentCall {
  * the audit records an execution, so the step settles like every other reach that
  * happened.
  */
-class AgentCuratedReadError extends Error {
+export class AgentCuratedReadError extends Error {
   constructor(
     readonly reasonCode: AgentReadingDenyCode,
     /** The sentence the model reads, where this reading's advice differs from the generic one. */
@@ -1977,7 +2014,10 @@ async function untilRunIdle(context: AgentToolContext): Promise<void> {
   }
 }
 
-async function runAuditedAgentCall(context: AgentToolContext, call: AuditedAgentCall): Promise<AgentToolOutcome> {
+export async function runAuditedAgentCall(
+  context: AgentToolContext,
+  call: AuditedAgentCall,
+): Promise<AgentToolOutcome> {
   // Outside agent mode only a grounding read passes, and the flag is set by nothing
   // the model can reach: `selectAgentTools` still hands a planning run an empty tool
   // set, so no dispatch of a model's tool call ever arrives here with it.
@@ -2125,8 +2165,9 @@ async function runAuditedAgentCall(context: AgentToolContext, call: AuditedAgent
           reasonCode: error.reasonCode,
           elapsedMs: context.tracker.usage(context.runId).totalElapsedMs - chargedBeforeMs,
         },
-        // The server's own words: nothing an engine wrote is in this sentence, so it
-        // is not fenced.
+        // Studio's own words, or the reading's declared words for a declared reading, which the raiser hands in and
+        // the manifest validator held to the text rule: nothing an engine wrote is in this sentence, so it is not
+        // fenced. A declared code is never read from Studio's record, since its raiser always hands its words.
         modelText: error.modelText ?? READING_REFUSAL_TEXT[error.reasonCode],
       };
     }
@@ -2355,7 +2396,7 @@ const CATALOG_LABELS: Readonly<Record<AgentCatalogKind, string>> = Object.freeze
  * failure returns the same `INVALID_TOOL_INPUT` as a composition refusal: from the
  * model's side both mean "these arguments cannot become a statement".
  */
-function parseToolInput<T>(
+export function parseToolInput<T>(
   schema: z.ZodType<T>,
   input: unknown,
   /**
@@ -2666,6 +2707,13 @@ function describeIssue(issue: z.core.$ZodIssue, where: string, input: unknown): 
     */
   if (issue.code === "invalid_value") return `${where}: expected one of ${issue.values.join(", ")}`;
   /*
+      A custom issue carries its sentence, because a declared field's rule is written as one: a curated reading's or a
+      recommendation card's field rule (src/lib/db/operations/declared-reading.ts), and a request field's refusal in
+      its language's declared sentence. Each is Studio's or the language's own words and quotes no value, so it is
+      named as it is; the bare code told a model nothing it could act on.
+    */
+  if (issue.code === "custom") return `${where}: ${issue.message}`;
+  /*
       A DISCRIMINATED union lands here, and it is deliberately left alone.
 
       `claims.0.evidence.2.source: invalid union` looks like the same fault as the two cases above
@@ -2972,9 +3020,11 @@ export async function readObjectInventoryForGrounding(context: AgentToolContext)
  * routes' (clause C-66). A failed open is answered by the record (`answers`): Studio's
  * refusal as raised, so the drive ends a statement-sending run before its first model turn, and the package's own
  * failure as a not-sent error of the kind it raised or else a not-sent `ConnectionError`, logged once, so the capture
- * is unavailable and the plan run goes on as on a legacy engine it could not reach. The target records every value the
- * session's tree function raises in `raised`, named by the read that raised it, so the walk answers only those as the
- * package's.
+ * is unavailable and the plan run goes on as on a legacy engine it could not reach. The target holds the run's read
+ * allowance (`TreeTarget.readAllowance`), so each tree call of the walk hands the package the host's service over the
+ * run's ledger, as a legacy provider's walk is handed the ledger itself, and a charge past it is the ledger's refusal,
+ * answered in Studio's sentence. The target records every value the session's tree function raises in `raised`, named
+ * by the read that raised it, so the walk answers only those as the package's.
  */
 async function groundingTreeTarget(
   context: AgentToolContext,
@@ -3008,7 +3058,9 @@ async function groundingTreeTarget(
   } catch (error) {
     throw answers.answer("open", error);
   }
-  return recordingRaised(target, raised);
+  // The run's read allowance, which each tree call of the walk hands the package as the host's service over it.
+  const charged = context.readAllowance === undefined ? target : { ...target, readAllowance: context.readAllowance };
+  return recordingRaised(charged, raised);
 }
 
 /**
@@ -3625,9 +3677,9 @@ async function readCatalog(
   };
   let outcome = await executeAgentOperation(context, request);
 
-  // The engine's one retry, when it declares one. No engine declares one now: PostgreSQL's legacy overlay was the last,
-  // and its package's manifest states none, since Studio binds no function at the retry slots (gap
-  // postgres/agentCatalogRetry; the ported retry is packages/provider-postgres/src/overlay.ts).
+  // The engine's one retry, when it declares one: a package engine's match and rewrite are its functions, called
+  // through Studio's one entry (src/lib/agent/package-dialect.ts), so one that throws ends this read by name. The
+  // rewrite is sent once, and a second refusal is the read's answer.
   if (
     retry !== undefined &&
     outcome.kind === "refused" &&
@@ -4581,8 +4633,9 @@ export function recommendChangeTool(
 
   const definition = agentToolDefinition(context.statementLanguage, context.workflowType, "recommend_change");
   /*
-    The card that owns the offered schema reads the call: the run family's own card where its workflow offers it, and
-    the reference statement card otherwise, which every SQL run's definition is. Only the hooks that card declares
+    The card that owns the offered schema reads the call: the run family's own card where its workflow offers it (a
+    language declared as data offers the card its data states, composed by `languages/declared-card.ts`), and the
+    reference statement card otherwise, which every SQL run's definition is. Only the hooks that card declares
     apply, because the statement card's readings and refusal copy are about a statement: the displaced-field repair
     moves SQL between fields, and the shape sentence describes a CREATE INDEX or a SELECT. Neither says anything true
     about another card. A schema neither card owns is a pack defect, and it fails by name.
@@ -4628,7 +4681,7 @@ export function recommendChangeTool(
       unverifiableCitation(run.events, [{ evidence: parsed.value.evidence }]),
     );
   }
-  return card.record(run.events, parsed.value, runAuthor(context));
+  return card.record(run.events, parsed.value, runAuthor(context), runEngine(context));
 }
 
 /**

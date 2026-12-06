@@ -128,6 +128,7 @@ export interface RegisterGrants {
   readonly grammarSha256: string | null;
   readonly languageSha256: string | null;
   readonly connectionFieldClasses: readonly RegisterConnectionFieldClass[];
+  readonly metadataEndpoint: boolean;
 }
 
 /**

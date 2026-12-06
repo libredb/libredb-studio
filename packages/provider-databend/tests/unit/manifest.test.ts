@@ -142,9 +142,8 @@ describe("the manifest", () => {
     expect(differences(legacyDeclaration, engine)).toEqual([
       "/cautions (added)",
       "/connection/billedCompute (added)",
+      "/connection/connectionString/paste/claims (added)",
       "/connection/connectionString/paste/formats",
-      "/connection/connectionString/paste/reader",
-      "/connection/connectionString/paste/urlForm (added)",
       "/editor/schemaRefresh (added)",
       "/grants (added)",
       "/migrationDdl/addForeignKey",
@@ -162,28 +161,18 @@ describe("the manifest", () => {
     ]);
   });
 
-  test("a pasted URL is read by its scheme: databend:// and databend+https:// on 443 verifying the system's CAs, databend+http:// on 80 without TLS", () => {
-    // The legacy paste reader also filled Warehouse, mapped sslmode and refused six spellings; Studio's URL form
-    // fills host, port, user, password, database and the scheme's TLS mode only.
+  test("a pasted DSN is read by the package's reader under the legacy name, which names the three REST schemes", () => {
+    // The legacy box named databend:// alone; the reader reads databend+http:// and databend+https:// too, so the box
+    // names each (the answer change databend/pasteFormats). The claims are held by tests/unit/paste.test.ts.
     expect(legacyDeclaration.connection.connectionString.paste).toEqual({
       reader: "pasteReader",
       catchAll: false,
       formats: ["databend://"],
     });
-    expect(engine.connection.connectionString.paste).toEqual({
-      reader: null,
+    expect(engine.connection.connectionString.paste).toMatchObject({
+      reader: "pasteReader",
       catchAll: false,
       formats: ["databend://", "databend+http://", "databend+https://"],
-      urlForm: {
-        schemes: [
-          { scheme: "databend", defaultPort: 443, tls: "verify-system" },
-          { scheme: "databend+http", defaultPort: 80, tls: "disable" },
-          { scheme: "databend+https", defaultPort: 443, tls: "verify-system" },
-        ],
-        user: true,
-        database: true,
-        queryParameter: null,
-      },
     });
     expect(engine.connection.defaults).toEqual({ port: legacyCapabilities.capabilities.defaultPort });
   });
@@ -237,7 +226,11 @@ describe("the manifest", () => {
   });
 
   test("the grants equal the legacy register row", () => {
-    expect(engine.grants).toEqual({ grants: legacyRow.grants, reasons: legacyRow.reasons } as never);
+    // The register gained metadataEndpoint after the move, false for an engine whose package declares no metadata endpoint.
+    expect(engine.grants).toEqual({
+      grants: { ...legacyRow.grants, metadataEndpoint: false },
+      reasons: legacyRow.reasons,
+    } as never);
     expect(engine.grants?.grants.grammarSha256).toBe(
       "2b6be9c13c8d8d453023a7acb4429d4a29c2613f7671212adde886ca0bb723d1",
     );

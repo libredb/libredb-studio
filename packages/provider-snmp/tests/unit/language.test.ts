@@ -204,7 +204,7 @@ describe("the language's words", () => {
 
   test("readPast names both ways to read on", () => {
     // A8: one sentence where the legacy tool chose its middle clause by what cut the result.
-    const readPast = filled(mcp.text.readPast, { shown: String(legacy.mcp.readPast.shown) });
+    const readPast = filled(mcp.text.readPast!, { shown: String(legacy.mcp.readPast.shown) });
     expect(readPast).toBe(
       "read past the 7 rows returned, raise max_rows (at most 500) where the row limit cut the result, or walk a narrower subtree, since an SNMP read is never paged.",
     );

@@ -644,7 +644,8 @@
           "decidesAlone": false,
           "grammarSha256": "785de0c50e7f795f39d4bddd06e5d75345de2408f7656547459cf92b95c75133",
           "languageSha256": null,
-          "connectionFieldClasses": []
+          "connectionFieldClasses": [],
+          "metadataEndpoint": false
         },
         "reasons": {
           "statementRead": "Agent mode executes statements on Trino, and MCP read stays closed on it: the read-only access control lets every identity read other users' query text in `system.runtime.queries`, and only the statement fence keeps it out (backlog B166).",

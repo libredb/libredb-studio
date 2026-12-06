@@ -524,8 +524,8 @@ describe("the language's words", () => {
     expect(filled(mcp.text.rowOverCap)).toBe(legacy.mcp.rowOverCap);
     // Answer change A14: legacy wrote "row" for one row returned; the declared text reads "rows" for every count.
     const [many, one] = legacy.mcp.readPast;
-    expect(filled(mcp.text.readPast, { shown: String(many?.shown) })).toBe(many?.text);
-    expect(filled(mcp.text.readPast, { shown: String(one?.shown) })).toBe(one?.text.replace(" row ", " rows "));
+    expect(filled(mcp.text.readPast!, { shown: String(many?.shown) })).toBe(many?.text);
+    expect(filled(mcp.text.readPast!, { shown: String(one?.shown) })).toBe(one?.text.replace(" row ", " rows "));
   });
 
   test("the language is written in the legacy written-in sentence, which the ported builder writes", () => {

@@ -1184,6 +1184,27 @@ describe("checkAgentFacet and checkAgentReadingRequest", () => {
     );
   });
 
+  test("a request field takes a request of up to 65,536 code units that may span lines, and no blank one", () => {
+    const reading: AgentCuratedReading = {
+      ...plantedReading(),
+      input: [{ name: "command", kind: "request", required: true }],
+    };
+    const sent = (command: unknown): AgentReadingRequest => ({
+      reading: "sample",
+      input: { command } as never,
+      maxRows: 50,
+      maxBytes: 262_144,
+    });
+    const refused: CallRefusal[] = [{ rule: "request-input-value-refused", pointer: "/input/command" }];
+    // The language's form and its reader are Studio's admission before the call; the call's floor needs no form.
+    expect(checkAgentReadingRequest([reading], sent('{\n  "collection": "orders"\n}'))).toEqual([]);
+    expect(checkAgentReadingRequest([reading], sent("x".repeat(65_536)))).toEqual([]);
+    expect(checkAgentReadingRequest([reading], sent("x".repeat(65_537)))).toEqual(refused);
+    expect(checkAgentReadingRequest([reading], sent(" \n "))).toEqual(refused);
+    expect(checkAgentReadingRequest([reading], sent(""))).toEqual(refused);
+    expect(checkAgentReadingRequest([reading], sent(7))).toEqual(refused);
+  });
+
   test("an agent reading request outside its stated input is refused by rule", () => {
     const readings = [plantedReading()];
     const value = randomUUID().replaceAll("-", "");

@@ -72,7 +72,8 @@ import { AGENT_COMMAND_COMMENT, readMongoForAgent } from "./agent-read";
 import { AGENT_VERIFY_MAX_TIME_MS, agentHostsOf, verifyAgentProfile } from "./agent-boundary";
 import { parseExtendedJson, reviveEnvelope } from "./extended-json";
 import { readMongoCommand } from "./envelope";
-import type { ReadOnlyStatementBudget } from "./read-only-budget";
+import { collectionProfileCommand, collectionProfileRows, COLLECTION_PROFILE_COLUMNS } from "./profile";
+import { assertReadOnlyBudget, type ReadOnlyStatementBudget } from "./read-only-budget";
 import { bsonTypeOf, serializeMongoDocument, uuidText } from "./values";
 
 /**
@@ -1458,6 +1459,43 @@ export class MongoDBSession {
       fields: read.fields,
       rowCount: read.rowCount,
       executionTime: read.executionTime,
+    };
+  }
+
+  /**
+   * The `profile` curated reading of one collection of the database the connection is bound to (`profile.ts`): its
+   * fields inferred from a sample of at most `OBJECT_SAMPLE_SIZE` of its documents by the rule the inventory is
+   * inferred by (`inferSchemaFromDocuments`), read with the agent's comment and the budget's time as its `maxTimeMS`,
+   * and then one `$group` counting them in the time the sample left, sent through the agent's bounded read
+   * (`queryReadOnly`), so the counts are read as every agent command is. The sample's documents never leave this method; only its field paths and types do.
+   * Refused outside the agent read-only profile, as `queryReadOnly` is.
+   */
+  public async profileCollectionReadOnly(collection: string, budget: ReadOnlyStatementBudget): Promise<QueryResult> {
+    this.ensureConnected();
+    this.assertOpenedToSendStatements();
+    assertReadOnlyBudget(budget);
+    const startedAt = Date.now();
+    const sample = await this.client!.db(this.getDatabaseName())
+      .collection(collection)
+      .find({}, { maxTimeMS: budget.statementTimeoutMs, comment: AGENT_COMMAND_COMMENT })
+      .limit(OBJECT_SAMPLE_SIZE)
+      .toArray()
+      .catch((error: unknown) => {
+        throw mapMongoError(error);
+      });
+    const fields = this.inferSchemaFromDocuments(sample).map(({ name, type }) => ({ name, type }));
+    // The count is handed the time the sample left, so the reading as a whole stays within the budget's time.
+    const left = Math.max(1, budget.statementTimeoutMs - (Date.now() - startedAt));
+    const counted = await this.queryReadOnly(collectionProfileCommand(collection, fields), {
+      ...budget,
+      statementTimeoutMs: left,
+    });
+    const rows = collectionProfileRows(fields, counted.rows);
+    return {
+      fields: [...COLLECTION_PROFILE_COLUMNS],
+      rows: rows.map((row) => Object.fromEntries(COLLECTION_PROFILE_COLUMNS.map((name, at) => [name, row[at]]))),
+      rowCount: rows.length,
+      executionTime: Date.now() - startedAt,
     };
   }
 

@@ -82,6 +82,16 @@ declare const declaredEvidenceKind: unique symbol;
  */
 export type AgentDeclaredEvidenceKind = string & { readonly [declaredEvidenceKind]: true };
 
+declare const declaredCardChange: unique symbol;
+
+/**
+ * The change word a provider package's recommendation card states (`statementLanguageData.agent.card.change`), stored
+ * byte-equal as the `change` of a `recommendation` event the card records, branded so a bare string is not one. Only
+ * `composeDeclaredCard` in `languages/declared-card.ts` brands the word it reads from the installed catalog; a stored
+ * word the run's language no longer declares is still read, and said in Studio's sentence.
+ */
+export type AgentDeclaredCardChange = string & { readonly [declaredCardChange]: true };
+
 /**
  * Where the settings that drove a run came from — for THIS model, not for the server.
  *
@@ -312,6 +322,37 @@ export type AgentRunTerminalStatus = "succeeded" | "failed" | "cancelled";
 export type AgentToolProtocol = "native" | "prompted";
 
 export type AgentRunStatus = "queued" | "running" | "paused" | AgentRunTerminalStatus;
+
+/** A `recommendation` event a card of Studio's own recorded, told apart from a declared card's by its change word. */
+export type AgentStudioRecommendation = Exclude<
+  Extract<AgentRunEvent, { kind: "recommendation" }>,
+  { readonly change: AgentDeclaredCardChange }
+>;
+
+/**
+ * The change words Studio's own cards record, total over the event's arms, so an arm added to the contract does not
+ * compile until it is listed: the statement card's two, and the two a module language's card recorded before its
+ * language moved into a provider package, kept so their stored runs still read.
+ */
+const STUDIO_RECOMMENDATION_CHANGES: Readonly<Record<AgentStudioRecommendation["change"], true>> = Object.freeze({
+  index: true,
+  rewrite: true,
+  resources: true,
+  "document-index": true,
+});
+
+/**
+ * Whether `event`, a stored recommendation, carries a change word of one of Studio's own cards. A reader asks first
+ * whether the run's language declares a card of the event's word (`readDeclaredCardEvent` in
+ * `languages/declared-words.ts`, with the card the installed catalog's language states on the server and the run's
+ * engine's card words in the browser), so a declared word equal to one of these is read as the declared card; a word
+ * that is neither is a card its provider package no longer declares, said in Studio's sentence.
+ */
+export function isStudioRecommendation(
+  event: Extract<AgentRunEvent, { kind: "recommendation" }>,
+): event is AgentStudioRecommendation {
+  return Object.hasOwn(STUDIO_RECOMMENDATION_CHANGES, event.change);
+}
 
 /**
  * The terminal statuses as a set, EXHAUSTIVE by construction.
@@ -1043,9 +1084,10 @@ export type AgentGuidanceNotice =
    */
   | "plan-bar"
   /**
-   * A resource-efficiency run that has just READ usage, told what its report will be judged on. The `plan-bar`
-   * pattern for the cluster's optimization: delivered as a `user` message riding on the turn about to be taken, once
-   * per run, and bounded across a resume by the ledger.
+   * A run that has just taken a curated reading's evidence, told what its report will be judged on in the reading's
+   * declared held notice (`evidence.heldNotice` of a reading its language states as data). The `plan-bar` pattern:
+   * delivered as a `user` message riding on the turn about to be taken, once per run, and bounded across a resume by the
+   * ledger. Named for kubectl's usage reading, the first to say it, so a ledger written then reads as it did.
    */
   | "usage-bar"
   /**
@@ -1626,6 +1668,22 @@ export type AgentRunEvent =
       readonly keys: Record<string, string | number>;
       readonly options?: Record<string, unknown>;
       readonly rationale?: string;
+      readonly evidence: readonly [AgentEvidenceReference, ...AgentEvidenceReference[]];
+    })
+  | (AgentRunEventBase & {
+      /**
+       * A change a provider package's recommendation card proposes, proposed and NOT made: the card its statement
+       * language states as data (`declared-card.ts`).
+       *
+       * Flat, as every other card's event: the card's own fields are own members of this object beside these, each
+       * named as the card states it, and are read only through the SDK's reader of a card's values
+       * (`readAgentCardValues`), never by a typed member, since only the card knows them. Every reader of `change` asks
+       * first whether the run's language declares a card of that word, so a word that equals another card's is read
+       * as the declared card in that language's run. It carries no `statement`: nothing is handed to an editor.
+       */
+      readonly kind: "recommendation";
+      readonly change: AgentDeclaredCardChange;
+      readonly rationale: string;
       readonly evidence: readonly [AgentEvidenceReference, ...AgentEvidenceReference[]];
     })
   | (AgentRunEventBase & {

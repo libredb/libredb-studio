@@ -550,11 +550,19 @@ interface HeldProvider {
 }
 
 /**
+ * A provider package's connected session a cache entry holds, with the package's declared environment and the file it
+ * holds open, as `HeldProvider.singleWriterFile`: set by `openCachedSession` for a session that may write, of an engine
+ * granted a single-writer file, and `null` or absent on every other one. A read-only session is no writer, so it records
+ * none.
+ */
+type HeldSession = { readonly form: "session"; readonly singleWriterFile?: string | null } & OpenedPackageSession;
+
+/**
  * What a cache entry holds, in the form `openEngine` answers (`OpenedEngine`): a legacy provider with the factory's facts
  * of it, or a provider package's connected session with the package's declared environment. A package's session renders
  * no text through a scrub: its failures are logged by kind and code.
  */
-type HeldEngine = HeldProvider | ({ readonly form: "session" } & OpenedPackageSession);
+type HeldEngine = HeldProvider | HeldSession;
 
 /**
  * An entry of the factory's caches, of every engine alike: what its open answered and what its key, the sweep, a
@@ -891,7 +899,8 @@ export function findOpenSingleWriterProvider(
   // `getOrCreateProvider` records; the gate below only consults it for an engine that reads the posture.
   const wantAccess = allowExternalFileAccess === true;
   for (const { opened: held } of providerCache.values()) {
-    // A provider package's session holds no file Studio admitted, so it is never lent.
+    // A provider package's session is never lent: it records the file it holds, so `isSingleWriterFileOpen` sees it,
+    // but this answers a legacy provider, and a package's session has no provider to hand.
     if (held.form !== "provider" || held.singleWriterFile !== identity || !held.provider.isConnected()) continue;
     // A handle of an engine that opens under a file-access posture is borrowable only by a caller of
     // its own posture (the non-admin DuckDB file-access change). The engine's record, its
@@ -910,10 +919,13 @@ export function findOpenSingleWriterProvider(
 
 /**
  * Whether a connected handle in the writable cache holds this connection's file, whatever
- * file-access posture it was opened under (non-admin DuckDB file access).
+ * file-access posture it was opened under (non-admin DuckDB file access): a legacy provider's or a provider package's
+ * editor session.
  *
- * `findOpenSingleWriterProvider` answers only with a handle of the caller's own posture, so when it
- * answers null and this answers true, the file is held by a handle of the OTHER posture. A
+ * `findOpenSingleWriterProvider` answers only with a legacy handle of the caller's own posture, so when it
+ * answers null and this answers true, the file is held by a handle of the OTHER posture, or by a package's session,
+ * which is never lent, under either posture (DuckDB's package shares one database per file and configuration and
+ * refuses an open under another configuration while a session holds the file). A
  * caller that would otherwise open its own read-write handle there must not: a single-writer engine serves one file
  * through one read-write handle per process (DuckDB's legacy provider, before its move into packages/provider-duckdb,
  * kept a second one's own copy of the catalog and checkpointed it over the file when it closed, which lost the other
@@ -923,9 +935,65 @@ export function findOpenSingleWriterProvider(
 export function isSingleWriterFileOpen(connection: EngineConnection): boolean {
   const identity = fileIdentity(connection);
   if (identity === null) return false;
+  // A provider package's session is in the cache only once its open answered, so it holds its file while it is there.
   return Array.from(providerCache.values()).some(
-    ({ opened: held }) => held.form === "provider" && held.singleWriterFile === identity && held.provider.isConnected(),
+    ({ opened: held }) =>
+      held.singleWriterFile === identity && (held.form === "session" || held.provider.isConnected()),
   );
+}
+
+/**
+ * Closes every entry of `cache` that holds the file of `connection` for the same connection id under a key other than
+ * `cacheKey`, of either form, before an open under `cacheKey`: a single-writer engine keeps ONE writable handle per
+ * file per process (the reasons are at the call in `openEditorProvider`). A legacy provider is disconnected, a close
+ * that fails logged through the stale entry's own scrub, and its entry dropped all the same; a provider package's
+ * session is torn down through its own close (`teardownEntry`, which logs a close that failed by kind and code). An
+ * entry's `singleWriterFile` is set only for the engines granted a single-writer file, so this is a no-op for the rest
+ * without a type-id branch. Entries of a DIFFERENT connection id on the same file are left alone.
+ */
+async function closeStaleSingleWriterEntries(
+  cache: Map<string, CachedSession>,
+  cacheKey: string,
+  connection: EngineConnection,
+): Promise<void> {
+  const openFileIdentity = fileIdentity(connection);
+  if (openFileIdentity === null) return;
+  // Not the key we are about to open under, and only this record on this file.
+  const stale = [...cache].filter(
+    ([key, entry]) =>
+      key !== cacheKey && entry.connectionId === connection.id && entry.opened.singleWriterFile === openFileIdentity,
+  );
+  // All of them are closed before the open, side by side.
+  await Promise.all(stale.map(([key, entry]) => closeStaleEntry(cache, key, entry, connection.id)));
+}
+
+/**
+ * Closes one stale single-writer entry of `cache` under `key` by its form (`closeStaleSingleWriterEntries`): a provider
+ * package's session through `teardownEntry`, a legacy provider by its disconnect, a disconnect that fails logged
+ * through the stale entry's own scrub and its entry dropped all the same, as the query-timeout change in
+ * `reusableEntry` does.
+ */
+async function closeStaleEntry(
+  cache: Map<string, CachedSession>,
+  key: string,
+  entry: CachedSession,
+  connectionId: string,
+): Promise<void> {
+  const held = entry.opened;
+  if (held.form === "session") {
+    await teardownEntry(cache, key, entry);
+    return;
+  }
+  try {
+    await held.provider.disconnect();
+  } catch (error) {
+    // Through the stale entry's own scrub: it was built from the record its own key frames.
+    logger.warn(`[DB] Error disconnecting a stale single-writer handle before reopening`, {
+      connectionId,
+      error: String(withholdProviderError(held.scrub, error)),
+    });
+  }
+  cache.delete(key);
 }
 
 // ============================================================================
@@ -1525,39 +1593,16 @@ async function openEditorProvider(
   // provider, before its move into packages/provider-duckdb, a second read-write handle kept its own copy of the
   // catalog and checkpointed it over the file when it closed, losing the first handle's committed rows on Linux and
   // macOS and corrupting the file after a bulk write, and Windows refused the second open; an engine whose file takes
-  // a writer lock refuses it on every platform. So every such stale handle is closed first, as the
+  // a writer lock refuses it on every platform, and a package that shares one database per file and configuration
+  // refuses an open under another configuration while a session holds the file. So every such stale handle is
+  // closed first, as the
   // query-timeout change above closes its own, leaving this open as the file's only handle; the session
   // state on a closed handle (temporary tables, SET values) goes with it. Entries of a DIFFERENT
   // connection id on the same file are the separate, pre-existing D240 case and are left alone here.
   // An entry's `singleWriterFile` is set only for the engines granted a single-writer file, so this is a no-op
-  // for the rest without a type-id branch.
-  const openFileIdentity = fileIdentity(connection);
-  if (openFileIdentity !== null) {
-    // Not the key we are about to open under (any entry still there is disconnected, since a connected
-    // one would have returned above), and only this record on this file.
-    const stale = [...cache].flatMap(([key, { connectionId, opened: held }]) =>
-      key !== cacheKey &&
-      connectionId === connection.id &&
-      held.form === "provider" &&
-      held.singleWriterFile === openFileIdentity
-        ? [{ key, held }]
-        : [],
-    );
-    // All of them are closed before the open below. A close that fails is logged and its entry dropped
-    // all the same, as the query-timeout change above does.
-    const closes = await Promise.allSettled(stale.map(({ held }) => held.provider.disconnect()));
-    stale.forEach(({ key, held }, index) => {
-      const close = closes[index];
-      if (close.status === "rejected") {
-        // Through the stale entry's own scrub: it was built from the record its own key frames.
-        logger.warn(`[DB] Error disconnecting a stale single-writer handle before reopening`, {
-          connectionId: connection.id,
-          error: String(withholdProviderError(held.scrub, close.reason)),
-        });
-      }
-      cache.delete(key);
-    });
-  }
+  // for the rest without a type-id branch (`closeStaleSingleWriterEntries`, which a provider package's open under a
+  // writing place runs too, in `openCachedSession`).
+  await closeStaleSingleWriterEntries(cache, cacheKey, connection);
 
   // If SSH tunnel is configured, create tunnel first and rewrite connection.
   // createSSHTunnel hands every caller for the same connection id, bastion route, tunnel credential,
@@ -2117,6 +2162,12 @@ async function openCachedSession(
   tunnelDecision: TunnelDecision,
   statementTimeoutMs: number,
 ): Promise<CachedSession> {
+  // A session that may write the file of an engine granted a single-writer file records it, as a legacy provider's
+  // entry does, and the stale session of the same connection on the file under another key is closed before this
+  // open, for the reasons `openEditorProvider` gives; a read-only session is no writer and does neither.
+  const singleWriterFile =
+    engine.grants.singleWriterFile && place.execution.readOnly !== true ? fileIdentity(connection) : null;
+  if (singleWriterFile !== null) await closeStaleSingleWriterEntries(place.cache, flight.key, connection);
   const deadline = Date.now() + flight.meta.budget;
   let admitted: CachedSession | undefined;
   await connectPhase(async () => {
@@ -2154,7 +2205,7 @@ async function openCachedSession(
       }
       if (!flight.signal.aborted && cacheClosesRunning === 0) {
         admitted = {
-          opened: { form: "session", ...opened },
+          opened: { form: "session", ...opened, singleWriterFile },
           engine,
           statementTimeoutMs,
           connectionId: connection.id,

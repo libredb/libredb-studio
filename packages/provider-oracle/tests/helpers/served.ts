@@ -251,7 +251,8 @@ export function callContext(deadlineMs = 60_000): CallContext {
   return {
     deadline: Date.now() + deadlineMs,
     signal: AbortSignal.timeout(deadlineMs),
-    env: envReader([], () => undefined),
+    // The environment the manifest declares, none of it set: Thin mode.
+    env: envReader(manifest.runtime.env, () => undefined),
   };
 }
 

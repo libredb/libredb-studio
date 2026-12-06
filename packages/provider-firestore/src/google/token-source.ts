@@ -6,9 +6,12 @@
  *
  * Every request to a credential endpoint goes on a lane of its own built in one place (`laneOptions`), so no caller
  * can loosen it: one socket, TLS checked against the origin's host when https, a 101 answer refused, and every socket
- * dialled through the lookup the deps' source answers, which is the call's socket egress service. The metadata server
- * is dialled through that same lookup: the egress service refuses a link-local or metadata address, and that refusal
- * is the lane's answer, never bypassed.
+ * dialled through the lookup its lane is given: the token lane through the deps' `lookup`, the call's socket egress
+ * service, which refuses a link-local or metadata address, and the metadata lane through the deps' `metadataLookup`,
+ * the open's metadata egress service, which Studio hands only to an operator-seeded connection whose operator set
+ * FIRESTORE_SERVER_CREDENTIALS=true and which answers only the one metadata host the manifest declares. Where the open
+ * holds none, the metadata step is refused by name before any lane is built; a refusal of either service is the
+ * lane's answer, never bypassed.
  *
  * One cached token per source, held by the shared refreshing value (./refresh.ts): refreshed 60 seconds before it
  * expires; concurrent callers share one refresh, which runs on its own 30-second deadline so no caller's abort fails
@@ -60,8 +63,13 @@ export interface GoogleTokenSourceDeps {
   timeoutSignal(ms: number): AbortSignal;
   /** createTextTransport in production; called at most once per lane kind, with the options `laneOptions` builds. */
   createTransport(options: TextTransportOptions, lane: GoogleAuthLane): TextTransport;
-  /** The source of the lookup every socket of every lane dials through: the call's socket egress service. */
+  /** The source of the lookup every socket of the token lane dials through: the call's socket egress service. */
   readonly lookup: LookupSource;
+  /**
+   * The source of the lookup every socket of the metadata lane dials through, the open's metadata egress service, or
+   * null where the open holds none, and the metadata step is then refused by name.
+   */
+  readonly metadataLookup: LookupSource | null;
   /** The caller's failure factory, which builds every refusal and failure of the lanes and of the refresh. */
   readonly failures: TransportFailures;
 }
@@ -73,6 +81,8 @@ export const GOOGLE_TOKEN_SOURCE_SENTENCES = Object.freeze({
   keyTooShort:
     "The service-account key's private_key is an RSA key shorter than 2048 bits, which RS256 does not sign with",
   closed: "The Google token source is closed",
+  noMetadataEgress:
+    "Studio handed this connection no metadata egress service, so the Firestore provider does not dial the metadata server, the last step of the server's own identity; name a credential file with GOOGLE_APPLICATION_CREDENTIALS instead",
 });
 
 const S = GOOGLE_TOKEN_SOURCE_SENTENCES;
@@ -89,9 +99,10 @@ const METADATA_TOKEN_PATH = "/computeMetadata/v1/instance/service-accounts/defau
 /** The kinds that refresh: every kind but a pasted access token. */
 type RefreshingKind = Exclude<GoogleCredentials["type"], "access_token">;
 
-/** What a lane is built from: its origin and its connection headers. */
+/** What a lane is built from: its origin, the source of the lookup its sockets dial through, and its headers. */
 interface LaneSpec {
   readonly origin: HttpOrigin;
+  readonly lookup: LookupSource;
   /** Connection headers; none when absent. */
   readonly headers?: Readonly<Record<string, string>>;
 }
@@ -108,14 +119,14 @@ type Strategy<K extends RefreshingKind> = (
   context: StrategyContext,
 ) => Promise<TextResponse>;
 
-/** maxSockets 1; TLS checked against origin.host when https, null when http; the deps' lookup and failures; refusesUpgrade true. */
+/** maxSockets 1; TLS checked against origin.host when https, null when http; the spec's lookup, the deps' failures; refusesUpgrade true. */
 function laneOptions(spec: LaneSpec, deps: GoogleTokenSourceDeps): TextTransportOptions {
   return {
     origin: spec.origin,
     tls: spec.origin.scheme === "https" ? { rejectUnauthorized: true, identity: spec.origin.host } : null,
     maxSockets: 1,
     headers: spec.headers ?? {},
-    lookup: deps.lookup,
+    lookup: spec.lookup,
     failures: deps.failures,
     refusesUpgrade: true,
   };
@@ -125,6 +136,7 @@ function tokenLane(context: StrategyContext): TextTransport {
   const refusal = (message: string) => context.deps.failures.refusal(message);
   return context.lane("token", () => ({
     origin: httpOrigin("https", new URL(GOOGLE_TOKEN_URL).hostname, 443, refusal),
+    lookup: context.deps.lookup,
   }));
 }
 
@@ -211,12 +223,21 @@ const jwtBearerGrant: Strategy<"service_account"> = async (credentials, context)
 const refreshTokenGrant: Strategy<"authorized_user"> = async (credentials, context) =>
   postGrant(refreshTokenForm(credentials), context);
 
-/** The metadata server: a GET for the scope, on a lane that carries the flavor header the server requires. */
+/**
+ * The metadata server: a GET for the scope, on a lane that carries the flavor header the server requires and dials
+ * through the open's metadata egress lookup; refused by name where the open holds none, before any lane is built.
+ */
 const metadataToken: Strategy<"metadata"> = async (credentials, context) => {
-  const origin = parseMetadataHost(credentials.host);
   const refusal = (message: string) => context.deps.failures.refusal(message);
+  const { metadataLookup } = context.deps;
+  if (metadataLookup === null) throw refusal(S.noMetadataEgress);
+  const origin = parseMetadataHost(credentials.host);
   const url = endpointUrl(origin, METADATA_TOKEN_PATH, refusal, new URLSearchParams({ scopes: context.deps.scope }));
-  const lane = context.lane("metadata", () => ({ origin, headers: { "metadata-flavor": "Google" } }));
+  const lane = context.lane("metadata", () => ({
+    origin,
+    lookup: metadataLookup,
+    headers: { "metadata-flavor": "Google" },
+  }));
   return lane.request({
     method: "GET",
     url,

@@ -157,7 +157,15 @@
             "statistics": null,
             "catalogCapture": null
           },
-          "grounding": null
+          "grounding": null,
+          "planning": {
+            "relations": false,
+            "rules": [
+              "CQL reads one table per statement: there is no JOIN, no subquery, no UNION and no OFFSET, and GROUP BY and ORDER BY take only primary key columns in key order.",
+              "Restrict the partition key with = or IN, then clustering columns in key order; a predicate on any other column needs ALLOW FILTERING, which scans the table, and ALLOW FILTERING goes last, after LIMIT.",
+              "Name each table with its keyspace, as keyspace.table."
+            ]
+          }
         }
       },
       "statementLanguageData": null,
@@ -241,6 +249,13 @@
         "completion": {
           "formatSegment": null,
           "readQuotedQualifier": null
+        },
+        "readQueryForms": {
+          "statements": "a SELECT of one table of the connection's keyspace or of system_schema",
+          "sessionPaging": {
+            "paging": "LIMIT n, and for the next page add WHERE token(the partition key) > token(the last one read), or, within one partition, WHERE the clustering column > the last value read",
+            "pagesWithOffset": false
+          }
         }
       },
       "sqlWriting": {
@@ -642,7 +657,8 @@
           "decidesAlone": false,
           "grammarSha256": "58394dadd8d98cb30432a7a45ee2c8bae297cd4b9ec6c7f872cd22af4a8be6e9",
           "languageSha256": null,
-          "connectionFieldClasses": []
+          "connectionFieldClasses": [],
+          "metadataEndpoint": false
         },
         "reasons": {
           "statementRead": "Opened on its own: run_read_query runs under the boundary agent mode uses, a role proven before every statement to hold only SELECT on the connection's keyspace, on a server that enforces it, and a provider check that sends one SELECT of that keyspace or of system_schema (packages/provider-cassandra/src/agent-boundary.ts).",

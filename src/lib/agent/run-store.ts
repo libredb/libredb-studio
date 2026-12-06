@@ -81,6 +81,7 @@ import {
 import type { AgentStatementLanguageId } from "./agent-manifest";
 import type { AgentGoalVerifierId } from "./goal-verifier";
 import { AGENT_EVIDENCE_EVENTS } from "./languages/client";
+import { readFlatDeclaredEvidence } from "./languages/server";
 import type { AgentPackEvidenceEvent } from "./languages/pack";
 import { type AgentRunHeaderRefusal, RUN_HEADER_REASON_VERB, runHeaderRefusal } from "./run-ledger-ids";
 import { assertPersistableState } from "./state-guard";
@@ -107,6 +108,7 @@ export const AGENT_LEDGER_STREAM_PREFIX = "agent-ledger-";
  * Which event kinds a ledger line may carry: the core's own, and every kind a language pack declares. A provider
  * package's curated reading writes under the core's own `declared-evidence`, its spelling a member of the line, so a
  * line is admitted whatever the installed catalog states, and a spelling its language no longer states stays readable.
+ * A kind outside this set is read by `parseEntry` only as a flat evidence line a served declared language states.
  *
  * Derived from a total record rather than written as an array, because the failure
  * mode of the array was demonstrated: adding `closing-statement` to `AgentRunEvent`
@@ -408,7 +410,12 @@ function isRecord(value: unknown): value is Record<string, unknown> {
  * Reads one ledger line back. The ledger is written only by this module's own
  * server code, so this is a corruption tripwire rather than a parser for hostile
  * input: it establishes that the line is one of the three known entry kinds and
- * that a header belongs to the run being read, then trusts the contract. The ids
+ * that a header belongs to the run being read, then trusts the contract. One event
+ * is read rather than trusted: a line in the flat form a module language wrote
+ * before its language moved into a provider package, whose kind a served declared
+ * language states, is read as the core's `declared-evidence`
+ * (`readFlatDeclaredEvidence`), so a run written then stays readable, and a member
+ * no reading of it names is refused as corruption. The ids
  * a header persists that this build resolves against its own vocabulary are the
  * exception: `read` checks them through `assertReadableHeader`, because a ledger
  * outlives the build that wrote it. `stream` parses with this function alone.
@@ -431,6 +438,15 @@ function parseEntry(runId: string, line: string): AgentLedgerEntry {
   if (parsed.kind === "drive-released") return parsed as unknown as AgentLedgerEntry;
   if (parsed.kind === "event" && isRecord(parsed.event) && EVENT_KINDS.has(String(parsed.event.kind))) {
     return parsed as unknown as AgentLedgerEntry;
+  }
+  if (parsed.kind === "event" && isRecord(parsed.event)) {
+    // A line a module language wrote before its language moved into a provider package, read by the spelling the
+    // package's language states.
+    const flat = readFlatDeclaredEvidence(parsed.event);
+    if (flat !== null) {
+      if ("problem" in flat) throw malformed(runId, flat.problem);
+      return { ...parsed, event: flat.event } as unknown as AgentLedgerEntry;
+    }
   }
   throw malformed(runId, `a ledger line carries the unknown kind "${String(parsed.kind)}"`);
 }

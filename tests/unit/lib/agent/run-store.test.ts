@@ -20,8 +20,8 @@ import type { AgentRunActor, AgentRunEvent } from "@/lib/agent/types";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { AGENT_WORKFLOW_VARIANTS } from "../../../helpers/bundled-agent-registry";
-import { agentPackageLanguageCatalog } from "../../../helpers/agent-package-catalog";
-import { acmereadData } from "../../../helpers/declared-agent-language";
+import { agentPackageLanguageCatalog, mcpPackageLanguageCatalog } from "../../../helpers/agent-package-catalog";
+import { acmereadData, acmereadReadingData } from "../../../helpers/declared-agent-language";
 import { admittedFor, admittedManifest, withCatalog } from "../../../helpers/package-catalog";
 
 /**
@@ -681,6 +681,93 @@ describe("AgentRunStore — refuses a ledger it cannot trust", () => {
     await world.writeToStream(ledgerStreamName(runId), runId, `${JSON.stringify({ kind: "who-knows" })}\n`);
 
     expect((await captureStoreError(() => store.read(runId))).reasonCode).toBe("MALFORMED_LEDGER");
+  });
+
+  test("a stored flat evidence line whose kind a served declared language states is read back as that reading's evidence", async () => {
+    // A ledger line a module language wrote before its language moved into a provider package: the event's kind is the
+    // spelling and its values sit beside `kind`, `atMs` and `artifact`. The package's language states the spellings,
+    // so the store reads each line as the core's `declared-evidence`, its values by the reading's field names.
+    const data = acmereadReadingData("acmeflat", "run_acmeflat_read");
+    await withCatalog(mcpPackageLanguageCatalog({ id: "acmeflatstore", data }), async () => {
+      const dataDir = freshDataDir();
+      const world = worldAt(dataDir);
+      const store = new AgentRunStore({ world });
+      const { runId } = await store.openRun({
+        ...OPEN_INPUT,
+        statementLanguage: "acmeflat" as AgentDeclaredLanguageId,
+      });
+      const artifact = { ...artifactFor(runId, "corr-flat"), operationId: "acmeflat.sample.read" };
+      const lines = [
+        { kind: "widgets-sampled", atMs: 2, artifact, space: "w1", filter: "big" },
+        { kind: "widgets-sampled", atMs: 3, artifact, space: "w2" },
+        { kind: "sampler-offline", atMs: 4, space: "w3" },
+      ];
+      for (const line of lines) {
+        // oxlint-disable-next-line no-await-in-loop -- a ledger is ordered: each line lands after the one before it.
+        await world.writeToStream(
+          ledgerStreamName(runId),
+          runId,
+          `${JSON.stringify({ kind: "event", event: line })}\n`,
+        );
+      }
+      const expected = [
+        {
+          kind: "declared-evidence",
+          atMs: 2,
+          event: "widgets-sampled",
+          artifact,
+          values: { space: "w1", filter: "big" },
+        },
+        { kind: "declared-evidence", atMs: 3, event: "widgets-sampled", artifact, values: { space: "w2" } },
+        { kind: "declared-evidence", atMs: 4, event: "sampler-offline", values: { space: "w3" } },
+      ];
+
+      // Read back through a second store on the same files, as a fresh process reads it, and streamed.
+      const { store: resumed } = storeAt(dataDir);
+      expect<unknown>((await resumed.read(runId))?.record.events).toEqual(expected);
+      const streamed = await takeEntries(await resumed.stream(runId), 4);
+      expect<unknown>(streamed.slice(1).map((entry) => (entry.kind === "event" ? entry.event : entry))).toEqual(
+        expected,
+      );
+    });
+  });
+
+  test("a flat evidence line a served declared language states refuses a member no field of its reading names, a value that is not text, and the other role", async () => {
+    const data = acmereadReadingData("acmeflat", "run_acmeflat_read");
+    await withCatalog(mcpPackageLanguageCatalog({ id: "acmeflatstore", data }), async () => {
+      const artifact = artifactFor("arun_flat", "corr-flat");
+      for (const [line, detail] of [
+        [
+          { kind: "widgets-sampled", atMs: 2, artifact, space: "w1", other: "x" },
+          'its event "widgets-sampled" holds the member "other", which no curated reading that states it names',
+        ],
+        [
+          { kind: "widgets-sampled", atMs: 2, artifact, space: 7 },
+          'its event "widgets-sampled" holds the member "space", which is not text',
+        ],
+        [{ kind: "widgets-sampled", atMs: 2, space: "w1" }, 'a ledger line carries the unknown kind "event"'],
+        [{ kind: "sampler-offline", atMs: 2, artifact, space: "w1" }, 'a ledger line carries the unknown kind "event"'],
+      ] as const) {
+        const dataDir = freshDataDir();
+        const world = worldAt(dataDir);
+        const store = new AgentRunStore({ world });
+        // oxlint-disable-next-line no-await-in-loop -- one case at a time, each on its own ledger.
+        const { runId } = await store.openRun({
+          ...OPEN_INPUT,
+          statementLanguage: "acmeflat" as AgentDeclaredLanguageId,
+        });
+        // oxlint-disable-next-line no-await-in-loop -- one case at a time, each on its own ledger.
+        await world.writeToStream(
+          ledgerStreamName(runId),
+          runId,
+          `${JSON.stringify({ kind: "event", event: line })}\n`,
+        );
+        // oxlint-disable-next-line no-await-in-loop -- one case at a time, each on its own ledger.
+        const error = await captureStoreError(() => store.read(runId));
+        expect(error.reasonCode, detail).toBe("MALFORMED_LEDGER");
+        expect(error.message).toBe(`agent run "${runId}" has an unreadable ledger: ${detail}`);
+      }
+    });
   });
 
   test("refuses a header naming a statement language this build does not hold, by name, with the run's persisted actor", async () => {

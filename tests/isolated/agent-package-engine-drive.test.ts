@@ -288,6 +288,29 @@ const SQL_CAPTURE_PACKAGE: SessionPackage = {
     });
   },
 };
+/**
+ * A package SQL engine stating the planted SQL dialect, as the SQL arm's, and planning rules as data: two rules, each
+ * carrying a marker generated per run, and no relations block; its row granted as the SQL arm's is.
+ */
+const SQL_PLANNING = "acmedrivesqlplanning";
+const SQL_PLANNING_RULES = Object.freeze([
+  `Name each table as space.table ${randomUUID()}.`,
+  `Read one table per statement ${randomUUID()}.`,
+]);
+const SQL_PLANNING_PACKAGE: SessionPackage = {
+  name: "acme-drive-sqlplanning",
+  engine: SQL_PLANNING,
+  offered: ["objects.tree"],
+  honours: ["readOnly"],
+  edit: (engine) => {
+    withModel(engine);
+    engine.agent = plantedSqlAgent(null, SQL_ARM_LIMIT_NOTE);
+    Object.assign((engine.agent as { overlay: Record<string, unknown> }).overlay, {
+      grounding: null,
+      planning: { relations: false, rules: [...SQL_PLANNING_RULES] },
+    });
+  },
+};
 const LANG_TOKEN = "acmedrivelangtoken";
 const LANG_TOKEN_DATA = acmereadData("acmedrivetokenread", "run_acmedrivetoken_read");
 const PAIR_FORM = plantedAgentCredential("pair");
@@ -403,6 +426,7 @@ beforeAll(async () => {
       },
       SQL_ARM_PACKAGE,
       SQL_CAPTURE_PACKAGE,
+      SQL_PLANNING_PACKAGE,
       {
         name: "acme-drive-lang-token",
         engine: LANG_TOKEN,
@@ -475,6 +499,13 @@ beforeAll(async () => {
         ...OPEN,
         statementLanguage: "sql",
         grammarSha256: declaredGrammarSha256(SQL_CAPTURE_PACKAGE),
+        agentExecution: true,
+        readRootsRequired: false,
+      },
+      [SQL_PLANNING]: {
+        ...OPEN,
+        statementLanguage: "sql",
+        grammarSha256: declaredGrammarSha256(SQL_PLANNING_PACKAGE),
         agentExecution: true,
         readRootsRequired: false,
       },
@@ -569,6 +600,8 @@ function hooksFor(
     open?: (ctx: OpenContext) => Promise<unknown>;
     health?: () => Promise<unknown>;
     execute?: (request: ExecuteRequest, ctx: CallContext, handle: unknown) => Promise<unknown>;
+    /** What `tree` answers in place of `treeAnswer`, handed the request, the call's context and the handle. */
+    tree?: (request: TreeRequest, ctx: CallContext, handle: unknown) => Promise<unknown>;
     /** The functions of the package's function table, by name, each recorded in `seen` as it is called. */
     functions?: Readonly<Record<string, (...args: unknown[]) => unknown>>;
   } = {},
@@ -600,8 +633,9 @@ function hooksFor(
       return options.execute(request as ExecuteRequest, ctx as CallContext, handle);
     },
     close: () => Promise.resolve(),
-    tree: (handle: unknown, request: unknown) => {
+    tree: (handle: unknown, request: unknown, ctx: unknown) => {
       seen.push("tree");
+      if (options.tree !== undefined) return options.tree(request as TreeRequest, ctx as CallContext, handle);
       return Promise.resolve(treeAnswer(request as TreeRequest, openedReadOnly(handle)));
     },
     health: (handle: unknown) => {
@@ -1224,6 +1258,45 @@ describe("an agent run's drive on a provider package's engine", () => {
     expect(told).toContain("refused by this server before it was sent; the database was not asked");
     expect(told).not.toContain("[UNTRUSTED DATABASE CONTENT: database error");
     expect(told).not.toContain("The provider package's execute failed");
+  });
+
+  test("a grounding's tree calls on a package engine are handed the run's read allowance, and a charge past it is refused in Studio's sentence", async () => {
+    // Each tree call charges one billed read before it answers, through the service its context carries.
+    const handedAllowance: (number | undefined)[] = [];
+    const charging = (units: number) => (request: TreeRequest, ctx: CallContext, handle: unknown) => {
+      const allowance = ctx.readAllowance;
+      handedAllowance.push(allowance?.spent());
+      allowance?.charge(units);
+      return Promise.resolve(treeAnswer(request, openedReadOnly(handle)));
+    };
+    hooksFor(READS, { tree: charging(1) });
+    const run = await drive(connectionOf(READS), "planning", "investigation", [
+      answersProse("No plan."),
+      answersProse("No plan."),
+    ]);
+    expect(run.thrown).toBeUndefined();
+    expect(finishedOf(run.events)).toMatchObject({ status: "succeeded" });
+    expect(run.events.find((event) => event.kind === "context-captured")).toMatchObject({ tableCount: 1 });
+    // Every tree call of the walk carried the run's one ledger, each seeing what the calls before it spent.
+    expect(handedAllowance.length).toBeGreaterThan(1);
+    expect(handedAllowance).toEqual(handedAllowance.map((_spent, index) => index));
+
+    // A charge past what the run may spend is the ledger's refusal, answered in Studio's sentence, never as the
+    // package's failure, and the plan run goes on without an inventory.
+    handedAllowance.length = 0;
+    hooksFor(READS, { tree: charging(AGENT_RUN_READ_ALLOWANCE + 1) });
+    const refused = await drive(connectionOf(READS), "planning", "investigation", [
+      answersProse("No plan."),
+      answersProse("No plan."),
+    ]);
+    expect(refused.thrown).toBeUndefined();
+    expect(handedAllowance).toEqual([0]);
+    expect(refused.events.some((event) => event.kind === "context-captured")).toBe(false);
+    const told = `${JSON.stringify(refused.events)}\n${transcriptOf(refused.turns)}`;
+    expect(told).toContain(
+      `${READ_ALLOWANCE_PREFIX}: the provider package's read needs ${AGENT_RUN_READ_ALLOWANCE + 1} billed reads`,
+    );
+    expect(told).not.toContain("The provider package's tree");
   });
 
   test("a package engine's blob reaches the model as the hex the legacy path writes", async () => {
@@ -2046,6 +2119,50 @@ describe("an agent run's drive on a provider package's engine", () => {
     } finally {
       error.mockRestore();
     }
+  });
+
+  test("a package's declared planning rules are said to a plan run, and relations false withholds the relations block", async () => {
+    const contract = "Produce ONE runnable statement";
+    // The relations block of agent mode's grounding, fenced under its label.
+    const relationsBlock = "schema relations";
+    const agentRun = (engine: string) => {
+      hooksFor(engine, { functions: sqlArmFunctions(), execute: () => sqlArmAnswer() });
+      return drive(connectionOf(engine), "agent", "investigation", [
+        reportCitingWhatWasOffered("The engine holds one collection."),
+      ]);
+    };
+    const planRun = (engine: string) => {
+      hooksFor(engine, { functions: sqlArmFunctions(), execute: () => sqlArmAnswer() });
+      return drive(connectionOf(engine), "planning", "investigation", [
+        answersProse("No plan."),
+        answersProse("No plan."),
+      ]);
+    };
+
+    // Vacuity: an engine that states no planning is told its family's grounding, a relations block in agent mode
+    // among it, and none of the rules.
+    const familyPlan = await planRun(SQL_ARM);
+    expect(finishedOf(familyPlan.events)).toMatchObject({ status: "succeeded" });
+    expect(transcriptOf(familyPlan.turns)).toContain(contract);
+    for (const rule of SQL_PLANNING_RULES) expect(transcriptOf(familyPlan.turns)).not.toContain(rule);
+    const familyAgent = await agentRun(SQL_ARM);
+    expect(familyAgent.turns.length).toBeGreaterThan(0);
+    expect(promptText(familyAgent.turns[0] as Turn)).toContain(relationsBlock);
+
+    // A plan run is told each rule after the statement contract's opening sentence, in order.
+    const plan = await planRun(SQL_PLANNING);
+    expect(finishedOf(plan.events)).toMatchObject({ status: "succeeded" });
+    const planText = promptText(plan.turns[0] as Turn);
+    const at = SQL_PLANNING_RULES.map((rule) => planText.indexOf(rule));
+    expect(at.every((index) => index > planText.indexOf(contract))).toBe(true);
+    expect(at).toEqual([...at].sort((a, b) => a - b));
+
+    // An agent run is grounded in the inventory and shown no relations block, as the legacy overlay's relations false.
+    const agent = await agentRun(SQL_PLANNING);
+    expect(agent.turns.length).toBeGreaterThan(0);
+    const agentText = promptText(agent.turns[0] as Turn);
+    expect(agentText).toContain("schema inventory");
+    expect(agentText).not.toContain(relationsBlock);
   });
 
   test("an agent-mode run whose package refuses its read-only session under a deny code ends before its first model turn with that code's reason and repair sentence, and as an unsupported engine where the refusal states none", async () => {

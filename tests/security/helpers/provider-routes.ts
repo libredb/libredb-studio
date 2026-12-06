@@ -150,6 +150,8 @@ export const PROVIDER_ROUTES_WITHOUT_A_CONNECTION_BODY: Readonly<Record<string, 
     "resolves only the connectionId the run recorded, under the run's own actor, and reads no connection from the request; under governance it answers as with the agent switched off (tests/security/governance-holds.test.ts)",
   "connections/import":
     "runs a provider package's connection importer on a pasted text and takes no connection: it opens no provider and resolves no connection, only the engine its body names, and with custom connections off, governance mode among them, it answers 403 before it reads the body (tests/api/connection-import.test.ts)",
+  "connections/paste":
+    "runs a provider package's paste reader on a pasted connection string and takes no connection: it opens no provider and resolves no connection, only the engine its body names, and with custom connections off, governance mode among them, it answers 403 before it reads the body (tests/api/connections/paste.test.ts)",
   "ai/describe-schema": "reaches only an LLM: the schema it describes arrives as text, and no connection is resolved",
   "ai/explain": "reaches only an LLM: the statement and the plan arrive as text, and no connection is resolved",
   "ai/query-safety": "reaches only an LLM: the statement arrives as text, and no connection is resolved",

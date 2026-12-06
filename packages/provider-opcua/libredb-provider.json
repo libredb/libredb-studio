@@ -842,7 +842,8 @@
               "field": "clientPrivateKeyPath",
               "class": "identity"
             }
-          ]
+          ],
+          "metadataEndpoint": false
         },
         "reasons": {
           "connectionFieldClasses": "The security mode names the channel protection the credential travels under, the thumbprint is the public fingerprint of the server's certificate, the policy URI, published by the server, names the channel's cryptography, and the two paths name files on Studio's host and hold no key material: none is a credential, and each was stored identity before OPC UA declared it for itself, so every stored record keeps the digest its sealed values were bound to.",

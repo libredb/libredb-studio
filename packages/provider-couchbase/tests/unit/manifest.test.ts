@@ -21,6 +21,12 @@ import legacyRow from "../fixtures/legacy-register-row.json" with { type: "json"
 const manifest = manifestJson as unknown as ProviderManifest;
 const [engine] = manifest.engines;
 
+/** The legacy overlay's planning rules (SQLPP_PLANNING_RULES in src/lib/agent/languages/sql/engines/couchbase.ts at 99045ca7a), as written there. */
+const PLANNING_RULES = [
+  "Name a collection as scope.collection with each part in backticks (`_default`.`_default` for the bucket's default collection): the query context is the connection's bucket, and a bare name reads as a collection of the _default scope.",
+  "Documents are JSON: reach a nested field with a dot (d.address.city) and an array element with brackets, and alias the collection (FROM `s`.`c` AS d) so META(d).id names the document key.",
+];
+
 /** Every JSON pointer at which `a` and `b` differ, a member one of them lacks named with what happened to it. */
 function differences(a: unknown, b: unknown, at = ""): string[] {
   const record = (value: unknown): value is Record<string, unknown> =>
@@ -49,9 +55,11 @@ describe("the manifest", () => {
     // Besides those three, each difference is a fact the legacy provider stated in code or in the register and the
     // package states as data: the schema refresh pattern, the object model, the grants and the presentation, the
     // statement facts in place of the generator functions' quoting, and host paging with the statements run_read_query
-    // names, which the legacy read query forms row held.
+    // names, which the legacy read query forms row held. The grounding derivation is stated as data: its planning
+    // rules and no relations block.
     expect(differences(legacyDeclaration, engine)).toEqual([
       "/agent/overlay/grounding",
+      "/agent/overlay/planning (added)",
       "/connection/connectionString/paste/formats",
       "/connection/connectionString/paste/reader",
       "/connection/connectionString/paste/urlForm (added)",
@@ -85,7 +93,7 @@ describe("the manifest", () => {
     });
   });
 
-  test("the agent overlay keeps the four catalog composers and states no grounding derivation", () => {
+  test("the agent overlay keeps the four catalog composers and states its planning as data, no grounding derivation", () => {
     expect(legacyDeclaration.agent.overlay.grounding).toBe("groundingOverride");
     expect(engine?.agent?.overlay).toEqual({
       dialect: {
@@ -107,7 +115,16 @@ describe("the manifest", () => {
         catalogCapture: null,
       },
       grounding: null,
+      planning: { relations: false, rules: PLANNING_RULES },
     });
+  });
+
+  test("Couchbase states its two planning rules and asks for no relations block", () => {
+    // The legacy overlay's grounding derivation (groundingOverride) added these rules and set relations false
+    // (src/lib/agent/languages/sql/engines/couchbase.ts at 99045ca7a, SQLPP_PLANNING_RULES); the package states the same as data, byte for byte, and no derivation.
+    expect(engine?.agent?.overlay?.grounding).toBeNull();
+    expect(engine?.agent?.overlay?.planning).toEqual({ relations: false, rules: PLANNING_RULES });
+    expect(PLANNING_RULES).toHaveLength(2);
   });
 
   test("a pasted URL is read by its scheme: couchbase:// on 8091 without TLS and couchbases:// on 18091 with it", () => {
@@ -159,7 +176,8 @@ describe("the manifest", () => {
   });
 
   test("the grants equal the legacy register row but the statementRead reason, which names the package's module", () => {
-    expect(engine?.grants?.grants).toEqual(legacyRow.grants as never);
+    // The register gained metadataEndpoint after the move, false for an engine whose package declares no metadata endpoint.
+    expect(engine?.grants?.grants).toEqual({ ...legacyRow.grants, metadataEndpoint: false } as never);
     const reasons = engine?.grants?.reasons as Record<string, string> | undefined;
     expect(reasons?.agentExecution).toBe(legacyRow.reasons.agentExecution);
     expect(reasons?.sshTunnel).toBe(legacyRow.reasons.sshTunnel);

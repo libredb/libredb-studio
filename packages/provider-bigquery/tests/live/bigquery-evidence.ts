@@ -49,7 +49,10 @@ const creds = resolveBigQueryCredential(
 );
 const tokens = createGoogleTokenSource(
   creds,
-  bigQueryTokenSourceDeps(() => null),
+  bigQueryTokenSourceDeps(
+    () => null,
+    () => null,
+  ),
 );
 const token = (signal: AbortSignal) => tokens.token(signal);
 

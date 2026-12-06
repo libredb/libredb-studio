@@ -233,6 +233,7 @@ function grantOf(
     connectionFields,
     row,
     stateDirectory,
+    false,
   );
 }
 
@@ -1252,6 +1253,7 @@ describe("Studio's grant of each SQL text claim", () => {
       { declaredFields: [] },
       row,
       { stated: false, shipped: true },
+      false,
     );
     return { redaction, readsSqlText, confirmExemptForms, decidesAlone, reviewedGrammar };
   };
@@ -1377,6 +1379,7 @@ describe("Studio's grant of each SQL text claim", () => {
         { declaredFields: [] },
         row,
         { stated: false, shipped: true },
+        false,
       ).redaction;
 
     expect(redactionOf(NAMES, rowOf(NAMES))).toEqual(NAMES);
@@ -1416,6 +1419,7 @@ describe("Studio's grant of each SQL text claim", () => {
           { declaredFields: [] },
           legacyRow("libredb"),
           { stated: false, shipped: true },
+          false,
         ),
       ).toThrow(`libredb requests ${refusal}, which is not a value of the claim`);
     }
@@ -1462,6 +1466,7 @@ describe("Studio's grant of an engine's statement language data", () => {
         { declaredFields: [] },
         plantedRow({ languageSha256: reviewed }),
         { stated: false, shipped: true },
+        false,
       );
     return { statementLanguage, decidesAlone, readsSqlText, redaction, confirmExemptForms, reviewedGrammar };
   };
@@ -1495,6 +1500,7 @@ describe("Studio's grant of an engine's statement language data", () => {
       { declaredFields: [] },
       null,
       { stated: false, shipped: true },
+      false,
     );
     expect([unrowed.statementLanguage, unrowed.decidesAlone, unrowed.readsSqlText]).toEqual([null, false, true]);
     // A request digest outside the form is refused by name, naming the request member and the engine.
@@ -1529,6 +1535,7 @@ describe("Studio's grant of an engine's statement language data", () => {
         { declaredFields: [] },
         row,
         { stated: false, shipped: true },
+        false,
       );
       return { decidesAlone, readsSqlText, redaction, confirmExemptForms, reviewedGrammar };
     };
@@ -1566,6 +1573,7 @@ describe("Studio's grant of an engine's statement language data", () => {
       { declaredFields: [] },
       plantedRow({ grammarSha256: null, languageSha256: reviewed }),
       { stated: false, shipped: true },
+      false,
     );
     expect([stating.readsSqlText, stating.decidesAlone, stating.reviewedGrammar]).toEqual([true, false, false]);
   });
@@ -1581,6 +1589,7 @@ describe("Studio's grant of an engine's statement language data", () => {
         { declaredFields: [] },
         row,
         { stated: false, shipped: true },
+        false,
       ).reviewedLanguage;
 
     expect(reviewedLanguage(reviewed, plantedRow({ languageSha256: reviewed }))).toBe(true);
@@ -1744,6 +1753,7 @@ describe("the claims of an admitted provider package's engine", () => {
       sshTunnel: UNGRANTED_SSH_TUNNEL_SENTENCE,
       agentCredential: null,
       connectionFieldClasses: [],
+      metadataEndpoint: false,
       statementLanguage: null,
       agentReadings: [],
       ownWords: "code-only",

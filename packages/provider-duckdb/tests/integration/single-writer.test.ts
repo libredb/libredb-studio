@@ -6,11 +6,13 @@
  *
  * Why it matters, measured on DuckDB v1.5.5: a second `DuckDBInstance.create` on a file this process holds read-write
  * opens, and the two handles each keep their own catalog and write their own checkpoint over the file, so one loses the
- * other's rows. Studio's host opens a session per caller (Test Connection beside an editor, for one), and the legacy
+ * other's rows. Studio's host opens a session per caller (Test Connection beside an editor, for one), and the
  * single-writer borrow of Studio's factory lends nothing to a package's session, so the package holds the line itself.
+ * Studio's factory records the file an editor session holds, so Test Connection beside it asks for the read-only open
+ * and a reopen under another posture closes the stale session first (tests/isolated/factory-single-writer-package.test.ts).
  *
- * An in-memory database is its own database per session, and the agent's read-only session opens the file read-only
- * beside a writer, as the legacy provider's read-only handle did.
+ * An in-memory database is its own database per session, and the agent's read-only session and Test Connection's
+ * read-only open read the file beside a writer, as the legacy provider's read-only handle did.
  */
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -132,6 +134,27 @@ describe("beside the shared writer", () => {
     );
 
     expect((await answered(answer)).rows).toEqual([{ n: 1 }]);
+  });
+
+  test("a read-only open under the other posture reads the file beside the writer", async () => {
+    // Test Connection's open beside a session that holds the file (`testConnection` in src/lib/api/test-connection.ts):
+    // the read-only policy with file access off, which Studio's factory asks for whatever posture the writer has.
+    const file = path.join(root, "test-beside.duckdb");
+    const writer = await session(file, { policy: EDITOR });
+    await query(writer.provider, writer.handle, "CREATE TABLE t (i INTEGER)");
+    await query(writer.provider, writer.handle, "INSERT INTO t VALUES (1)");
+    await query(writer.provider, writer.handle, "CHECKPOINT");
+    const beside = await session(file, {
+      policy: { ...DENIED_EDITOR, readOnly: true, sendsStatements: false },
+    });
+
+    expect(await beside.provider.health(beside.handle, callContext())).toMatchObject({
+      databaseSize: expect.any(String),
+    });
+    // Its close writes nothing over the file: the writer goes on writing and reads its own rows.
+    await close(beside);
+    await query(writer.provider, writer.handle, "INSERT INTO t VALUES (2)");
+    expect(await count(writer)).toBe(2);
   });
 
   test("two in-memory sessions are two databases", async () => {

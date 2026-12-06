@@ -22,6 +22,13 @@ import legacyRow from "../fixtures/legacy-register-row.json" with { type: "json"
 const manifest = manifestJson as unknown as ProviderManifest;
 const [engine] = manifest.engines;
 
+/** The legacy overlay's planning rules (CQL_PLANNING_RULES in src/lib/agent/languages/sql/engines/cassandra.ts at a3e79b594), as written there. */
+const PLANNING_RULES = [
+  "CQL reads one table per statement: there is no JOIN, no subquery, no UNION and no OFFSET, and GROUP BY and ORDER BY take only primary key columns in key order.",
+  "Restrict the partition key with = or IN, then clustering columns in key order; a predicate on any other column needs ALLOW FILTERING, which scans the table, and ALLOW FILTERING goes last, after LIMIT.",
+  "Name each table with its keyspace, as keyspace.table.",
+];
+
 /** Every JSON pointer at which `a` and `b` differ, a member one of them lacks named with what happened to it. */
 function differences(a: unknown, b: unknown, at = ""): string[] {
   const record = (value: unknown): value is Record<string, unknown> =>
@@ -59,8 +66,10 @@ describe("the manifest", () => {
     // states as data: the schema refresh pattern, the object model, the grants, the presentation and the writing forms.
     // The paging and the compatibility are no member of the declaration: the manifest states no host paging, and the
     // compatibility is the manifest's own list.
+    // The grounding derivation is stated as data: its planning rules and no relations block.
     expect(differences(legacyDeclaration, engine)).toEqual([
       "/agent/overlay/grounding",
+      "/agent/overlay/planning (added)",
       "/editor/schemaRefresh (added)",
       "/grants (added)",
       "/migrationDdl/addColumn",
@@ -74,6 +83,7 @@ describe("the manifest", () => {
       "/objects (added)",
       "/presentation (added)",
       "/sqlStatements (added)",
+      "/sqlText/readQueryForms (added)",
       "/sqlWriting/export/createTableKey",
       "/sqlWriting/export/rewriteDeclared",
       "/sqlWriting/export/typedLiteral",
@@ -81,11 +91,19 @@ describe("the manifest", () => {
     ]);
   });
 
-  test("Studio states no host paging and run_read_query is not composed: the manifest states no paging and no read query forms", () => {
-    // CQL has no OFFSET, and the one paging clause a package states on this contract writes LIMIT n OFFSET m past the
-    // first page, so the host sends the page bound to the session, which applies it as the driver's fetch size.
+  test("Apache Cassandra states the read query forms run_read_query served it by", () => {
+    // Byte-equal to the legacy row of src/lib/sql/read-query-forms.ts at a3e79b594. CQL has no OFFSET, so Studio
+    // states no host paging: the host sends the page bound to the session, which applies it as the driver's fetch
+    // size, and the next page is asked for by token, so run_read_query names no next offset and refuses one.
     expect(engine?.sqlText).not.toHaveProperty("paging");
-    expect(engine?.sqlText).not.toHaveProperty("readQueryForms");
+    expect(engine?.sqlText?.readQueryForms).toEqual({
+      statements: "a SELECT of one table of the connection's keyspace or of system_schema",
+      sessionPaging: {
+        paging:
+          "LIMIT n, and for the next page add WHERE token(the partition key) > token(the last one read), or, within one partition, WHERE the clustering column > the last value read",
+        pagesWithOffset: false,
+      },
+    });
   });
 
   test("the statement facts say the grammar takes no constant predicate and no multi-row INSERT, and name CQL", () => {
@@ -165,7 +183,7 @@ describe("the manifest", () => {
     expect(ddl.dropTable).toBe("dropTableStandard");
   });
 
-  test("the agent overlay keeps the four catalog composers and states no grounding derivation", () => {
+  test("the agent overlay keeps the four catalog composers and states its planning as data, no grounding derivation", () => {
     expect(legacyDeclaration.agent.overlay.grounding).toBe("groundingOverride");
     expect(engine?.agent?.overlay).toEqual({
       dialect: {
@@ -187,7 +205,16 @@ describe("the manifest", () => {
         catalogCapture: null,
       },
       grounding: null,
+      planning: { relations: false, rules: PLANNING_RULES },
     });
+  });
+
+  test("Cassandra states its three planning rules and asks for no relations block", () => {
+    // The legacy overlay's grounding derivation (groundingOverride) added these rules and set relations false
+    // (src/lib/agent/languages/sql/engines/cassandra.ts at a3e79b594, CQL_PLANNING_RULES); the package states the same as data, byte for byte, and no derivation.
+    expect(engine?.agent?.overlay?.grounding).toBeNull();
+    expect(engine?.agent?.overlay?.planning).toEqual({ relations: false, rules: PLANNING_RULES });
+    expect(PLANNING_RULES).toHaveLength(3);
   });
 
   test("the schema refresh pattern is the legacy one", () => {
@@ -221,7 +248,8 @@ describe("the manifest", () => {
   });
 
   test("the grants equal the legacy register row but the statementRead reason, which names the package's module", () => {
-    expect(engine?.grants?.grants).toEqual(legacyRow.grants as never);
+    // The register gained metadataEndpoint after the move, false for an engine whose package declares no metadata endpoint.
+    expect(engine?.grants?.grants).toEqual({ ...legacyRow.grants, metadataEndpoint: false } as never);
     const reasons = engine?.grants?.reasons as Record<string, string> | undefined;
     expect(reasons?.agentExecution).toBe(legacyRow.reasons.agentExecution);
     expect(reasons?.sshTunnel).toBe(legacyRow.reasons.sshTunnel);

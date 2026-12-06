@@ -2,6 +2,7 @@ import type {
   HostPaging as DeclaredHostPaging,
   ReadQueryForms as DeclaredReadQueryForms,
 } from "@libredb/provider-sdk/manifest";
+import type { EngineGrants } from "@/lib/db/claim-grants";
 import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 import type { HostPaging } from "@/lib/db/host-paging";
 import type { EngineRecord } from "@/lib/db/server-catalog";
@@ -36,20 +37,21 @@ import type { EngineRecord } from "@/lib/db/server-catalog";
  * and a `WITH`, answers a bare `VALUES` and `TABLE` with ORA-00900 and `EXPLAIN` with ORA-02000, refuses
  * `EXPLAIN PLAN`, which writes its rows into PLAN_TABLE, inside the read-only transaction (ORA-01456), and pages with
  * `OFFSET m ROWS FETCH NEXT n ROWS ONLY`; it has no `LIMIT` (ORA-03047), so its row refusals name its own row limiting
- * clause.
+ * clause, and its package states those forms with its session's paging words as its `sqlText.readQueryForms`.
  * Measured on 2026-11-02: Apache Cassandra 5.0.9, as a role holding only SELECT
  * on its keyspace, runs a `SELECT` (`JSON` and `DISTINCT` too) and answers `WITH`, `VALUES`, `TABLE`, `EXPLAIN` and
  * `OFFSET` with a syntax error; the agent path sends a `SELECT` of one table of the connection's keyspace or of
  * `system_schema` only, and a `WHERE token(<partition key>) > token(<last key read>)` answers the next partitions;
- * packages/provider-cassandra states no paging, so `run_read_query` does not run its statements.
+ * packages/provider-cassandra states no paging, and states those forms with its session's paging words as its
+ * `sqlText.readQueryForms`.
  * Measured on 2026-11-02: Couchbase Server 8.0.2 Enterprise, through the agent read-only path, runs a `SELECT` (a
  * `WITH` before it too) and pages it with `LIMIT n OFFSET m`, while the path's statement check refuses `EXPLAIN` and
  * every other statement before it is sent, and SQL++ has no bare `VALUES` or `TABLE` statement; the manifest of
  * packages/provider-couchbase states those forms as its `sqlText.readQueryForms`.
  * Measured on 2026-11-02: Db2 12.1.0.0, through the agent read-only path, which sends the statement inside a derived
  * table, runs a `SELECT`, a `WITH` and a bare `VALUES`, answers `TABLE` and `EXPLAIN` with SQL0104N, and pages with
- * `OFFSET m ROWS FETCH NEXT n ROWS ONLY` inside that table; packages/provider-db2 writes its own pages and states no
- * paging, so `run_read_query` does not run its statements.
+ * `OFFSET m ROWS FETCH NEXT n ROWS ONLY` inside that table; packages/provider-db2 writes its own pages, states no
+ * paging, and states those forms with its session's paging words as its `sqlText.readQueryForms`.
  */
 export interface ReadQueryForms {
   /** The statements, as the refusal names them after "runs one read-only statement:". */
@@ -117,17 +119,43 @@ const CLAUSE_PAGING_WORDS: Readonly<
 
 /**
  * The read query forms of a package engine whose declaration states `declared` (its `sqlText.readQueryForms`, undefined
- * where it states none) and whose pages Studio writes as `paging` states (`EngineRecord.paging`): its declared
- * statements and the paging words of the clause Studio writes, frozen; null where it states none or Studio does not
- * write its pages, so `run_read_query` reads a package's statement only under a grammar a register row reviewed and
- * every page it names is Studio's own writing. Composed once per record (`composeServerCatalog`).
+ * where it states none), whose pages Studio writes as `paging` states (`EngineRecord.paging`) and whose grants are
+ * `grants`, frozen, or null where `run_read_query` serves none. The tool reads a package's statement only under a
+ * grammar a register row reviewed and whose text Studio reads as SQL, since its fence and its offset refusal read the
+ * statement under that grammar, and every page it names is either Studio's own writing or the engine session's:
+ * - forms that state `sessionPaging`, an engine whose session writes its own page, are its declared statements and the
+ *   paging words, offset paging and row limit that member states, where `grants` says a register row reviewed the
+ *   grammar (`reviewedGrammar`) and Studio reads its text as SQL (`readsSqlText`);
+ * - any other forms are its declared statements and the paging words of the clause Studio writes (`paging`, itself
+ *   null without the same two grants).
+ * Composed once per record (`composeServerCatalog`).
+ *
+ * @throws {Error} A host defect: for forms that state `sessionPaging` beside a paging Studio writes, which admission
+ *   refuses (`read-query-forms-two-pagings`).
  */
 export function composeReadQueryForms(
   declared: DeclaredReadQueryForms | undefined,
   paging: Pick<HostPaging, "clause"> | null,
+  grants: Pick<EngineGrants, "reviewedGrammar" | "readsSqlText">,
 ): ReadQueryForms | null {
-  if (declared === undefined || paging === null) return null;
-  return Object.freeze({ statements: declared.statements, ...CLAUSE_PAGING_WORDS[paging.clause] });
+  if (declared === undefined) return null;
+  const { statements, sessionPaging } = declared;
+  if (sessionPaging === undefined) {
+    return paging === null ? null : Object.freeze({ statements, ...CLAUSE_PAGING_WORDS[paging.clause] });
+  }
+  if (paging !== null) {
+    throw new Error(
+      "composeReadQueryForms: the read query forms state sessionPaging beside a paging Studio writes, which admission refuses (read-query-forms-two-pagings)",
+    );
+  }
+  if (!grants.reviewedGrammar || !grants.readsSqlText) return null;
+  const { rowLimit } = sessionPaging;
+  return Object.freeze({
+    statements,
+    paging: sessionPaging.paging,
+    pagesWithOffset: sessionPaging.pagesWithOffset,
+    ...(rowLimit === undefined ? {} : { rowLimit: Object.freeze({ own: rowLimit.own, add: rowLimit.add }) }),
+  });
 }
 
 /**

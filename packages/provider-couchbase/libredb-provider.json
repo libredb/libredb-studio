@@ -209,7 +209,14 @@
             "statistics": null,
             "catalogCapture": null
           },
-          "grounding": null
+          "grounding": null,
+          "planning": {
+            "relations": false,
+            "rules": [
+              "Name a collection as scope.collection with each part in backticks (`_default`.`_default` for the bucket's default collection): the query context is the connection's bucket, and a bare name reads as a collection of the _default scope.",
+              "Documents are JSON: reach a nested field with a dot (d.address.city) and an array element with brackets, and alias the collection (FROM `s`.`c` AS d) so META(d).id names the document key."
+            ]
+          }
         }
       },
       "statementLanguageData": null,
@@ -589,7 +596,8 @@
           "decidesAlone": false,
           "grammarSha256": "bae829a4b4b81cb2d13cbc5e286b9d2b58094b7938a346b3bac09ec5ba94f32c",
           "languageSha256": null,
-          "connectionFieldClasses": []
+          "connectionFieldClasses": [],
+          "metadataEndpoint": false
         },
         "reasons": {
           "statementRead": "Opened on its own: run_read_query runs under the boundary agent mode uses, a user whose only roles are query_select on named scopes of the bucket, checked at open and again before every statement on a server proven to enforce it, and a fence that sends one SELECT (packages/provider-couchbase/src/agent-boundary.ts).",

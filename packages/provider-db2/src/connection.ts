@@ -150,9 +150,10 @@ function safeDecodeURIComponent(value: string): string {
  * src/lib/connection-string-parser.ts). The text is trimmed and its scheme read in any letter case; a URL `new URL`
  * refuses, or one whose user or password holds a broken escape, is null. The host defaults to `localhost`, the port
  * to 50000, and the database is the decoded path. `security=SSL` and `ssl=` are read into a mode, `security` first;
- * a value neither names is kept as written. A parameter named twice is read at its last value.
+ * a value neither names is kept as written. A parameter named twice is read at its last value. The package's paste
+ * reader (`paste.ts`) reads a pasted URL through it too.
  */
-function parseDb2Url(input: string): {
+export function parseDb2Url(input: string): {
   host: string;
   port: string;
   user?: string;

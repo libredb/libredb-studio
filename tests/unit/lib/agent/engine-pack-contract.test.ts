@@ -8,7 +8,7 @@ import { agentEnginePack } from "@/lib/agent/languages/engines/index";
 import { runServerPack } from "@/lib/agent/languages/engines/server";
 import type { AgentEnginePack, AgentEngineServerDialect } from "@/lib/agent/languages/pack";
 import { REFERENCE_RECOMMENDATION_CARD } from "@/lib/agent/languages/server";
-import { type AgentToolName, agentToolDefinition } from "@/lib/agent/tools";
+import { type AgentDeclaredToolName, type AgentToolName, agentToolDefinition } from "@/lib/agent/tools";
 import { AGENT_WORKFLOW_SENDS_STATEMENTS, type AgentRunWorkflowType } from "@/lib/agent/types";
 import { createCanonicalOperationRegistry } from "@/lib/db/operations/descriptors";
 import { admitComposedStatement, agentQueryReadSqlInput } from "@/lib/db/operations/statement-guard";
@@ -403,7 +403,8 @@ describe.each(ENGINES)("%s", (type) => {
   test("every workflow it opens is told its rules, offered resolvable tools, armed and judged", () => {
     const opened = openVariants(type);
     expect(opened.length).toBeGreaterThan(0);
-    const arms: Partial<Record<AgentToolName, { readonly inputSchema: unknown }>> = pack.execution.arms;
+    const arms: Partial<Record<Exclude<AgentToolName, AgentDeclaredToolName>, { readonly inputSchema: unknown }>> =
+      pack.execution.arms;
     for (const { workflow, variant } of opened) {
       const rules = pack.server.workflowToolRules[workflow];
       if (rules === undefined) throw new Error(`${type} opens ${workflow} with no rules for it`);

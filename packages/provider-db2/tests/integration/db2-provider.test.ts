@@ -12,9 +12,9 @@
  *
  * What the legacy provider's tests read of Studio's core is not here: its capabilities and labels, which the manifest
  * states (tests/unit/manifest.test.ts); Studio's error responses, editor query and generated preview, which Studio's
- * own tests hold over a served package; and MCP's `run_read_query`, which Studio composes only where it writes an
- * engine's pages, so it is not served on Db2 (the parity ledger's gap db2/mcpReadQuery). The session's answers through
- * the SDK's record are tests/integration/served.test.ts's.
+ * own tests hold over a served package; and MCP's `run_read_query`, which Studio serves on Db2 from the read query forms
+ * the manifest states (tests/unit/manifest.test.ts), its session writing each page, as Studio's own MCP tests hold over
+ * a planted package. The session's answers through the SDK's record are tests/integration/served.test.ts's.
  */
 
 import { afterEach, describe, expect, test } from "bun:test";

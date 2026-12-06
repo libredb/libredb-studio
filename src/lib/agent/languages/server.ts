@@ -27,8 +27,14 @@
  * `declared-registry.ts` from the languages the installed catalog grants, so a language only a provider package declares
  * is known on the server.
  *
- * It is also the core's entry to what a resumed run is told of an event a provider package's curated reading wrote,
- * `declaredPriorProgress` (`./declared-readings.ts`), read by the run's language from the same installed catalog.
+ * It is also the core's entry to the readings a provider package's statement language states (`./declared-readings.ts`),
+ * each read from the same installed catalog: what a resumed run is told of an event a reading wrote,
+ * `declaredPriorProgress`, and the notice a report held for a declared shortfall is answered in,
+ * `declaredShortfallNotice`, both read by the run's language; and the run store's read of a stored event in the flat
+ * form a module language wrote before its language moved into a package, `readFlatDeclaredEvidence`. A served declared
+ * language's recommendation card is composed here (`composeDeclaredCard` in `./declared-card.ts`) and handed to its
+ * server facet, and what a resumed run is told of a stored card is `declaredCardPriorProgress`, read by the run's
+ * language.
  */
 import { packageServerDialect } from "../package-dialect";
 import { servedLanguageAdmission, servedLanguageData } from "@/lib/db/operations/served-language-data";
@@ -45,6 +51,7 @@ import type { AgentRunWorkflowType } from "../types";
 import type { AgentClientPacks } from "./client";
 import type { DeclaredAgentLanguage } from "./declared-client";
 import { clientPacksOf, composeDeclaredLanguages } from "./declared-registry";
+import { composeDeclaredCard } from "./declared-card";
 import { composeDeclaredServerPack } from "./declared-server";
 import { LEGACY_LANGUAGE_SERVER_PACKS } from "./engines/legacy-language-server-packs.generated";
 import type { AgentLanguageClientPack, AgentLanguageServerAdapter, AgentLanguageServerPack } from "./pack";
@@ -52,7 +59,8 @@ import { SQL_STATEMENT_DEFINITIONS } from "./sql/definitions";
 import { SQL_RECOMMEND_CHANGE } from "./sql/recommendation";
 import { SQL_SERVER_PACK } from "./sql/server";
 
-export { declaredPriorProgress } from "./declared-readings";
+export { declaredCardPriorProgress } from "./declared-card";
+export { declaredPriorProgress, declaredShortfallNotice, readFlatDeclaredEvidence } from "./declared-readings";
 
 /**
  * The language a curated call is fingerprinted and refused in. Its `operations:` or `objects:` key is no statement in
@@ -105,6 +113,7 @@ function servedServerPacks(): ServedServerPacks {
           UNAVAILABLE_TEXT.ANSWER_NOT_A_DATA_READ,
           AGENT_ANSWER_CONTRACT,
           servedLanguageAdmission(id),
+          agent.card === undefined ? undefined : composeDeclaredCard(agent.card),
         ),
       ]),
     );

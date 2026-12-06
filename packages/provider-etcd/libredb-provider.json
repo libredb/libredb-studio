@@ -338,13 +338,28 @@
                 "; this tool takes no offset, so read one lease with lease timetolive, or the cluster with endpoint status, instead of a whole list."
               ],
               "fewerFields": "Read one lease with lease timetolive, or the cluster with endpoint status, instead of a whole list,",
-              "readPast": [
-                "read past the ",
-                {
-                  "fill": "shown"
+              "readPastByCut": {
+                "maxRows": {
+                  "one": "read past the 1 row returned, raise max_rows (at most 500), or read one lease with lease timetolive, since an etcd read is never paged.",
+                  "many": [
+                    "read past the ",
+                    {
+                      "fill": "shown"
+                    },
+                    " rows returned, raise max_rows (at most 500), or read one lease with lease timetolive, since an etcd read is never paged."
+                  ]
                 },
-                " rows returned, read one lease with lease timetolive, since an etcd read is never paged."
-              ],
+                "resultBytes": {
+                  "one": "read past the 1 row returned, read one lease with lease timetolive, since an etcd read is never paged.",
+                  "many": [
+                    "read past the ",
+                    {
+                      "fill": "shown"
+                    },
+                    " rows returned, read one lease with lease timetolive, since an etcd read is never paged."
+                  ]
+                }
+              },
               "rowOverCap": "One row of this result is larger than the 32 KiB result limit. Read one lease or one key on its own, and run it again."
             }
           }
@@ -1582,8 +1597,9 @@
           "confirmExemptForms": [],
           "decidesAlone": true,
           "grammarSha256": "7d16c13b865d95eaf352ec9957fd47046d2ffb41fae75d54d2c999eb67b1e1ed",
-          "languageSha256": "de30fd622f6550b6913f9e22b333a819d5eda0cdd1c3a16dcdcb2b82a35b9c64",
-          "connectionFieldClasses": []
+          "languageSha256": "06c0bae4c5dac47f6e4e80a97e874d79b7a9c598d25cb968773583ea3b13fcbc",
+          "connectionFieldClasses": [],
+          "metadataEndpoint": false
         },
         "reasons": {
           "writeReach": "The first engine that keeps the mode (#1089 E6): the package refuses every write command, value edit and maintenance operation before any request while the mode holds (src/write-policy.ts).",

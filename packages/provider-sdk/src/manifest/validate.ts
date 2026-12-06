@@ -34,6 +34,7 @@ import {
   type AgentCuratedReading,
   type AgentReadingField,
   type AgentLanguageText,
+  type AgentMcpReadPastCount,
   type AgentMcpText,
   type AgentRequestForm,
   type AgentRequestReaderRefusals,
@@ -117,12 +118,17 @@ export const SCHEMA_REFUSAL_RULES = Object.freeze([
   "no-secret-warning-duplicate",
   "env-proxy-variable",
   "state-directory-environment-undeclared",
+  "metadata-endpoint-env-undeclared",
   "field-rule-duplicate",
   "field-rule-empty",
   "pattern-invalid",
   "pattern-not-portable",
   "pattern-end-escaped",
   "read-query-forms-without-paging",
+  "read-query-forms-two-pagings",
+  "mcp-read-past-not-one",
+  "mcp-read-past-fill-missing",
+  "mcp-read-past-fill-unknown",
   "sql-statements-without-sql",
   "written-in-beside-language-data",
   "sql-statements-empty",
@@ -131,6 +137,8 @@ export const SCHEMA_REFUSAL_RULES = Object.freeze([
   "scheme-without-paste",
   "url-tls-without-paste",
   "paste-reading-not-one",
+  "paste-claims-missing",
+  "paste-claims-with-url-form",
   "url-form-formats-differ",
   "url-form-scheme-duplicate",
   "scheme-outside-url-form",
@@ -170,6 +178,7 @@ export const SCHEMA_REFUSAL_RULES = Object.freeze([
   "agent-dialect-missing",
   "agent-dialect-unspoken",
   "agent-dialect-without-sql-writing",
+  "agent-planning-with-grounding",
   "statement-language-name-differs",
   "statement-language-data-sql",
   "confirmation-operations-unread",
@@ -204,6 +213,8 @@ export const SCHEMA_REFUSAL_RULES = Object.freeze([
   "agent-reading-field-duplicate",
   "agent-reading-field-reserved",
   "agent-reading-field-length-unpaired",
+  "agent-reading-request-field-without-reader",
+  "agent-reading-request-field-repeated",
   "agent-reading-refusal-duplicate",
   "agent-reading-refusal-studio",
   "agent-reading-event-duplicate",
@@ -759,13 +770,20 @@ function clausePatternRefusals(engine: EngineDeclaration, at: string): SchemaRef
 }
 
 /**
- * The rule of an engine's read query forms the schema cannot state (docs/providers/CONTRACT.md, clause S-27), at its
- * pointer under `at`: they stand only beside `sqlText.paging`, whose clause gives `run_read_query` its paging words, so
- * forms stated without it could never be served.
+ * The rules of an engine's read query forms the schema cannot state (docs/providers/CONTRACT.md, clause S-27), at their
+ * pointers under `at`: `run_read_query` takes its paging words from exactly one place, the clause of `sqlText.paging`
+ * or the forms' own `sessionPaging`, for an engine whose session writes its own page. Forms that state neither could
+ * never be served (`read-query-forms-without-paging`), and forms that state both would say two pagings
+ * (`read-query-forms-two-pagings`).
  */
 function readQueryFormsRefusals(engine: EngineDeclaration, at: string): SchemaRefusal[] {
-  if (engine.sqlText?.readQueryForms === undefined || engine.sqlText.paging !== undefined) return [];
-  return [schemaRefusal("read-query-forms-without-paging", `${at}/sqlText/readQueryForms`)];
+  const forms = engine.sqlText?.readQueryForms;
+  if (forms === undefined) return [];
+  const hostPaged = engine.sqlText?.paging !== undefined;
+  if (forms.sessionPaging === undefined) {
+    return hostPaged ? [] : [schemaRefusal("read-query-forms-without-paging", `${at}/sqlText/readQueryForms`)];
+  }
+  return hostPaged ? [schemaRefusal("read-query-forms-two-pagings", `${at}/sqlText/readQueryForms/sessionPaging`)] : [];
 }
 
 /**
@@ -889,7 +907,8 @@ function compositeLiteralRefusals(forms: CompositeLiterals, typedLiteral: string
  * The rules of an engine's connection string the schema cannot state, at pointers under `at`: a scheme and a URL TLS
  * reader only on an engine whose connection string reads a paste, since Studio shows a scheme as one a paste of it
  * reads, and only a named paste reader reads a URL's query. A paste states exactly one reading, a named reader or a URL
- * form; a URL form is held by `urlFormRuleRefusals`.
+ * form; a named reader states the prefixes it claims, since the connection dialog offers it only a text it claims, and
+ * a URL form states none, since its schemes are its claims; a URL form is held by `urlFormRuleRefusals`.
  */
 function connectionStringRuleRefusals(connection: EngineDeclaration["connection"], at: string): SchemaRefusal[] {
   const refusals: SchemaRefusal[] = [];
@@ -903,9 +922,12 @@ function connectionStringRuleRefusals(connection: EngineDeclaration["connection"
   }
   if (paste.urlForm === undefined) {
     if (paste.reader === null) refusals.push(schemaRefusal("paste-reading-not-one", `${pointer}/paste/reader`));
+    else if (paste.claims === undefined)
+      refusals.push(schemaRefusal("paste-claims-missing", `${pointer}/paste/reader`));
     return refusals;
   }
   if (paste.reader !== null) refusals.push(schemaRefusal("paste-reading-not-one", `${pointer}/paste/urlForm`));
+  if (paste.claims !== undefined) refusals.push(schemaRefusal("paste-claims-with-url-form", `${pointer}/paste/claims`));
   refusals.push(...urlFormRuleRefusals(connection, paste.urlForm, paste.formats, pointer));
   return refusals;
 }
@@ -1397,15 +1419,30 @@ function sqlDialectRefusals(dialect: NonNullable<SqlDialect>, at: string): Schem
 
 /**
  * The rules of an engine's agent overlay the schema cannot state, at pointers under `at`: an overlay is stated exactly
- * where the engine speaks a statement language, a dialect exactly where that language is the SQL family's and only
- * beside an `sqlWriting`, whose literal writer each composer is handed, and an SQL dialect is held to its own rules.
+ * where the engine speaks a statement language, its planning rules never beside a grounding derivation, which derives
+ * the whole grounding they would add to, a dialect exactly where that language is the SQL family's and only beside an
+ * `sqlWriting`, whose literal writer each composer is handed, and an SQL dialect is held to its own rules.
  */
 function agentOverlayRuleRefusals(engine: EngineDeclaration, at: string): SchemaRefusal[] {
   const { statementLanguage, overlay } = engine.agent;
   const pointer = `${at}/agent/overlay`;
   if (statementLanguage === null) return overlay === null ? [] : [schemaRefusal("agent-overlay-unspoken", pointer)];
   if (overlay === null) return [schemaRefusal("agent-overlay-missing", pointer)];
-  const { dialect } = overlay;
+  return [
+    ...(overlay.planning !== undefined && overlay.grounding !== null
+      ? [schemaRefusal("agent-planning-with-grounding", `${pointer}/planning`)]
+      : []),
+    ...agentDialectRefusals(engine, overlay.dialect, pointer),
+  ];
+}
+
+/** The dialect rules of `agentOverlayRuleRefusals`, for the overlay at `pointer` of an engine speaking a language. */
+function agentDialectRefusals(
+  engine: EngineDeclaration,
+  dialect: NonNullable<EngineDeclaration["agent"]["overlay"]>["dialect"],
+  pointer: string,
+): SchemaRefusal[] {
+  const { statementLanguage } = engine.agent;
   if (statementLanguage !== DIALECT_LANGUAGE) {
     return dialect === null ? [] : [schemaRefusal("agent-dialect-unspoken", `${pointer}/dialect`)];
   }
@@ -1690,7 +1727,8 @@ export const AGENT_TEXT_FILLS = Object.freeze({
  * `statementLanguageData.agent.mcp.text`: engines, the served engines' names; limits, the result limits every statement
  * tool shares; shown, the number of rows a cut result returned. A text names only its own values in a fill, which
  * `agentTextRefusals` holds as it holds `AGENT_TEXT_FILLS`; core fills each text from this table. A table of its own,
- * since the tool may be null where every group of `AGENT_TEXT_FILLS` is required. Frozen whole, each list included.
+ * since the tool may be null where every group of `AGENT_TEXT_FILLS` is required. `readPastByCut` is not a text but a
+ * text for each cut and count, held by its own table, `AGENT_MCP_READ_PAST_FILLS`. Frozen whole, each list included.
  */
 export const AGENT_MCP_TEXT_FILLS = Object.freeze({
   title: fills(),
@@ -1698,7 +1736,19 @@ export const AGENT_MCP_TEXT_FILLS = Object.freeze({
   fewerFields: fills(),
   readPast: fills("shown"),
   rowOverCap: fills(),
-} as const satisfies { readonly [Name in keyof AgentMcpText]: readonly string[] });
+} as const satisfies { readonly [Name in Exclude<keyof AgentMcpText, "readPastByCut">]: readonly string[] });
+
+/**
+ * The values Studio fills into each text of a declared way past a cut result,
+ * `statementLanguageData.agent.mcp.text.readPastByCut.<cut>`, by the count the text is for: one, the text for one row
+ * returned, none; many, the text for any other count, shown, the number of rows returned, which it must fill
+ * (`mcp-read-past-fill-missing`). A text names no other value (`mcp-read-past-fill-unknown`); core fills each text
+ * from this table. Frozen whole, each list included.
+ */
+export const AGENT_MCP_READ_PAST_FILLS = Object.freeze({
+  one: fills(),
+  many: fills("shown"),
+} as const satisfies { readonly [Count in keyof AgentMcpReadPastCount]: readonly string[] });
 
 /**
  * The values Studio fills into the reason of a declared MCP statement tool's least timeout,
@@ -1994,22 +2044,63 @@ function mcpDescriptionRefusals(description: AgentText, at: string): SchemaRefus
 
 /**
  * The fills of the texts in `texts`, at pointers under `at`, their group's pointer, that name a value Studio does not
- * fill into that text: one rule for every agent text, `fills` listing the values each text of the group takes.
+ * fill into that text: one rule for every agent text, `fills` listing the values each text of the group takes. An
+ * optional text the group does not state holds no fill.
  */
 function textFillRefusals(
-  texts: Readonly<Record<string, AgentText>>,
+  texts: object,
   fills: Readonly<Record<string, readonly string[]>>,
   at: string,
 ): SchemaRefusal[] {
   const refusals: SchemaRefusal[] = [];
+  const stated = texts as Readonly<Record<string, AgentText | undefined>>;
   for (const [name, taken] of Object.entries(fills)) {
-    const parts = texts[name] as AgentText;
-    if (typeof parts === "string") continue;
+    const parts = stated[name];
+    if (parts === undefined || typeof parts === "string") continue;
     parts.forEach((part, index) => {
       if (typeof part !== "string" && !taken.includes(part.fill)) {
         refusals.push(schemaRefusal("agent-text-fill-unknown", `${at}/${name}/${index}/fill`));
       }
     });
+  }
+  return refusals;
+}
+
+/** The cuts of a declared way past a cut result, by their member under `readPastByCut`. */
+const READ_PAST_CUTS = Object.freeze(["maxRows", "resultBytes"] as const);
+
+/**
+ * The rules of an MCP statement tool's way past a cut result, at pointers under `at`, its texts' pointer: it states
+ * exactly one of `readPast` and `readPastByCut` (`mcp-read-past-not-one`); and each text of `readPastByCut` names only
+ * the values `AGENT_MCP_READ_PAST_FILLS` lists for its count (`mcp-read-past-fill-unknown`), the text for more than one
+ * row filling the rows shown (`mcp-read-past-fill-missing`), so a count is never said without it.
+ */
+function mcpReadPastRefusals(text: AgentMcpText, at: string): SchemaRefusal[] {
+  const { readPast, readPastByCut } = text;
+  if ((readPast === undefined) === (readPastByCut === undefined)) {
+    return [schemaRefusal("mcp-read-past-not-one", at)];
+  }
+  if (readPastByCut === undefined) return [];
+  const refusals: SchemaRefusal[] = [];
+  for (const cut of READ_PAST_CUTS) {
+    for (const [count, taken] of Object.entries(AGENT_MCP_READ_PAST_FILLS) as [
+      keyof AgentMcpReadPastCount,
+      readonly string[],
+    ][]) {
+      const pointer = `${at}/readPastByCut/${cut}/${count}`;
+      const parts = readPastByCut[cut][count];
+      const named = typeof parts === "string" ? [] : parts;
+      named.forEach((part, index) => {
+        if (typeof part !== "string" && !taken.includes(part.fill)) {
+          refusals.push(schemaRefusal("mcp-read-past-fill-unknown", `${pointer}/${index}/fill`));
+        }
+      });
+      for (const fill of taken) {
+        if (!named.some((part) => typeof part !== "string" && part.fill === fill)) {
+          refusals.push(schemaRefusal("mcp-read-past-fill-missing", pointer));
+        }
+      }
+    }
   }
   return refusals;
 }
@@ -2048,9 +2139,13 @@ const READING_FIELD_RESERVED: readonly string[] = Object.freeze(["kind", "artifa
 
 /**
  * The tools Studio offers a curated reading's workflow besides the reading's own tool, and besides `CARD_TOOL` in the
- * workflow of the reading the language's recommendation card names.
+ * workflow of the reading the language's recommendation card names: the workflow's run_read_query is the language's
+ * declared statement read, and its report is Studio's compose_report.
  */
-const READING_WORKFLOW_TOOLS: readonly string[] = Object.freeze(["run_read_query", "compose_report"]);
+export const AGENT_READING_WORKFLOW_TOOLS = Object.freeze([
+  "run_read_query",
+  "compose_report",
+] as const satisfies readonly AgentToolVocabularyName[]);
 
 /** The tool a recommendation card is offered as, in the workflow of the reading the card names. */
 const CARD_TOOL = "recommend_change";
@@ -2070,7 +2165,8 @@ interface ReadingText {
 
 /** Every text of `reading`, at pointers under `at`, the reading's pointer, in schema order. */
 function readingTexts(reading: AgentCuratedReading, at: string): ReadingText[] {
-  const fields = reading.input.map(({ name }) => name);
+  // A request field is no fill: a request may span lines, and a line or a paragraph is one line of the timeline.
+  const fields = reading.input.filter(({ kind }) => kind !== "request").map(({ name }) => name);
   const takes = (fill: { readonly fields: boolean; readonly values: readonly string[] }) =>
     fill.fields ? [...fields, ...fill.values] : fill.values;
   const fills = AGENT_READING_TEXT_FILLS;
@@ -2166,8 +2262,8 @@ function readingTextRefusals(
  * The rules of one input field of a curated reading the schema cannot state, at pointers under `at`, the field's
  * pointer: a name no earlier field of the reading has (`agent-reading-field-duplicate`), and none of
  * `READING_FIELD_RESERVED` or `Object.prototype`'s (`agent-reading-field-reserved`), both at the name; and a
- * `maxLength` exactly on a text field (`agent-reading-field-length-unpaired`, at the length a label field states, or at
- * a text field that states none).
+ * `maxLength` exactly on a text field (`agent-reading-field-length-unpaired`, at the length a label or request field
+ * states, or at a text field that states none), since the language's request form bounds a request field.
  */
 function readingFieldRefusals(field: AgentReadingField, seen: Set<string>, at: string): SchemaRefusal[] {
   const refusals: SchemaRefusal[] = [];
@@ -2176,7 +2272,7 @@ function readingFieldRefusals(field: AgentReadingField, seen: Set<string>, at: s
   if (READING_FIELD_RESERVED.includes(field.name) || PROTOTYPE_NAMES.includes(field.name)) {
     refusals.push(schemaRefusal("agent-reading-field-reserved", `${at}/name`));
   }
-  if (field.kind === "dnsLabel" && field.maxLength !== undefined) {
+  if (field.kind !== "text" && field.maxLength !== undefined) {
     refusals.push(schemaRefusal("agent-reading-field-length-unpaired", `${at}/maxLength`));
   } else if (field.kind === "text" && field.maxLength === undefined) {
     refusals.push(schemaRefusal("agent-reading-field-length-unpaired", at));
@@ -2222,7 +2318,9 @@ function nameRefusals(
  * (`AGENT_STUDIO_TOOL_NAMES`) and no earlier reading's; its workflow is no earlier reading's; each refusal code none of
  * Studio's (`AGENT_STUDIO_READING_REFUSAL_CODES`) and no earlier refusal's of the language; its evidence event, then
  * each refusal's event, none of Studio's kinds (`AGENT_STUDIO_EVENT_KINDS`) and no earlier event's of the language; its
- * fields read by `readingFieldRefusals`; its verifier names its workflow and its language
+ * fields read by `readingFieldRefusals`, a request field stated only where the language's request form names a reader,
+ * `readsRequests` (`agent-reading-request-field-without-reader`), and at most once (`agent-reading-request-field-repeated`,
+ * at each field after the first), both at the field; its verifier names its workflow and its language
  * (`agent-reading-verifier-misnamed`); it states the uncited shortfall exactly where its bar is cited and the
  * unavailable one exactly where a refusal of it writes an event (`agent-reading-shortfall-unpaired`, at the shortfall
  * it states, or at the shortfalls where it states none); each shortfall id none of Studio's (`AGENT_STUDIO_SHORTFALLS`)
@@ -2235,6 +2333,7 @@ function curatedReadingRefusals(
   names: ReadingNames,
   vocabulary: readonly string[],
   carded: boolean,
+  readsRequests: boolean,
   at: string,
 ): SchemaRefusal[] {
   const refusals: SchemaRefusal[] = [];
@@ -2250,8 +2349,14 @@ function curatedReadingRefusals(
     ...nameRefusals(reading.workflow.type, `${at}/workflow/type`, names.workflows, "agent-reading-workflow-duplicate"),
   );
   const seenFields = new Set<string>();
+  let requestFields = 0;
   reading.input.forEach((field, index) => {
-    refusals.push(...readingFieldRefusals(field, seenFields, `${at}/input/${index}`));
+    const pointer = `${at}/input/${index}`;
+    refusals.push(...readingFieldRefusals(field, seenFields, pointer));
+    if (field.kind !== "request") return;
+    if (!readsRequests) refusals.push(schemaRefusal("agent-reading-request-field-without-reader", pointer));
+    if (requestFields > 0) refusals.push(schemaRefusal("agent-reading-request-field-repeated", pointer));
+    requestFields += 1;
   });
   const studioEvents = { names: AGENT_STUDIO_EVENT_KINDS, rule: "agent-reading-event-studio" } as const;
   const eventRule = "agent-reading-event-duplicate";
@@ -2294,7 +2399,7 @@ function curatedReadingRefusals(
       }),
     );
   }
-  const offered = [...READING_WORKFLOW_TOOLS, reading.tool.name, ...(carded ? [CARD_TOOL] : [])];
+  const offered = [...AGENT_READING_WORKFLOW_TOOLS, reading.tool.name, ...(carded ? [CARD_TOOL] : [])];
   for (const text of readingTexts(reading, at)) refusals.push(...readingTextRefusals(text, vocabulary, offered));
   return refusals;
 }
@@ -2303,13 +2408,15 @@ function curatedReadingRefusals(
  * The rules of a language's curated readings the schema cannot state, at pointers under `at`, the readings' pointer:
  * each reading read by `curatedReadingRefusals`, in order, against the names its earlier readings stated, its texts'
  * tools against `vocabulary`, the reading whose id is `cardReading`, the one the language's card names, offered
- * recommend_change.
+ * recommend_change, and a request field admitted only where `readsRequests`, the language's request form naming a
+ * reader.
  */
 function curatedReadingsRefusals(
   readings: readonly AgentCuratedReading[],
   language: string,
   vocabulary: readonly string[],
   cardReading: string | undefined,
+  readsRequests: boolean,
   at: string,
 ): SchemaRefusal[] {
   const names: ReadingNames = {
@@ -2321,7 +2428,15 @@ function curatedReadingsRefusals(
     shortfalls: new Set(),
   };
   return readings.flatMap((reading, index) =>
-    curatedReadingRefusals(reading, language, names, vocabulary, reading.id === cardReading, `${at}/${index}`),
+    curatedReadingRefusals(
+      reading,
+      language,
+      names,
+      vocabulary,
+      reading.id === cardReading,
+      readsRequests,
+      `${at}/${index}`,
+    ),
   );
 }
 
@@ -2460,7 +2575,7 @@ function recommendationCardRefusals(
     }
     codes.add(code);
   });
-  const offered = [...READING_WORKFLOW_TOOLS, ...(reading === undefined ? [] : [reading.tool.name]), CARD_TOOL];
+  const offered = [...AGENT_READING_WORKFLOW_TOOLS, ...(reading === undefined ? [] : [reading.tool.name]), CARD_TOOL];
   const takes = ({
     requiredLeaves,
     leafGroups,
@@ -2614,15 +2729,23 @@ function statementLanguageDataRefusals(engine: EngineDeclaration, at: string): S
     refusals.push(...agentToolTextRefusals(data.agent.text, vocabulary, `${pointer}/agent/text`));
     const { card } = data.agent;
     refusals.push(
-      ...curatedReadingsRefusals(readings, data.name, vocabulary, card?.reading, `${pointer}/agent/readings`),
+      ...curatedReadingsRefusals(
+        readings,
+        data.name,
+        vocabulary,
+        card?.reading,
+        data.agent.request.reader !== undefined,
+        `${pointer}/agent/readings`,
+      ),
     );
     if (card !== undefined) {
       refusals.push(...recommendationCardRefusals(card, readings, vocabulary, `${pointer}/agent/card`));
     }
     if (data.agent.mcp !== null) {
-      const texts = data.agent.mcp.text as Readonly<Record<keyof AgentMcpText, AgentText>>;
-      refusals.push(...textFillRefusals(texts, AGENT_MCP_TEXT_FILLS, `${pointer}/agent/mcp/text`));
-      refusals.push(...mcpDescriptionRefusals(texts.description, `${pointer}/agent/mcp/text/description`));
+      const { text } = data.agent.mcp;
+      refusals.push(...textFillRefusals(text, AGENT_MCP_TEXT_FILLS, `${pointer}/agent/mcp/text`));
+      refusals.push(...mcpReadPastRefusals(text, `${pointer}/agent/mcp/text`));
+      refusals.push(...mcpDescriptionRefusals(text.description, `${pointer}/agent/mcp/text/description`));
       const least = data.agent.mcp.leastTimeout;
       if (least !== undefined && least !== null) {
         refusals.push(
@@ -3096,6 +3219,16 @@ function manifestRuleRefusals(manifest: ProviderManifest, vocabularies: FieldVoc
   if (stateDirectory !== undefined && !manifest.runtime.env?.some(({ name }) => name === stateDirectory.environment)) {
     refusals.push(schemaRefusal("state-directory-environment-undeclared", "/runtime/stateDirectory/environment"));
   }
+  const { metadataEndpoint } = manifest.runtime;
+  if (metadataEndpoint !== undefined) {
+    const declares = (variable: string) => manifest.runtime.env?.some(({ name }) => name === variable) === true;
+    if (!declares(metadataEndpoint.optInEnv)) {
+      refusals.push(schemaRefusal("metadata-endpoint-env-undeclared", "/runtime/metadataEndpoint/optInEnv"));
+    }
+    if (metadataEndpoint.hostEnv !== null && !declares(metadataEndpoint.hostEnv)) {
+      refusals.push(schemaRefusal("metadata-endpoint-env-undeclared", "/runtime/metadataEndpoint/hostEnv"));
+    }
+  }
   const { honours, sessions } = manifest.calls.console.execute;
   if (sessions !== undefined && sessions.includes("readOnly") !== honours.includes("readOnly")) {
     refusals.push(schemaRefusal("execute-sessions-honours-mismatch", "/calls/console/execute/sessions"));
@@ -3370,6 +3503,8 @@ export function refusalSentence(refusal: ManifestRefusal): string {
       return `The environment variable at ${at} is a proxy setting, which a package never reads.`;
     case "state-directory-environment-undeclared":
       return `The state directory variable at ${at} is not one the manifest declares in runtime.env.`;
+    case "metadata-endpoint-env-undeclared":
+      return `The metadata endpoint variable at ${at} is not one the manifest declares in runtime.env.`;
     case "field-rule-duplicate":
       return `The field named at ${at} already has a rule earlier in the engine's field rules.`;
     case "field-rule-empty":
@@ -3381,7 +3516,15 @@ export function refusalSentence(refusal: ManifestRefusal): string {
     case "pattern-end-escaped":
       return `The pattern at ${at} closes with an escaped $, which matches a dollar sign and never a statement's end.`;
     case "read-query-forms-without-paging":
-      return `The read query forms at ${at} are stated for an engine that states no SQL paging, whose clause gives them their paging words.`;
+      return `The read query forms at ${at} state no paging words, and the engine states no SQL paging whose clause would give them theirs: state sqlText.paging, or sessionPaging where the engine's session writes its own page.`;
+    case "mcp-read-past-not-one":
+      return `The MCP texts at ${at} state the way past a cut result as neither or both of readPast and readPastByCut: state exactly one.`;
+    case "mcp-read-past-fill-missing":
+      return `The read-past text at ${at} does not fill shown, the number of rows a cut result returned.`;
+    case "mcp-read-past-fill-unknown":
+      return `The fill at ${at} names a value Studio does not fill into that read-past text: the text for one row takes none, and the text for more rows takes shown alone.`;
+    case "read-query-forms-two-pagings":
+      return `The session paging at ${at} is stated beside SQL paging, whose clause already gives the read query forms their paging words: state one of the two.`;
     case "sql-statements-without-sql":
       return `The SQL statement facts at ${at} are stated for an engine whose query language is not SQL, which no reader reads them for.`;
     case "written-in-beside-language-data":
@@ -3398,6 +3541,10 @@ export function refusalSentence(refusal: ManifestRefusal): string {
       return `The URL TLS reader at ${at} is named for an engine whose connection string reads no paste.`;
     case "paste-reading-not-one":
       return `The paste at ${at} does not state exactly one reading, a named reader or a URL form.`;
+    case "paste-claims-missing":
+      return `The paste reader at ${at} is named with no claims, the prefixes of the texts it reads.`;
+    case "paste-claims-with-url-form":
+      return `The paste claims at ${at} are stated beside a URL form, whose schemes are the texts it claims.`;
     case "url-form-formats-differ":
       return `The paste formats at ${at} are not exactly the URL form's schemes, each written as the scheme followed by ://, in the form's order.`;
     case "url-form-scheme-duplicate":
@@ -3468,6 +3615,8 @@ export function refusalSentence(refusal: ManifestRefusal): string {
       return `The dialect at ${at} is stated for an engine whose family has no member bound to its dialect.`;
     case "agent-dialect-without-sql-writing":
       return `The dialect at ${at} stands beside no SQL writing, whose literal writer each of its composers is handed.`;
+    case "agent-planning-with-grounding":
+      return `The planning rules at ${at} are stated beside a grounding derivation, which derives the whole grounding they would add to: state one of the two.`;
     case "statement-language-name-differs":
       return `The statement language data's name at ${at} is not the statement language the engine's agent segment names.`;
     case "statement-language-data-sql":
@@ -3529,7 +3678,11 @@ export function refusalSentence(refusal: ManifestRefusal): string {
     case "agent-reading-field-reserved":
       return `The input field name at ${at} is a name a stored event or a reading's text reads itself, or a name of Object.prototype.`;
     case "agent-reading-field-length-unpaired":
-      return `The input field at ${at} states a maxLength on a label field, or states none on a text field.`;
+      return `The input field at ${at} states a maxLength on a label or request field, or states none on a text field.`;
+    case "agent-reading-request-field-without-reader":
+      return `The request field at ${at} is stated in a language whose request form names no reader, the package's reader that admits a request field.`;
+    case "agent-reading-request-field-repeated":
+      return `The request field at ${at} is a second request field of its reading, which states at most one.`;
     case "agent-reading-refusal-duplicate":
       return `The refusal code at ${at} is already the code of an earlier refusal of the language's readings.`;
     case "agent-reading-refusal-studio":

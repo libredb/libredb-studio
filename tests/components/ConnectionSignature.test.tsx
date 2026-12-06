@@ -144,8 +144,13 @@ describe("ConnectionSignature", () => {
   });
 
   test("every signature URI is read by the dialog's paste reader as its own engine, a package engine's declared URL form included", () => {
+    // An engine whose package reads its paste on Studio's server is chosen by its declared claims before the server is
+    // asked, so the server's answer here only stands in for a reading of the fields.
+    const readOnServer = () => ({ outcome: "read" as const, fields: {}, notices: [], cautions: [] });
     for (const uri of SIGNATURE_URIS) {
-      expect<string | undefined>(parsePaste(`${uri.scheme}${uri.rest}`, PUBLISHED_PASTE_ROWS)?.type).toBe(uri.type);
+      expect<string | undefined>(parsePaste(`${uri.scheme}${uri.rest}`, PUBLISHED_PASTE_ROWS, readOnServer)?.type).toBe(
+        uri.type,
+      );
     }
     // A planted engine stating a scheme, a default port and a URL form joins the rotation, and the dialog reads its URI.
     const planted = "acmesigform";
@@ -160,7 +165,7 @@ describe("ConnectionSignature", () => {
     expect(own).toEqual({ type: planted, scheme: `${planted}://`, rest: "user@db.internal:7000/app" });
     const rows = servedPasteRows(server.engines.values());
     for (const uri of uris) {
-      expect<string | undefined>(parsePaste(`${uri.scheme}${uri.rest}`, rows)?.type).toBe(uri.type);
+      expect<string | undefined>(parsePaste(`${uri.scheme}${uri.rest}`, rows, readOnServer)?.type).toBe(uri.type);
     }
   });
 

@@ -48,7 +48,13 @@ import type {
   ServerImportAnswer,
   ServerImportReading,
 } from "@/lib/connection-import";
-import { parsePaste } from "@/lib/connection-string-parser";
+import {
+  firstPasteClaimant,
+  type ParsedConnection,
+  parsePaste,
+  readPaste,
+  type ServerPasteAnswer,
+} from "@/lib/connection-string-parser";
 import { pasteFormatsText } from "@/lib/connection-paste-formats";
 import { parseHostUri, tlsModeAfterScheme, withDeclaredTls, type HostUriResult } from "@/lib/connection-host-uri";
 import { newLocalId } from "@/lib/ids";
@@ -315,6 +321,12 @@ interface UseConnectionFormProps {
    * server, handed the engine's type and the pasted text, and answering what that route answers.
    */
   onReadConnectionImport?: (type: string, text: string) => Promise<ServerImportAnswer>;
+  /**
+   * Optional API adapter: when provided, bypasses the built-in POST /api/connections/paste for a paste a provider
+   * package's reader reads on the server, handed the engine's type and the claimed text, and answering what that route
+   * answers.
+   */
+  onReadConnectionPaste?: (type: string, text: string) => Promise<ServerPasteAnswer>;
 }
 
 /** What the test route answered, in the shape both call sites read. */
@@ -456,6 +468,45 @@ export function readOnlyControl(
  * (429). Every other status, a 500 among them, is a failed read in the dialog's own fixed sentence.
  */
 const IMPORT_REFUSAL_STATUSES: ReadonlySet<number> = new Set([400, 403, 413, 429]);
+
+/** The statuses the paste route refuses a request with in a sentence of its own, read as that refusal. */
+const PASTE_REFUSAL_STATUSES: ReadonlySet<number> = new Set([400, 403, 413, 429]);
+
+/** The failure of a paste's server reading, for a failed read and for any answer of another shape. */
+const PASTE_FAILED: ServerPasteAnswer = Object.freeze({ outcome: "failed" });
+
+/** Whether `value` is a plain record of texts. */
+function isTextRecord(value: unknown): value is Readonly<Record<string, string>> {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    !Array.isArray(value) &&
+    Object.values(value).every((item) => typeof item === "string")
+  );
+}
+
+/** Whether `value` is a list of texts. */
+function isTextList(value: unknown): value is readonly string[] {
+  return Array.isArray(value) && value.every((item) => typeof item === "string");
+}
+
+/**
+ * `answer`, what the paste route or a host's adapter answered, read as data again: a reading of one of the route's
+ * shapes, a refusal of the request's sentence, or a failure, for any answer of another shape.
+ */
+function serverPasteAnswer(answer: unknown): ServerPasteAnswer {
+  if (typeof answer !== "object" || answer === null) return PASTE_FAILED;
+  const { outcome, error, sentence, discardPaste, fields, notices, cautions } = answer as Record<string, unknown>;
+  if (outcome === undefined && typeof error === "string") return { error };
+  if (outcome === "unclaimed") return { outcome };
+  if (outcome === "refused" && typeof sentence === "string" && typeof discardPaste === "boolean") {
+    return { outcome, sentence, discardPaste };
+  }
+  if (outcome === "read" && isTextRecord(fields) && isTextList(notices) && isTextList(cautions)) {
+    return { outcome, fields, notices, cautions };
+  }
+  return PASTE_FAILED;
+}
 
 /**
  * What the dialog draws for `answer`, what the import route or a host's adapter answered: the entries read, as the
@@ -646,13 +697,16 @@ export function useConnectionForm({
   editConnection,
   onTestConnection,
   onReadConnectionImport,
+  onReadConnectionPaste,
 }: UseConnectionFormProps) {
   const engineCatalog = useEngineCatalog();
   /** The formats the Paste URL box reads, from the page's catalog, for its hint and its refusal alike. */
   const pasteFormats = useMemo(() => pasteFormatsText(engineCatalog.engines), [engineCatalog]);
   /**
    * The paste rows of the page's catalog (`servedPasteRows`): Studio's bundled readers and the URL forms the served
-   * engines declare, read here in the browser, so a pasted connection string reaches no server before Test or Save.
+   * engines declare, read here in the browser, and the readers provider packages export, which claim a text here by
+   * their declared prefixes and read it on Studio's server (POST /api/connections/paste), the one server the dialog
+   * sends the same credentials to on Test and Save.
    */
   const pasteRows = useMemo(() => servedPasteRows(engineCatalog.engines), [engineCatalog]);
   /**
@@ -1447,132 +1501,130 @@ export function useConnectionForm({
     validateFieldRules,
   ]);
 
-  const handlePasteConnectionString = useCallback(() => {
-    const trimmed = pasteInput.trim();
-    if (!trimmed) return;
-
-    const parsed = parsePaste(trimmed, pasteRows);
-    if (!parsed) {
-      setTestResult({
-        tone: "error",
-        // The list the box's hint shows, from one module, so the two cannot drift (SF-024).
-        message: `Could not parse connection string. Supported formats: ${pasteFormats}`,
+  /**
+   * Sends a claimed paste to be read on the server by the reader the engine's provider package exports: exactly
+   * `{ type, text }` posted to POST /api/connections/paste, or handed to the host's `onReadConnectionPaste` in its
+   * place, and answers what the route answered, read as data again (`serverPasteAnswer`). Only a POST body carries the
+   * text, never a URL, and nothing here logs or keeps it.
+   */
+  const readPasteOnServer = useCallback(
+    async (engine: string, text: string): Promise<ServerPasteAnswer> => {
+      if (onReadConnectionPaste) return serverPasteAnswer(await onReadConnectionPaste(engine, text));
+      const response = await appFetch("/api/connections/paste", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ type: engine, text }),
       });
-      return;
-    }
-    // A spelling the parser refuses as a whole applies nothing, its type included, and the paste stays open with its
-    // text so it can be corrected.
-    // A refusal whose text may hold a secret clears the box instead, and shows that engine's form, filling nothing: its
-    // sentence names a box of that form.
-    if (parsed.refusal) {
-      if (parsed.discardPaste) {
-        setPasteInput("");
-        chooseType(parsed.type);
+      if (response.status !== 200 && !PASTE_REFUSAL_STATUSES.has(response.status)) return PASTE_FAILED;
+      return serverPasteAnswer(await response.json());
+    },
+    [onReadConnectionPaste],
+  );
+
+  /** Fills the form from `parsed`, what the paste rows read of the Paste URL box, or says why it filled nothing. */
+  const applyPasted = useCallback(
+    (parsed: ParsedConnection | null) => {
+      if (!parsed) {
+        setTestResult({
+          tone: "error",
+          // The list the box's hint shows, from one module, so the two cannot drift (SF-024).
+          message: `Could not parse connection string. Supported formats: ${pasteFormats}`,
+        });
+        return;
       }
-      setTestResult({ tone: "error", message: parsed.refusal });
-      return;
-    }
+      // A spelling the parser refuses as a whole applies nothing, its type included, and the paste stays open with its
+      // text so it can be corrected.
+      // A refusal whose text may hold a secret clears the box instead, and shows that engine's form, filling nothing: its
+      // sentence names a box of that form.
+      if (parsed.refusal) {
+        if (parsed.discardPaste) {
+          setPasteInput("");
+          chooseType(parsed.type);
+        }
+        setTestResult({ tone: "error", message: parsed.refusal });
+        return;
+      }
 
-    // Auto-switch DB type. A paste for another engine, or one naming another server than the Host box holds, starts
-    // from an empty form, so the previous engine's or account's password, token, key, passphrase, database or schema
-    // is never sent to the server the paste names (SF-002); one naming the same server fills in over what is typed.
-    const parsedForm = formOf(parsed.type);
-    const identity = (text: string) => parsedForm.hostIdentity?.(text) ?? text.trim().toLowerCase();
-    const newTarget = parsed.type !== type || (parsed.host !== undefined && identity(parsed.host) !== identity(host));
-    if (newTarget) startNewTarget(parsed.type, parsedForm.defaultHost ?? host);
-    if (parsed.host) setHost(parsed.host);
-    // A parse with no port (an np:/lpc: server, #1211) still switched the type above, so
-    // the port is that type's default, as the type buttons in ConnectionModal set it,
-    // rather than the previous engine's.
-    const port = parsed.port || parsedForm.defaultPort;
-    if (port) setPort(port);
-    if (parsed.user) setField("user", parsed.user);
-    if (parsed.password) setField("password", parsed.password);
-    if (parsed.database) setField("database", parsed.database);
-    // A paste that names a server names its warehouse too, or none: a leftover one would go to the new host and
-    // resume, and bill, the previous DSN's compute there.
-    if (parsed.host) setField("warehouse", parsed.warehouse ?? "");
-    // A scheme that IS the transport (https:// for ClickHouse) carries TLS that no
-    // field can express. Without this the form keeps its "disable" default and the
-    // connection goes out as plaintext HTTP to a TLS port.
-    if (parsed.sslMode) setSSLMode(parsed.sslMode);
+      // Auto-switch DB type. A paste for another engine, or one naming another server than the Host box holds, starts
+      // from an empty form, so the previous engine's or account's password, token, key, passphrase, database or schema
+      // is never sent to the server the paste names (SF-002); one naming the same server fills in over what is typed.
+      const parsedForm = formOf(parsed.type);
+      const identity = (text: string) => parsedForm.hostIdentity?.(text) ?? text.trim().toLowerCase();
+      const newTarget = parsed.type !== type || (parsed.host !== undefined && identity(parsed.host) !== identity(host));
+      if (newTarget) startNewTarget(parsed.type, parsedForm.defaultHost ?? host);
+      if (parsed.host) setHost(parsed.host);
+      // A parse with no port (an np:/lpc: server, #1211) still switched the type above, so
+      // the port is that type's default, as the type buttons in ConnectionModal set it,
+      // rather than the previous engine's.
+      const port = parsed.port || parsedForm.defaultPort;
+      if (port) setPort(port);
+      if (parsed.user) setField("user", parsed.user);
+      if (parsed.password) setField("password", parsed.password);
+      if (parsed.database) setField("database", parsed.database);
+      // A paste that names a server names its warehouse too, or none: a leftover one would go to the new host and
+      // resume, and bill, the previous DSN's compute there.
+      if (parsed.host) setField("warehouse", parsed.warehouse ?? "");
+      // A scheme that IS the transport (https:// for ClickHouse) carries TLS that no
+      // field can express. Without this the form keeps its "disable" default and the
+      // connection goes out as plaintext HTTP to a TLS port.
+      if (parsed.sslMode) setSSLMode(parsed.sslMode);
+      // The other fields a provider package's reader filled, each one Studio's server held to the engine's declaration:
+      // a core field the renderer draws, or a field the engine declares for itself.
+      for (const [field, value] of Object.entries(parsed.fields ?? {})) {
+        if (isBodyConnectionField(field)) setField(field, value);
+        else setDeclaredValue(field, value);
+      }
 
-    // A provider whose form offers the URI mode (MongoDB, Couchbase) switches to it,
-    // so the pasted string is what gets connected with rather than a lossy re-assembly
-    // of the fields parsed out of it.
-    if (parsedForm.showConnectionStringToggle && parsed.connectionString) {
-      setConnectionString(parsed.connectionString);
-      setMongoConnectionMode("connectionString");
-    }
+      // A provider whose form offers the URI mode (MongoDB, Couchbase) switches to it,
+      // so the pasted string is what gets connected with rather than a lossy re-assembly
+      // of the fields parsed out of it.
+      if (parsedForm.showConnectionStringToggle && parsed.connectionString) {
+        setConnectionString(parsed.connectionString);
+        setMongoConnectionMode("connectionString");
+      }
 
-    // Auto-fill name if empty
-    if (!name) {
-      const dbName = parsed.database || parsed.host || parsed.type;
-      setName(`${dbName}`);
-    }
+      // Auto-fill name if empty
+      if (!name) {
+        const dbName = parsed.database || parsed.host || parsed.type;
+        setName(`${dbName}`);
+      }
 
-    setShowPasteInput(false);
-    setPasteInput("");
-    // The parser refused to guess a credentials split (#842), so user, password and host
-    // were left as they were above. The paste is still in the Connection URI field, where
-    // it can be percent-encoded; the driver refuses it as it stands.
-    if (parsed.credentialsAmbiguous) {
+      setShowPasteInput(false);
+      setPasteInput("");
+      // What a provider package's reader did not apply, in its own sentences, is a caution over the fields it filled.
+      if (parsed.cautions !== undefined) {
+        setTestResult({ tone: "warning", message: [...parsed.cautions, parsed.notice].filter(Boolean).join(" ") });
+        return;
+      }
       setTestResult({
-        tone: "warning",
-        message:
-          'Username and password could not be read: the credentials hold more than one unescaped "@", so where the host starts is ambiguous. Percent-encode it (%40) in the Connection URI field, or switch to Host / Port and fill in the fields directly.',
+        tone: "success",
+        message: ["Connection string parsed successfully. Review the fields and connect.", parsed.notice]
+          .filter(Boolean)
+          .join(" "),
       });
-      return;
+    },
+    [pasteFormats, name, type, host, setField, setDeclaredValue, chooseType, startNewTarget, formOf],
+  );
+
+  /**
+   * Reads the Paste URL box over the page's paste rows: a text whose first claimant reads in the browser is read and
+   * filled at once (`parsePaste`); one whose first claimant is a provider package's reader is sent to the server
+   * (`readPaste` with `readPasteOnServer`), and an unclaimed answer hands it on to the next row that claims it. It
+   * answers nothing for a text read at once, whose form is filled when it returns, and for a text sent, the promise
+   * that settles once the form is filled or the refusal is shown.
+   */
+  const handlePasteConnectionString = useCallback((): Promise<void> | undefined => {
+    const trimmed = pasteInput.trim();
+    if (!trimmed) return undefined;
+    const first = firstPasteClaimant(trimmed, pasteRows);
+    if (first === undefined || first.reads === "browser") {
+      applyPasted(parsePaste(trimmed, pasteRows));
+      return undefined;
     }
-    // tedious reaches SQL Server over TCP only (#1211), so a named-pipes or shared-memory
-    // server was not written into Host; the form keeps the host it had.
-    if (parsed.unsupportedServerProtocol) {
-      setTestResult({
-        tone: "warning",
-        message: `Server not applied: "${parsed.unsupportedServerProtocol}:" is a SQL Server protocol this connection cannot use, because it connects over TCP only. The other fields were filled in. Enter the server's host name and TCP port in Host / Port.`,
-      });
-      return;
-    }
-    // A file-path TLS parameter (#842) is read on the machine running the server, which in
-    // a container is not the one the string was pasted on. It stays in the URI, and a CA
-    // pasted into the form wins over it (see `tlsFileParam` in src/lib/db/connection-string/types.ts).
-    if (parsed.tlsFileParam) {
-      setTestResult({
-        tone: "warning",
-        message: `"${parsed.tlsFileParam}" is a file path, which the server reads when it connects, not this browser. The other fields were filled in. Unless that file is on the server, open SSL / TLS and paste the certificate's contents into the CA field: it is used instead of the file.`,
-      });
-      return;
-    }
-    // A TLS parameter the parser refused to map is the one thing a green "parsed
-    // successfully" must not swallow: the user asked for encryption and the form is still
-    // showing whatever mode it held. Postgres's `prefer`/`allow` and MySQL's `PREFERRED`
-    // mean "encrypt if the server offers it", which SSL Mode cannot express, and guessing
-    // either end is measurably wrong in both directions (see the postgres and mysql
-    // connection string rows beside their providers).
-    // So name the parameter, name the mode that is actually in force, and say where to fix it.
-    //
-    // The paste itself worked - every other field is filled in - so this is not a
-    // failure, but a green tick over "your TLS setting was dropped" would be exactly
-    // the defect #449 names (an affordance that contradicts its own sentence), just
-    // in its most dangerous direction. Originally emitted as `success: false` for want
-    // of a third rendering (#U19 found the same missing state one branch below, in
-    // `handleConnect`'s degraded save); now that the warning tone exists for that
-    // caller too, this is the same caution and gets the same tone. The sentence still
-    // leads with what was NOT applied and says outright that the other fields were.
-    if (parsed.unmappedTLSParam) {
-      setTestResult({
-        tone: "warning",
-        message: `TLS setting not applied: "${parsed.unmappedTLSParam}" has no equivalent among disable, require, verify-system, verify-ca and verify-full. The other fields were filled in, but SSL Mode stays "${sslMode}" - open SSL / TLS and choose one before connecting.`,
-      });
-      return;
-    }
-    setTestResult({
-      tone: "success",
-      message: ["Connection string parsed successfully. Review the fields and connect.", parsed.notice]
-        .filter(Boolean)
-        .join(" "),
+    return readPaste(trimmed, pasteRows, readPasteOnServer).then(applyPasted, () => {
+      setTestResult({ tone: "error", message: "Network error - could not reach server" });
     });
-  }, [pasteInput, pasteFormats, pasteRows, name, type, host, sslMode, setField, chooseType, startNewTarget, formOf]);
+  }, [pasteInput, pasteRows, applyPasted, readPasteOnServer]);
 
   /**
    * Fills the form from one entry of the import the type declares (`connectionImport` in connection-form.ts). The entry

@@ -11,6 +11,7 @@ import type {
   ConnectionStringSpec,
   ParsedConnection,
   SeedCheck,
+  ServerReadPaste,
   UrlTlsReader,
 } from "./types";
 import { urlFormReader } from "./url-form";
@@ -32,10 +33,10 @@ export interface ConnectionStringFunctions {
 /**
  * The functions the committed declarations name (docs/providers/CONTRACT.md, clause M-74), each the one Studio's source
  * holds for that engine at that slot, exported by the engine's own module beside its provider as `<ID>_URL_TLS`,
- * `<ID>_PASTE_READER` or `<ID>_SEED_CHECK`. The dialog runs the paste readers in the browser, so a pasted connection
- * string never reaches the server before Test Connection or Save. A function only a package would hold has no place
- * here: no package function runs in a browser, and a name this table does not hold is refused when the connection
- * string is composed. A paste that states a URL form names no function: Studio's own reader reads the form
+ * `<ID>_PASTE_READER` or `<ID>_SEED_CHECK`. The dialog runs these paste readers in the browser. A function only a package
+ * holds has no place here: no package function runs in a browser, and a bundled engine's name this table does not hold
+ * is refused when the connection string is composed; a provider package's paste reader is read on Studio's server
+ * (`composeServerPaste`). A paste that states a URL form names no function: Studio's own reader reads the form
  * (./url-form, clause M-95), for a bundled engine and a provider package's engine alike.
  * tests/unit/db/connection-string/compose.test.ts holds the table to exactly the names the committed declarations give.
  */
@@ -148,9 +149,10 @@ export interface PasteOverlap {
  */
 export const CONNECTION_STRING_PASTE_OVERLAPS: readonly PasteOverlap[] = Object.freeze([]);
 
-/** One engine's paste reader, with the type it belongs to. */
+/** One bundled engine's paste reader, with the type it belongs to, read in the browser as every bundled reader is. */
 export interface PasteRow {
   readonly type: BundledEngineId;
+  readonly reads: "browser";
   readonly paste: ConnectionStringPaste;
 }
 
@@ -164,7 +166,7 @@ export function pasteRows(
       const row: ConnectionStringSpec = rows[type];
       const paste = row.paste;
       if (paste === null) throw new Error(`the paste order lists ${type}, whose row reads no paste`);
-      return { type, paste };
+      return { type, reads: "browser" as const, paste };
     }),
   );
 }
@@ -191,19 +193,33 @@ export interface PasteSource {
   readonly client: { readonly connectionString: ConnectionStringEntry };
 }
 
-/** One served engine's paste, with the id it belongs to. */
-export interface ServedPasteRow {
-  readonly type: string;
-  readonly paste: ConnectionStringPaste;
+/**
+ * One served engine's paste, with the id it belongs to: read where it is claimed (`reads: "browser"`), by a reader of
+ * Studio's own or Studio's reader over a URL form, or on Studio's server by the reader its provider package exports
+ * (`reads: "server"`), claimed by its declared prefixes.
+ */
+export type ServedPasteRow =
+  | { readonly type: string; readonly reads: "browser"; readonly paste: ConnectionStringPaste }
+  | { readonly type: string; readonly reads: "server"; readonly paste: ServerReadPaste };
+
+/**
+ * Whether one of `claims`, a paste's declared prefixes, each lower-case, claims `text`, the trimmed paste with its
+ * scheme lower-cased: whether `text` starts with it, its first characters compared without letter case, so a claim of
+ * a keyword form (`server=`) claims it however the person wrote it. The one reading of declared claims, for the
+ * browser's and the VS Code backend's rows and Studio's server alike.
+ */
+export function claimsText(claims: readonly string[], text: string): boolean {
+  return claims.some((claim) => text.slice(0, claim.length).toLowerCase() === claim);
 }
 
 /**
  * `engine`'s paste, composed from its catalog entry as `composeConnectionString` composes a bundled engine's: null where
  * the entry reads no paste; Studio's own reader over its URL form where it states one (clause M-95); and where it names
  * a reader, the function the row `functions.pasteReaders` holds for the engine binds (`heldRowFunction`), and null where
- * the table holds no row for it. So a provider package's engine whose paste names a reader reads none, since no package
- * function runs in a browser (docs/providers/CONTRACT.md, clause M-32), and the decision is by row, not by where the
- * engine comes from, as the connection form's `catalogBinding` decides it. Frozen.
+ * the table holds no row for it. So a provider package's engine whose paste names a reader reads none in the browser,
+ * since no package function runs there (docs/providers/CONTRACT.md, clause M-32): `composeServerPaste` composes its row,
+ * read on Studio's server. The decision is by row, not by where the engine comes from, as the connection form's
+ * `catalogBinding` decides it. Frozen.
  *
  * The served id is handed to the reader as the parsed connection's `type`: the published `DatabaseType` union lists no
  * provider package's engine yet, and the dialog reads a parsed type as a served id, as its `connectionType` does.
@@ -222,38 +238,79 @@ export function composeServedPaste(
 }
 
 /**
+ * `engine`'s paste where it names a reader its provider package exports, read on Studio's server: null where the entry
+ * reads no paste, states a URL form, or names a reader `functions.pasteReaders` holds a row for (`composeServedPaste`
+ * reads that one in the browser); otherwise the declared catch-all flag and formats, and a claim of the declared
+ * prefixes alone (`claimsText`). It loads no package code. Frozen.
+ *
+ * @throws {Error} Naming the engine, for a named reader that states no claims, which the manifest validator refuses
+ * (`paste-claims-missing`), so no admitted declaration reaches this.
+ */
+export function composeServerPaste(engine: PasteSource, functions: ConnectionStringFunctions): ServerReadPaste | null {
+  const { paste } = engine.client.connectionString;
+  if (paste === null || paste.reader === null) return null;
+  if (heldRowFunction(engine.id, functions.pasteReaders, paste.reader) !== undefined) return null;
+  const { claims } = paste;
+  if (claims === undefined) {
+    throw new Error(`${engine.id} names a paste reader with no claims, the prefixes of the texts it reads.`);
+  }
+  return Object.freeze({
+    catchAll: paste.catchAll,
+    claims: (text: string) => claimsText(claims, text),
+    formats: paste.formats,
+  });
+}
+
+/** `engine`'s served paste row, read in the browser (`composeServedPaste`) or on Studio's server (`composeServerPaste`). */
+function servedPasteRow(engine: PasteSource): ServedPasteRow | null {
+  const browser = composeServedPaste(engine, CONNECTION_STRING_FUNCTIONS);
+  if (browser !== null) return { type: engine.id, reads: "browser", paste: browser };
+  const server = composeServerPaste(engine, CONNECTION_STRING_FUNCTIONS);
+  return server === null ? null : { type: engine.id, reads: "server", paste: server };
+}
+
+/**
  * The paste rows of a served catalog, `engines` (docs/providers/CONTRACT.md, clause M-41): each engine's paste composed
- * with Studio's function table (`composeServedPaste`), an engine that reads none left out, in one order of three keys.
- * Every catch-all comes after every other row. Within each half, the rows `CONNECTION_STRING_PASTE_ORDER` lists come
- * first, in its order, and then the others in the catalog's order. So a pasted text is offered to Studio's bundled
- * readers that claim their own spellings, then to the declared URL forms, then to every catch-all, and over a catalog
- * serving only the bundled engines the rows are `CONNECTION_STRING_PASTES`, reader for reader. Frozen; composed on each
- * call, with no cache.
+ * with Studio's function table (`servedPasteRow`: in the browser by `composeServedPaste`, else on Studio's server by
+ * `composeServerPaste`), an engine that reads none left out, in one order of three keys. Every catch-all comes after
+ * every other row. Within each half, the rows `CONNECTION_STRING_PASTE_ORDER` lists come first, in its order, and then
+ * the others in the catalog's order. So a pasted text is offered to Studio's bundled readers that claim their own
+ * spellings, then to the declared claims and URL forms, then to every catch-all, and over a catalog serving only the
+ * bundled engines the rows are `CONNECTION_STRING_PASTES`, reader for reader. Frozen; composed on each call, with no
+ * cache.
  */
 export function servedPasteRows(engines: Iterable<PasteSource>): readonly ServedPasteRow[] {
   const rank = new Map<string, number>(CONNECTION_STRING_PASTE_ORDER.map((type, index) => [type, index]));
   const rows = [...engines].flatMap((engine, position) => {
-    const paste = composeServedPaste(engine, CONNECTION_STRING_FUNCTIONS);
-    return paste === null ? [] : [{ type: engine.id, paste, position }];
+    const row = servedPasteRow(engine);
+    return row === null ? [] : [{ row, position }];
   });
-  const keyed = ({ type, paste, position }: (typeof rows)[number]) =>
-    [paste.catchAll ? 1 : 0, rank.get(type) ?? CONNECTION_STRING_PASTE_ORDER.length, position] as const;
+  const keyed = ({ row, position }: (typeof rows)[number]) =>
+    [row.paste.catchAll ? 1 : 0, rank.get(row.type) ?? CONNECTION_STRING_PASTE_ORDER.length, position] as const;
   rows.sort((a, b) => {
     const [x, y] = [keyed(a), keyed(b)];
     return x[0] - y[0] || x[1] - y[1] || x[2] - y[2];
   });
-  return Object.freeze(rows.map(({ type, paste }) => Object.freeze({ type, paste })));
+  return Object.freeze(rows.map(({ row }) => Object.freeze(row)));
 }
 
 /**
- * Whether a paste reader bundled with Studio claims the scheme `scheme`: whether any row of `CONNECTION_STRING_PASTES`
- * claims the text `<scheme>://`, the prefix every paste of a URL form's scheme starts with. A bundled reader's claim is
- * a function, so this asks it; every bundled reader claims the bare prefix of each scheme and alias it reads, and
- * nothing else. Admission's set rule `paste-scheme` (src/lib/db/server-catalog-compose.ts) reads it.
+ * Whether a paste reader bundled with Studio claims `text`: whether any row of `CONNECTION_STRING_PASTES` claims it. A
+ * bundled reader's claim is a function, so this asks it. Admission's set rule `paste-scheme`
+ * (src/lib/db/server-catalog-compose.ts) reads it for each prefix a package's named reader declares.
+ */
+export function bundledReaderClaimsText(text: string): boolean {
+  return CONNECTION_STRING_PASTES.some(({ paste }) => paste.claims(text));
+}
+
+/**
+ * Whether a paste reader bundled with Studio claims the scheme `scheme`: whether it claims the text `<scheme>://`
+ * (`bundledReaderClaimsText`), the prefix every paste of a URL form's scheme starts with. Every bundled reader claims
+ * the bare prefix of each scheme and alias it reads, and nothing else. Admission's set rule `paste-scheme`
+ * (src/lib/db/server-catalog-compose.ts) reads it.
  */
 export function bundledReaderClaimsScheme(scheme: string): boolean {
-  const text = `${scheme}://`;
-  return CONNECTION_STRING_PASTES.some(({ paste }) => paste.claims(text));
+  return bundledReaderClaimsText(`${scheme}://`);
 }
 
 /**

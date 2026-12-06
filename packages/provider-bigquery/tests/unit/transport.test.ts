@@ -11,9 +11,11 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
+import type { SocketEgress } from "@libredb/provider-sdk/calls";
 import type { TextRequest, TextResponse } from "@libredb/provider-sdk/net";
 import { AuthenticationError, DatabaseConfigError } from "../../src/errors";
 import { BIGQUERY_NO_EGRESS_SERVICE, isEgressRefusal } from "../../src/egress";
+import { GOOGLE_TOKEN_SOURCE_SENTENCES } from "../../src/google-token-source";
 import {
   apiOrigin,
   BigQueryApiError,
@@ -41,10 +43,15 @@ let token: (req: TextRequest) => Answer = issue;
 let seams = fakeTransports<BigQueryLane>();
 const built = () => seams.lanes;
 const EGRESS = passThroughEgress();
+const METADATA_EGRESS = passThroughEgress();
 
 /** The transport under test, its lanes built by the recording factory. */
-const transportOf = (project: string, credentials: BigQueryCredentials, env: AuthEnv = {}) =>
-  createBigQueryTransport(project, credentials, EGRESS, env, seams.createTransport);
+const transportOf = (
+  project: string,
+  credentials: BigQueryCredentials,
+  env: AuthEnv = {},
+  metadataEgress: SocketEgress = METADATA_EGRESS,
+) => createBigQueryTransport(project, credentials, EGRESS, metadataEgress, env, seams.createTransport);
 
 const CLIENT_SECRET = crypto.randomUUID();
 const REFRESH_TOKEN = `1//${crypto.randomUUID()}`;
@@ -118,6 +125,39 @@ describe("bigquery transport wiring", () => {
         refusesUpgrade: true,
       },
     ]);
+  });
+
+  test("the credential chain's last step dials the metadata server through the metadata egress, and is refused by name where the open holds none", async () => {
+    api = () => json({ datasets: [] });
+    const metadataEgress = passThroughEgress();
+    await transportOf("p", { type: "metadata", host: "meta:8080" }, {}, metadataEgress).listDatasets(signal);
+    const [metadataLane] = built().filter((b) => b.lane === "metadata");
+    expect(metadataLane?.options.origin).toEqual({ scheme: "http", host: "meta", port: 8080 });
+    // The metadata server is asked through the metadata egress alone, never through the socket egress, which refuses
+    // a link-local address.
+    const socketAsked = EGRESS.asked.length;
+    metadataLane?.options.lookup("meta");
+    expect(metadataEgress.asked).toEqual(["meta"]);
+    expect(EGRESS.asked.length).toBe(socketAsked);
+
+    const before = built().length;
+    const refused = await createBigQueryTransport(
+      "p",
+      { type: "metadata", host: "meta" },
+      EGRESS,
+      undefined,
+      {},
+      seams.createTransport,
+    )
+      .listDatasets(signal)
+      .then(
+        () => null,
+        (error: unknown) => error,
+      );
+    expect(refused).toBeInstanceOf(DatabaseConfigError);
+    expect((refused as Error).message).toBe(GOOGLE_TOKEN_SOURCE_SENTENCES.noMetadataEgress);
+    // Nothing was dialled: no metadata lane and no API lane were built.
+    expect(built().slice(before)).toEqual([]);
   });
 
   test("14: a pasted access token builds no auth lane and is sent as is", async () => {
@@ -770,6 +810,7 @@ describe("bigquery egress", () => {
         "demo-project",
         { type: "access_token", token: crypto.randomUUID() },
         egress,
+        undefined,
         {
           BIGQUERY_EMULATOR_HOST: `localhost:${(server.address() as AddressInfo).port}`,
         },
@@ -792,7 +833,7 @@ describe("bigquery egress", () => {
   test("a call with no egress service is refused by name before any transport is built", () => {
     let thrown: unknown;
     try {
-      createBigQueryTransport("p", creds, undefined, {}, seams.createTransport);
+      createBigQueryTransport("p", creds, undefined, undefined, {}, seams.createTransport);
     } catch (error) {
       thrown = error;
     }

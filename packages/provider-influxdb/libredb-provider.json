@@ -1636,7 +1636,8 @@
           "decidesAlone": true,
           "grammarSha256": "7d16c13b865d95eaf352ec9957fd47046d2ffb41fae75d54d2c999eb67b1e1ed",
           "languageSha256": "d321c4525c39a68ef94b17e6663985a995f11bf966094d255e0f57088e3634e3",
-          "connectionFieldClasses": []
+          "connectionFieldClasses": [],
+          "metadataEndpoint": false
         },
         "reasons": {
           "writeReach": "Read-only whatever the flag says: on 1.x and 2.x the package's InfluxQL read policy (`src/policy.ts`) is the only boundary between a Studio user and `DROP DATABASE`, so it refuses every statement that is not one `SELECT`, `SHOW` or `EXPLAIN` before any request; the route table reaches no write endpoint.",
@@ -2169,7 +2170,8 @@
           "decidesAlone": false,
           "grammarSha256": "3e7627b29dcaa935ae955eb55a67242a529b3e6f15de5e0d92e4aca0eadb9712",
           "languageSha256": null,
-          "connectionFieldClasses": []
+          "connectionFieldClasses": [],
+          "metadataEndpoint": false
         },
         "reasons": {
           "writeReach": "Read-only whatever the flag says: the closed route table reaches no write, configure, token, cache or plugin endpoint, the SQL policy refuses every statement that does not lead with a read keyword before any request, and the 3.12 planner refuses every write besides.",

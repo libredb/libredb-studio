@@ -31,6 +31,7 @@ import {
   StudioTimeoutRefusal,
   waitedSeconds,
 } from "@/lib/db/errors";
+import { RunReadAllowance } from "@/lib/db/read-allowance";
 import type { DatabaseProvider } from "@/lib/db/types";
 import { logger } from "@/lib/logger";
 import { HOST_DEFECT_PREFIX, HostDefectError } from "@/lib/provider-host/access";
@@ -1027,6 +1028,33 @@ describe("the tree facades on a session target", () => {
     expect(opened.timeout()).toBe(4_000);
     await objectTree(opened, new AbortController().signal, ROUTE).listObjects(["app"], "table");
     expect(mockOf(provider.listObjects)).toHaveBeenCalledTimes(1);
+  });
+
+  test("each tree read on a target holding a run's read allowance carries the host's service over that ledger, and a read on any other target carries none", async () => {
+    const ledger = new RunReadAllowance(5);
+    const charged = packageTarget();
+    const target: TreeTarget = { ...charged.target, readAllowance: ledger };
+    const granted = grantedObjectTree(target, grantOf());
+    await Promise.all(GRANTED_READS.map(({ run }) => run(granted)));
+    await objectTree(target, new AbortController().signal, ROUTE).listObjects(["app"], "table");
+    expect(charged.calls.length).toBe(GRANTED_READS.length + 1);
+    for (const { ctx } of charged.calls) {
+      const allowance = ctx.readAllowance;
+      if (allowance === undefined) throw new Error("a read on a target holding an allowance carried none");
+      // The host's service, never the ledger itself, over the one ledger: a charge spends it.
+      expect(allowance).not.toBe(ledger);
+      expect(allowance.spent()).toBe(ledger.spent());
+    }
+    charged.calls[0]?.ctx.readAllowance?.charge(2);
+    expect(ledger.spent()).toBe(2);
+
+    // An editor's tree, an MCP call's and a walk's on a target holding no allowance carry none.
+    const plain = packageTarget();
+    await objectTree(plain.target, new AbortController().signal, ROUTE).listObjects(["app"], "table");
+    await objectTreeWithinCall(plain.target, withinCallOf()).listObjects(["app"], "table");
+    await grantedObjectTree(plain.target, grantOf()).listObjects(["app"], "table");
+    expect(plain.calls).toHaveLength(3);
+    for (const { ctx } of plain.calls) expect(Object.hasOwn(ctx, "readAllowance")).toBe(false);
   });
 
   test("a target whose session does not offer objects.tree is refused when the facade is built, before any read", async () => {

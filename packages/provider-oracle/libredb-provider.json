@@ -1,7 +1,44 @@
 {
   "contract": "0.1",
   "runtime": {
-    "entry": "dist/index.mjs"
+    "entry": "dist/index.mjs",
+    "native": [
+      {
+        "package": "oracledb",
+        "version": "26.0.0",
+        "targets": [
+          {
+            "os": "darwin",
+            "cpu": "arm64",
+            "file": "dist/oracledb/oracledb-26.0.0-darwin-arm64.node"
+          },
+          {
+            "os": "linux",
+            "cpu": "arm64",
+            "libc": "glibc",
+            "file": "dist/oracledb/oracledb-26.0.0-linux-arm64.node"
+          },
+          {
+            "os": "linux",
+            "cpu": "x64",
+            "libc": "glibc",
+            "file": "dist/oracledb/oracledb-26.0.0-linux-x64.node"
+          },
+          {
+            "os": "win32",
+            "cpu": "x64",
+            "file": "dist/oracledb/oracledb-26.0.0-win32-x64.node"
+          }
+        ],
+        "nodeApi": 6
+      }
+    ],
+    "env": [
+      {
+        "name": "ORACLE_CLIENT_LIB_DIR",
+        "purpose": "The Oracle Instant Client directory Thick mode is loaded from before the first connection, for a server older than Oracle Database 12.1 or one that needs what Thin mode does not implement; unset or empty, the package connects in Thin mode."
+      }
+    ]
   },
   "calls": {
     "console": {
@@ -306,6 +343,17 @@
         "completion": {
           "formatSegment": null,
           "readQuotedQualifier": null
+        },
+        "readQueryForms": {
+          "statements": "a SELECT (a WITH is fine)",
+          "sessionPaging": {
+            "paging": "ORDER BY ... OFFSET m ROWS FETCH NEXT n ROWS ONLY",
+            "pagesWithOffset": true,
+            "rowLimit": {
+              "own": "FETCH FIRST, OFFSET ... FETCH or ROWNUM",
+              "add": "FETCH FIRST n ROWS ONLY"
+            }
+          }
         }
       },
       "sqlWriting": {
@@ -758,7 +806,8 @@
           "decidesAlone": false,
           "grammarSha256": "3cffccea45ceaa9f849d13e65d7b8fa65766453c00c61baa842c1b9e6015b10e",
           "languageSha256": null,
-          "connectionFieldClasses": []
+          "connectionFieldClasses": [],
+          "metadataEndpoint": false
         },
         "reasons": {
           "statementRead": "Opened on its own: run_read_query runs under the boundary agent mode uses, a user set READ ONLY, checked before every statement on that statement's own session to reach nothing READ ONLY leaves open and to hold no grant on a schema Oracle maintains beyond the policy catalogs (docs/providers/oracle.md section 5.7).",

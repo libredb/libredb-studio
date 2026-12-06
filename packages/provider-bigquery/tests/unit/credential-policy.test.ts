@@ -91,8 +91,10 @@ describe("bigquery credential policy pins", () => {
 
   test("the token deps carry BigQuery's scope and the call's egress lookup, and createTextTransport itself in production", async () => {
     const lookup: LookupSource = () => null;
-    const deps = bigQueryTokenSourceDeps(lookup);
+    const metadataLookup: LookupSource = () => null;
+    const deps = bigQueryTokenSourceDeps(lookup, metadataLookup);
     expect(deps.lookup).toBe(lookup);
+    expect(deps.metadataLookup).toBe(metadataLookup);
     expect(BIGQUERY_SCOPE).toBe("https://www.googleapis.com/auth/bigquery");
     expect(deps.scope).toBe(BIGQUERY_SCOPE);
     expect(deps.maxResponseBytes).toBe(64 * 1024);

@@ -31,8 +31,8 @@ describe("resumesBilledCompute across the shipped providers", () => {
   });
 
   test("the record names only shipped types, and no provider declares it of the census connection", () => {
-    // The one engine that declared it from configuration alone moved into its package, which states no such hold (the
-    // parity ledger's open billedComputeHold gap).
+    // The one engine that declared it from configuration alone moved into its package, whose manifest states the hold
+    // as data (`connection.billedCompute`), read by `recordResumesBilledCompute` rather than by this census.
     expect(Object.keys(EXPECTED).sort()).toEqual([...SHIPPED_DATABASE_TYPES].sort());
     expect(SHIPPED_DATABASE_TYPES.filter((type) => EXPECTED[type])).toEqual([]);
   });

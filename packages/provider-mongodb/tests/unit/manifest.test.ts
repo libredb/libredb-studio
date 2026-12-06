@@ -48,8 +48,8 @@ describe("the manifest", () => {
 
   test("the manifest's engine equals the legacy declaration but the members the move states as data", () => {
     // Each difference is a fact the legacy provider stated in code or in the register, or one the move leaves behind:
-    // - the paste's URL form, where Studio's own paste reader for MongoDB read the text (its mongodb+srv://, its kept
-    //   connection string and its TLS parameters stay with Studio until the parity sweep);
+    // - the paste's claims, the prefixes of the texts the package's own paste reader reads on Studio's server, under
+    //   the legacy reader's name;
     // - the dialect, named as the tab type MongoDB's tabs are stored under, whose request functions are Studio's own
     //   generator row's `table` and `select` for JSON, which wrote MongoDB's find envelopes; a dialect stated with
     //   request functions offers no count query, and Profile was Studio's own aggregate, which no package states;
@@ -58,8 +58,7 @@ describe("the manifest", () => {
     // - the statement language data, the mongo language Studio's module leg spoke, stated with the package's readers
     //   (tests/unit/language.test.ts holds it to the legacy leg).
     expect(differences(legacyDeclaration, engine)).toEqual([
-      "/connection/connectionString/paste/reader",
-      "/connection/connectionString/paste/urlForm (added)",
+      "/connection/connectionString/paste/claims (added)",
       "/editor/dialect",
       "/editor/schemaRefresh (added)",
       "/grants (added)",
@@ -104,7 +103,11 @@ describe("the manifest", () => {
     // The language is stated as data, so its digest is the repository's key command's over the data, where the legacy
     // row's was null; no legacy reason named a file of Studio's or a document, so every reason is the row's, and the
     // digest's own reason names the package's readers.
-    expect({ ...stated.grants, languageSha256: null }).toEqual(legacyRow.grants as never);
+    // The register gained metadataEndpoint after the move, false for an engine whose package declares no metadata endpoint.
+    expect({ ...stated.grants, languageSha256: null }).toEqual({
+      ...legacyRow.grants,
+      metadataEndpoint: false,
+    } as never);
     expect(legacyRow.grants.languageSha256).toBeNull();
     expect(stated.grants.languageSha256).toMatch(/^[0-9a-f]{64}$/);
     const { languageSha256: languageReason, ...rowReasons } = stated.reasons as Record<string, string>;
@@ -145,8 +148,9 @@ describe("the manifest", () => {
     });
   });
 
-  test("the calls offer console execute with readOnly, the tree, Source, maintenance run and the monitoring panel, and nothing else", () => {
-    // The legacy provider held no cancel, no scope and no transaction, and its key-space walk is Redis's alone.
+  test("the calls offer console execute with readOnly, the tree, Source, maintenance run, the monitoring panel and the agent reading, and nothing else", () => {
+    // The legacy provider held no cancel, no scope and no transaction, and its key-space walk is Redis's alone. The
+    // agent reading answers the language's two curated readings, the legacy agent leg's plan and profile tools.
     expect(manifest.calls).toEqual({
       console: {
         execute: { honours: ["readOnly"] },
@@ -157,6 +161,7 @@ describe("the manifest", () => {
       objects: { tree: "offered", source: "offered", keyScan: "not-offered" },
       maintenance: { run: "offered", preview: "not-offered" },
       monitoring: { panel: "offered", poolStats: "not-offered" },
+      agent: { reading: "offered" },
     });
     // The legacy capabilities' four maintenance operations and the facets' seven panels and six readings, as declared.
     expect(engine?.facets.maintenance).toEqual(legacyCapabilities.capabilities.maintenanceOperations as never);
@@ -171,20 +176,15 @@ describe("the manifest", () => {
     ]);
   });
 
-  test("the paste is the URL form, mongodb:// with port 27017, user and database", () => {
+  test("the paste is read by the package's reader, which claims mongodb:// and mongodb+srv://", () => {
     expect(engine?.connection.connectionString.paste).toEqual({
-      reader: null,
+      reader: "pasteReader",
       catchAll: false,
       formats: ["mongodb://"],
-      urlForm: {
-        schemes: [{ scheme: "mongodb", defaultPort: 27017, tls: null }],
-        user: true,
-        database: true,
-        queryParameter: null,
-      },
+      claims: ["mongodb://", "mongodb+srv://"],
     });
-    // The default port is the one the connection declares and the legacy capabilities answered; the scheme names no
-    // TLS mode, so a pasted URL leaves the connection's own.
+    // The default port is the one the connection declares and the legacy capabilities answered, which the dialog
+    // fills where a pasted text names no port.
     expect(engine?.connection.defaults).toEqual({ port: 27017 });
     expect(legacyCapabilities.capabilities.defaultPort).toBe(27017);
     // The connection string is still accepted whole, and the dialog still offers it.

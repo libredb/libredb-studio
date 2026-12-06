@@ -6,11 +6,11 @@ import { openConnectionDialog } from "./helpers/connection-dialog";
  *
  * What a new type-id needs in order to be SELECTABLE lives outside the provider, as declarations (`DatabaseUIConfig`,
  * `selectableTypes`, the paste handler), which is why this runs in a browser. No assertion here reaches a Databend
- * server: the paste is parsed in the browser, and the form's field checks refuse before Test Connection sends
- * anything, which each refusal test proves by counting the requests to the test route, so no Databend is needed. It
- * runs on the second server all the same (the chromium-databend project of playwright.config.ts): each test signs in
- * and opens the dialog, which spends the shared account's query budget, and on the shared server three specs after it
- * met that budget's refusal. Every label and sentence it expects is the package manifest's
+ * server: the paste is read by the package's reader on Studio's server, and the form's field checks refuse before Test
+ * Connection sends anything, which each refusal test proves by counting the requests to the test route, so no Databend
+ * is needed. It runs on the second server all the same (the chromium-databend project of playwright.config.ts): each
+ * test signs in and opens the dialog, which spends the shared account's query budget, and on the shared server three
+ * specs after it met that budget's refusal. Every label and sentence it expects is the package manifest's
  * (packages/provider-databend/libredb-provider.json), written here as the etcd and S3 specs write theirs.
  */
 /** The package manifest's display name, its default port, the Warehouse label and the Warehouse hint. */
@@ -76,7 +76,7 @@ test.describe("Databend in the connection dialog", () => {
     await expect(dialog.getByText("SSL / TLS", { exact: true })).toBeVisible();
   });
 
-  test("a databend:// paste fills Host, Port, SSL, User and Database, and leaves Warehouse empty", async ({ page }) => {
+  test("a databend:// paste fills Host, Port, SSL, User, Database and Warehouse", async ({ page }) => {
     const dialog = await openDialog(page);
     await paste(page, DSN);
     await expect(dialog.getByTestId("connection-test-result")).toHaveAttribute("data-tone", "success");
@@ -84,9 +84,8 @@ test.describe("Databend in the connection dialog", () => {
     await expect(dialog.locator("#port")).toHaveValue("443");
     await expect(dialog.locator("#user")).toHaveValue("cloudapp");
     await expect(dialog.locator("#database")).toHaveValue("studio_demo");
-    // Studio's URL form reads no query parameter of a Databend DSN, so warehouse= is not applied (gap
-    // databend/pasteDsnParameters, closing at m18a-parity-sweep).
-    await expect(dialog.locator("#warehouse")).toHaveValue("");
+    // The package's reader applies the DSN's warehouse= parameter.
+    await expect(dialog.locator("#warehouse")).toHaveValue("wh-small");
     // The databend:// scheme is TLS, verified as BendSQL verifies it; the panel's badge names the mode in force.
     await expect(dialog.getByRole("button", { name: /SSL \/ TLS/ })).toContainText("VERIFY-SYSTEM");
   });

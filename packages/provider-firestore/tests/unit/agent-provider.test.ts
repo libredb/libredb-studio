@@ -7,9 +7,10 @@
  * over the served record (tests/helpers/served.ts).
  *
  * The allowance is the call's (`ctx.readAllowance`), a stand-in of Studio's ledger (tests/helpers/read-allowance.ts),
- * whose refusal the package passes on as the very object. Studio's host hands it on a read-only execute alone, so a
- * grounding walk's tree call carries none and answers the reason below (plan D6); the titles that hand a tree call an
- * allowance hold what the record does with one, which no host sends today.
+ * whose refusal the package passes on as the very object. Studio's host hands it on a read-only execute and on each tree
+ * call of an agent run's grounding walk (`TreeTarget.readAllowance` in Studio's src/lib/api/session-target.ts), so the
+ * grounding lists the collection ids within the run's allowance; a tree call that carries none, an editor's, answers
+ * the reason below and sends nothing.
  *
  * What left with the move: the Operate panels the manifest
  * does not offer (performance, slow queries, sessions, tables, indexes, storage) are answered by the host, so only the
@@ -350,6 +351,35 @@ describe("every other surface of an agent-mode handle", () => {
       expect(afterProbe().every((request) => request.path === `${BASE}:listCollectionIds`)).toBe(true);
     },
   );
+
+  test("the grounding lists the collection ids within the run's read allowance, each listing charged before it is sent", async () => {
+    // Two pages of collection ids, as the grounding walk's tree calls read them with the run's allowance.
+    let pages = 0;
+    const paged = googleServer(undefined, (request) => {
+      if (!request.path.endsWith(":listCollectionIds")) return jsonAnswer({});
+      pages += 1;
+      return jsonAnswer(
+        pages % 2 === 1 ? { collectionIds: ["users"], nextPageToken: "T1" } : { collectionIds: ["orders"] },
+      );
+    });
+    const { provider, afterProbe } = await open(READ_ONLY, paged);
+    const allowance = new TestReadAllowance(10);
+    expect(await provider.listObjects([], "collection", allowance)).toEqual([
+      { path: ["orders"], name: "orders", kind: "collection" },
+      { path: ["users"], name: "users", kind: "collection" },
+    ]);
+    // One unit charged for each page, each before its request was sent.
+    expect(allowance.charges).toEqual([1, 1]);
+    expect(afterProbe()).toHaveLength(2);
+
+    // With one unit left, the first page is charged and sent, and the second is refused by the host's allowance as the
+    // very object before it is sent.
+    const short = await open(READ_ONLY, paged);
+    const last = new TestReadAllowance(1);
+    expect(await rejected(short.provider.listObjects([], "collection", last))).toBeInstanceOf(AllowanceRefusal);
+    expect(last.charges).toEqual([1]);
+    expect(short.afterProbe()).toHaveLength(1);
+  });
 
   test("documents, fields, the Keys panel, the Source tab and the console are refused with their reasons", async () => {
     const { provider, afterProbe } = await open(OPERATIONS);

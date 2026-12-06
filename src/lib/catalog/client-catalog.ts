@@ -73,7 +73,87 @@ export type ClientEngineGrants = Pick<
 export interface ClientAgentRail {
   readonly reads: { readonly qualifier: string; readonly title: string; readonly body: string };
   readonly plan?: { readonly qualifier: string; readonly title: string; readonly body: string };
+  /**
+   * The words of the curated readings the language states and of its recommendation card, present exactly where it
+   * states a reading: the timeline shows a run's declared events, refusals, shortfalls and recorded cards in them
+   * (`foldLedgerEntries` in src/components/agent/timeline.ts).
+   */
+  readonly readings?: ClientAgentReadingWords;
 }
+
+/**
+ * A text of a provider package's declared words as the package wrote it: a string, or parts joined with nothing between
+ * them, each a string or a fill naming the value the browser writes in its place (`fillAgentText` in
+ * src/lib/agent/languages/declared-client.ts, the one filler of declared texts). Written out rather than imported from
+ * the SDK, for the reason the rail's members are.
+ */
+export type ClientAgentText = string | readonly (string | { readonly fill: string })[];
+
+/**
+ * What the timeline says of one event a curated reading writes: its headline and detail as declared, and the names of
+ * the reading's input fields, which fill them by the values the event stores, a field the model left out as the empty
+ * string. An evidence event's texts are also filled with `rows`, the rows the reading answered.
+ */
+export interface ClientAgentEventWords {
+  readonly fields: readonly string[];
+  readonly headline: ClientAgentText;
+  readonly detail: ClientAgentText;
+}
+
+/**
+ * The words of the curated readings a statement language declared as data states, by their stored spellings, each
+ * read with `Object.hasOwn`: `evidence`, the event a reading that answered rows writes, by its kind; `refusalEvents`, the
+ * event a refusal writes, by its kind; `refusalHeadlines`, what a refusal is called, by its code; and `shortfalls`,
+ * what a verdict says of a shortfall, by its id. Every text but an event's is filled with no value.
+ */
+export interface ClientAgentReadingWords {
+  readonly evidence: Readonly<Record<string, ClientAgentEventWords>>;
+  readonly refusalEvents: Readonly<Record<string, ClientAgentEventWords>>;
+  readonly refusalHeadlines: Readonly<Record<string, ClientAgentText>>;
+  readonly shortfalls: Readonly<Record<string, ClientAgentText>>;
+  /** The words of the language's recommendation card, present exactly where it states one. */
+  readonly card?: ClientAgentCardWords;
+}
+
+/**
+ * What the timeline says of a recommendation a statement language's card recorded: `change`, the word the card's stored
+ * event carries; `fields`, the card's fields as it states them, by which the browser reads a stored event's values
+ * (`readAgentCardValues` of the SDK); `headline` and `caveat`, lines filled with no value, the caveat shown after the
+ * event's rationale; and `quoted`, the change as the person reads it, filled with the card's leaves and its groups of
+ * leaves by path (`declaredCardFills` in src/lib/agent/languages/declared-client.ts). Written out rather than imported
+ * from the SDK, for the reason the rail's members are.
+ */
+export interface ClientAgentCardWords {
+  readonly change: string;
+  readonly fields: readonly ClientAgentCardField[];
+  readonly headline: ClientAgentText;
+  readonly caveat: ClientAgentText;
+  readonly quoted: ClientAgentText;
+}
+
+/** A value of a recommendation card the model writes: a text of at most `maxLength` code units, or a DNS label. */
+export interface ClientAgentCardLeaf {
+  readonly name: string;
+  readonly kind: "text" | "dnsLabel";
+  readonly required: boolean;
+  readonly maxLength?: number;
+}
+
+/** A group of a card's leaves, the deepest a card's fields go. */
+export interface ClientAgentCardLeafGroup {
+  readonly name: string;
+  readonly kind: "group";
+  readonly fields: readonly ClientAgentCardLeaf[];
+}
+
+/** A field at the top of a card: a leaf, or a group of leaves and groups of leaves. */
+export type ClientAgentCardField =
+  | ClientAgentCardLeaf
+  | {
+      readonly name: string;
+      readonly kind: "group";
+      readonly fields: readonly (ClientAgentCardLeaf | ClientAgentCardLeafGroup)[];
+    };
 
 /**
  * The SQL text of an engine the browser reads, served where its record's grant says a register row reviewed the grammar

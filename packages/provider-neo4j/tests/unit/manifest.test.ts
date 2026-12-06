@@ -104,7 +104,8 @@ describe("the manifest", () => {
     const digest = createHash("sha256")
       .update(canonicalJsonText(engine.statementLanguageData, "statement language"))
       .digest("hex");
-    expect(stated.grants).toEqual({ ...legacyRow.grants, languageSha256: digest } as never);
+    // The register gained metadataEndpoint after the move, false for an engine whose package declares no metadata endpoint.
+    expect(stated.grants).toEqual({ ...legacyRow.grants, metadataEndpoint: false, languageSha256: digest } as never);
     expect(legacyRow.grants.languageSha256).toBeNull();
     const { languageSha256: reviewed, ...reasons } = stated.reasons as Record<string, string>;
     const legacyReasons = legacyRow.reasons as Record<string, string>;

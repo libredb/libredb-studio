@@ -250,7 +250,8 @@ if [ "$OS" = "win32" ]; then
   BUN_BUNDLED_PROVIDERS_DIR="$(cygpath -w "$BUNDLED_PROVIDERS_DIR")"
 fi
 # A package's native files are kept for this target alone (the Db2 driver's
-# addon, and the DuckDB driver's addon and the shared library it links from
+# addon, the Oracle driver's Thick mode addon, glibc alone on Linux and none
+# for darwin-x64, and the DuckDB driver's addon and the shared library it links from
 # beside it): both libcs on Linux, because npx serves Alpine from the same
 # tarball. A declared target the install does not hold is absent from the
 # package's build, so the checks below fail on an incomplete install, naming the
@@ -268,6 +269,11 @@ case "$OS" in
   darwin) DB2_ADDONS=("db2-node.darwin-${ARCH}.node") ;;
   win32) DB2_ADDONS=("db2-node.win32-${ARCH}-msvc.node") ;;
 esac
+ORACLE_DRIVER_DIR="$BUNDLED_PROVIDERS_DIR/@libredb/provider-oracle/0.1.0/dist/oracledb"
+case "$OS-$ARCH" in
+  linux-*|darwin-arm64|win32-x64) ORACLE_ADDONS=("oracledb-26.0.0-${OS}-${ARCH}.node") ;;
+  *) ORACLE_ADDONS=() ;;
+esac
 case "$OS" in
   linux) DUCKDB_TARGETS=("linux-${ARCH}-glibc" "linux-${ARCH}-musl"); DUCKDB_LIBRARY=libduckdb.so ;;
   darwin) DUCKDB_TARGETS=("darwin-${ARCH}"); DUCKDB_LIBRARY=libduckdb.dylib ;;
@@ -276,6 +282,13 @@ esac
 for addon in "${DB2_ADDONS[@]}"; do
   if [ ! -f "$DB2_DRIVER_DIR/$addon" ]; then
     echo "The Db2 provider package holds no $addon for ${OS}-${ARCH} in $DB2_DRIVER_DIR." >&2
+    exit 1
+  fi
+done
+# Expanded so an empty list stays empty under set -u on every bash, macOS's 3.2 among them.
+for addon in ${ORACLE_ADDONS[@]+"${ORACLE_ADDONS[@]}"}; do
+  if [ ! -f "$ORACLE_DRIVER_DIR/$addon" ]; then
+    echo "The Oracle provider package holds no $addon for ${OS}-${ARCH} in $ORACLE_DRIVER_DIR." >&2
     exit 1
   fi
 done
@@ -289,8 +302,8 @@ for target in "${DUCKDB_TARGETS[@]}"; do
     fi
   done
 done
-if [ "$(find "$BUNDLED_PROVIDERS_DIR" -name '*.node' | wc -l | tr -d ' ')" -ne "$(( ${#DB2_ADDONS[@]} + ${#DUCKDB_TARGETS[@]} ))" ]; then
-  echo "The bundled providers directory holds another set of native addons than the Db2 addons ${DB2_ADDONS[*]} and the DuckDB targets ${DUCKDB_TARGETS[*]}." >&2
+if [ "$(find "$BUNDLED_PROVIDERS_DIR" -name '*.node' | wc -l | tr -d ' ')" -ne "$(( ${#DB2_ADDONS[@]} + ${#ORACLE_ADDONS[@]} + ${#DUCKDB_TARGETS[@]} ))" ]; then
+  echo "The bundled providers directory holds another set of native addons than the Db2 addons ${DB2_ADDONS[*]}, the Oracle addons ${ORACLE_ADDONS[*]+"${ORACLE_ADDONS[*]}"} and the DuckDB targets ${DUCKDB_TARGETS[*]}." >&2
   exit 1
 fi
 

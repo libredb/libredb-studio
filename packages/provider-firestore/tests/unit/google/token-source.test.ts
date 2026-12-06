@@ -59,6 +59,8 @@ const METADATA_URL =
   "http://meta.internal:8080/computeMetadata/v1/instance/service-accounts/default/token?scopes=https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fdatastore";
 /** The lookup source of these tests: a source of the test's own, so a lane's is the deps' by identity. */
 const LOOKUP: LookupSource = () => null;
+/** The metadata egress lookup source of every source but where a test hands its own; never asked by the fakes. */
+const METADATA_LOOKUP: LookupSource = () => null;
 
 /** The clock, its deadlines and the recorded lanes of one source. */
 function fakeSeams(answer: FakeAnswer<GoogleAuthLane>) {
@@ -67,7 +69,11 @@ function fakeSeams(answer: FakeAnswer<GoogleAuthLane>) {
 type FakeSeams = ReturnType<typeof fakeSeams>;
 
 /** The deps of one source. */
-function depsOf(seams: FakeSeams, lookup: LookupSource = LOOKUP): GoogleTokenSourceDeps {
+function depsOf(
+  seams: FakeSeams,
+  lookup: LookupSource = LOOKUP,
+  metadataLookup: LookupSource | null = METADATA_LOOKUP,
+): GoogleTokenSourceDeps {
   return {
     scope: SCOPE,
     maxResponseBytes: TOKEN_RESPONSE_BYTES,
@@ -75,6 +81,7 @@ function depsOf(seams: FakeSeams, lookup: LookupSource = LOOKUP): GoogleTokenSou
     timeoutSignal: (ms) => seams.timeoutSignal(ms),
     createTransport: seams.createTransport,
     lookup,
+    metadataLookup,
     failures: FAKE_FAILURES,
   };
 }
@@ -512,21 +519,26 @@ describe("google token source lanes", () => {
       tls: null,
       maxSockets: 1,
       headers: { "metadata-flavor": "Google" },
-      lookup: LOOKUP,
+      lookup: METADATA_LOOKUP,
       failures: FAKE_FAILURES,
       refusesUpgrade: true,
     });
   });
 
-  test("both lanes dial through the lookup the source was given, the metadata server's included", async () => {
-    // The lookup is the call's egress service's: the metadata server is dialled through it like Google's token
-    // endpoint, so the service's refusal of a link-local or metadata address is that lane's answer, never bypassed.
-    for (const credentials of [user, metadata]) {
-      const lookup: LookupSource = () => null;
-      const { seams, source } = sourceOf(credentials, () => tokenAnswer("t"), lookup);
+  test("the token lane dials through the socket egress lookup and the metadata lane through the metadata egress lookup", async () => {
+    // The token endpoint is dialled through the call's socket egress service, which refuses a link-local or metadata
+    // address; the metadata server through the open's metadata egress service, which answers its one declared host.
+    for (const [credentials, expected] of [
+      [user, "socket"],
+      [metadata, "metadata"],
+    ] as const) {
+      const socket: LookupSource = () => null;
+      const meta: LookupSource = () => null;
+      const seams = fakeSeams(() => tokenAnswer("t"));
+      const source = createGoogleTokenSource(credentials, depsOf(seams, socket, meta));
       // oxlint-disable-next-line no-await-in-loop -- one source per credential, each asked once.
       await source.token(signal);
-      expect(seams.lanes[0].options.lookup).toBe(lookup);
+      expect(seams.lanes[0].options.lookup).toBe(expected === "socket" ? socket : meta);
       expect(seams.lanes[0].options.failures).toBe(FAKE_FAILURES);
     }
   });

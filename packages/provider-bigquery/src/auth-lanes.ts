@@ -6,15 +6,16 @@
  *
  * A copy of Studio's lanes (src/lib/db/auth/lanes.ts at 99045ca7a) onto the SDK's text transport. Studio's lanes
  * refused link-local addresses unless the lane was a metadata endpoint; the SDK's transport has no such switch, and the
- * call's egress service decides every address instead. Studio's host refuses link-local and metadata addresses for
- * every package, so the metadata lane's dial to metadata.google.internal is refused there, with Studio's sentence.
+ * spec's lookup decides every address instead: the call's socket egress service, which refuses link-local and metadata
+ * addresses, for the token lane, and the open's metadata egress service, which answers the one declared metadata host
+ * with the link-local refusal off, for the metadata lane.
  */
 import type { HttpOrigin, LookupSource, TextTransportOptions } from "@libredb/provider-sdk/net";
 import { BIGQUERY_FAILURES } from "./transport-failures";
 
 export interface AuthLaneSpec {
   readonly origin: HttpOrigin;
-  /** The call's socket egress lookup, which every socket of the lane dials through. */
+  /** The lookup every socket of the lane dials through: the call's socket egress, or the open's metadata egress. */
   readonly lookup: LookupSource;
   /** Connection headers; none when absent. */
   readonly headers?: Readonly<Record<string, string>>;

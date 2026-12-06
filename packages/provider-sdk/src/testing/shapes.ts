@@ -151,10 +151,13 @@ interface Optional {
 export type ShapeOf<T> = { readonly [K in keyof T]-?: Partial<Pick<T, K>> extends Pick<T, K> ? Optional : Required };
 
 /**
- * The data a context carries in a frame: everything but its host services, `signal`, `env`, `socketEgress` and
- * `readAllowance`.
+ * The data a context carries in a frame: everything but its host services, `signal`, `env`, `socketEgress`,
+ * `readAllowance` and an open's `metadataEgress`.
  */
-export type ContextData<C extends CallContext> = Omit<C, "signal" | "env" | "socketEgress" | "readAllowance">;
+export type ContextData<C extends CallContext> = Omit<
+  C,
+  "signal" | "env" | "socketEgress" | "readAllowance" | "metadataEgress"
+>;
 
 /** The data a pull's limit carries in a frame: its numbers, without the host's measure. */
 export type BatchLimitData = Omit<BatchLimit, "measure">;

@@ -194,6 +194,7 @@ describe("the reader and ajv", () => {
       catalogReadCommandShaped: [true, null],
       servesOneSession: ["A sentence.", "", 1],
       agentExecution: [true, null],
+      metadataEndpoint: [true, null],
       ownWords: ["code-only", "scrubbed ", null],
     };
     for (const member of GRANT_MEMBERS) {

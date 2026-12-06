@@ -12,7 +12,30 @@ import path from "node:path";
 import type { HostPaging } from "@/lib/db/host-paging";
 import { type EngineId, servedEngineRecord } from "@/lib/db/server-catalog";
 import { composeReadQueryForms, readQueryFormsOf } from "@/lib/sql/read-query-forms";
+import { mcpStatementToolFor } from "@/lib/mcp/tools/statement-arms";
+import type { DatabaseType } from "@/lib/types";
+import { mcpPackageSqlCatalog } from "../../helpers/agent-package-catalog";
+import { plantedEngineId } from "../../helpers/generator-engine";
+import { type EditableEngine, withCatalog } from "../../helpers/package-catalog";
 import { plantedClientCatalog } from "../../helpers/planted-client-catalog";
+
+/** The grants of an engine whose grammar a register row reviewed and whose text Studio reads as SQL. */
+const REVIEWED = Object.freeze({ reviewedGrammar: true, readsSqlText: true });
+
+/** The session paging of an engine whose SQL has no LIMIT, in neutral words no engine of Studio's writes. */
+const SESSION_PAGING = Object.freeze({
+  paging: "ORDER BY ... SKIP m ROWS TAKE n ROWS",
+  pagesWithOffset: true,
+  rowLimit: Object.freeze({ own: "TAKE FIRST or SKIP ... TAKE", add: "TAKE FIRST n ROWS" }),
+});
+
+/** An engine edit that states the read query forms `statements` with `SESSION_PAGING` and no SQL paging. */
+const withSessionPaging =
+  (statements: string) =>
+  (engine: EditableEngine): void => {
+    delete (engine.sqlText as { paging?: unknown }).paging;
+    engine.sqlText.readQueryForms = { statements, sessionPaging: structuredClone(SESSION_PAGING) };
+  };
 
 const SCHEMA_FILE = path.resolve(
   import.meta.dir,
@@ -37,28 +60,30 @@ describe("composeReadQueryForms", () => {
 
     expect(clauses.length).toBeGreaterThan(0);
     for (const clause of clauses) {
-      const forms = composeReadQueryForms({ statements }, { clause });
+      const forms = composeReadQueryForms({ statements }, { clause }, REVIEWED);
       expect(forms?.statements).toBe(statements);
       expect(typeof forms?.paging).toBe("string");
       expect(typeof forms?.pagesWithOffset).toBe("boolean");
       expect(Object.isFrozen(forms)).toBe(true);
     }
     // limit-offset's words are the constant every legacy row that pages with LIMIT n OFFSET m holds.
-    expect(composeReadQueryForms({ statements }, { clause: "limit-offset" })).toEqual({
+    expect(composeReadQueryForms({ statements }, { clause: "limit-offset" }, REVIEWED)).toEqual({
       statements,
       paging: "LIMIT n OFFSET m",
       pagesWithOffset: true,
     });
-    expect("rowLimit" in (composeReadQueryForms({ statements }, { clause: "limit-offset" }) ?? {})).toBe(false);
+    expect("rowLimit" in (composeReadQueryForms({ statements }, { clause: "limit-offset" }, REVIEWED) ?? {})).toBe(
+      false,
+    );
     // No declared forms, or no paging Studio writes: none.
-    expect(composeReadQueryForms(undefined, { clause: "limit-offset" })).toBeNull();
-    expect(composeReadQueryForms({ statements }, null)).toBeNull();
+    expect(composeReadQueryForms(undefined, { clause: "limit-offset" }, REVIEWED)).toBeNull();
+    expect(composeReadQueryForms({ statements }, null, REVIEWED)).toBeNull();
   });
 
   test("the paging words of the offset-limit clause are OFFSET m LIMIT n, paging with an offset", () => {
     const statements = `planted ${randomUUID()}`;
 
-    expect(composeReadQueryForms({ statements }, { clause: "offset-limit" })).toEqual({
+    expect(composeReadQueryForms({ statements }, { clause: "offset-limit" }, REVIEWED)).toEqual({
       statements,
       paging: "OFFSET m LIMIT n",
       pagesWithOffset: true,
@@ -68,7 +93,7 @@ describe("composeReadQueryForms", () => {
   test("a limit clause pages by key and names no next offset", () => {
     const statements = `planted ${randomUUID()}`;
 
-    expect(composeReadQueryForms({ statements }, { clause: "limit" })).toEqual({
+    expect(composeReadQueryForms({ statements }, { clause: "limit" }, REVIEWED)).toEqual({
       statements,
       paging: "ORDER BY a unique field, and for the next page add WHERE that field > the last value read",
       pagesWithOffset: false,
@@ -76,9 +101,79 @@ describe("composeReadQueryForms", () => {
   });
 });
 
+describe("composeReadQueryForms for an engine whose session writes its own page", () => {
+  test("an engine whose session writes its own page states its paging words, and run_read_query reads them", async () => {
+    const statements = `a SELECT, or a planted ${randomUUID()}`;
+    const forms = composeReadQueryForms({ statements, sessionPaging: SESSION_PAGING }, null, REVIEWED);
+
+    expect(forms).toEqual({ statements, ...SESSION_PAGING });
+    expect(Object.isFrozen(forms)).toBe(true);
+    expect(Object.isFrozen(forms?.rowLimit)).toBe(true);
+    // A session paging with no row limit states none, and the refusals name LIMIT.
+    const unlimited = composeReadQueryForms(
+      { statements, sessionPaging: { paging: SESSION_PAGING.paging, pagesWithOffset: false } },
+      null,
+      REVIEWED,
+    );
+    expect(unlimited).toEqual({ statements, paging: SESSION_PAGING.paging, pagesWithOffset: false });
+    expect("rowLimit" in (unlimited ?? {})).toBe(false);
+
+    // Over a served record: the forms its declaration states, with no paging Studio writes.
+    const id = plantedEngineId();
+    await withCatalog(mcpPackageSqlCatalog({ id, statements: null, declare: withSessionPaging(statements) }), () => {
+      const engine = servedEngineRecord(id);
+      expect(engine.paging).toBeNull();
+      expect(readQueryFormsOf(engine)).toEqual({ statements, ...SESSION_PAGING });
+      expect(mcpStatementToolFor(id as DatabaseType)).toBe("run_read_query");
+    });
+  });
+
+  test("session paging under a grammar no register row reviews serves nothing", async () => {
+    const statements = `a SELECT, or a planted ${randomUUID()}`;
+    const declared = { statements, sessionPaging: SESSION_PAGING };
+
+    expect(composeReadQueryForms(declared, null, { reviewedGrammar: false, readsSqlText: true })).toBeNull();
+    expect(composeReadQueryForms(declared, null, { reviewedGrammar: true, readsSqlText: false })).toBeNull();
+    expect(composeReadQueryForms(declared, null, { reviewedGrammar: false, readsSqlText: false })).toBeNull();
+
+    // Over a served record whose row reviews no grammar: no forms, so run_read_query does not serve it.
+    const id = plantedEngineId();
+    await withCatalog(
+      mcpPackageSqlCatalog({
+        id,
+        statements: null,
+        declare: withSessionPaging(statements),
+        row: { grammarSha256: null },
+      }),
+      () => {
+        const engine = servedEngineRecord(id);
+        expect(engine.grants.reviewedGrammar).toBe(false);
+        expect(engine.readQueryForms).toBeNull();
+        expect(mcpStatementToolFor(id as DatabaseType)).toBeNull();
+      },
+    );
+  });
+
+  test("forms that state session paging beside a paging Studio writes are a host defect, refused by name", () => {
+    expect(() =>
+      composeReadQueryForms(
+        { statements: "a SELECT", sessionPaging: SESSION_PAGING },
+        { clause: "limit-offset" },
+        REVIEWED,
+      ),
+    ).toThrow(
+      "composeReadQueryForms: the read query forms state sessionPaging beside a paging Studio writes, which admission refuses (read-query-forms-two-pagings)",
+    );
+  });
+});
+
 describe("readQueryFormsOf", () => {
   test("a record's read query forms are answered by reference, and a record that holds none is refused by name", () => {
-    const forms = composeReadQueryForms({ statements: `planted ${randomUUID()}` }, { clause: "limit-offset" });
+    const forms = composeReadQueryForms(
+      { statements: `planted ${randomUUID()}` },
+      { clause: "limit-offset" },
+      REVIEWED,
+    );
     const record = { id: "acmeformed" as EngineId, readQueryForms: forms };
 
     expect(readQueryFormsOf(record)).toBe(forms as NonNullable<typeof forms>);

@@ -285,7 +285,10 @@ export interface ParseParams {
 }
 
 export interface PastedConnection {
-  /** parsePaste(text) over the paste rows of the served catalog (servedPasteRows) */
+  /**
+   * parsePaste(text) over the paste rows of the served catalog (servedPasteRows), a provider package's reader read in
+   * the backend child through readServedPaste
+   */
   parsed: ParsedConnection | null;
   /** The served entry's display name for parsed.type when parsed is not null. */
   label: string | null;

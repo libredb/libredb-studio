@@ -75,9 +75,18 @@ describe("the manifest", () => {
     ]);
   });
 
-  test("the grants equal the legacy register row, with its one reason byte for byte", () => {
-    expect(engine?.grants?.grants).toEqual(legacyRow.grants as never);
-    expect(engine?.grants?.reasons).toEqual(legacyRow.reasons);
+  test("the grants equal the legacy register row, with its one reason byte for byte, and grant the metadata endpoint the manifest declares", () => {
+    // The register gained metadataEndpoint after the move. The package declares the metadata server the legacy
+    // provider's metadata lane dialled with the link-local refusal off, behind the same opt-in, and its row grants it.
+    expect(engine?.grants?.grants).toEqual({ ...legacyRow.grants, metadataEndpoint: true } as never);
+    const { metadataEndpoint: why, ...reasons } = (engine?.grants?.reasons ?? {}) as Record<string, string>;
+    expect(reasons).toEqual(legacyRow.reasons);
+    expect(why).toContain("BIGQUERY_SERVER_CREDENTIALS=true");
+    expect(manifest.runtime.metadataEndpoint).toEqual({
+      optInEnv: "BIGQUERY_SERVER_CREDENTIALS",
+      hostEnv: "GCE_METADATA_HOST",
+      defaultHost: "metadata.google.internal",
+    });
   });
 
   test("the migration writes BigQuery's declines, in the legacy golden's words", () => {

@@ -87,6 +87,7 @@ const GRANT_SHAPES = {
     type: "array",
     items: { type: "object", properties: { field: TEXT, class: { enum: ["public", "identity"] } } },
   },
+  metadataEndpoint: { type: "boolean" },
 } as const satisfies { readonly [M in keyof RegisterGrants]: Shape };
 
 /** Every grant member whose described type is not its `RegisterGrants` type, never when there is none. */

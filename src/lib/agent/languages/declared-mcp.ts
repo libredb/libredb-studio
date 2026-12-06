@@ -17,24 +17,30 @@
  * Each text is written as declared, as `declared-client.ts` writes the agent text: the values each text takes are the
  * SDK's `AGENT_MCP_TEXT_FILLS`, which the types below read, so a text the SDK fills and this module does not hand a
  * value for does not compile: engines, the served engines' names, and limits, the shared result limits, in the
- * description; shown, the number of rows a cut result returned, in the way past it. A least timeout's reason is filled
- * with no value. What a refused request never reached is the language's `copy.reached`, the very text its client facet
+ * description; shown, the number of rows a cut result returned, in the way past it, which the tool states as one text or
+ * as a text for each cut and count (`AGENT_MCP_READ_PAST_FILLS`). A least timeout's reason is filled with no value. What a refused request never reached is the language's `copy.reached`, the very text its client facet
  * says it in.
  *
  * Client-safe as `declared-client.ts` is: it imports zod, the SDK's types only, `declared-client.ts` and types.
  */
 import type {
+  AGENT_MCP_READ_PAST_FILLS,
   AGENT_MCP_TEXT_FILLS,
+  AgentMcpReadPastCount,
   AgentMcpText,
   AgentText,
   StatementLanguageAgent,
 } from "@libredb/provider-sdk/manifest";
 import { z } from "zod";
-import { type DeclaredAgentLanguage, fillAgentText, filledText } from "./declared-client";
+import { type DeclaredAgentLanguage, filledText } from "./declared-client";
+import { fillAgentText } from "./declared-words";
 import type { AgentDeclaredMcpTool, AgentLanguageMcpComposedFacet } from "./mcp";
 
 /** The texts of an MCP statement tool, by name, with the names of the values Studio fills into each. */
 type AgentMcpTextFills = typeof AGENT_MCP_TEXT_FILLS;
+
+/** The texts of one cut's way past a cut result, by count, with the names of the values Studio fills into each. */
+type ReadPastFills = typeof AGENT_MCP_READ_PAST_FILLS;
 
 /** The values MCP text `Name` is filled with: exactly the names the SDK lists for it, each a string. */
 type AgentMcpTextFillValues<Name extends keyof AgentMcpTextFills> = {
@@ -52,6 +58,45 @@ function mcpText<Name extends keyof AgentMcpTextFills>(
 ): string {
   const texts = text as unknown as Readonly<Record<Name, AgentText>>;
   return fillAgentText(texts[name], values);
+}
+
+/**
+ * The way past a cut result `text` states, for any statement: its `readPastByCut` text for the cut, `maxRows` where
+ * max_rows cut the result and `resultBytes` where its size did, and of that cut its `one` text where one row was shown,
+ * filled with no value, and its `many` text for any other count, filled with the rows shown; or, where it states one
+ * `readPast` text instead, that text for every cut and count, filled with the rows shown. The SDK's validator admits
+ * exactly one of the two (`mcp-read-past-not-one`).
+ *
+ * @throws {Error} A host defect: for texts that state neither, which admission refuses.
+ */
+function declaredReadPast(text: AgentMcpText): (shown: number, cut: "max_rows" | "result_bytes") => string {
+  const byCut = text.readPastByCut;
+  if (byCut !== undefined) {
+    return (shown, cut) => {
+      const texts = cut === "max_rows" ? byCut.maxRows : byCut.resultBytes;
+      return shown === 1 ? readPastText(texts, "one", {}) : readPastText(texts, "many", { shown: String(shown) });
+    };
+  }
+  if (text.readPast === undefined) {
+    throw new Error(
+      "A declared MCP statement tool states neither readPast nor readPastByCut, which admission refuses (mcp-read-past-not-one).",
+    );
+  }
+  return (shown) => mcpText(text, "readPast", { shown: String(shown) });
+}
+
+/** The values a read-past text for count `Count` is filled with: exactly the names the SDK lists for it. */
+type ReadPastFillValues<Count extends keyof ReadPastFills> = {
+  readonly [Fill in ReadPastFills[Count] extends readonly (infer Each extends string)[] ? Each : never]: string;
+};
+
+/** The read-past text for count `count` of one cut's `texts`, filled with `values`, the values the SDK lists for it. */
+function readPastText<Count extends keyof ReadPastFills>(
+  texts: AgentMcpReadPastCount,
+  count: Count,
+  values: ReadPastFillValues<Count>,
+): string {
+  return fillAgentText(texts[count], values);
 }
 
 /**
@@ -76,8 +121,7 @@ export function composeDeclaredMcpFacet(
     describe: ({ engines, limits }) => mcpText(text, "description", { engines, limits }),
     words: Object.freeze({
       fewerFields: mcpText(text, "fewerFields", {}),
-      // A declared way past a cut result is one sentence for a row cut and a byte cut alike, for any statement.
-      readPast: (shown: number) => mcpText(text, "readPast", { shown: String(shown) }),
+      readPast: declaredReadPast(text),
       rowOverCap: mcpText(text, "rowOverCap", {}),
       reached: filledText(agent.text, "copy", "reached", {}),
     }),

@@ -20,7 +20,8 @@
  *
  * EVERY SOCKET GOES THROUGH THE CALL'S EGRESS SERVICE: the transport the open builds resolves each host it dials
  * through the lookup the open's `ctx.socketEgress` answers, and an open with no service is refused by name before any
- * transport is built.
+ * transport is built; the metadata server alone is dialled through the open's `ctx.metadataEgress`, where Studio
+ * hands one (`google-token-source.ts`).
  *
  * A copy of the legacy provider (src/lib/db/providers/sql/bigquery/index.ts at 99045ca7a), its connect, its query and
  * its error mapping unchanged but where the contract differs: the legacy was a class of Studio's provider hierarchy;
@@ -89,11 +90,15 @@ if (GRAMMAR_FACTS === undefined || GRAMMAR_FACTS === null) throw new Error("The 
 /** BigQuery's SQL grammar, compiled from the manifest's facts, which the leading keyword is read with. */
 const BIGQUERY_GRAMMAR = grammarFromFacts(GRAMMAR_FACTS);
 
-/** How a session's transport is built: `createBigQueryTransport` in the record, a test's fake otherwise. */
+/**
+ * How a session's transport is built: `createBigQueryTransport` in the record, a test's fake otherwise, with the open's
+ * socket egress service and its metadata egress service, undefined where the open holds none.
+ */
 export type OpenBigQueryTransport = (
   project: string,
   creds: BigQueryCredentials,
   socketEgress: SocketEgress,
+  metadataEgress: SocketEgress | undefined,
   env: AuthEnv,
 ) => BigQueryTransport;
 
@@ -174,7 +179,7 @@ async function openSession(
       },
       credentialIo(env),
     );
-    const transport = openTransport(project, creds, egress, env);
+    const transport = openTransport(project, creds, egress, ctx.metadataEgress, env);
     const jobTimeoutMs = ctx.statementTimeoutMs ?? DEFAULT_STATEMENT_TIMEOUT_MS;
     const defaultDataset = field(ctx, "schema");
     let location: string | undefined;

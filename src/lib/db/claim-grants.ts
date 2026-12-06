@@ -27,6 +27,11 @@
  *   its engines refused at every open with `UNGRANTED_STATE_DIRECTORY_SENTENCE`, held in `ungrantedRefusals` after the
  *   single-writer refusal (`StateDirectoryClaim`). A legacy engine has no manifest: the state directory its engine
  *   facets row declares is Studio's own record, so its claim states none.
+ * - `runtime.metadataEndpoint`, a claim of the package's manifest and not of an engine's request, restrictive when
+ *   false: `metadataEndpoint` is true only where the manifest states a metadata endpoint and the engine's row grants
+ *   `metadataEndpoint`, and false where no row exists and for a legacy engine, which has no manifest. Only the open
+ *   context reads it (`metadataEgressOf` in src/lib/provider-host/open-context.ts), and only together with the
+ *   operator's opt-in and an operator-seeded connection.
  * - `agentCredentialForm`, unordered: the row where the request equals it, the record's null row read as `pair`, and
  *   `none` otherwise or where no row exists. The grant keeps the record's vocabulary, null for the pair.
  * - `maskingExemptColumns`, unordered: the row where the request equals it, column pattern and reason, and null
@@ -970,6 +975,11 @@ function grantSqlText(
 export type EngineGrants = EngineGrant & {
   /** The class granted to each connection field the engine declares for itself, in its declaration's order. */
   readonly connectionFieldClasses: readonly GrantedFieldClass[];
+  /**
+   * Studio's grant of the metadata endpoint its package's manifest states (`runtime.metadataEndpoint`): true only where
+   * the manifest states one and the engine's register row grants `metadataEndpoint`.
+   */
+  readonly metadataEndpoint: boolean;
   readonly ownWords: RegisterGrants["ownWords"];
   readonly servesOneSession: string | null;
   /**
@@ -1061,8 +1071,9 @@ function rowRecords(engine: string, grants: RegisterGrants): ClaimRecords {
  * Studio's grant of every policy, MCP, connection, agent mode and SQL text claim `requested` and `sqlText` by engine
  * `engine`, with `languageData` the digest of the statement language data it states and `connectionFields` the fields it
  * declares for itself, against `row`, the engine's row of
- * the grant register, or null where the register holds none, so every claim is read at its restrictive value; and with
- * `stateDirectory` whether its package states a state directory and is one Studio's distribution ships. The one call
+ * the grant register, or null where the register holds none, so every claim is read at its restrictive value; with
+ * `stateDirectory` whether its package states a state directory and is one Studio's distribution ships; and with
+ * `metadataEndpointStated` whether its package's manifest states a metadata endpoint. The one call
  * that grants an engine's claims, for a legacy engine and a package's alike: a legacy engine is handed its legacy row,
  * a package's engine its row keyed by the package's name, version and digest. The answer is frozen, each value the
  * register's own deep-frozen value or a fresh frozen one.
@@ -1080,6 +1091,7 @@ export function grantEngineClaims(
   connectionFields: ConnectionFieldRequest,
   row: RegisterRow | null,
   stateDirectory: StateDirectoryClaim,
+  metadataEndpointStated: boolean,
 ): EngineGrants {
   if (row !== null && row.engine !== engine) {
     throw new Error(`grantEngineClaims was handed the register row of ${row.engine} for ${engine}`);
@@ -1098,6 +1110,7 @@ export function grantEngineClaims(
       (unshippedState ? UNGRANTED_STATE_DIRECTORY_SENTENCE : null) ??
       (hostPathUnfit ? UNGRANTED_HOST_PATH_SENTENCE : null),
     connectionFieldClasses,
+    metadataEndpoint: metadataEndpointStated && row !== null && row.grants.metadataEndpoint,
     statementLanguage: reviewedLanguage ? granted.statementLanguage : null,
     ownWords: row === null ? "code-only" : row.grants.ownWords,
     servesOneSession: row === null ? null : row.grants.servesOneSession,
@@ -1148,6 +1161,7 @@ const LEGACY_ENGINE_GRANTS: ReadonlyMap<string, EngineGrants> = new Map(
       legacyConnectionFieldRequest(id),
       LEGACY_GRANT_ROWS[id],
       LEGACY_STATE_DIRECTORY_CLAIM,
+      false,
     ),
   ]),
 );

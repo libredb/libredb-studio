@@ -8,7 +8,7 @@
  * is parsed and decoded with `decodeValue` on the other side, read as the closed shape of its call type (`readFrame`)
  * and compared with what the sending side handed (`roundTripRefusals`); a frame either refuses is thrown as one
  * `FrameRefusalError`. The provider's side passes the implementation decoded copies, its context frozen by
- * `freezeContext` with the host's `signal`, `env`, `socketEgress` and `readAllowance` attached by reference, its request by `freezeData`, and a pull's
+ * `freezeContext` with the host's `signal`, `env`, `socketEgress`, `readAllowance` and an open's `metadataEgress` attached by reference, its request by `freezeData`, and a pull's
  * limit frozen with the host's `measure` attached by reference: a frame carries only the limit's numbers. The host
  * receives decoded copies of each answer, so a row that crossed is a new array, which the host's pump measures itself.
  * A value outside the codec's domain fails where it is encoded, with the codec's own `ValueCodecError`, before the
@@ -188,7 +188,8 @@ const SERVICES: readonly string[] = Object.freeze([
   "env",
   "socketEgress",
   "readAllowance",
-] satisfies (keyof CallContext)[]);
+  "metadataEgress",
+] satisfies (keyof OpenContext)[]);
 
 /**
  * What the host's side keeps of an open session: its calls and its maintenance, narrowed as its open answered, the
@@ -471,15 +472,18 @@ export function serve(module: ProviderModule, options: ServeOptions = {}): Provi
 
   /**
    * The provider's copy of a call context the host passed: decoded, frozen, with the host's services attached, the
-   * socket egress service and the read allowance service each only where the host's context has one.
+   * socket egress service, the read allowance service and an open's metadata egress service each only where the
+   * host's context has one.
    */
   function providerContext<C extends CallContext>(decoded: unknown, ctx: CallContext): C {
+    const metadataEgress = (ctx as Partial<OpenContext>).metadataEgress;
     return freezeContext({
       ...(decoded as object),
       signal: ctx.signal,
       env: ctx.env,
       ...(ctx.socketEgress !== undefined && { socketEgress: ctx.socketEgress }),
       ...(ctx.readAllowance !== undefined && { readAllowance: ctx.readAllowance }),
+      ...(metadataEgress !== undefined && { metadataEgress }),
     } as unknown as C);
   }
 

@@ -56,6 +56,7 @@ import { PROVIDER_ERROR_KEY, type ProviderErrorRecord } from "@libredb/provider-
 import { type ServedHandle, serve } from "@libredb/provider-sdk/testing";
 import manifest from "../../libredb-provider.json" with { type: "json" };
 import { SPARK_ERROR_SENTENCES } from "../../src/errors";
+import { SPARK_FUNCTIONS } from "../../src/functions";
 import type { SparkWireTransport } from "../../src/grpc-client";
 import { sparkProviderImpl } from "../../src/provider";
 import { SPARK_CUT_WARNINGS } from "../../src/result-stream";
@@ -185,7 +186,7 @@ function openContext(fields: ConnectionFieldValues = {}): OpenContext {
 
 /** The record over `transport`, as Studio takes it in, through the SDK's testing kit. */
 function served(transport: SparkWireTransport): ProviderImpl<ServedHandle> {
-  return serve(defineProvider(manifest, sparkProviderImpl({ transport })));
+  return serve(defineProvider(manifest, sparkProviderImpl({ transport }), SPARK_FUNCTIONS));
 }
 
 /** A session of the record over `transport`, opened with `fields`, and its close. */

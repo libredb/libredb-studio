@@ -85,7 +85,8 @@ describe("the manifest", () => {
       .update(canonicalJsonText(engine?.statementLanguageData, "statement language"))
       .digest("hex");
     expect(legacyRow.grants.languageSha256).toBeNull();
-    expect(stated.grants).toEqual({ ...legacyRow.grants, languageSha256: digest } as never);
+    // The register gained metadataEndpoint after the move, false for an engine whose package declares no metadata endpoint.
+    expect(stated.grants).toEqual({ ...legacyRow.grants, metadataEndpoint: false, languageSha256: digest } as never);
     const { languageSha256: reviewed, ...reasons } = stated.reasons as Record<string, string>;
     // The reasons are the legacy row's but those that cited a parked document or the legacy provider's guard: a reason
     // states where its claim is held, and after S3's move the package holds each, so each names the package's modules.

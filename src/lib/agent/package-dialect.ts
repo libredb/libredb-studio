@@ -10,7 +10,8 @@
  * (`callPackageFunction` in src/lib/provider-host/package-functions.ts), by the slot it fills, never by a name, and
  * answers what that entry answers: a composer is handed the selector and the literal writer the engine's SQL writing names
  * (`EngineRecord.sqlWriting`, `escapeLiteral`), by reference, which a dialect is stated only beside (clause M-68); the
- * schema fold, the row mapper, the two shape tests and the statistics builder their own arguments, the row mapper's
+ * schema fold, the retry's match and rewrite, the row mapper, the two shape tests and the statistics builder their own
+ * arguments, the retry's match the refused read's message and its rewrite the refused statement, the row mapper's
  * answer Studio's frozen copy of the catalog rows; and the capture builder the rows of
  * each kind its capture read and a resolver of the declared kind words, through `callCaptureBuilder`. Every other member
  * is the declared data: the estimating plan as stated, the profile's type patterns compiled here once, the statistics
@@ -24,6 +25,11 @@
  *
  * Composed once per record and cached by it, so a reader holds one object per installed catalog's record, as a bundled
  * engine's dialect is one object.
+ *
+ * The overlay's planning (`agent.overlay.planning`, data) is composed here too, by `packageServerFacet`: the
+ * derivation of the family's grounding a bundled engine's overlay states as a function, which adds the declared rules
+ * as the plan run's planning rules and sets whether the relations block is shown. It is read under the same grant as
+ * the dialect, of any family, and the SDK's validator refuses it beside a grounding derivation.
  */
 import type {
   AgentCatalogCapture,
@@ -38,10 +44,10 @@ import type {
   ComposedKindResolver,
 } from "@libredb/provider-sdk/agent";
 import type { ProfileTypePattern, SqlDialect } from "@libredb/provider-sdk/manifest";
-import { grantedDialect } from "@/lib/db/granted-dialect";
+import { grantedDialect, grantedOverlay } from "@/lib/db/granted-dialect";
 import { type EngineRecord, servedEngines } from "@/lib/db/server-catalog";
 import { callCaptureBuilder, callPackageFunction } from "@/lib/provider-host/package-functions";
-import type { AgentEngineServerDialect } from "./languages/pack";
+import type { AgentEngineServerDialect, AgentLanguageGrounding, AgentLanguageServerPack } from "./languages/pack";
 
 /** Each package engine's composed dialect, by its record. */
 const PACKAGE_DIALECTS = new WeakMap<EngineRecord, AgentEngineServerDialect>();
@@ -110,6 +116,14 @@ function composedDialect(engine: EngineRecord, declared: NonNullable<SqlDialect>
             declaredSchema: (schema: string) =>
               callPackageFunction(engine, "/agent/overlay/dialect/catalogRead/declaredSchema", [schema]),
           }),
+          ...(declared.catalogRead.retry !== null && {
+            retry: Object.freeze({
+              matches: (message: string) =>
+                callPackageFunction(engine, "/agent/overlay/dialect/catalogRead/retry/matches", [message]),
+              rewrite: (sql: string) =>
+                callPackageFunction(engine, "/agent/overlay/dialect/catalogRead/retry/rewrite", [sql]),
+            }),
+          }),
           ...(declared.catalogRead.mapRows !== null && {
             mapRows: (kind: AgentCatalogKind, rows: readonly Record<string, unknown>[]): AgentCatalogRows =>
               callPackageFunction(engine, "/agent/overlay/dialect/catalogRead/mapRows", [kind, rows]),
@@ -171,4 +185,35 @@ function kindWordRecord(
   const record: Record<string, string> = Object.create(null);
   for (const { word, kind } of words) record[word] = kind;
   return Object.freeze(record);
+}
+
+/** Each package engine's server facet whose overlay states planning, by its record (`packageServerFacet`). */
+const PACKAGE_SERVER_FACETS = new WeakMap<EngineRecord, AgentLanguageServerPack>();
+
+/**
+ * The server facet a run on `engine` reads where it speaks the family of `base`, that family's pack: `base` with the
+ * grounding derived from the planning the overlay of `engine` states as data (`agent.overlay.planning`), where `engine`
+ * is a provider package's engine whose register row grants the statement language its declaration requests and whose
+ * overlay states planning; `base` itself for any other engine. The derived grounding is a frozen copy of the family's
+ * with `relations` as declared and the declared rules as its `planningRules`, in order, which
+ * `planningStatementContract` in ./investigation.ts says after the statement contract's own sentences; every other
+ * member is the family's. Derived once per record, so every read of one record's facet is one object, and a
+ * reinstalled catalog's record derives its own. Read by `runServerPack` (./languages/engines/server.ts), which hands
+ * a package engine's run here only where the engine speaks the run's family.
+ */
+export function packageServerFacet(engine: EngineRecord, base: AgentLanguageServerPack): AgentLanguageServerPack {
+  const planning = grantedOverlay(engine)?.planning;
+  if (planning === undefined) return base;
+  let facet = PACKAGE_SERVER_FACETS.get(engine);
+  if (facet === undefined) {
+    const rules = Object.freeze([...planning.rules]);
+    const grounding: AgentLanguageGrounding = Object.freeze({
+      ...base.grounding,
+      relations: planning.relations,
+      planningRules: rules,
+    });
+    facet = Object.freeze({ ...base, grounding });
+    PACKAGE_SERVER_FACETS.set(engine, facet);
+  }
+  return facet;
 }
