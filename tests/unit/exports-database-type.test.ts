@@ -216,6 +216,7 @@ interface PublishedExport {
 }
 
 interface Surface {
+  readonly program: ts.Program;
   readonly checker: ts.TypeChecker;
   /** Core's alias, the declaration src/lib/types.ts holds. */
   readonly alias: ts.Symbol;
@@ -519,7 +520,7 @@ function buildSurface(): Surface {
       walk.walkSymbol(exported);
     }
   }
-  return { checker, alias, exports: published, positions: [...walk.positions].sort() };
+  return { program, checker, alias, exports: published, positions: [...walk.positions].sort() };
 }
 
 let surface: Surface | undefined;
@@ -536,6 +537,29 @@ function writtenForm(node: ts.TypeNode): string {
   return other === undefined
     ? "a union of string literals"
     : `a union with a member written as ${ts.SyntaxKind[other.kind]}`;
+}
+
+/**
+ * The type the declaration at `ownerPath` in `file` is written with, whitespace collapsed: the declaration the package's
+ * program reads, such as `QueryTab.type` in src/lib/types.ts.
+ *
+ * @throws {Error} When the file is not in the program, or when no declaration or more than one at that path is written
+ * with a type.
+ */
+function writtenTypeAt(file: string, path: string): string {
+  const source = theSurface().program.getSourceFile(join(ROOT, file));
+  if (source === undefined) throw new Error(`${file} is not in the package's program`);
+  const written: string[] = [];
+  const visit = (node: ts.Node): void => {
+    const type = ownerSegment(node) === undefined ? undefined : declaredTypeNode(node);
+    if (type !== undefined && ownerPath(node) === path) written.push(type.getText().replace(/\s+/g, " "));
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  if (written.length !== 1) {
+    throw new Error(`${file} declares ${written.length} written types at ${path}, where this test reads exactly one`);
+  }
+  return written[0];
 }
 
 /** What `actual` holds that `frozen` does not, and the reverse, each sorted. */
@@ -605,6 +629,23 @@ describe("the published DatabaseType, frozen until the library's next major", ()
     "every published position that names DatabaseType is in the frozen list, and each listed position still names it",
     () => {
       expect(difference(theSurface().positions, FROZEN_POSITIONS)).toEqual({ added: [], removed: [] });
+    },
+    PROGRAM_TIMEOUT_MS,
+  );
+
+  test(
+    "QueryTab.type and ProviderCapabilities.queryDialect are published as text",
+    () => {
+      const positions = [
+        "src/lib/types.ts :: QueryTab.type",
+        "src/lib/db/types.ts :: ProviderCapabilities.queryDialect",
+      ];
+      const written = positions.map((position) => {
+        const [file, path] = position.split(" :: ");
+        return `${position}: ${writtenTypeAt(file, path)}`;
+      });
+
+      expect(written).toEqual(positions.map((position) => `${position}: string`));
     },
     PROGRAM_TIMEOUT_MS,
   );

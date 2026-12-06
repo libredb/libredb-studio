@@ -78,13 +78,12 @@
  * - Exceptions: `EXCEPTIONS`, a closed list of reviewed lines that name an id but carry no engine knowledge, each with
  *   its file, its ids, the exact trimmed text of the line and the reason. The kinds are: a `STORAGE_PROVIDER` value
  *   (`postgres`, `sqlite`) in a file under `src/lib/storage/`; the product name `libredb` where it is not the engine;
- *   and a member of a published library union kept until the one release (`PUBLISHED_UNION`), in `src/lib/types.ts`
- *   or `src/lib/db/types.ts`. An entry of the last kind excepts only the ids of engines a provider package of the tree
- *   serves and no engine declaration states; one naming any other id excepts nothing and is stale. An entry
- *   removes only its ids, only from lines of its file whose trimmed text equals its text, and only from the
- *   hand-written core naming counters; any other id on that line still counts. An entry that matches no line naming
- *   each of its ids is stale and fails. Lines are matched by text, not by number, so an entry never goes stale
- *   silently when the file around it moves.
+ *   and a member of a published library union kept until the one release (`PUBLISHED_UNION`), in `src/lib/types.ts`.
+ *   An entry of the last kind excepts only the ids of engines a provider package of the tree serves and no engine
+ *   declaration states; one naming any other id excepts nothing and is stale. An entry removes only its ids, only
+ *   from lines of its file whose trimmed text equals its text, and only from the hand-written core naming counters;
+ *   any other id on that line still counts. An entry that matches no line naming each of its ids is stale and fails.
+ *   Lines are matched by text, not by number, so an entry never goes stale silently when the file around it moves.
  * - Core files with an engine in their path: the core source files, generated modules included, with an engine id as a
  *   path segment (defined below), less those `PATH_EXCEPTIONS` lists. A path exception is a reviewed file whose path
  *   names an engine id and that carries no engine knowledge: a storage backend (`STORAGE_PROVIDER`), the governance
@@ -650,11 +649,8 @@ export const EXCEPTIONS: readonly Exception[] = [
     reason: VSCODE_VIEW,
   },
   { file: "src/lib/types.ts", ids: ["kafka"], line: '| "kafka"', reason: PUBLISHED_UNION },
-  { file: "src/lib/db/types.ts", ids: ["kafka"], line: '| "kafka"', reason: PUBLISHED_UNION },
   { file: "src/lib/types.ts", ids: ["mqtt"], line: '| "mqtt"', reason: PUBLISHED_UNION },
-  { file: "src/lib/db/types.ts", ids: ["mqtt"], line: '| "mqtt"', reason: PUBLISHED_UNION },
   { file: "src/lib/types.ts", ids: ["sparkplug"], line: '| "sparkplug";', reason: PUBLISHED_UNION },
-  { file: "src/lib/db/types.ts", ids: ["sparkplug"], line: '| "sparkplug";', reason: PUBLISHED_UNION },
   { file: "src/lib/types.ts", ids: ["libsql"], line: '| "libsql"', reason: PUBLISHED_UNION },
   { file: "src/lib/types.ts", ids: ["sqlite"], line: '| "sqlite"', reason: PUBLISHED_UNION },
   { file: "src/lib/types.ts", ids: ["clickhouse"], line: '| "clickhouse"', reason: PUBLISHED_UNION },
@@ -665,38 +661,24 @@ export const EXCEPTIONS: readonly Exception[] = [
   { file: "src/lib/types.ts", ids: ["opensearch"], line: '| "opensearch"', reason: PUBLISHED_UNION },
   { file: "src/lib/types.ts", ids: ["databend"], line: '| "databend"', reason: PUBLISHED_UNION },
   { file: "src/lib/types.ts", ids: ["weaviate"], line: '| "weaviate"', reason: PUBLISHED_UNION },
-  { file: "src/lib/db/types.ts", ids: ["weaviate"], line: '| "weaviate"', reason: PUBLISHED_UNION },
   { file: "src/lib/types.ts", ids: ["qdrant"], line: '| "qdrant"', reason: PUBLISHED_UNION },
-  { file: "src/lib/db/types.ts", ids: ["qdrant"], line: '| "qdrant"', reason: PUBLISHED_UNION },
   { file: "src/lib/types.ts", ids: ["mtconnect"], line: '| "mtconnect"', reason: PUBLISHED_UNION },
-  { file: "src/lib/db/types.ts", ids: ["mtconnect"], line: '| "mtconnect"', reason: PUBLISHED_UNION },
   { file: "src/lib/types.ts", ids: ["modbus"], line: '| "modbus"', reason: PUBLISHED_UNION },
-  { file: "src/lib/db/types.ts", ids: ["modbus"], line: '| "modbus"', reason: PUBLISHED_UNION },
   { file: "src/lib/types.ts", ids: ["milvus"], line: '| "milvus"', reason: PUBLISHED_UNION },
-  { file: "src/lib/db/types.ts", ids: ["milvus"], line: '| "milvus"', reason: PUBLISHED_UNION },
   { file: "src/lib/types.ts", ids: ["rabbitmq"], line: '| "rabbitmq"', reason: PUBLISHED_UNION },
-  { file: "src/lib/db/types.ts", ids: ["rabbitmq"], line: '| "rabbitmq"', reason: PUBLISHED_UNION },
   { file: "src/lib/types.ts", ids: ["oxia"], line: '| "oxia"', reason: PUBLISHED_UNION },
-  { file: "src/lib/db/types.ts", ids: ["oxia"], line: '| "oxia"', reason: PUBLISHED_UNION },
   { file: "src/lib/types.ts", ids: ["snmp"], line: '| "snmp"', reason: PUBLISHED_UNION },
-  { file: "src/lib/db/types.ts", ids: ["snmp"], line: '| "snmp"', reason: PUBLISHED_UNION },
   { file: "src/lib/types.ts", ids: ["netconf"], line: '| "netconf"', reason: PUBLISHED_UNION },
-  { file: "src/lib/db/types.ts", ids: ["netconf"], line: '| "netconf"', reason: PUBLISHED_UNION },
   { file: "src/lib/types.ts", ids: ["opcua"], line: '| "opcua"', reason: PUBLISHED_UNION },
-  { file: "src/lib/db/types.ts", ids: ["opcua"], line: '| "opcua"', reason: PUBLISHED_UNION },
   { file: "src/lib/types.ts", ids: ["redis"], line: '| "redis"', reason: PUBLISHED_UNION },
-  { file: "src/lib/db/types.ts", ids: ["redis"], line: '| "redis"', reason: PUBLISHED_UNION },
   { file: "src/lib/types.ts", ids: ["prometheus"], line: '| "prometheus"', reason: PUBLISHED_UNION },
   { file: "src/lib/types.ts", ids: ["etcd"], line: '| "etcd"', reason: PUBLISHED_UNION },
-  { file: "src/lib/db/types.ts", ids: ["etcd"], line: '| "etcd"', reason: PUBLISHED_UNION },
   { file: "src/lib/types.ts", ids: ["influxdb"], line: '| "influxdb"', reason: PUBLISHED_UNION },
   { file: "src/lib/types.ts", ids: ["influxdb3"], line: '| "influxdb3"', reason: PUBLISHED_UNION },
   { file: "src/lib/types.ts", ids: ["s3"], line: '| "s3"', reason: PUBLISHED_UNION },
-  { file: "src/lib/db/types.ts", ids: ["s3"], line: '| "s3"', reason: PUBLISHED_UNION },
   { file: "src/lib/types.ts", ids: ["neo4j"], line: '| "neo4j"', reason: PUBLISHED_UNION },
   { file: "src/lib/types.ts", ids: ["bigquery"], line: '| "bigquery"', reason: PUBLISHED_UNION },
   { file: "src/lib/types.ts", ids: ["firestore"], line: '| "firestore"', reason: PUBLISHED_UNION },
-  { file: "src/lib/db/types.ts", ids: ["firestore"], line: '| "firestore"', reason: PUBLISHED_UNION },
   { file: "src/lib/types.ts", ids: ["kubernetes"], line: '| "kubernetes"', reason: PUBLISHED_UNION },
   { file: "src/lib/types.ts", ids: ["mssql"], line: '| "mssql"', reason: PUBLISHED_UNION },
   { file: "src/lib/types.ts", ids: ["mongodb"], line: '| "mongodb"', reason: PUBLISHED_UNION },
@@ -709,7 +691,6 @@ export const EXCEPTIONS: readonly Exception[] = [
   { file: "src/lib/types.ts", ids: ["duckdb"], line: '| "duckdb"', reason: PUBLISHED_UNION },
   { file: "src/lib/types.ts", ids: ["postgres"], line: '| "postgres"', reason: PUBLISHED_UNION },
   { file: "src/lib/types.ts", ids: ["libredb"], line: '| "libredb"', reason: PUBLISHED_UNION },
-  { file: "src/lib/db/types.ts", ids: ["libredb"], line: '| "libredb"', reason: PUBLISHED_UNION },
 ];
 
 const GOVERNANCE_STORE =

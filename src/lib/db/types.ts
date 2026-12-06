@@ -1065,68 +1065,14 @@ export interface ProviderCapabilities {
    * too says `queryLanguage: "json"` while speaking neither MongoDB JSON nor SQL, and the
    * first one silently got MongoDB commands its own driver rejected (#427).
    *
-   * Kafka's member (#1088) was the first: its editor text is JSON, a read request of that
-   * product's own schema, so it declares `"json"` with this dialect rather than a language of its
-   * own. A reader keyed on `"json"` alone treats that text as MongoDB, which is the #427 class, so
-   * a member lands with an explicit arm in every reader of either field, or with a test pinning
-   * that the branch it falls into is right for its engine. Widening this published union breaks a
-   * consumer's exhaustive switch over it, which ships with a release note, as `queryLanguage`'s did, so the
-   * member of an engine a provider package now serves stays in it until the one release.
-   *
-   * `"etcd"` is the etcd provider's (#1089): a subset of etcdctl's command line, the command language its provider
-   * package states as data; no arm of Studio's names it.
-   *
-   * `"milvus"` is the Milvus provider's (vector-family spec 5.7): its editor text is one `POST /v2/vectordb/<route>`
-   * line and one JSON body, the closed console its provider package states as data and lowers to typed gRPC calls; no
-   * arm of Studio's names it.
-   *
-   * `"qdrant"` is the Qdrant provider's (vector-family spec 6.4): its editor text is one `METHOD /path` request
-   * line and one JSON body, the closed console its provider package states as data and re-serialises from its own
-   * parse; no arm of Studio's names it.
-   *
-   * `"weaviate"` is the Weaviate provider's (#1566 spec 5.1): its editor text is one `METHOD /v1/path` request line
-   * and one JSON body in Weaviate's REST shape, the closed console the provider runs over REST or GraphQL as the
-   * server's version decides. It landed through one record in each registry and no arm anywhere else, and its provider
-   * package now states the console as data.
-   *
-   * `"oxia"` is the Oxia provider's: one `oxia client` read command per run (O10), the command language its provider
-   * package states as data; no arm of Studio's names it.
-   *
-   * `"s3"` is the S3 provider's: one AWS CLI read command per run, `aws s3 ls`, the `aws s3api` reads its table names,
-   * or the package's own `preview`, the command language its provider package states as data; no arm of Studio's
-   * names it.
-   *
-   * `"kubectl"` is the Kubernetes provider's: one statement of a read-only kubectl subset per run, the language its
-   * provider package states as data; no arm of Studio's names it.
-   *
-   * `"firestore"` is the Firestore provider's, served from its provider package: one statement of a read-only subset of
-   * the Admin SDK's query chain per run, `db.collection(...)` and the rest of its chain.
-   *
-   * Those arms are now each engine's dialect row, read from its catalog entry: the row states its request templates or
-   * names its package's request functions (`dialectGeneratorsOf` in `src/lib/db/query-generators/index.ts`); every
-   * other reader of this field and of `queryLanguage` is held to a closed list by
-   * `tests/unit/lib/dialect-reader-allowlist.test.ts`.
+   * The dialect is the engine's own name for its editor text, as its provider package's declaration states it: text,
+   * not a closed list, and no arm of Studio's names one. Kafka's (#1088) was the first: JSON of that product's own
+   * schema, which a reader keyed on `"json"` alone treats as MongoDB, the #427 class. Each engine's dialect row, read
+   * from its catalog entry, states its request templates or names its package's request functions
+   * (`dialectGeneratorsOf` in `src/lib/db/query-generators/index.ts`); every other reader of this field and of
+   * `queryLanguage` is held to a closed list by `tests/unit/lib/dialect-reader-allowlist.test.ts`.
    */
-  queryDialect?:
-    | "libredb"
-    | "redis"
-    | "kafka"
-    | "etcd"
-    | "milvus"
-    | "qdrant"
-    | "weaviate"
-    | "oxia"
-    | "s3"
-    | "mqtt"
-    | "firestore"
-    | "rabbitmq"
-    | "kubectl"
-    | "opcua"
-    | "mtconnect"
-    | "modbus"
-    | "netconf"
-    | "snmp"
-    | "sparkplug";
+  queryDialect?: string;
   supportsExplain: boolean;
   /**
    * Present iff supportsExplain is true (enforced by provider tests).

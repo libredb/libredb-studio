@@ -977,31 +977,12 @@ export interface QueryTab {
    */
   runError?: string;
   isExecuting: boolean;
-  type:
-    | "sql"
-    | "mongodb"
-    | "redis"
-    | "libredb"
-    | "promql"
-    | "kafka"
-    | "etcd"
-    | "cypher"
-    | "milvus"
-    | "qdrant"
-    | "weaviate"
-    | "influxql"
-    | "oxia"
-    | "s3"
-    | "kubectl"
-    | "mqtt"
-    | "firestore"
-    | "rabbitmq"
-    | "opcua"
-    | "mtconnect"
-    | "modbus"
-    | "netconf"
-    | "snmp"
-    | "sparkplug";
+  /**
+   * The tab's type as text: `sql`, or the tab type the engine it opened under states in its catalog entry, which names
+   * its editor language. A tab restored from storage may carry any value; the editor reads a type no served engine
+   * states as `sql` (`editorLanguageOfTabType` in src/lib/catalog/editor-facts.ts).
+   */
+  type: string;
   viewMode?: "results" | "explain" | "history" | "saved";
   explainPlan?: unknown;
   // Pagination state
