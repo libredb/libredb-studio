@@ -23,7 +23,7 @@ import {
   assertSelector,
   equalsClause,
 } from "@libredb/provider-sdk/agent";
-import { cassandraAddColumn, cassandraColumnDef } from "./migration-ddl";
+import { cassandraAddColumn, cassandraColumnDef, cassandraDropColumn } from "./migration-ddl";
 import { cassandraCreateTableKeyClause, cassandraFrozenDeclaration, cassandraLiteral } from "./sql-writing";
 
 /** The column inventory of one keyspace, or of one of its tables, in the server's own key order. */
@@ -65,8 +65,8 @@ export const catalogStatistics: AgentCatalogComposer = refusing("row count it ca
 
 /**
  * The record's function table: the four names the manifest's overlay states, its export's typed literal, frozen
- * declaration and CREATE TABLE key clause (./sql-writing), and its migration's column definition and added column
- * (./migration-ddl), for the one engine it declares.
+ * declaration and CREATE TABLE key clause (./sql-writing), and its migration's column definition, added column and
+ * dropped column (./migration-ddl), for the one engine it declares.
  */
 export const CASSANDRA_FUNCTIONS = {
   cassandra: {
@@ -75,6 +75,7 @@ export const CASSANDRA_FUNCTIONS = {
     cassandraCreateTableKeyClause,
     cassandraColumnDef,
     cassandraAddColumn,
+    cassandraDropColumn,
     catalogColumns,
     catalogRelations,
     catalogIndexes,

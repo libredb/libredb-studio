@@ -46,10 +46,10 @@ describe("the manifest", () => {
 
   test("the manifest's engine equals the legacy declaration but the members the move states as data", () => {
     // Each difference is a member a capability item made data, or the move's own: Studio's shared migration forms and
-    // SQLite's four declines in place of its own functions (LP-10), host paging (LP-05), the read query forms of
-    // run_read_query (LP-08), the schema refresh pattern and the writing forms (LP-06), the object model, the grants
-    // and the presentation the legacy provider stated in code and in the register, and the built-in sample Studio's
-    // sample table stated (SP-04). The grounding capture is the
+    // SQLite's three declines and the shared column drop in place of its own functions (LP-10, #3146), host paging
+    // (LP-05), the read query forms of run_read_query (LP-08), the schema refresh pattern and the writing forms
+    // (LP-06), the object model, the grants and the presentation the legacy provider stated in code and in the
+    // register, and the built-in sample Studio's sample table stated (SP-04). The grounding capture is the
     // declaration's, its builder served in the record's function table (./overlay.test.ts).
     expect(differences(legacyDeclaration, engine)).toEqual([
       "/connection/declaredFields (added)",
@@ -78,7 +78,7 @@ describe("the manifest", () => {
     );
   });
 
-  test("the migration writes SQLite's four declines and the key inside CREATE TABLE", () => {
+  test("the migration writes SQLite's three declines, the shared column drop and the key inside CREATE TABLE", () => {
     // The legacy golden's lines (tests/unit/db/migration-ddl/golden/sqlite.txt at f4b581dfe), each fill named.
     expect(engine?.migrationDdl).toMatchObject({
       createTable: {
@@ -91,7 +91,7 @@ describe("the manifest", () => {
           "-- SQLite: Cannot add a foreign key on {column}. A foreign key is declarable only as a CREATE TABLE constraint; recreate the table and copy the rows.",
       },
       dropForeignKey: { decline: "-- SQLite: Cannot drop foreign key directly. Requires table recreation." },
-      dropColumn: { decline: '-- SQLite: Cannot drop column "{name}" directly. Requires table recreation.' },
+      dropColumn: "dropColumnStandard",
       modifyColumn: { decline: '-- SQLite: Cannot alter column "{name}" type directly. Requires table recreation.' },
       reasons: [
         "A foreign key is declarable only as a CREATE TABLE constraint; recreate the table and copy the rows.",

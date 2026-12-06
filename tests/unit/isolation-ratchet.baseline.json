@@ -18,7 +18,7 @@
     "engineKeyedTypePositions": 8,
     "nonEnginePackages.linesNamingAnEngine": 0,
     "grantRegister.legacyRows": 0,
-    "parity.openGaps": 3,
+    "parity.openGaps": 2,
     "coreSource.filesWithEngineInPath": 25,
     "contract.singleConsumerMembers": 90,
     "legacyForks.offersLegacyProvider": 23,
@@ -102,7 +102,6 @@
     ],
     "nonEnginePackages.engineIdsNamed": [],
     "parity.openGapIds": [
-      "cassandra/migrationDdl",
       "mongodb/agentInventoryCheck",
       "postgres/serverLevelCatalogs"
     ],
@@ -113,6 +112,7 @@
       "cassandra/exportCreateTableKey",
       "cassandra/exportTypedLiterals",
       "cassandra/mcpReadQuery",
+      "cassandra/migrationDdl",
       "couchbase/agentPlanningRules",
       "couchbase/treeClickRequest",
       "databend/exportTypedLiterals",

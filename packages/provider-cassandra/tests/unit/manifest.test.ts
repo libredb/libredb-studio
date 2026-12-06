@@ -79,7 +79,6 @@ describe("the manifest", () => {
       "/migrationDdl/dropColumn",
       "/migrationDdl/dropForeignKey",
       "/migrationDdl/modifyColumn",
-      "/migrationDdl/reasons",
       "/objects (added)",
       "/presentation (added)",
       "/sqlStatements (added)",
@@ -154,11 +153,9 @@ describe("the manifest", () => {
     expect(engine?.sqlWriting?.inlineEdit.boundEdit).toBeNull();
   });
 
-  test("the migration refuses CREATE TABLE, declines foreign keys, a dropped column and a column's change, and adds a column with the package's own functions", () => {
+  test("the migration refuses CREATE TABLE, declines foreign keys and a column's change, and adds and drops a column with the package's own functions", () => {
     const ddl = engine?.migrationDdl;
     if (ddl?.tableDdl !== "written") throw new Error("The manifest writes no table DDL.");
-    const dropColumn =
-      "CQL writes ALTER TABLE ... DROP <column> with no COLUMN keyword; write the column change by hand.";
     expect(ddl.createTable).toEqual({
       kind: "refused",
       // The legacy line, the quoted table filled by Studio as the legacy writer filled it.
@@ -178,14 +175,14 @@ describe("the manifest", () => {
     // The legacy writers' statements, ported into src/migration-ddl.ts, which Studio's server calls.
     expect(ddl.addColumn).toBe("cassandraAddColumn");
     expect(ddl.columnDef).toBe("cassandraColumnDef");
-    expect(ddl.dropColumn).toEqual({ decline: `-- Apache Cassandra: Cannot drop column "{name}". ${dropColumn}` });
+    expect(ddl.dropColumn).toBe("cassandraDropColumn");
     expect(legacyDeclaration.migrationDdl.reasons).toEqual([
       NO_CREATE_TABLE,
       NO_COLUMN_MODIFICATION,
       NO_FOREIGN_KEY_CLAUSE,
       NO_FOREIGN_KEY_TO_DROP,
     ]);
-    expect(ddl.reasons).toEqual([...legacyDeclaration.migrationDdl.reasons, dropColumn]);
+    expect(ddl.reasons).toEqual(legacyDeclaration.migrationDdl.reasons);
     // The slots the shared functions write as CQL takes them stay the declaration's.
     expect(ddl.transactionWrapper).toBeNull();
     expect(ddl.createIndex).toBe("createIndexStandard");

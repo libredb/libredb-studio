@@ -62,6 +62,7 @@ interface OwnNames {
   readonly createTableKeyClause?: string;
   readonly columnDef?: string;
   readonly dropIndex?: string;
+  readonly dropColumn?: string;
   readonly modifyColumn?: string;
 }
 
@@ -81,6 +82,7 @@ function plantedWriting(own: OwnNames, functions: Readonly<Record<string, Provid
       const ddl = engine.migrationDdl as Record<string, unknown>;
       if (own.columnDef !== undefined) ddl.columnDef = own.columnDef;
       if (own.dropIndex !== undefined) ddl.dropIndex = own.dropIndex;
+      if (own.dropColumn !== undefined) ddl.dropColumn = own.dropColumn;
       if (own.modifyColumn !== undefined) ddl.modifyColumn = own.modifyColumn;
     },
   });
@@ -318,6 +320,48 @@ describe("the SQL writing route", () => {
       ["column", "note", true],
       ["index", '"ix_note"', true],
     ]);
+  });
+
+  test("a dropped column a package names its own function for is written by it", async () => {
+    const handed: unknown[][] = [];
+    const planted = plantedWriting(
+      { dropColumn: "acmeDropColumn" },
+      {
+        acmeDropColumn: (column: { columnName: string }, quoted: string, table: string) => {
+          handed.push([column.columnName, Object.isFrozen(column), quoted, table]);
+          return `ALTER TABLE ${table} DROP ${quoted} ACME;`;
+        },
+      },
+    );
+    const diff: SchemaDiff = {
+      hasChanges: true,
+      summary: { added: 0, removed: 0, modified: 1 },
+      tables: [
+        {
+          action: "modified",
+          tableName: "acme",
+          columns: [{ action: "removed", columnName: "old", sourceType: "TEXT", changes: [] }],
+          indexes: [],
+          foreignKeys: [],
+        },
+      ],
+    };
+    const answer = await post(planted.server, { connection: connectionOf(planted.engine.id), form: "migration", diff });
+    expect(answer.status).toBe(200);
+    const text = (answer.body as { text: string }).text;
+    expect(text.split("\n").slice(1)).toEqual([
+      `-- Dialect: ${planted.engine.id}`,
+      "-- Changes: 0 added, 0 removed, 1 modified",
+      "",
+      "BEGIN;",
+      "",
+      "-- Modify existing tables",
+      "-- Alter table: acme",
+      'ALTER TABLE "acme" DROP "old" ACME;',
+      "",
+      "COMMIT;",
+    ]);
+    expect(handed).toEqual([["old", true, '"old"', '"acme"']]);
   });
 
   test("a bound edit answers each edit's right-hand side and the values it binds, numbered from one", async () => {

@@ -1722,11 +1722,14 @@
       "openedBy": "#3167",
       "foundIn": null,
       "legacy": "CASSANDRA_ADD_COLUMN, CASSANDRA_DROP_COLUMN and CASSANDRA_CREATE_TABLE_REFUSAL in src/lib/db/providers/sql/cassandra/migration-ddl.ts@a3e79b594 wrote ALTER TABLE \"t\" ADD \"c\" <type>; and ALTER TABLE \"t\" DROP \"c\";, CQL's forms with no COLUMN keyword, and refused a new table in one comment line naming it, -- Apache Cassandra: Cannot generate CREATE TABLE for \"t\". ...",
-      "now": "Cassandra's manifest names its package's own migration functions at columnDef and addColumn, cassandraColumnDef and cassandraAddColumn (packages/provider-cassandra/src/migration-ddl.ts, ported from the legacy writers), which Studio's server calls (POST /api/db/sql-writing, form migration): a column's name and type alone and ALTER TABLE \"t\" ADD \"c\" <type>;, and the CREATE TABLE refusal line names the table again, -- Apache Cassandra: Cannot generate CREATE TABLE for \"t\". ...; dropping a column is still declined in one comment line, -- Apache Cassandra: Cannot drop column \"c\"., with the reason the manifest states, since restoring ALTER TABLE \"t\" DROP \"c\"; leaves that decline form stated by one engine (contract.singleConsumerMembers would rise), which waits on the lead's decision; modify column, the foreign key lines and the index statements are unchanged: the schema diff's migration view.",
+      "now": "Cassandra's manifest names its package's own migration functions at columnDef, addColumn and dropColumn, cassandraColumnDef, cassandraAddColumn and cassandraDropColumn (packages/provider-cassandra/src/migration-ddl.ts, ported from the legacy writers), which Studio's server calls (POST /api/db/sql-writing, form migration): a column's name and type alone, ALTER TABLE \"t\" ADD \"c\" <type>; and ALTER TABLE \"t\" DROP \"c\";, and the CREATE TABLE refusal line names the table again, -- Apache Cassandra: Cannot generate CREATE TABLE for \"t\". ...; modify column, the foreign key lines and the index statements are unchanged: the schema diff's migration view.",
       "closingItem": "m18a-parity-sweep (#3146)",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "state": "closed",
+      "closedBy": "#3146",
+      "heldBy": {
+        "file": "packages/provider-cassandra/tests/unit/migration-ddl.test.ts",
+        "test": "drops a column with no COLUMN keyword, as the legacy writer did"
+      }
     },
     {
       "id": "duckdb/exportTypedLiterals",
@@ -9020,6 +9023,15 @@
       "legacy": "The published library left @duckdb/node-api and @duckdb/node-bindings external (tsup.config.ts@1689df5c3), so a host's own install of the driver served DuckDB on every platform the driver ships.",
       "now": "The library ships the provider package with the native targets of the machine that built it, the release runner's linux-x64 glibc and musl pairs (scripts/bundled-providers.ts, nativeFiles all), so DuckDB opens through the library on linux-x64 alone: the published library @libredb/studio.",
       "why": "Each DuckDB native target is about 68 MB, so carrying every target would add over 300 MB to the npm tarball, and resolving a declared native file from the host application's own install would change what native admission trusts; the release design of M18b revisits it (lead decision P-4 of the parity sweep)."
+    },
+    {
+      "id": "sqlite/migrationDropColumn",
+      "engine": "sqlite",
+      "surface": "migrationDropColumn",
+      "openedBy": "#3146",
+      "legacy": "SQLITE_DROP_COLUMN in src/lib/db/providers/sql/sqlite-migration-ddl.ts@f4b581dfe declined a dropped column in one comment line, -- SQLite: Cannot drop column \"<column>\" directly. Requires table recreation.",
+      "now": "SQLite's manifest names Studio's shared dropColumnStandard, as libSQL's does: ALTER TABLE <table> DROP COLUMN <column>;, after the migration's index drops: the schema diff's migration view.",
+      "why": "SQLite takes ALTER TABLE ... DROP COLUMN since 3.35.0, and every runtime the package opens through node:sqlite carries a later SQLite (measured on 3.53.4), which refuses a column it cannot drop with its own error; and restoring Cassandra's drop would otherwise leave the decline form at dropColumn stated by SQLite alone."
     }
   ]
 }

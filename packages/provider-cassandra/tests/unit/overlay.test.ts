@@ -39,6 +39,7 @@ describe("Apache Cassandra's agent overlay", () => {
       "cassandraAddColumn",
       "cassandraColumnDef",
       "cassandraCreateTableKeyClause",
+      "cassandraDropColumn",
       "cassandraFrozenDeclaration",
       "cassandraLiteral",
       "catalogColumns",
