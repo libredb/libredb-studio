@@ -50,6 +50,8 @@ describe("the manifest", () => {
     // inline edit and test data the legacy provider answered in code; and the object model, the grants and the
     // presentation it stated in code and in the register.
     expect(differences(legacyDeclaration, engine)).toEqual([
+      "/connection/serverLevel (added)",
+      "/connection/serverLevelWithoutDatabase (removed)",
       "/editor/schemaRefresh (added)",
       "/grants (added)",
       "/migrationDdl/addForeignKey",

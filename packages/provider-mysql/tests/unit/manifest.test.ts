@@ -58,6 +58,8 @@ describe("the manifest", () => {
       "/connection/connectionString/paste/claims (added)",
       "/connection/connectionString/urlTls",
       "/connection/fields",
+      "/connection/serverLevel (added)",
+      "/connection/serverLevelWithoutDatabase (removed)",
       "/discovery (added)",
       "/editor/explainFormatAlternatives (added)",
       "/editor/implicitCommit (added)",

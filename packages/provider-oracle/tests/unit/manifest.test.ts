@@ -59,6 +59,8 @@ describe("the manifest", () => {
       "/connection/connectionString/paste/reader",
       "/connection/connectionString/paste/urlForm (added)",
       "/connection/fields",
+      "/connection/serverLevel (added)",
+      "/connection/serverLevelWithoutDatabase (removed)",
       "/editor/implicitCommit (added)",
       "/editor/schemaRefresh (added)",
       "/grants (added)",

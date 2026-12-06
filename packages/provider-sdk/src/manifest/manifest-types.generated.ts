@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "b9b9999cc13133659fc9061726b05ea56dad3a585b3236f111881ef8c32d9072";
+export const MANIFEST_SCHEMA_SHA256 = "2f3f8df51bd9ddda6ab90e760714953440dec6ebea8b3da241bff70e2da1bbb7";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -400,8 +400,8 @@ export interface Connection {
   readonly hostPathFields: readonly DeclaredFieldName[];
   /** Whether the engine opens a file on Studio's own host as its database. */
   readonly opensLocalFile: boolean;
-  /** Whether a connection that names no database reaches every database of the server. */
-  readonly serverLevelWithoutDatabase: boolean;
+  /** The server level of an engine whose connection reaches every database of the server where one field is empty: the field that selects the database and the words of the level above the model's levels; null where the engine has none. */
+  readonly serverLevel: ServerLevel | null;
   readonly agentCredential: AgentCredential;
   readonly dialog: ConnectionDialog;
   /** The URI schemes the dialog's Host box accepts a pasted address in, in the order its refusal names them; empty where it accepts none. */
@@ -419,6 +419,14 @@ export interface Connection {
   readonly connectBudgetMs: ConnectBudget;
   /** Where present, a request on a connection of the engine can resume compute the engine's service bills for while it runs, so Studio sends such a connection no background check and reads nothing past its declaration until the person uses it; absent where no request resumes billed compute. */
   readonly billedCompute?: BilledComputeAlways | BilledComputeNamed;
+}
+
+/** The server level of an engine. field: the connection field whose empty value makes the connection reach the whole server, and which Studio sets to each database's name on that database's session. label and labelPlural: the engine's words for the level Studio puts above the model's levels, whose id stays catalog. */
+export interface ServerLevel {
+  readonly field: FieldName | DeclaredFieldName;
+  /** The engine's own word for one database of the server level, singular. */
+  readonly label: string;
+  readonly labelPlural: string;
 }
 
 /** The name of a function the package exports, which the manifest names and never carries, local to its engine, or in sqlWriting and migrationDdl the name of one of Studio's shared SQL writing or migration DDL functions: a lower-case letter, then up to 63 letters or digits. */

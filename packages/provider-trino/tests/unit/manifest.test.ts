@@ -55,6 +55,8 @@ describe("the manifest", () => {
     // null (its scalar literals have no member yet, an open gap of the move).
     expect(differences(legacyDeclaration, engine)).toEqual([
       "/cautions (added)",
+      "/connection/serverLevel (added)",
+      "/connection/serverLevelWithoutDatabase (removed)",
       "/editor/schemaRefresh (added)",
       "/grants (added)",
       "/migrationDdl/addForeignKey",

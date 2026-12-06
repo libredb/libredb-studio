@@ -62,6 +62,8 @@ describe("the manifest", () => {
     // - the container discovery Studio's CapRover discovery held in its own tables (tests/unit/discovery.test.ts).
     expect(differences(legacyDeclaration, engine)).toEqual([
       "/connection/connectionString/paste/claims (added)",
+      "/connection/serverLevel (added)",
+      "/connection/serverLevelWithoutDatabase (removed)",
       "/discovery (added)",
       "/editor/dialect",
       "/editor/language/completionData (added)",

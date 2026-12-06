@@ -58,6 +58,8 @@ describe("the manifest", () => {
     // declared field included, is the declaration's own.
     expect(differences(legacyDeclaration, engine)).toEqual([
       "/cautions (added)",
+      "/connection/serverLevel (added)",
+      "/connection/serverLevelWithoutDatabase (removed)",
       "/editor/dialect/requestFunctions (added)",
       "/grants (added)",
       "/objects (added)",

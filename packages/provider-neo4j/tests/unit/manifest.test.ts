@@ -71,6 +71,8 @@ describe("the manifest", () => {
     // its object model, its presentation, the editor write path's proof, which names the package's own read policy, and
     // Cypher as data, which the legacy language leg stated in code (language.test.ts holds it to that leg).
     expect(differences(legacyDeclaration, engine)).toEqual([
+      "/connection/serverLevel (added)",
+      "/connection/serverLevelWithoutDatabase (removed)",
       "/editor/dialect",
       "/editor/language/completionData (added)",
       "/editor/language/tokenizerData (added)",

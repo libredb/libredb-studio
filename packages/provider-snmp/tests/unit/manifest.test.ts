@@ -56,6 +56,8 @@ describe("the manifest", () => {
     // own tree click where the legacy generators were Studio's code. The connection, the SSH tunnel's refusal included, is the
     // declaration's own.
     expect(differences(legacyDeclaration, engine)).toEqual([
+      "/connection/serverLevel (added)",
+      "/connection/serverLevelWithoutDatabase (removed)",
       "/editor/dialect/requestFunctions (added)",
       "/grants (added)",
       "/objects (added)",

@@ -345,12 +345,12 @@ export interface OpenContext extends CallContext {
    */
   readonly connection: ConnectionFieldValues;
   /**
-   * Present only on the open of a connection's server session: the connection names no database and no connection
-   * string, the engine states `connection.serverLevelWithoutDatabase`, and Studio grants it. The session answers a
+   * Present only on the open of a connection's server session: the engine states `connection.serverLevel`, Studio
+   * grants it, and the connection leaves the level's field empty and names no connection string. The session answers a
    * top-level `containers` request with the server's databases, one container each at level 0, none marked as the
    * session's default, and refuses every other objects call; the host sends each database's requests to a session
-   * opened with that database in `database`, never with this member. A session opened with it on a connection that
-   * names a database or a connection string refuses the open, since the host never sends one.
+   * opened with that database in the level's field, never with this member. A session opened with it on a connection
+   * that sets the level's field or names a connection string refuses the open, since the host never sends one.
    */
   readonly serverLevel?: true;
   /**

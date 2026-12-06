@@ -57,6 +57,8 @@ describe("the manifest", () => {
     // oxiacli as data, which Studio's agent leg and the confirmation gate's vocabulary row stated in code, and the
     // dialect's request functions, which Studio's generator table named.
     expect(differences(legacyDeclaration, engine)).toEqual([
+      "/connection/serverLevel (added)",
+      "/connection/serverLevelWithoutDatabase (removed)",
       "/editor/dialect/requestFunctions (added)",
       "/editor/language/tokenizerData (added)",
       "/grants (added)",

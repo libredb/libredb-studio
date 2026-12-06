@@ -51,6 +51,8 @@ describe("the manifest", () => {
     // answered, readsSqlText false since the package's own reader reads a command, and the object model, the grants, the
     // presentation and the sample Studio's code, register and sample table stated.
     expect(differences(legacyDeclaration, engine)).toEqual([
+      "/connection/serverLevel (added)",
+      "/connection/serverLevelWithoutDatabase (removed)",
       "/editor/dialect/requestFunctions (added)",
       "/editor/language/tokenizerData (added)",
       "/editor/schemaRefresh (added)",

@@ -57,6 +57,8 @@ describe("the manifest", () => {
     // host is an endpoint URL, which the legacy provider read in its own code and the manifest states for core to read.
     expect(differences(legacyDeclaration, engine)).toEqual([
       "/connection/hostEndpoint (added)",
+      "/connection/serverLevel (added)",
+      "/connection/serverLevelWithoutDatabase (removed)",
       "/grants (added)",
       "/objects (added)",
       "/presentation (added)",

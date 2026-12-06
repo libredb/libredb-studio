@@ -4454,9 +4454,10 @@ describe("schema refusals", () => {
     const restrictive = kafkaManifest();
     Object.assign(connectionOf(restrictive), {
       opensLocalFile: true,
-      // Its two gates read the server level at opposite values, and true is admitted only where the server-level rules
-      // hold, which they do not on a local-file engine: false, the restrictive value at the choice of database.
-      serverLevelWithoutDatabase: false,
+      // Its two gates read the server level at opposite values, and a server level is admitted only where the
+      // server-level rules hold, which they do not on a local-file engine: null, the restrictive value at the choice of
+      // database.
+      serverLevel: null,
       sshTunnel: { offered: false, refusal: "Kafka does not run through an SSH tunnel. Turn the tunnel off." },
       seedOnly: {
         fields: ["acmeCertificatePath"],
@@ -10274,17 +10275,43 @@ describe("the object model", () => {
   });
 });
 
-describe("an engine that reaches the whole server without a database", () => {
-  const SERVER_LEVEL = "/engines/0/connection/serverLevelWithoutDatabase";
-  /** The fixture offering objects.tree, its one engine stating `objectModel()` and the server level, then `change`. */
+describe("an engine that reaches the whole server when its server-level field is empty", () => {
+  const SERVER_LEVEL = "/engines/0/connection/serverLevel";
+  const FIELD = `${SERVER_LEVEL}/field`;
+  const DATABASE_LEVEL = { field: "database", label: "Database", labelPlural: "Databases" };
+  /** The fixture offering objects.tree, its one engine stating `objectModel()` and the database server level, then `change`. */
   const serverLevel = (change: (m: Json) => void = () => {}) =>
     modelled((m) => {
-      connectionOf(m).serverLevelWithoutDatabase = true;
+      connectionOf(m).serverLevel = { ...DATABASE_LEVEL };
       change(m);
     });
+  /** A field the engine declares for itself with a dialog, listed in its fields, with `facts` over an identity field's. */
+  const declaring = (m: Json, name: string, facts: Json = {}) => {
+    const connection = connectionOf(m);
+    connection.fields = [...connection.fields, name];
+    connection.declaredFields = [
+      ...connection.declaredFields,
+      {
+        name,
+        class: "identity",
+        cacheKey: true,
+        resolvable: false,
+        fingerprint: false,
+        agentIdentity: true,
+        dialog: {
+          control: { kind: "text", typing: "unchecked", monospace: false, numeric: false },
+          save: "typed",
+          icon: null,
+        },
+        ...facts,
+      },
+    ];
+    connection.dialog.labels = [...connection.dialog.labels, { field: name, text: `The ${name}` }];
+  };
 
-  test("is admitted with a schema level and the database field", () => {
+  test("is admitted with a schema level and its server level's field among the connection's fields", () => {
     expect(objectsOf(serverLevel()).containerLevels.map(({ id }: Json) => id)).toEqual(["schema"]);
+    expect(connectionOf(serverLevel()).serverLevel).toEqual(DATABASE_LEVEL);
     expect(connectionOf(serverLevel()).fields).toContain("database");
     expect(refusalsFor(serverLevel())).toEqual([]);
     expect(validator.validateEngine(serverLevel().engines[0]).admitted).toBe(true);
@@ -10292,23 +10319,84 @@ describe("an engine that reaches the whole server without a database", () => {
     expect(refusalsFor(serverLevel((m) => (objectsOf(m).containerLevels = [])))).toEqual([]);
   });
 
-  test("an engine whose connection takes no database field is refused as server-level-database-field", () => {
+  test("a connection that still states serverLevelWithoutDatabase is refused as an unknown key, and one that leaves serverLevel out as a missing key", () => {
+    const CONNECTION = "/engines/0/connection";
+    const stale = manifest((m) => {
+      delete connectionOf(m).serverLevel;
+      connectionOf(m).serverLevelWithoutDatabase = false;
+    });
+
+    expect(refusalsFor(stale)).toEqual([
+      refusal("missing-key", CONNECTION, "serverLevel"),
+      refusal("unknown-key", CONNECTION, "serverLevelWithoutDatabase"),
+    ]);
+    expect(refusalsFor(manifest((m) => delete connectionOf(m).serverLevel))).toEqual([
+      refusal("missing-key", CONNECTION, "serverLevel"),
+    ]);
+  });
+
+  test("a server level whose field the connection does not take is refused as server-level-field-undeclared", () => {
     const withoutDatabase = serverLevel(
       (m) => (connectionOf(m).fields = connectionOf(m).fields.filter((field: string) => field !== "database")),
     );
 
-    expect(refusalsFor(withoutDatabase)).toEqual([refusal("server-level-database-field", SERVER_LEVEL)]);
+    expect(refusalsFor(withoutDatabase)).toEqual([refusal("server-level-field-undeclared", FIELD)]);
     expect(validator.validateEngine(withoutDatabase.engines[0])).toEqual({
       admitted: false,
-      refusals: [refusal("server-level-database-field", "/connection/serverLevelWithoutDatabase")],
+      refusals: [refusal("server-level-field-undeclared", "/connection/serverLevel/field")],
     });
-    expect(refusalSentence(refusal("server-level-database-field", SERVER_LEVEL))).toBe(
-      `The server level at ${SERVER_LEVEL} is stated for an engine whose connection takes no database field, the field that tells a connection reaching one database from one reaching the whole server.`,
+    expect(refusalSentence(refusal("server-level-field-undeclared", FIELD))).toBe(
+      `The server level's field at ${FIELD} is not one of the fields the engine's connection takes, and Studio sets that field to each database's name on the database's session.`,
+    );
+  });
+
+  test("a server level whose field names no database on the server is refused as server-level-field-role, and serviceName or a declared agent-identity field outside the fingerprint is admitted", () => {
+    // Fields the connection takes that pick the server or carry a credential: a listing written into one would redirect
+    // the session.
+    for (const field of ["host", "password"]) {
+      const named = serverLevel((m) => (connectionOf(m).serverLevel.field = field));
+      expect(refusalsFor(named)).toEqual([refusal("server-level-field-role", FIELD)]);
+      expect(validator.validateEngine(named.engines[0])).toEqual({
+        admitted: false,
+        refusals: [refusal("server-level-field-role", "/connection/serverLevel/field")],
+      });
+    }
+    const viaConnectionString = serverLevel((m) => {
+      connectionOf(m).fields = [...connectionOf(m).fields, "connectionString"];
+      connectionOf(m).serverLevel.field = "connectionString";
+    });
+    expect(refusalsFor(viaConnectionString)).toContainEqual(refusal("server-level-field-role", FIELD));
+    // A declared field outside the agent identity, or inside the server fingerprint, names no one database.
+    for (const facts of [{ agentIdentity: false }, { fingerprint: true }]) {
+      const declared = serverLevel((m) => {
+        declaring(m, "tenantDatabase", facts);
+        connectionOf(m).serverLevel.field = "tenantDatabase";
+      });
+      expect(refusalsFor(declared)).toEqual([refusal("server-level-field-role", FIELD)]);
+    }
+    // serviceName of the vocabulary, and a declared agent-identity field outside the fingerprint, are admitted.
+    const service = serverLevel((m) => {
+      connectionOf(m).fields = [...connectionOf(m).fields, "serviceName"];
+      connectionOf(m).dialog.placement = [{ field: "serviceName", where: "advanced" }];
+      connectionOf(m).serverLevel = {
+        field: "serviceName",
+        label: "Pluggable database",
+        labelPlural: "Pluggable databases",
+      };
+    });
+    expect(refusalsFor(service)).toEqual([]);
+    const declared = serverLevel((m) => {
+      declaring(m, "tenantDatabase");
+      connectionOf(m).serverLevel.field = "tenantDatabase";
+    });
+    expect(refusalsFor(declared)).toEqual([]);
+    expect(refusalSentence(refusal("server-level-field-role", FIELD))).toBe(
+      `The server level's field at ${FIELD} is not one that names a database on the server: database or serviceName of the contract's vocabulary, or a field the engine declares as its agent identity and outside its server fingerprint.`,
     );
   });
 
   test("an engine that states no object model, or whose package does not offer objects.tree, is refused as server-level-model-unstated", () => {
-    const unmodelled = manifest((m) => (connectionOf(m).serverLevelWithoutDatabase = true));
+    const unmodelled = manifest((m) => (connectionOf(m).serverLevel = { ...DATABASE_LEVEL }));
     const untreed = serverLevel((m) => (m.calls.objects.tree = "not-offered"));
 
     expect(refusalsFor(unmodelled)).toEqual([refusal("server-level-model-unstated", SERVER_LEVEL)]);
@@ -10370,7 +10458,7 @@ describe("an engine that reaches the whole server without a database", () => {
     expect(refusalsFor(local)).toEqual([refusal("server-level-local-file", SERVER_LEVEL)]);
     expect(validator.validateEngine(local.engines[0])).toEqual({
       admitted: false,
-      refusals: [refusal("server-level-local-file", "/connection/serverLevelWithoutDatabase")],
+      refusals: [refusal("server-level-local-file", "/connection/serverLevel")],
     });
     expect(refusalSentence(refusal("server-level-local-file", SERVER_LEVEL))).toBe(
       `The server level at ${SERVER_LEVEL} is stated for an engine that opens a local file, which has no server to reach.`,

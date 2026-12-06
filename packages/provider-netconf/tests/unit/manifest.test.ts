@@ -58,6 +58,8 @@ describe("the manifest", () => {
     // the legacy declaration stated the withheld report's columns, which no legacy read was held to, and Studio's host
     // holds a package's every read-only answer to them, which would withhold every agent read.
     expect(differences(legacyDeclaration, engine)).toEqual([
+      "/connection/serverLevel (added)",
+      "/connection/serverLevelWithoutDatabase (removed)",
       "/editor/dialect/requestFunctions (added)",
       "/grants (added)",
       "/objects (added)",

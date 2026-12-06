@@ -82,6 +82,8 @@ describe("the manifest", () => {
       // statement facts, which the legacy capabilities and the product's statement language label held; the schema
       // refresh pattern; the object model; the grants; and the presentation.
       expect(differences(legacy, engine(id))).toEqual([
+        "/connection/serverLevel (added)",
+        "/connection/serverLevelWithoutDatabase (removed)",
         "/editor/schemaRefresh (added)",
         "/grants (added)",
         "/objects (added)",

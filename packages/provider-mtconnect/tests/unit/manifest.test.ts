@@ -55,6 +55,8 @@ describe("the manifest", () => {
     // package's own route table, and mtconnectread as data, which the legacy language leg stated in code. The console
     // data is already the declaration's and stays byte equal.
     expect(differences(legacyDeclaration, engine)).toEqual([
+      "/connection/serverLevel (added)",
+      "/connection/serverLevelWithoutDatabase (removed)",
       "/editor/dialect/requestFunctions (added)",
       "/grants (added)",
       "/objects (added)",

@@ -144,6 +144,8 @@ describe("the manifest", () => {
       "/connection/billedCompute (added)",
       "/connection/connectionString/paste/claims (added)",
       "/connection/connectionString/paste/formats",
+      "/connection/serverLevel (added)",
+      "/connection/serverLevelWithoutDatabase (removed)",
       "/editor/schemaRefresh (added)",
       "/grants (added)",
       "/migrationDdl/addForeignKey",

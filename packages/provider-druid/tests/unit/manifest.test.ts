@@ -52,6 +52,8 @@ describe("the manifest", () => {
     // was the only member of its generator forms that was not Studio's default), the object model, the grants and the
     // presentation.
     expect(differences(legacyDeclaration, engine)).toEqual([
+      "/connection/serverLevel (added)",
+      "/connection/serverLevelWithoutDatabase (removed)",
       "/editor/schemaRefresh (added)",
       "/grants (added)",
       "/objects (added)",

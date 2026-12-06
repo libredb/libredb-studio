@@ -79,7 +79,7 @@
         },
         "hostPathFields": [],
         "opensLocalFile": false,
-        "serverLevelWithoutDatabase": false,
+        "serverLevel": null,
         "agentCredential": {
           "form": "pair",
           "supersededBy": [
@@ -656,7 +656,7 @@
         },
         "hostPathFields": [],
         "opensLocalFile": false,
-        "serverLevelWithoutDatabase": false,
+        "serverLevel": null,
         "agentCredential": {
           "form": "pair",
           "supersededBy": []
