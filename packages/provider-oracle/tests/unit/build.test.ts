@@ -13,6 +13,7 @@
  * takes seconds, so each test that waits on it carries an explicit bound.
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { builtinModules } from "node:module";
 import { tmpdir } from "node:os";
@@ -682,5 +683,95 @@ describe("the build", () => {
       expect(run.stdout.toString()).toBe("");
     },
     30_000,
+  );
+});
+
+/** The package's copy of Studio's patch of the driver, relative to the package; the root install applies the root's. */
+const PATCH_FILE = `patches/oracledb@${ORACLEDB_VERSION}.patch`;
+
+/** The one file of oracledb Studio's patch changes, as the patch names it. */
+const PATCHED_FILES = ["lib/thin/sqlnet/ntTcp.js"];
+
+type PatchHunk = { header: string; lines: { op: " " | "+" | "-"; text: string }[] };
+
+/**
+ * The files `text`, a unified diff as git writes it, changes, each with its hunks, read here because the build reads
+ * no patch: the package's copy is held by this test alone, against the driver the install patched.
+ */
+function parsePatch(text: string): { file: string; hunks: PatchHunk[] }[] {
+  const files: { file: string; hunks: PatchHunk[] }[] = [];
+  let hunk: PatchHunk | undefined;
+  for (const [index, line] of text.split("\n").entries()) {
+    const header = /^diff --git a\/\S+ b\/(\S+)$/.exec(line);
+    if (header !== null) {
+      files.push({ file: header[1] ?? "", hunks: [] });
+      hunk = undefined;
+      continue;
+    }
+    if (line.startsWith("@@ ")) {
+      const current = files.at(-1);
+      if (current === undefined) throw new Error(`${PATCH_FILE} line ${index + 1}: a hunk before any file`);
+      hunk = { header: line, lines: [] };
+      current.hunks.push(hunk);
+      continue;
+    }
+    if (hunk === undefined || line === "" || line.startsWith("\\ ")) continue;
+    const op = line[0];
+    if (op !== " " && op !== "+" && op !== "-") {
+      throw new Error(`${PATCH_FILE} line ${index + 1} is no line of a hunk: ${JSON.stringify(line)}`);
+    }
+    hunk.lines.push({ op, text: line.slice(1) });
+  }
+  return files;
+}
+
+/** A hunk's text before the patch (its context and removed lines) and after it (its context and added lines). */
+function images(hunk: PatchHunk): { before: string; after: string } {
+  const side = (keep: string) =>
+    hunk.lines
+      .filter((line) => line.op === " " || line.op === keep)
+      .map((line) => line.text)
+      .join("\n");
+  return { before: side("-"), after: side("+") };
+}
+
+describe("Studio's patch of oracledb", () => {
+  test("the package's patch is the root patch's byte copy, one file, every hunk read", () => {
+    // The package keeps its own copy of Studio's root patch (patches/oracledb@26.0.0.patch at the repository's root,
+    // which the install applies by its `oracledb@26.0.0` key), so the package holds the patch its driver needs once it
+    // leaves the repository; tests/unit/patched-dependencies.test.ts holds the copy byte-equal to the root's, and this
+    // digest moves with both.
+    expect(PATCH_FILE).toBe("patches/oracledb@26.0.0.patch");
+    const text = readFileSync(path.join(PACKAGE, PATCH_FILE), "utf8");
+    expect(createHash("sha256").update(text).digest("hex")).toBe(
+      "f28fa0a4d4d7e706a7fff523b35a13c333a7f746d90a459701665a572d50a0c3",
+    );
+    const patch = parsePatch(text);
+    expect(patch.map(({ file }) => file)).toEqual(PATCHED_FILES);
+    // Every line of the patch's hunks is read: a context, an added or a removed line.
+    const hunkLines = text.split("\n").filter((line) => /^[ +-]/.test(line) && !/^(\+\+\+|---) /.test(line));
+    expect(patch.flatMap(({ hunks }) => hunks.flatMap(({ lines }) => lines)).length).toBe(hunkLines.length);
+  });
+
+  test(
+    "the installed driver holds every hunk of the package's patch",
+    () => {
+      // The driver the bundle's inputs come from is the patched one: each hunk's patched text is in its file once, and
+      // that text reverted, computed from the patch itself, is the unpatched driver's, which lacks an added line.
+      const patch = parsePatch(readFileSync(path.join(PACKAGE, PATCH_FILE), "utf8"));
+      for (const entry of patch) {
+        const installed = readFileSync(path.join(driverDirectory(), entry.file), "utf8");
+        for (const hunk of entry.hunks) {
+          const { before, after } = images(hunk);
+          expect([hunk.header, installed.split(after).length - 1]).toEqual([hunk.header, 1]);
+          const reverted = installed.replace(after, () => before).split("\n");
+          expect([hunk.header, hunk.lines.some((line) => line.op === "+" && !reverted.includes(line.text))]).toEqual([
+            hunk.header,
+            true,
+          ]);
+        }
+      }
+    },
+    BUILD_BOUND_MS,
   );
 });

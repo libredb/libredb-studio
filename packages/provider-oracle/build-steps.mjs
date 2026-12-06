@@ -44,8 +44,10 @@
  * (src/lib/provider-host/admission.ts, step 8), and a channel that ships one platform keeps only its own
  * (scripts/bundled-providers.ts, `--native-target`).
  *
- * The driver's source as the install holds it is what the bundle takes, so the repository's patch of it
- * (patches/oracledb@26.0.0.patch, applied by the install) reaches the shipped bundle; the build test holds that.
+ * The driver's source as the install holds it is what the bundle takes, so Studio's patch of it reaches the shipped
+ * bundle: the install applies the repository's root patches/oracledb@26.0.0.patch, the package keeps a byte copy of it
+ * at its own patches/oracledb@26.0.0.patch, and the build test holds that the installed driver carries every hunk of
+ * the package's copy.
  *
  * The TypeScript the build compiles is read under the package's own compile settings, `tsconfigRaw` below, never a
  * tsconfig.json esbuild would otherwise find above the package: class fields are defined (`useDefineForClassFields`),
