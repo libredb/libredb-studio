@@ -120,6 +120,15 @@ const ROUNDS = 9;
  */
 const ROUNDS_TIMEOUT_MS = 30_000;
 
+/**
+ * Where the guard of the gate's either reading draws its line: what reading a text under either explain value costs,
+ * in readings of it under one. Only the EXPLAIN chain reads the explain value, so a statement whose operative keyword
+ * is not EXPLAIN reads the same under both and is read once: measured on a script of short statements, 1.0 to 1.1
+ * with each statement read once, and 1.8 to 1.9 where every statement was read under both values (2026-12-06,
+ * Linux). The two sides run the same code, so a platform's speed moves both.
+ */
+const EITHER_READING_BOUND = 1.5;
+
 /** The milliseconds `runs` runs of `probe` take, back to back. */
 function elapsed(probe: () => unknown, runs: number): number {
   const started = performance.now();
@@ -366,6 +375,39 @@ describe("the gate's cost on an engine that declares a form of every kind", () =
         1,
       );
       expect(walks, `the gate cost ${walks.toFixed(1)} walks of the text (rounds ${rounds})`).toBeLessThan(BOUND);
+    },
+    ROUNDS_TIMEOUT_MS,
+  );
+
+  // The planted grammar leaves `explainExecutesWithAnalyze` unset, so its declared reading reads it as false.
+  const either = readingOfEngine(planted.engine);
+  const declared = { ...either, explainReading: "declared" as const };
+
+  test("the either reading asks about an EXPLAIN in a later statement under each explain value", () => {
+    expect(either.explainReading).toBe("either");
+    const verdicts = (text: string) => [statementAsks(text, either), statementAsks(text, declared)];
+    // True asks: ANALYZE executes the DELETE. False reads it as a plan, the control that the case discriminates.
+    expect(verdicts("SELECT 1; EXPLAIN ANALYZE DELETE FROM t")).toEqual([true, false]);
+    // False asks: the UPDATE ... SET is read in the EXPLAIN's code.
+    expect(verdicts("SELECT 1; EXPLAIN UPDATE t SET x = 1")).toEqual([true, true]);
+    expect(verdicts("SELECT 1; EXPLAIN SELECT 1")).toEqual([false, false]);
+  });
+
+  test(
+    `a script of short statements: reading it under either explain value costs less than ${EITHER_READING_BOUND} readings under one`,
+    () => {
+      const text = "SELECT 1;\n".repeat(10_000);
+      expect(statementAsks(text, either)).toBe(false);
+      // Equal runs a side, so the cost is the plain ratio of the two readings.
+      const { cost, rounds } = costInRuns(
+        () => statementAsks(text, either),
+        () => statementAsks(text, declared),
+        1,
+        3,
+      );
+      expect(cost, `the either reading cost ${cost.toFixed(2)} readings under one (rounds ${rounds})`).toBeLessThan(
+        EITHER_READING_BOUND,
+      );
     },
     ROUNDS_TIMEOUT_MS,
   );
