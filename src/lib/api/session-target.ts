@@ -124,7 +124,7 @@ export interface SessionTarget<Session> {
 
 /**
  * How a server-level connection's requests reach the session of the catalog each names (`servesCatalogSessions` in
- * src/lib/db/catalog-scope.ts): the connection's object model, the declared one with the Database level above it
+ * src/lib/db/catalog-scope.ts): the connection's object model, the declared one with the engine's server level above it
  * (`connectionObjectModel`), and the target of one catalog's session, opened, or answered from the cache, when a request
  * names that catalog first in its address. A facade that reads a target holding one (`objectTree` in ./object-tree,
  * `objectSource` in ./object-source, `packageEdit` in ./object-edit-session) answers the top-level listing on the
@@ -132,7 +132,7 @@ export interface SessionTarget<Session> {
  * first, the address without it, and puts the catalog back in front of every path the answer holds.
  */
 export interface CatalogRoute<Target> {
-  /** The object model the connection answers, a Database level above the declared levels. */
+  /** The object model the connection answers, the engine's server level above the declared levels. */
   readonly model: ObjectModel;
   /** The target of `catalog`'s session; it rejects for a catalog the server does not list, before any open in it. */
   open(catalog: string): Promise<Target>;
@@ -796,7 +796,8 @@ function catalogRoute<Target>(
   if (model === null) throw new Error("A server-level connection's engine states no object model: a host defect.");
   return {
     model,
-    open: async (catalog) => build(await entries.openCatalog(catalog), catalogSessionConnection(connection, catalog)),
+    open: async (catalog) =>
+      build(await entries.openCatalog(catalog), catalogSessionConnection(engine, connection, catalog)),
   };
 }
 

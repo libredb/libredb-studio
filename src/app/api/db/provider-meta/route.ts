@@ -19,7 +19,7 @@ export const dynamic = "force-dynamic";
  *
  * The connection resolves for any engine the server serves (`resolveServedConnection`), a provider package's, which
  * answers its record's body, `{ engine: { id, displayName }, objectModel, capabilities }`: the object model its declared session states, null
- * where it states none, with a Database level above its levels where the connection serves catalog sessions
+ * where it states none, with the engine's server level above its levels where the connection serves catalog sessions
  * (`connectionObjectModel` in src/lib/db/catalog-scope.ts), and the capabilities `recordCapabilities` composes from its record,
  * that model and its session's declared calls and maintenance: its cancel, transaction and object tree offers and its
  * maintenance controls as the session states them, Format withheld from an SQL engine whose SQL text the browser is
@@ -28,8 +28,8 @@ export const dynamic = "force-dynamic";
  * C-119): a `labels` member only where the record's presentation states labels. Where the record's billed compute names
  * the connection (`recordResumesBilledCompute`), the capabilities state `resumesBilledCompute: true`, read from the
  * connection's own fields and host, so the browser sends it no background check. Where the connection serves catalog
- * sessions (`servesCatalogSessions`: its record grants the server level, and it names no database and no connection
- * string), the capabilities state `catalogSessions: true`, so the browser draws its databases and names one with each
+ * sessions (`servesCatalogSessions`: its record grants the server level, and it leaves the level's field empty and
+ * names no connection string), the capabilities state `catalogSessions: true`, so the browser draws its databases and names one with each
  * request. That body is read without opening a session, after
  * core's open check refuses by name, not-sent, a connection it could never open.
  * Where the editor cache already holds the connection's editor session under the caller's own key, the body answers

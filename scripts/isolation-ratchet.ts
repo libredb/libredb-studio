@@ -127,11 +127,15 @@
  *   `$id` or that ajv refuses to compile, and a stated value no branch of its node accepts or that two branches of a
  *   `oneOf` accept, so a declaration or manifest the schema does not admit never counts as fewer members.
  * - Pending second consumers: `SECOND_CONSUMER_PENDING`, a closed list of reviewed claims `{ member, engines, reason }`
- *   that a single-consumer member gains its second consumer when the named legacy engines move, their legacy code
- *   holding the same fact, named in `reason`. An entry excuses its member while it has one consumer. It is stale and
- *   fails, excusing nothing, when its member does not have exactly one consumer, when it names no engine, an id that is
- *   no shipped engine, an engine a provider package serves (each move re-reviews the claim) or the legacy engine that
- *   is its member's one consumer (so no second consumer), or when it repeats an earlier entry's member.
+ *   that a single-consumer member gains its second consumer when the named engines state it: a legacy engine whose
+ *   legacy code holds the same fact, named in `reason`, or an engine a provider package serves that does not state the
+ *   member yet, whose `reason` cites the open GitHub issue for that engine's statement of it as `#<number>` (the
+ *   ratchet reads the reference's form only; review holds the issue to be open and about that engine). An entry
+ *   excuses its member while it has one consumer. It is stale and fails, excusing nothing, when its member does not
+ *   have exactly one consumer, when it names no engine, an id that is no shipped engine, an engine a provider package
+ *   serves that states the member (no second consumer to wait for) or whose statement `reason` cites no issue for, or
+ *   the legacy engine that is its member's one consumer (so no second consumer), or when it repeats an earlier entry's
+ *   member.
  * - The parity ledger: `PARITY_LEDGER_FILE`, hand-edited, read as JSON whenever the tree holds it; a tree without it
  *   has no rows. It lists every surface an engine moved into a provider package lost against its legacy row. Its
  *   members are exactly `//` (the rule, a list of sentences), `surfaces` (each surface id with one sentence saying what
@@ -417,7 +421,8 @@ export interface PathException {
 
 /**
  * A reviewed claim that a contract member one shipped engine or package states will gain its second consumer when the
- * named legacy engines move, since their legacy code holds the same fact; `reason` names that code for each engine.
+ * named engines state it: for a legacy engine, `reason` names its legacy code holding the same fact; for an engine a
+ * provider package serves, `reason` cites the open issue for its statement of the member as `#<number>`.
  */
 export interface SecondConsumerPending {
   readonly member: string;
@@ -719,8 +724,20 @@ export const PATH_EXCEPTIONS: readonly PathException[] = [
   { file: "src/components/libredb-logo.tsx", reason: PRODUCT_NAME },
 ];
 
-/** The reviewed claims that a single-consumer contract member gains its second consumer with a legacy engine's move. */
-export const SECOND_CONSUMER_PENDING: readonly SecondConsumerPending[] = [];
+/**
+ * The reviewed claims that a single-consumer contract member gains its second consumer, with a legacy engine's move or
+ * with a packaged engine's statement of it, by its issue.
+ */
+export const SECOND_CONSUMER_PENDING: readonly SecondConsumerPending[] = [
+  {
+    member: "engines[].connection.serverLevel",
+    engines: ["oracle"],
+    reason: "Oracle states the server level of its pluggable databases through serviceName (#3225).",
+  },
+];
+
+/** A GitHub issue reference in a `SECOND_CONSUMER_PENDING` reason: `#` and a number, not followed by a word character. */
+const ISSUE_REFERENCE = /#[1-9]\d*(?!\w)/;
 
 /** The code extensions of core source: `.ts`, `.tsx`, `.js`, `.jsx`, `.mjs`, `.cjs`, `.mts` and `.cts`. */
 export const CODE_FILE = /\.(c|m)?(t|j)sx?$/;
@@ -1792,11 +1809,13 @@ function readContract(
       if (engine === undefined) problems.push(`names ${id}, which is no shipped engine`);
       else if (!engine.packaged && stating.length === 1 && stating[0] === id) {
         problems.push(`names ${id}, a legacy engine that states it already, so it is no second consumer to wait for`);
-      } else if (engine.packaged) {
+      } else if (engine.packaged && stating.includes(id)) {
         problems.push(
-          stating.includes(id)
-            ? `names ${id}, which a provider package serves and which states it, so it is no second consumer to wait for`
-            : `names ${id}, which a provider package serves and which does not state it`,
+          `names ${id}, which a provider package serves and which states it, so it is no second consumer to wait for`,
+        );
+      } else if (engine.packaged && !ISSUE_REFERENCE.test(entry.reason)) {
+        problems.push(
+          `names ${id}, which a provider package serves and which does not state it, and its reason cites no issue as #<number> for ${id}'s statement of it`,
         );
       }
     }

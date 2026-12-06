@@ -87,7 +87,11 @@
         },
         "hostPathFields": [],
         "opensLocalFile": false,
-        "serverLevelWithoutDatabase": true,
+        "serverLevel": {
+          "field": "database",
+          "label": "Database",
+          "labelPlural": "Databases"
+        },
         "agentCredential": {
           "form": "pair",
           "supersededBy": []

@@ -65,6 +65,8 @@ describe("the manifest", () => {
       "/connection/fieldRules",
       "/connection/hostHint",
       "/connection/hostIdentity",
+      "/connection/serverLevel (added)",
+      "/connection/serverLevelWithoutDatabase (removed)",
       "/editor/schemaRefresh (added)",
       "/editor/withholdsColumnProfile (added)",
       "/grants (added)",

@@ -130,7 +130,7 @@ export async function POST(req: Request, context?: HandoverParams) {
     connection =
       record.catalog === undefined
         ? resolved.connection
-        : catalogSessionConnection(resolved.connection, record.catalog);
+        : catalogSessionConnection(engine, resolved.connection, record.catalog);
   } catch (error) {
     return createErrorResponse(error, { route: ROUTE });
   }

@@ -481,7 +481,7 @@ export function withLoosestClaims(engine: EditableEngine): void {
   };
   engine.connection.sshTunnel = { offered: true };
   engine.connection.opensLocalFile = false;
-  engine.connection.serverLevelWithoutDatabase = false;
+  engine.connection.serverLevel = null;
   engine.connection.agentCredential = { form: "pair", supersededBy: [] };
   engine.facets = {
     ...engine.facets,
@@ -498,13 +498,14 @@ export function withLoosestClaims(engine: EditableEngine): void {
 }
 
 /**
- * `withLoosestClaims` with the server level requested true, the loosest at the choice of database, as the two edits
- * of `admittedManifest`: the engine's, and the manifest's offer of objects.tree, which the SDK requires beside it.
+ * `withLoosestClaims` with the server level requested, its databases selected by the field `database`, the loosest at
+ * the choice of database, as the two edits of `admittedManifest`: the engine's, and the manifest's offer of
+ * objects.tree, which the SDK requires beside it.
  */
 export const LOOSEST_SERVER_LEVEL = Object.freeze({
   engine(engine: EditableEngine): void {
     withLoosestClaims(engine);
-    engine.connection.serverLevelWithoutDatabase = true;
+    engine.connection.serverLevel = { field: "database", label: "Database", labelPlural: "Databases" };
   },
   manifest(manifest: EditableManifest): void {
     (manifest.calls as Record<string, Record<string, unknown>>).objects.tree = "offered";
@@ -695,10 +696,12 @@ export function withApiKeyPair(engine: EditableEngine): void {
 
 /**
  * An engine edit that states the engine opens a local file (docs/providers/CONTRACT.md, clause M-53): its one field is
- * `database`, it accepts a connection string, and it offers no SSH tunnel, since a file has no address to forward to.
+ * `database`, it accepts a connection string, it offers no SSH tunnel, since a file has no address to forward to, and
+ * it states no server level, which the SDK refuses beside a local file (`server-level-local-file`).
  */
 export function opensLocalFile(engine: EditableEngine): void {
   engine.connection.fields = ["database"];
+  engine.connection.serverLevel = null;
   engine.connection.defaults = {};
   engine.connection.opensLocalFile = true;
   (engine.connection.connectionString as Record<string, unknown>).accepted = true;

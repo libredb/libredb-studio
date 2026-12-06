@@ -218,7 +218,7 @@ const FORBIDDEN_CONTAINER_KEYS = [
   "sshTunnel",
   "hostPathFields",
   "opensLocalFile",
-  "serverLevelWithoutDatabase",
+  "serverLevel",
   "agentCredential",
 ];
 

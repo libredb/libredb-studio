@@ -886,9 +886,9 @@ describe("single-consumer contract members", () => {
       reason: "a reviewed claim",
     });
 
-    // The spec's case: beta has moved into a package and does not state the key scan.
+    // The spec's case: beta has moved into a package and does not state the key scan, and the reason cites no issue.
     expect(measureContract(engines, [entry("engines[].objects.keyScan", ["gamma", "beta"])]).stale).toEqual([
-      "SECOND_CONSUMER_PENDING: engines[].objects.keyScan names beta, which a provider package serves and which does not state it",
+      "SECOND_CONSUMER_PENDING: engines[].objects.keyScan names beta, which a provider package serves and which does not state it, and its reason cites no issue as #<number> for beta's statement of it",
     ]);
     // A moved engine that states the member is its consumer, no second one to wait for.
     expect(measureContract(engines, [entry("engines[].connection.fields=zone", ["beta"])]).stale).toEqual([
@@ -919,6 +919,58 @@ describe("single-consumer contract members", () => {
     expect(stale.pendingConsumers).toEqual({});
     // A tree without the manifest schema reads no pending entry.
     expect(measureFiles(engines, { secondConsumerPending: [keyScan, keyScan] }).stale).toEqual([]);
+  });
+
+  describe("a SECOND_CONSUMER_PENDING entry naming an engine a provider package serves", () => {
+    const packaged: Files = {
+      ...manifest("beta", [packagedEngine("beta", ["host"], { objects: { keyScan: "offered" } })]),
+      ...manifest("delta", [packagedEngine("delta", ["host"])]),
+    };
+    const cited: SecondConsumerPending = {
+      member: "engines[].objects.keyScan",
+      engines: ["delta"],
+      reason: "delta states its key scan through its own listing call (#3225).",
+    };
+
+    test("excuses its member while the engine does not state it, when its reason cites the engine's issue as #<number>, and the gate counter does not rise", () => {
+      const without = measureContract(packaged);
+      expect(without.baseline.counters[SINGLE]).toBe(1);
+      expect(without.baseline.ids[SINGLE_NAMES]).toEqual(["engines[].objects.keyScan"]);
+
+      const excused = measureContract(packaged, [cited]);
+      expect(excused.stale).toEqual([]);
+      expect(excused.baseline.counters[SINGLE]).toBe(0);
+      expect(excused.report[`${SINGLE}.raw`]).toBe(1);
+      expect(excused.baseline.ids[SINGLE_NAMES]).toEqual([]);
+      expect(excused.pendingConsumers).toEqual({ "engines[].objects.keyScan": "beta" });
+    });
+
+    test("is stale, excusing nothing, when its reason cites no issue as #<number>", () => {
+      for (const reason of ["delta states its key scan through its own listing call.", "see issue 3225", "#", "#x1"]) {
+        const measured = measureContract(packaged, [{ ...cited, reason }]);
+        expect(measured.stale).toEqual([
+          "SECOND_CONSUMER_PENDING: engines[].objects.keyScan names delta, which a provider package serves and which does not state it, and its reason cites no issue as #<number> for delta's statement of it",
+        ]);
+        expect(measured.pendingConsumers).toEqual({});
+        expect(measured.baseline.counters[SINGLE]).toBe(1);
+      }
+    });
+
+    test("is stale once the named engine states the member", () => {
+      const measured = measureContract(
+        {
+          ...packaged,
+          ...manifest("delta", [packagedEngine("delta", ["host"], { objects: { keyScan: "offered" } })]),
+        },
+        [cited],
+      );
+      expect(measured.stale).toEqual([
+        "SECOND_CONSUMER_PENDING: engines[].objects.keyScan is stated by 2 shipped engines or packages, not one",
+        "SECOND_CONSUMER_PENDING: engines[].objects.keyScan names delta, which a provider package serves and which states it, so it is no second consumer to wait for",
+      ]);
+      expect(measured.pendingConsumers).toEqual({});
+      expect(measured.baseline.counters[SINGLE]).toBe(0);
+    });
   });
 
   test("a SECOND_CONSUMER_PENDING entry naming the legacy engine that is its member's one consumer is stale", () => {

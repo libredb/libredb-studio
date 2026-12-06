@@ -72,7 +72,7 @@
         },
         "hostPathFields": [],
         "opensLocalFile": false,
-        "serverLevelWithoutDatabase": false,
+        "serverLevel": null,
         "agentCredential": {
           "form": "dedicated-pair",
           "supersededBy": []

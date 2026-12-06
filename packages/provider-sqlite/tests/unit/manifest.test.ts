@@ -53,6 +53,8 @@ describe("the manifest", () => {
     // declaration's, its builder served in the record's function table (./overlay.test.ts).
     expect(differences(legacyDeclaration, engine)).toEqual([
       "/connection/declaredFields (added)",
+      "/connection/serverLevel (added)",
+      "/connection/serverLevelWithoutDatabase (removed)",
       "/editor/schemaRefresh (added)",
       "/grants (added)",
       "/migrationDdl/addColumn",

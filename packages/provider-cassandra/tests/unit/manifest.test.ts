@@ -70,6 +70,8 @@ describe("the manifest", () => {
     expect(differences(legacyDeclaration, engine)).toEqual([
       "/agent/overlay/grounding",
       "/agent/overlay/planning (added)",
+      "/connection/serverLevel (added)",
+      "/connection/serverLevelWithoutDatabase (removed)",
       "/editor/schemaRefresh (added)",
       "/grants (added)",
       "/migrationDdl/addColumn",

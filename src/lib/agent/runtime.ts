@@ -223,7 +223,8 @@ export async function driveAgentRunOutcome(runId: string): Promise<AgentDriveOut
     if (catalog !== undefined && !servesCatalogSessions(engine, resolved.connection)) {
       throw new SeedConnectionError(runCatalogUnresolvedSentence(catalog, connectionId, engine), 409);
     }
-    connection = catalog === undefined ? resolved.connection : catalogSessionConnection(resolved.connection, catalog);
+    connection =
+      catalog === undefined ? resolved.connection : catalogSessionConnection(engine, resolved.connection, catalog);
   } catch (error) {
     await recordUnlessDrivenElsewhere(service, runId, error);
     throw error;

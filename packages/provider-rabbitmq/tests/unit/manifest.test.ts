@@ -59,6 +59,8 @@ describe("the manifest", () => {
     expect(differences(legacyDeclaration, engine)).toEqual([
       "/cautions (added)",
       "/connection/fieldRules",
+      "/connection/serverLevel (added)",
+      "/connection/serverLevelWithoutDatabase (removed)",
       "/editor/dialect/generators",
       "/grants (added)",
       "/objects (added)",

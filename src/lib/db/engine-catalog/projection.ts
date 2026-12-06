@@ -67,10 +67,10 @@
  * engines, so nothing is refused across the set but a second declaration of one id.
  *
  * The claim requests answer, per engine, its whole `policy` and `mcp` segments and its five connection claims,
- * `sshTunnel`, `hostPathFields`, `opensLocalFile`, `serverLevelWithoutDatabase` and `agentCredential`, as the
+ * `sshTunnel`, `hostPathFields`, `opensLocalFile`, `serverLevel` and `agentCredential`, as the
  * declaration states them, each member its own property, an agent credential form in the declaration's vocabulary,
  * `pair` included, a masking exemption as its column pattern and reason, a tunnel offered or refused with its sentence,
- * and a seed agent credential as its form and the fields that supersede it, or null, and its three agent mode claims,
+ * a server level as its field and the words of its level, or null, and a seed agent credential as its form and the fields that supersede it, or null, and its three agent mode claims,
  * `facets.agentReadings`, `agent.statementLanguage` and `agent.overlay.dialect.catalogRead.commandShaped`, the curated
  * readings it asks agent mode to offer, the statement language it asks agent mode to send, or null, and whether its
  * catalog read is a command, carried as `agent.catalogReadCommandShaped` and false where the overlay, its dialect or
@@ -162,7 +162,7 @@ export interface AuthoredDeclaration {
     readonly sshTunnel: Connection["sshTunnel"];
     readonly hostPathFields: Connection["hostPathFields"];
     readonly opensLocalFile: Connection["opensLocalFile"];
-    readonly serverLevelWithoutDatabase: Connection["serverLevelWithoutDatabase"];
+    readonly serverLevel: Connection["serverLevel"];
     readonly agentCredential: Connection["agentCredential"];
     readonly dialog: Connection["dialog"];
     readonly hostUriSchemes: Connection["hostUriSchemes"];
@@ -231,7 +231,7 @@ export type SqlGeneratorForms = Readonly<Record<string, SqlGeneratorsEntry>>;
 /** The connection claims a declaration authors, in the declaration's own member order. */
 export type ConnectionClaims = Pick<
   Connection,
-  "sshTunnel" | "hostPathFields" | "opensLocalFile" | "serverLevelWithoutDatabase" | "agentCredential"
+  "sshTunnel" | "hostPathFields" | "opensLocalFile" | "serverLevel" | "agentCredential"
 >;
 
 /** The facets claim a declaration authors: the curated readings it asks agent mode to offer. */
@@ -816,7 +816,7 @@ export function projectClaimRequests(declarations: readonly AuthoredDeclaration[
         sshTunnel: connection.sshTunnel,
         hostPathFields: connection.hostPathFields,
         opensLocalFile: connection.opensLocalFile,
-        serverLevelWithoutDatabase: connection.serverLevelWithoutDatabase,
+        serverLevel: connection.serverLevel,
         agentCredential: connection.agentCredential,
       },
       facets: { agentReadings: facets.agentReadings },

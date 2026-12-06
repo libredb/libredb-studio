@@ -91,6 +91,8 @@ describe("the manifest", () => {
     // src/lib/sql/read-query-forms.ts held, and its SQL statement facts, which its legacy provider answered as three
     // capabilities and a label.
     expect(differences(LEGACY.influxdb.declaration, engineOf("influxdb"))).toEqual([
+      "/connection/serverLevel (added)",
+      "/connection/serverLevelWithoutDatabase (removed)",
       "/editor/dialect",
       "/editor/language/completionData (added)",
       "/editor/language/tokenizerData (added)",
@@ -101,6 +103,8 @@ describe("the manifest", () => {
       "/statementLanguageData",
     ]);
     expect(differences(LEGACY.influxdb3.declaration, engineOf("influxdb3"))).toEqual([
+      "/connection/serverLevel (added)",
+      "/connection/serverLevelWithoutDatabase (removed)",
       "/grants (added)",
       "/objects (added)",
       "/presentation (added)",

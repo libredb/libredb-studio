@@ -22,11 +22,11 @@
  * built.
  *
  * THE SERVER SESSION. The manifest states that a connection naming no database reaches the whole server
- * (`connection.serverLevelWithoutDatabase`). The host opens such a connection's server session with `serverLevel` in
- * the open's context: its tree answers a top-level `containers` request with the databases the role can connect to and
- * refuses every other object read and edit, and an open that states `serverLevel` on a connection naming a database or
- * a connection string is refused. Every request in one database runs on a session the host opens with that database
- * named, which is an ordinary single-database session.
+ * (`connection.serverLevel`, whose field is `database`, under the words Database and Databases). The host opens such a
+ * connection's server session with `serverLevel` in the open's context: its tree answers a top-level `containers`
+ * request with the databases the role can connect to and refuses every other object read and edit, and an open that
+ * states `serverLevel` on a connection naming a database or a connection string is refused. Every request in one
+ * database runs on a session the host opens with that database named, which is an ordinary single-database session.
  *
  * THE PAGE. The manifest states host paging (`sqlText.paging`, LIMIT and OFFSET), so Studio writes the bound into a
  * statement before it is sent and the package sends every statement exactly as it receives it (`pageApplied` false).

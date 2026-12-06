@@ -62,6 +62,8 @@ describe("the manifest", () => {
       "/connection/connectionString/paste/formats",
       "/connection/connectionString/urlTls",
       "/connection/fields",
+      "/connection/serverLevel (added)",
+      "/connection/serverLevelWithoutDatabase (removed)",
       "/discovery (added)",
       "/editor/explainFormatAlternatives (added)",
       "/editor/implicitCommit (added)",
@@ -92,7 +94,7 @@ describe("the manifest", () => {
   });
 
   test("a connection with no database reaches the whole server, as the connection states and the grants grant", () => {
-    expect(engine?.connection.serverLevelWithoutDatabase).toBe(true);
+    expect(engine?.connection.serverLevel).toEqual({ field: "database", label: "Database", labelPlural: "Databases" });
     expect(engine?.grants?.grants.serverLevelWithoutDatabase).toBe(true);
   });
 

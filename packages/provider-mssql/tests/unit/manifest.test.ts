@@ -55,6 +55,8 @@ describe("the manifest", () => {
       "/connection/connectionString/paste/claims (added)",
       "/connection/connectionString/paste/formats",
       "/connection/connectionString/urlTls",
+      "/connection/serverLevel (added)",
+      "/connection/serverLevelWithoutDatabase (removed)",
       "/editor/schemaRefresh (added)",
       "/grants (added)",
       "/migrationDdl/addColumn",

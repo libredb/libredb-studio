@@ -425,7 +425,7 @@ export async function POST(req: Request) {
       decided here, once: the connection itself names none, and a run that walked every
       database on the server to ground itself would open a session in each. Required exactly
       where the connection serves catalog sessions (`servesCatalogSessions`: its record grants
-      the server level, and it names no database and no connection string), and refused on
+      the server level, and it leaves the level's field empty and names no connection string), and refused on
       every other connection. The catalog is admitted on the server session's listing
       (`admitCatalog`) before the run exists, so a database the connection cannot open (one
       the package's listing leaves out, a template among them) is refused here rather than
@@ -460,7 +460,7 @@ export async function POST(req: Request) {
       itself, which is why this is that function and not a hash of the record.
     */
     const connectionIdentityOfRun = connectionIdentity(
-      catalog === undefined ? connection : catalogSessionConnection(connection, catalog),
+      catalog === undefined ? connection : catalogSessionConnection(engine, connection, catalog),
       engine.connection.agentIdentityFields,
     );
 

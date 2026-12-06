@@ -2212,8 +2212,8 @@ describe("a package engine's register row", () => {
     ungrantedRefusals: UNGRANTED_SINGLE_WRITER_FILE_SENTENCE,
     opensLocalFile: true,
     hostPathFields: [],
-    serverLevelAtAdmission: true,
-    serverLevelAtCatalogChoice: false,
+    serverLevelAtAdmission: { field: null },
+    serverLevelAtCatalogChoice: null,
     sshTunnel: UNGRANTED_SSH_TUNNEL_SENTENCE,
     agentCredential: null,
     connectionFieldClasses: [],
@@ -2298,8 +2298,8 @@ describe("a package engine's register row", () => {
       ungrantedRefusals: null,
       opensLocalFile: false,
       hostPathFields: [],
-      serverLevelAtAdmission: true,
-      serverLevelAtCatalogChoice: true,
+      serverLevelAtAdmission: { field: "database" },
+      serverLevelAtCatalogChoice: { field: "database", label: "Database", labelPlural: "Databases" },
       sshTunnel: null,
       agentCredential: { form: "pair", supersededBy: [] },
       connectionFieldClasses: [],
@@ -2343,11 +2343,11 @@ describe("a package engine's register row", () => {
     });
 
     // No row in the register: every claim at its restrictive value, and the three host members and the row's review of
-    // the overlay's claim at no row's value.
-    expect(grantsOf([loose], registerOf(packageRow(tight, "acmetight", LOOSEST_ROW)), "acmerow")).toEqual(
-      NO_ROW_GRANTS,
-    );
-    expect(grantsOf([loose], STUDIO_GRANT_REGISTER, "acmerow")).toEqual(NO_ROW_GRANTS);
+    // the overlay's claim at no row's value. The server level's restrictive value at admission is the field the request
+    // names, which a definition must set.
+    const noRow = { ...NO_ROW_GRANTS, serverLevelAtAdmission: { field: "database" } };
+    expect(grantsOf([loose], registerOf(packageRow(tight, "acmetight", LOOSEST_ROW)), "acmerow")).toEqual(noRow);
+    expect(grantsOf([loose], STUDIO_GRANT_REGISTER, "acmerow")).toEqual(noRow);
   });
 
   test("a package engine's record carries the classes its manifest grants", () => {

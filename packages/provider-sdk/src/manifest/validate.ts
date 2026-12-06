@@ -270,7 +270,8 @@ export const SCHEMA_REFUSAL_RULES = Object.freeze([
   "agent-walk-none-reads-containers",
   "agent-walk-none-schema-diff",
   "agent-walk-none-unlisted",
-  "server-level-database-field",
+  "server-level-field-undeclared",
+  "server-level-field-role",
   "server-level-model-unstated",
   "server-level-catalog-declared",
   "server-level-key-scan",
@@ -1659,23 +1660,43 @@ function objectModelRuleRefusals(engine: EngineDeclaration, at: string): SchemaR
 }
 
 /**
- * The rules of an engine that states `connection.serverLevelWithoutDatabase`, whose connection that names no database
- * and no connection string reaches every database of the server: Studio lists the server's databases above the levels
- * the engine's model states, and sends each database's requests to a session opened with that database in `database`.
- * So the connection takes the database field, refused at the claim as `server-level-database-field`; the model states
- * no catalog level of its own, since Studio's database level goes above it, refused at the levels as
- * `server-level-catalog-declared`; the model states no key scan, which Studio never sends to one database's session,
- * refused at the shape as `server-level-key-scan`; and the engine opens no local file, which has no server to reach,
- * refused at the claim as `server-level-local-file`. That the engine states a model and its package offers
- * objects.tree, the call that lists the databases, is the manifest's rule (`manifestRuleRefusals`), since the offer is
- * the package's; a declaration read alone is held to these four.
+ * The fields of the contract's closed vocabulary that name a database on the server, and so may be a server level's
+ * field: Studio writes a name the server session listed into the field, so a field that picks the server or carries a
+ * credential would let a listing redirect the session.
+ */
+const SERVER_LEVEL_VOCABULARY_FIELDS: readonly string[] = Object.freeze(["database", "serviceName"]);
+
+/**
+ * The rules of an engine that states `connection.serverLevel`, whose connection that leaves the level's field empty
+ * and names no connection string reaches every database of the server: Studio lists the server's databases above the
+ * levels the engine's model states, under the level's words, and sends each database's requests to a session opened
+ * with that database in the level's field. So the connection takes the field, refused at the field as
+ * `server-level-field-undeclared`; the field names a database on the server, `database` or `serviceName` of the
+ * vocabulary or a field the engine declares as its agent identity and outside its server fingerprint, since a listed
+ * name is written into it and two databases' runs must not share one agent identity, refused at the field as
+ * `server-level-field-role`; the model states no catalog level of its own, since Studio's database level goes above
+ * it, refused at the levels as `server-level-catalog-declared`; the model states no key scan, which Studio never sends
+ * to one database's session, refused at the shape as `server-level-key-scan`; and the engine opens no local file,
+ * which has no server to reach, refused at the claim as `server-level-local-file`. That the engine states a model and
+ * its package offers objects.tree, the call that lists the databases, is the manifest's rule
+ * (`manifestRuleRefusals`), since the offer is the package's; a declaration read alone is held to these five.
  */
 function serverLevelRuleRefusals(engine: EngineDeclaration, at: string): SchemaRefusal[] {
   const { connection, objects } = engine;
-  if (!connection.serverLevelWithoutDatabase) return [];
+  const level = connection.serverLevel;
+  if (level === null) return [];
   const refusals: SchemaRefusal[] = [];
-  const claim = `${at}/connection/serverLevelWithoutDatabase`;
-  if (!connection.fields.includes("database")) refusals.push(schemaRefusal("server-level-database-field", claim));
+  const claim = `${at}/connection/serverLevel`;
+  if (!connection.fields.includes(level.field)) {
+    refusals.push(schemaRefusal("server-level-field-undeclared", `${claim}/field`));
+  } else if (
+    !SERVER_LEVEL_VOCABULARY_FIELDS.includes(level.field) &&
+    !connection.declaredFields.some(
+      ({ name, agentIdentity, fingerprint }) => name === level.field && agentIdentity && !fingerprint,
+    )
+  ) {
+    refusals.push(schemaRefusal("server-level-field-role", `${claim}/field`));
+  }
   if (objects?.containerLevels.some(({ id }) => id === "catalog")) {
     refusals.push(schemaRefusal("server-level-catalog-declared", `${at}/objects/containerLevels`));
   }
@@ -3382,7 +3403,7 @@ const PROXY_VARIABLES: readonly string[] = Object.freeze(["HTTP_PROXY", "HTTPS_P
  * The rules of a whole manifest the schema cannot state: no proxy variable in the environment, a state directory
  * whose variable the environment declares, unique engine ids, compatibility entries that match, fence aliases that
  * name one engine each, an object model stated by every engine where the package offers objects.tree, objects.source or objects.keyScan, since each is read only through it,
- * a model and an offer of objects.tree for every engine that states `connection.serverLevelWithoutDatabase`
+ * a model and an offer of objects.tree for every engine that states a `connection.serverLevel`
  * (`server-level-model-unstated`), since the server's databases are listed only through it,
  * no kind with source where the package does not offer objects.source, since an engine's source is read only through
  * it, a key scan shape in the model exactly where the package offers objects.keyScan, an absent shape read as null
@@ -3449,10 +3470,8 @@ function manifestRuleRefusals(manifest: ProviderManifest, vocabularies: FieldVoc
       for (const [, pointer] of facetKindReferences(engine, `/engines/${index}`)) {
         refusals.push(schemaRefusal("object-kind-unstated", pointer));
       }
-      if (engine.connection.serverLevelWithoutDatabase) {
-        refusals.push(
-          schemaRefusal("server-level-model-unstated", `/engines/${index}/connection/serverLevelWithoutDatabase`),
-        );
+      if (engine.connection.serverLevel !== null) {
+        refusals.push(schemaRefusal("server-level-model-unstated", `/engines/${index}/connection/serverLevel`));
       }
     } else {
       if (source !== "offered") {
@@ -3464,10 +3483,8 @@ function manifestRuleRefusals(manifest: ProviderManifest, vocabularies: FieldVoc
           }
         });
       }
-      if (engine.connection.serverLevelWithoutDatabase && tree !== "offered") {
-        refusals.push(
-          schemaRefusal("server-level-model-unstated", `/engines/${index}/connection/serverLevelWithoutDatabase`),
-        );
+      if (engine.connection.serverLevel !== null && tree !== "offered") {
+        refusals.push(schemaRefusal("server-level-model-unstated", `/engines/${index}/connection/serverLevel`));
       }
       const shape = engine.objects.keyScan ?? null;
       if (keyScan === "offered" && shape === null) {
@@ -4014,8 +4031,10 @@ export function refusalSentence(refusal: ManifestRefusal): string {
       return `The schema diff scope at ${at} reads the agent walk, and an agent walk scope of none walks no container: state session-container or null.`;
     case "agent-walk-none-unlisted":
       return `The agent walk scope at ${at} is none, and the object model states no kind the object tree lists, so there is no inventory to withhold: state the scope only on a model with a kind whose enumeratedBy is null.`;
-    case "server-level-database-field":
-      return `The server level at ${at} is stated for an engine whose connection takes no database field, the field that tells a connection reaching one database from one reaching the whole server.`;
+    case "server-level-field-undeclared":
+      return `The server level's field at ${at} is not one of the fields the engine's connection takes, and Studio sets that field to each database's name on the database's session.`;
+    case "server-level-field-role":
+      return `The server level's field at ${at} is not one that names a database on the server: database or serviceName of the contract's vocabulary, or a field the engine declares as its agent identity and outside its server fingerprint.`;
     case "server-level-model-unstated":
       return `The server level at ${at} is stated for an engine that states no object model, or whose package does not offer objects.tree, the call that lists the server's databases.`;
     case "server-level-catalog-declared":

@@ -65,6 +65,8 @@ describe("the manifest", () => {
     // table, promql as data, which the legacy language leg stated in code, and the dialect row naming the request
     // functions the tree click and Generate Query are written by, which the legacy generators held in code.
     expect(differences(legacyDeclaration, engine)).toEqual([
+      "/connection/serverLevel (added)",
+      "/connection/serverLevelWithoutDatabase (removed)",
       "/editor/dialect",
       "/editor/language/tokenizerData (added)",
       "/grants (added)",

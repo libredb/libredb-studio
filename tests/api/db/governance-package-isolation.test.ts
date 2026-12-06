@@ -12,7 +12,8 @@
  * (tests/helpers/governance/pg-fake.ts), with envelopes sealed by the test sealer to a keyring file of a fresh key, the
  * credentials generated at run time. Its one row names `acmegov`, the engine of a provider package written into a
  * scratch providers directory and admitted by Studio's boot admission (tests/helpers/package-session-fixture.ts), which
- * offers `console.cancel` and `console.transaction`, with the register row of a networked engine
+ * offers `console.cancel`, `console.transaction` and the tree and requests the database server level
+ * (`governedServerLevel`), with the register row of a networked engine
  * (tests/helpers/governance/planted-engine.ts `GOVERNED_GRANTS`) that reviews the grammar it declares, and
  * GOVERNANCE_ALLOWED_ENGINES names it. Each open of the package answers a session object of its own, which records the
  * pool and the credential its open was handed, the statements it ran, the cancels it was sent and its transaction state.
@@ -29,7 +30,7 @@ import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
 import { keyringFileOf, removeKeyringFiles, testKey } from "../../helpers/governance/keyring-file";
 import { sealSecret } from "../../helpers/governance/lsb1-seal";
 import { answerSnapshot, contractRow, FakePool, fakePg } from "../../helpers/governance/pg-fake";
-import { GOVERNED_ENGINE, GOVERNED_GRANTS } from "../../helpers/governance/planted-engine";
+import { GOVERNED_ENGINE, GOVERNED_GRANTS, governedServerLevel } from "../../helpers/governance/planted-engine";
 import {
   admitSessionPackages,
   declaredGrammarSha256,
@@ -177,7 +178,8 @@ function setEnv(name: string, value: string | undefined): void {
 const GOVERNED_PACKAGE: SessionPackage = {
   name: "acme-governed-isolation",
   engine: GOVERNED_ENGINE,
-  offered: ["console.cancel", "console.transaction"],
+  offered: ["console.cancel", "console.transaction", "objects.tree"],
+  edit: governedServerLevel,
 };
 const providers = scratchDirectory("studio-governance-package-isolation-");
 

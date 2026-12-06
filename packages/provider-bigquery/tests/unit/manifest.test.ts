@@ -58,6 +58,8 @@ describe("the manifest", () => {
     // seven declines in place of its own migration DDL functions (src/lib/db/providers/sql/bigquery/migration-ddl.ts
     // at 99045ca7a), the object model, the grants of its register row and the presentation of Studio's picker.
     expect(differences(legacyDeclaration, engine)).toEqual([
+      "/connection/serverLevel (added)",
+      "/connection/serverLevelWithoutDatabase (removed)",
       "/editor/schemaRefresh (added)",
       "/grants (added)",
       "/migrationDdl/addForeignKey",

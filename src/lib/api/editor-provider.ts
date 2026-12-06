@@ -84,7 +84,7 @@ async function routedEntry(
   if (catalog === undefined) return { entry: await own(), connection };
   return {
     entry: await getOrCreateCatalogSession(connection, engine, execution, catalog, wait),
-    connection: catalogSessionConnection(connection, catalog),
+    connection: catalogSessionConnection(engine, connection, catalog),
   };
 }
 
@@ -159,7 +159,7 @@ export async function editorCancelTargets(
   return [
     entryConsoleTarget(entry, connection),
     ...findCachedCatalogEntries(entry.connectionId, entry.frame).map(({ catalog, entry: held }) =>
-      entryConsoleTarget(held, catalogSessionConnection(connection, catalog)),
+      entryConsoleTarget(held, catalogSessionConnection(engine, connection, catalog)),
     ),
   ];
 }
@@ -464,5 +464,8 @@ export async function cachedEditorConsoleTarget(
 ): Promise<ConsoleTarget | null> {
   const entry = findCachedEditorEntry(connection.id, frame, catalog);
   if (entry === null) return null;
-  return entryConsoleTarget(entry, catalog === undefined ? connection : catalogSessionConnection(connection, catalog));
+  return entryConsoleTarget(
+    entry,
+    catalog === undefined ? connection : catalogSessionConnection(entry.engine, connection, catalog),
+  );
 }

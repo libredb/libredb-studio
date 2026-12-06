@@ -752,9 +752,9 @@ describe("the out-of-tree fixture", () => {
       "/engines/0/mcp/metadataReadChangesState": true,
       "/engines/0/connection/opensLocalFile": true,
       "/engines/0/connection/hostPathFields": [],
-      // Forced: true, the restrictive value at governance admission, is refused for a local-file engine; false is the
-      // restrictive value at the choice of database.
-      "/engines/0/connection/serverLevelWithoutDatabase": false,
+      // Forced: a server level, the restrictive value at governance admission, is refused for a local-file engine; null
+      // is the restrictive value at the choice of database.
+      "/engines/0/connection/serverLevel": null,
       "/engines/0/connection/sshTunnel/offered": false,
       "/engines/0/connection/agentCredential": null,
       "/engines/0/connection/seedOnly": null,
@@ -785,22 +785,29 @@ describe("the out-of-tree fixture", () => {
     const validator = compileManifestValidator(
       readFileSync(path.join(ROOT, "packages/provider-sdk/src/manifest/manifest.schema.json")),
     );
-    const forced = (section: string, member: string, rule: string, pointer: string) => {
+    const forced = (section: string, member: string, value: unknown, rule: string, pointer: string) => {
       const changed = JSON.parse(manifestText) as { engines: Record<string, Record<string, unknown>>[] };
       (changed.engines[0] as Record<string, Record<string, unknown>>)[section] = {
         ...(changed.engines[0] as Record<string, Record<string, unknown>>)[section],
-        [member]: true,
+        [member]: value,
       };
       const verdict = validator.validate(changed);
       expect(verdict.admitted).toBe(false);
       if (!verdict.admitted) expect(verdict.refusals).toContainEqual(expect.objectContaining({ rule, pointer }));
     };
-    forced("mcp", "agentCredentialRequired", "agent-credential-form-missing", "/engines/0/mcp/agentCredentialRequired");
+    forced(
+      "mcp",
+      "agentCredentialRequired",
+      true,
+      "agent-credential-form-missing",
+      "/engines/0/mcp/agentCredentialRequired",
+    );
     forced(
       "connection",
-      "serverLevelWithoutDatabase",
+      "serverLevel",
+      { field: "database", label: "Database", labelPlural: "Databases" },
       "server-level-local-file",
-      "/engines/0/connection/serverLevelWithoutDatabase",
+      "/engines/0/connection/serverLevel",
     );
 
     // The agent claims are forced by the language's agent part: unspoken, or with no overlay, it is refused.

@@ -58,6 +58,8 @@ describe("the manifest", () => {
     // (completions.test.ts).
     expect(differences(legacyDeclaration, engine)).toEqual([
       "/cautions (added)",
+      "/connection/serverLevel (added)",
+      "/connection/serverLevelWithoutDatabase (removed)",
       "/editor/dialect/requestFunctions (added)",
       "/editor/language/completionData (added)",
       "/editor/language/tokenizerData (added)",

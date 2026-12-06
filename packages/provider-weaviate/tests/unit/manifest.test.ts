@@ -62,6 +62,8 @@ describe("the manifest", () => {
     // language leg stated in code, and the dialect's request functions, which the legacy generators held in code.
     expect(differences(legacyDeclaration, engine)).toEqual([
       "/cautions (added)",
+      "/connection/serverLevel (added)",
+      "/connection/serverLevelWithoutDatabase (removed)",
       "/editor/dialect/requestFunctions (added)",
       "/editor/language/consoleData (added)",
       "/grants (added)",

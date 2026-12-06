@@ -3730,15 +3730,16 @@ describe("a provider package's engine", () => {
   });
 
   /*
-    A server-level connection of the hooked engine: its record copy grants the server level at the choice of database
-    and opens no local file, and the connection names no database, so it serves catalog sessions
+    A server-level connection of the hooked engine: its record copy grants the server level at the choice of database,
+    its databases selected by the field database, and opens no local file, and the connection names no database, so it serves catalog sessions
     (`servesCatalogSessions` in src/lib/db/catalog-scope.ts). Its open answers the Database level above the declared
     one, its tree lists the server's databases on a server session and each database's objects on a session opened in
     that database, and a run naming a database runs there, as the server's routes answer
     (tests/api/db/objects/server-level-catalogs.test.ts).
   */
   describe("a server-level connection", () => {
-    servesRecord(hooked.engine, granting({ serverLevelAtCatalogChoice: true, opensLocalFile: false }));
+    const DATABASE_SERVER_LEVEL = { field: "database", label: "Database", labelPlural: "Databases" };
+    servesRecord(hooked.engine, granting({ serverLevelAtCatalogChoice: DATABASE_SERVER_LEVEL, opensLocalFile: false }));
     const DATABASES = ["crm", "shop"];
     const DATABASE_LEVEL = { id: "catalog", label: "Database", labelPlural: "Databases" };
     const SCHEMA_LEVEL = { id: "schema", label: "Folder", labelPlural: "Folders" };

@@ -60,6 +60,8 @@ describe("the manifest", () => {
       "/connection/connectionString/paste/reader",
       "/connection/connectionString/paste/urlForm (added)",
       "/connection/declaredFields (added)",
+      "/connection/serverLevel (added)",
+      "/connection/serverLevelWithoutDatabase (removed)",
       "/editor/schemaRefresh (added)",
       "/grants (added)",
       "/migrationDdl/addForeignKey",

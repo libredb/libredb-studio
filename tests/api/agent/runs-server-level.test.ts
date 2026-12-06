@@ -1,7 +1,7 @@
 /**
  * The agent run start (src/app/api/agent/runs/route.ts) on a server-level connection of a provider package's engine:
- * one whose engine states `connection.serverLevelWithoutDatabase`, whose grant Studio holds, and which names no
- * database (`servesCatalogSessions` in src/lib/db/catalog-scope.ts). A run there reads one database, named in `catalog`:
+ * one whose engine states `connection.serverLevel`, its databases selected by the field `database`, whose grant Studio
+ * holds, and which names no database (`servesCatalogSessions` in src/lib/db/catalog-scope.ts). A run there reads one database, named in `catalog`:
  * without one it is refused, and one the server session does not list is refused before the run exists
  * (`admitCatalog` in src/lib/db/factory.ts); the run is recorded with the catalog and the identity of the connection
  * naming it.

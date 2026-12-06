@@ -43,10 +43,14 @@
  *   other than secret, leaves the engine refused at every open with `UNGRANTED_HOST_PATH_SENTENCE`, held in
  *   `ungrantedRefusals` after the single-writer and state-directory refusals, so Studio admits a file only for a field
  *   no browser or client can set and stores readable.
- * - `connection.serverLevelWithoutDatabase`, read per gate, since its two gates refuse at opposite values: at
- *   governance admission, which never grants a definition with no database of such an engine, restrictive when true,
- *   true where the request or the row is or no row exists; at the choice of database, which honours a caller's choice
- *   only on such an engine, restrictive when false, true only where the request and the row both are.
+ * - `connection.serverLevel`, the field that selects a server-level engine's database and the words of its level, or
+ *   null, against the row's `serverLevelWithoutDatabase`, read per gate, since its two gates refuse at opposite
+ *   values: at governance admission (`serverLevelAtAdmission`), which never grants a definition that leaves the
+ *   field empty, null only where the request states none and the row grants false; the requested field where the
+ *   request states one, whatever the row; and no field, `{ field: null }`, where the request states none and the row
+ *   grants the level or no row exists, under which no definition can be told scoped to one database. At the choice of
+ *   database (`serverLevelAtCatalogChoice`), which honours a caller's choice only on such an engine, the requested
+ *   record, a fresh frozen copy, only where the row grants the level, and null otherwise or where no row exists.
  * - `connection.sshTunnel`, restrictive as a refusal: a request that refuses keeps its own sentence, an offered request
  *   takes the row's sentence, or null where the row offers one, and takes `UNGRANTED_SSH_TUNNEL_SENTENCE`, core's own,
  *   where no row exists. The grant keeps the record's vocabulary, the sentence or null.
@@ -130,6 +134,7 @@ import type {
   McpClaims,
   NameQuote,
   PolicyClaims,
+  ServerLevel,
   StatementRedaction,
 } from "@libredb/provider-sdk/manifest";
 import {
@@ -186,6 +191,15 @@ interface ClaimRecords {
   readonly connectionFieldClasses: Rows<readonly RegisterConnectionFieldClass[]>;
 }
 
+/**
+ * The server level governance admission reads: the connection field whose empty value is the whole server, or null
+ * where the engine's request states no field and its row grants the level or no row exists, so no definition can be
+ * told scoped to one database.
+ */
+export interface ServerLevelAtAdmission {
+  readonly field: string | null;
+}
+
 /** Studio's grant of each claim for every engine of a set, each table keyed by the set's engines. */
 interface ClaimGrants<K extends string> {
   readonly writeReach: Readonly<Record<K, WriteReach>>;
@@ -205,10 +219,13 @@ interface ClaimGrants<K extends string> {
   readonly ungrantedRefusals: Readonly<Record<K, string | null>>;
   readonly opensLocalFile: Readonly<Record<K, boolean>>;
   readonly hostPathFields: Readonly<Record<K, readonly string[]>>;
-  /** `connection.serverLevelWithoutDatabase` as governance admission reads it. */
-  readonly serverLevelAtAdmission: Readonly<Record<K, boolean>>;
-  /** `connection.serverLevelWithoutDatabase` as the choice of database reads it. */
-  readonly serverLevelAtCatalogChoice: Readonly<Record<K, boolean>>;
+  /**
+   * `connection.serverLevel` as governance admission reads it: the field a definition must set, null for no field to
+   * tell a server-level definition by, or null where the engine reaches no server level.
+   */
+  readonly serverLevelAtAdmission: Readonly<Record<K, ServerLevelAtAdmission | null>>;
+  /** `connection.serverLevel` as the choice of database reads it: the record granted, or null where none is. */
+  readonly serverLevelAtCatalogChoice: Readonly<Record<K, ServerLevel | null>>;
   readonly sshTunnel: Readonly<Record<K, string | null>>;
   readonly agentCredential: Readonly<Record<K, SeedAgentCredential | null>>;
   readonly statementLanguage: Readonly<Record<K, StatementLanguage>>;
@@ -419,6 +436,31 @@ function sshTunnelRequest(engine: string, value: unknown): ConnectionClaims["ssh
     if (offered === false && typeof refusal === "string") return { offered, refusal };
   }
   return refused(engine, "connection.sshTunnel", value);
+}
+
+/**
+ * `value` as a server level request, null or a fresh frozen record of its field and the words of its level, each read
+ * as text, or refused by name.
+ */
+function serverLevelRequest(engine: string, value: unknown): ServerLevel | null {
+  if (value === null) return null;
+  if (typeof value === "object" && !Array.isArray(value)) {
+    const { field, label, labelPlural } = value as { field?: unknown; label?: unknown; labelPlural?: unknown };
+    if (typeof field === "string" && typeof label === "string" && typeof labelPlural === "string") {
+      return Object.freeze({ field, label, labelPlural });
+    }
+  }
+  return refused(engine, "connection.serverLevel", value);
+}
+
+/** The grant of the server level `level`, `engine`'s request, at each of its two gates, against `records`. */
+function grantedServerLevel(engine: string, level: ServerLevel | null, records: ClaimRecords) {
+  const row = rowOf<boolean, undefined>(records.serverLevelWithoutDatabase, engine, undefined);
+  const noField: ServerLevelAtAdmission | null = row === false ? null : Object.freeze({ field: null });
+  return {
+    serverLevelAtAdmission: level === null ? noField : Object.freeze({ field: level.field }),
+    serverLevelAtCatalogChoice: level !== null && row === true ? level : null,
+  } as const;
 }
 
 /** A seed agent credential as a declaration requests it: a form, and the fields that supersede it, read as text. */
@@ -683,22 +725,11 @@ function grantConnection(engine: string, connection: ConnectionClaims, records: 
   const tunnel = sshTunnelRequest(engine, connection.sshTunnel);
   const credential = agentCredentialRequest(engine, connection.agentCredential);
   const credentialRow = rowOf<SeedAgentCredential | null, null>(records.agentCredential, engine, null);
-  const serverLevel = "connection.serverLevelWithoutDatabase";
+  const serverLevel = serverLevelRequest(engine, connection.serverLevel);
   return {
     opensLocalFile: grantedTrue(engine, "connection.opensLocalFile", connection.opensLocalFile, records.opensLocalFile),
     hostPathFields: grantedHostPathFields(engine, connection.hostPathFields, records),
-    serverLevelAtAdmission: grantedTrue(
-      engine,
-      serverLevel,
-      connection.serverLevelWithoutDatabase,
-      records.serverLevelWithoutDatabase,
-    ),
-    serverLevelAtCatalogChoice: grantedFalse(
-      engine,
-      serverLevel,
-      connection.serverLevelWithoutDatabase,
-      records.serverLevelWithoutDatabase,
-    ),
+    ...grantedServerLevel(engine, serverLevel, records),
     sshTunnel: tunnel.offered ? rowOf(records.sshTunnel, engine, UNGRANTED_SSH_TUNNEL_SENTENCE) : tunnel.refusal,
     agentCredential:
       credential !== null && credentialRow !== null && sameAgentCredential(credential, credentialRow)

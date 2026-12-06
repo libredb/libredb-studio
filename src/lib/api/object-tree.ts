@@ -69,7 +69,7 @@ import { packageReadAllowance } from "@/lib/provider-host/package-read-allowance
  *
  * A SERVER-LEVEL CONNECTION. A target of a server-level connection's server session holds the route to its catalogs'
  * sessions (`TreeTarget.catalogs`, built by `serverTreeTarget` in src/lib/api/session-target.ts), and `objectTree`
- * reads through it: the facade's model is the connection's, the Database level above the declared levels; the top-level
+ * reads through it: the facade's model is the connection's, the engine's server level above the declared levels; the top-level
  * listing, the server's databases, is read on the server session; every other read is read on the session of the
  * catalog its address names first, with the address within that catalog, and its answer's paths carry the catalog in
  * front again, each container one level deeper (`catalogReads`). A read below the top level that names no catalog is

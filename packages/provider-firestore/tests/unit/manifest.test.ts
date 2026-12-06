@@ -55,6 +55,8 @@ describe("the manifest", () => {
     // plan-rows, the statement sent with the execute request field plan and planned by the package, where the legacy
     // strategy was Studio's code reading the legacy parser.
     expect(differences(legacyDeclaration, engine)).toEqual([
+      "/connection/serverLevel (added)",
+      "/connection/serverLevelWithoutDatabase (removed)",
       "/editor/dialect/requestFunctions (added)",
       "/editor/explainFormat",
       "/editor/language/completionData (added)",
