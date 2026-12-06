@@ -2,7 +2,14 @@
  * The build output check (scripts/check-build-output.ts): no file under a standalone build's `.next` or traced
  * `node_modules` equals a file of a provider package's source or of a driver it declares, or holds the package's name;
  * an empty file, an empty ES module or an empty CommonJS module is never compared;
- * a driver a core module still imports is excepted only by a closed list naming its importer.
+ * a driver a core module still imports is excepted only by a closed list naming its importer; and no file under its
+ * `.next/static`, the browser's chunks, holds a server-only marker: an engine's grant row, either
+ * admission schema's `$id`, or a sentence of a member of an engine's agent part only the server reads. A grant row is
+ * found by the longest run of its strings that holds no character a writer may escape, so it is found inside the
+ * single-quoted `JSON.parse('...')` text Turbopack writes a JSON module as in a client chunk, its apostrophes escaped.
+ *
+ * The planted package states one engine, `alpha`, with a grant and an agent part whose sentences are neutral; the
+ * markers of the repository's own packages are read only by the test that holds them to the committed data.
  *
  * Every planted root and standalone lives under the system's temporary directory, never under the repository's
  * packages/, where the isolation ratchet would read a planted `packages/provider-<name>/` as an engine package. Every
@@ -14,6 +21,8 @@ import { afterAll, describe, expect, test } from "bun:test";
 import * as fs from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import grantRegisterSchema from "@libredb/grant-register/register.schema.json";
+import manifestSchema from "@libredb/provider-sdk/manifest.schema.json";
 import { parse as parseYaml } from "yaml";
 import * as check from "../../../scripts/check-build-output";
 import { providerPackageDirectories } from "../../../scripts/workspace-packages.mjs";
@@ -26,6 +35,59 @@ const PACKAGE_NAME = "@libredb/provider-alpha";
 const SOURCE_TEXT = 'export const source = "the alpha package\'s own source";\n';
 const DRIVER_TEXT = 'exports.driver = "the alpha driver";\n';
 const BETA_TEXT = 'exports.driver = "the beta driver";\n';
+const CLIENT_TEXT = "self.app = 1;\n";
+
+/** The planted engine's grant, in a manifest's row form; its reason holds an apostrophe, as most committed ones do. */
+const ALPHA_GRANTS = {
+  grants: { writeReach: "guarded", statementRead: true, maskingExemptColumns: null },
+  reasons: { writeReach: "the alpha store's writes go only through its own guarded call" },
+};
+
+/**
+ * One sentence of each server-only member of the planted engine's agent part. The advice holds an apostrophe and the
+ * text it is written in holds double quotes, so a chunk carries each escaped: the marker is the longest run between
+ * such characters.
+ */
+const SENTENCES = {
+  request: "The alpha request form refuses a command longer than the store allows.",
+  mcp: "Run one read of the alpha store through its own MCP tool, one line at a time.",
+  advice: "Advise a read of the alpha store's buckets that names the bucket it reads first.",
+  grounding: "Ground every alpha plan in the buckets the store listed before it ran.",
+  writtenIn: 'the alpha command this editor runs, one "read" per line and never a write',
+};
+
+/** Words of the planted engine's agent part the browser holds: its posture, its card and its confirmation. */
+const BROWSER_WORDS = {
+  posture: "Agent mode reads the alpha store, through its own read only call",
+  caveat: "Not applied: nothing here changes the alpha store.",
+};
+const ALPHA_CONFIRMATION = { operations: ["put", "del"], reader: "package-function", function: "alphaConfirmation" };
+
+/** The planted engine, `alpha`: its grant, and an agent part with server-only and browser members. */
+const ALPHA_ENGINE = {
+  id: "alpha",
+  grants: ALPHA_GRANTS,
+  statementLanguageData: {
+    name: "alphaql",
+    confirmation: ALPHA_CONFIRMATION,
+    agent: {
+      request: { kind: "text", refusals: { empty: { code: "empty", sentence: SENTENCES.request } } },
+      mcp: { tool: "run_alpha_read", text: { description: [SENTENCES.mcp] } },
+      text: {
+        advice: SENTENCES.advice,
+        grounding: { lines: [SENTENCES.grounding] },
+        writtenIn: SENTENCES.writtenIn,
+        posture: { title: BROWSER_WORDS.posture },
+      },
+      card: { timeline: { caveat: BROWSER_WORDS.caveat } },
+    },
+  },
+};
+
+/** A provider manifest stating `engines`. */
+const manifestText = (engines: readonly unknown[]): string =>
+  `${JSON.stringify({ runtime: { entry: "dist/index.mjs" }, engines })}\n`;
+const EMPTY_MANIFEST = manifestText([]);
 
 const scratch = fs.realpathSync.native(fs.mkdtempSync(path.join(tmpdir(), "libredb-check-build-output-")));
 let counter = 0;
@@ -70,13 +132,15 @@ function plantLink(directory: string, relative: string, target: string): string 
  * asked; its manifest; its source; an empty file; a file in its own node_modules) and alpha-driver and beta-driver in
  * the root's node_modules, alpha-driver with a nested node_modules of its own; plus `extra` files.
  */
-function repository(options: { beta?: boolean; extra?: Readonly<Record<string, string>> } = {}): string {
+function repository(
+  options: { beta?: boolean; engines?: readonly unknown[]; extra?: Readonly<Record<string, string>> } = {},
+): string {
   const dependencies: Record<string, string> = { "alpha-driver": "1.0.0" };
   if (options.beta === true) dependencies["beta-driver"] = "1.0.0";
   return planted("repository", {
     "package.json": `${JSON.stringify({ name: "planted-studio", private: true, workspaces: ["packages/*"] })}\n`,
     "packages/provider-alpha/package.json": `${JSON.stringify({ name: PACKAGE_NAME, version: "1.0.0", dependencies })}\n`,
-    "packages/provider-alpha/libredb-provider.json": '{ "runtime": { "entry": "dist/index.mjs" } }\n',
+    "packages/provider-alpha/libredb-provider.json": manifestText(options.engines ?? []),
     "packages/provider-alpha/src/index.ts": SOURCE_TEXT,
     "packages/provider-alpha/src/empty.ts": "",
     "packages/provider-alpha/node_modules/local-tool/index.js": "the package's own install\n",
@@ -89,14 +153,26 @@ function repository(options: { beta?: boolean; extra?: Readonly<Record<string, s
   });
 }
 
-/** A standalone holding `.next` and `node_modules` with a clean file each, plus `files`. */
+/** A standalone holding `.next`, `.next/static` and `node_modules` with a clean file each, plus `files`. */
 function standalone(files: Readonly<Record<string, string>> = {}): string {
   return planted("standalone", {
     ".next/server/chunks/core.js": "export const core = 1;\n",
+    ".next/static/chunks/app.js": CLIENT_TEXT,
     "node_modules/clean-dep/index.js": "module.exports = {};\n",
     ...files,
   });
 }
+
+/**
+ * The pass line of the client chunk rule over `payload`: `files` files read, the 2 schema `$id`s, `grants` grant rows
+ * and `sentences` agent sentences.
+ */
+const clientLine = (payload: string, files: number, grants: number, sentences: number): string =>
+  `client chunks: none of ${files} files under ${path.join(payload, ".next", "static")} holds one of ${grants + 2 + sentences} server-only markers (${grants} grant rows, 2 schema $ids, ${sentences} agent sentences)`;
+
+/** The failure line of the client chunk rule for `file` under `payload` holding the marker `label` names. */
+const leakLine = (payload: string, file: string, label: string): string =>
+  `${path.join(payload, ...file.split("/"))} is a client chunk and holds ${label}, which only the server reads`;
 
 /** Runs the check over `repositoryRoot` and `standaloneDirectory`. */
 function run(
@@ -281,10 +357,12 @@ describe("the build output check", () => {
     const clean = standalone();
     const passed = run(root, clean, { chunkSize: 4 });
     expect(passed.problems).toEqual([]);
-    // Two payload files; the package's source holds three files that are not empty (package.json, the manifest and
-    // src/index.ts); alpha-driver holds two outside its nested node_modules.
+    // Three payload files, one of them a client chunk; the package's source holds three files that are not empty
+    // (package.json, the manifest and src/index.ts); alpha-driver holds two outside its nested node_modules. The planted
+    // package states no engine, so the client chunk rule compares the two schema $ids only.
     expect(passed.lines).toEqual([
-      `${PACKAGE_NAME}: none of 2 files under ${path.join(clean, ".next")} and node_modules equals one of its 3 source files or 2 files of its drivers (alpha-driver), or holds its name`,
+      `${PACKAGE_NAME}: none of 3 files under ${path.join(clean, ".next")} and node_modules equals one of its 3 source files or 2 files of its drivers (alpha-driver), or holds its name`,
+      clientLine(clean, 1, 0, 0),
     ]);
 
     // The scan itself: a file is named by the label of the file it equals and by each needle it holds, every regular
@@ -293,6 +371,7 @@ describe("the build output check", () => {
     expect(files.map((file) => path.relative(across, file).split(path.sep).join("/"))).toEqual([
       ".next/server/chunks/core.js",
       ".next/server/chunks/named.js",
+      ".next/static/chunks/app.js",
       "node_modules/clean-dep/index.js",
     ]);
     const labelled = new Map([
@@ -300,7 +379,7 @@ describe("the build output check", () => {
     ]);
     expect(check.scanProblems(files, ["'quoted'", "core ="], labelled, 4)).toEqual([
       `${files[0]} holds core =`,
-      `${files[2]} equals a label`,
+      `${files[3]} equals a label`,
     ]);
     expect(check.scanProblems([], [PACKAGE_NAME], new Map(), 4)).toEqual(["the build scan found no file to read"]);
   });
@@ -321,6 +400,7 @@ describe("the build output check", () => {
     const root = repository();
     const named = planted("named", {
       "package.json": `${JSON.stringify({ name: "named-provider", version: "1.0.0" })}\n`,
+      "libredb-provider.json": EMPTY_MANIFEST,
       "src/index.ts": "export const named = 1;\n",
     });
     const payload = standalone();
@@ -328,8 +408,8 @@ describe("the build output check", () => {
       packageDirectories: [named, path.join(root, "packages", "provider-alpha"), named],
     });
     expect(result.problems).toEqual([]);
-    expect(result.lines.map((line) => line.split(":")[0])).toEqual([PACKAGE_NAME, "named-provider"]);
-    expect(result.lines[1]).toContain("one of its 2 source files or 0 files of its drivers (none)");
+    expect(result.lines.map((line) => line.split(":")[0])).toEqual([PACKAGE_NAME, "named-provider", "client chunks"]);
+    expect(result.lines[1]).toContain("one of its 3 source files or 0 files of its drivers (none)");
 
     const empty = planted("empty-repository", { "package.json": "{}\n", "packages/provider-sdk/package.json": "{}\n" });
     expect(run(empty, payload).problems).toEqual([
@@ -364,6 +444,7 @@ describe("the build output check", () => {
     const payload = standalone();
     const named = planted("cli-package", {
       "package.json": `${JSON.stringify({ name: "cli-provider", version: "1.0.0" })}\n`,
+      "libredb-provider.json": EMPTY_MANIFEST,
       "src/index.ts": "export const cli = 1;\n",
     });
 
@@ -381,15 +462,21 @@ describe("the build output check", () => {
     expect(passed.exitCode).toBe(0);
     expect(passed.err).toEqual([]);
     // One line for each of the repository's own provider packages, which the command always checks, by name, then the
-    // planted one; and one line for each exception used, naming the package that declares the driver and the importer.
+    // planted one; one line for each exception used, naming the package that declares the driver and the importer; and
+    // the client chunk rule's line last, over the one client chunk and the markers of every checked package.
     const repositoryPackages = providerPackageDirectories(ROOT).map((directory: string) => {
       const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, directory, "package.json"), "utf8")) as {
         name: string;
       };
       return { name: manifest.name, directory: path.join(ROOT, ...directory.split("/")) };
     });
+    const clientLines = passed.out.filter((line) => line.startsWith("client chunks: "));
+    expect(clientLines).toEqual([passed.out.at(-1) as string]);
+    expect(clientLines[0]).toStartWith(
+      `client chunks: none of 1 files under ${path.join(payload, ".next", "static")} holds one of `,
+    );
     const exceptionLines = passed.out.filter((line) => line.includes(" not compared, since "));
-    const counted = passed.out.filter((line) => !line.includes(" not compared, since "));
+    const counted = passed.out.filter((line) => !line.includes(" not compared, since ") && !clientLines.includes(line));
     expect(counted.map((line) => line.slice(0, line.indexOf(": ")))).toEqual([
       ...repositoryPackages.map((pkg) => pkg.name),
       "cli-provider",
@@ -403,11 +490,11 @@ describe("the build output check", () => {
     );
     for (const line of counted.slice(0, -1)) {
       expect(line).toContain(
-        `: none of 2 files under ${path.join(payload, ".next")} and node_modules equals one of its`,
+        `: none of 3 files under ${path.join(payload, ".next")} and node_modules equals one of its`,
       );
     }
-    expect(passed.out.at(-1)).toBe(
-      `cli-provider: none of 2 files under ${path.join(payload, ".next")} and node_modules equals one of its 2 source files or 0 files of its drivers (none), or holds its name`,
+    expect(counted.at(-1)).toBe(
+      `cli-provider: none of 3 files under ${path.join(payload, ".next")} and node_modules equals one of its 3 source files or 0 files of its drivers (none), or holds its name`,
     );
     const copied = standalone({ ".next/copy.js": "export const cli = 1;\n" });
     expect(spawn(["--standalone", copied, named])).toEqual({
@@ -420,13 +507,14 @@ describe("the build output check", () => {
     expect(spawn(["--standalone", noNext, named]).err).toEqual([
       `check-build-output: ${noNext} holds no .next directory`,
     ]);
-    const noModules = planted("no-modules", { ".next/BUILD_ID": "x\n" });
+    const noModules = planted("no-modules", { ".next/BUILD_ID": "x\n", ".next/static/chunks/app.js": CLIENT_TEXT });
     expect(run(repository(), noModules).problems).toEqual([
       `check-build-output: ${noModules} holds no node_modules directory`,
     ]);
 
     const linked = planted("linked", {
       "package.json": `${JSON.stringify({ name: "linked-provider", version: "1.0.0" })}\n`,
+      "libredb-provider.json": EMPTY_MANIFEST,
     });
     fs.symlinkSync(path.join(named, "src"), path.join(linked, "src"), "junction");
     expect(run(repository(), payload, { packageDirectories: [linked] }).problems).toEqual([
@@ -440,6 +528,7 @@ describe("the build output check", () => {
 
     const missingDriver = planted("missing-driver", {
       "package.json": `${JSON.stringify({ name: "missing-driver-provider", optionalDependencies: { "absent-driver": "1.0.0" } })}\n`,
+      "libredb-provider.json": EMPTY_MANIFEST,
     });
     expect(run(repository(), payload, { packageDirectories: [missingDriver] }).problems).toEqual([
       `check-build-output: absent-driver, a driver missing-driver-provider declares, is not installed in any node_modules above ${missingDriver}`,
@@ -464,8 +553,8 @@ describe("the build output check", () => {
     const root = repository();
     const passed = run(root, payload);
     expect(passed.problems).toEqual([]);
-    // The two clean files and the four under the aliases' targets, each read once where it lives.
-    expect(passed.lines[0]).toContain(`none of 6 files under ${path.join(payload, ".next")} and node_modules`);
+    // The three clean files and the four under the aliases' targets, each read once where it lives.
+    expect(passed.lines[0]).toContain(`none of 7 files under ${path.join(payload, ".next")} and node_modules`);
 
     // An accepted link is no hole: a provider package's file under its target fails by the target's path.
     writeFile(payload, "node_modules/gamma-driver/lib/copied.js", SOURCE_TEXT);
@@ -552,6 +641,7 @@ describe("the build output check", () => {
         peerDependencies: { "alpha-driver": "1.0.0" },
         devDependencies: { "beta-driver": "1.0.0" },
       })}\n`,
+      "provider/libredb-provider.json": EMPTY_MANIFEST,
     });
     const payload = standalone({
       "node_modules/alpha-driver/index.js": DRIVER_TEXT,
@@ -579,6 +669,181 @@ describe("the build output check", () => {
     expect(check.exceptionProblem({ driver: "mqtt-packet", importer: "src/lib/types.ts" }, ROOT)).toBe(
       "check-build-output: the exception for mqtt-packet imported by src/lib/types.ts: the importer imports no module of mqtt-packet",
     );
+  });
+});
+
+describe("the client chunk rule", () => {
+  const grantsLabel = `the grants ${PACKAGE_NAME} states for its engine alpha`;
+  const sentenceLabel = (run: string, member: string) =>
+    `the text "${run}" of ${PACKAGE_NAME}'s engine alpha, from statementLanguageData.agent.${member}`;
+
+  test("a client chunk holding a register row fails by chunk and marker", () => {
+    const root = repository({ engines: [ALPHA_ENGINE] });
+    // The row as each writer puts it in a chunk: its JSON text, and the single-quoted JSON.parse text a client chunk
+    // of Turbopack holds, where every backslash and apostrophe of the JSON text is escaped.
+    const json = JSON.stringify(ALPHA_GRANTS);
+    const quoted = json.replaceAll("\\", "\\\\").replaceAll("'", "\\'");
+    const payload = standalone({
+      ".next/static/chunks/leak.js": `self.grants = ${json};\n`,
+      ".next/static/chunks/parsed.js": `self.grants = JSON.parse('${quoted}');\n`,
+    });
+    expect(run(root, payload, { chunkSize: 16 }).problems).toEqual([
+      leakLine(payload, ".next/static/chunks/leak.js", grantsLabel),
+      leakLine(payload, ".next/static/chunks/parsed.js", grantsLabel),
+    ]);
+  });
+
+  test("a client chunk holding a server-only sentence fails", () => {
+    const root = repository({ engines: [ALPHA_ENGINE] });
+    // Each sentence as a bundler writes it: JSON text, or a JavaScript string whose quotes are escaped.
+    const payload = standalone({
+      ".next/static/chunks/request.js": `self.r = ${JSON.stringify({ sentence: SENTENCES.request })};\n`,
+      ".next/static/chunks/mcp.js": `self.m = "${SENTENCES.mcp}";\n`,
+      ".next/static/chunks/advice.js": `self.a = '${SENTENCES.advice.replaceAll("'", "\\'")}';\n`,
+      ".next/static/chunks/grounding.js": `self.g = [${JSON.stringify(SENTENCES.grounding)}];\n`,
+      ".next/static/chunks/writtenIn.js": `self.w = JSON.parse(${JSON.stringify(JSON.stringify(SENTENCES.writtenIn))});\n`,
+    });
+    expect(run(root, payload, { chunkSize: 16 }).problems).toEqual([
+      leakLine(
+        payload,
+        ".next/static/chunks/advice.js",
+        sentenceLabel("s buckets that names the bucket it reads first.", "text.advice"),
+      ),
+      leakLine(payload, ".next/static/chunks/grounding.js", sentenceLabel(SENTENCES.grounding, "text.grounding")),
+      leakLine(payload, ".next/static/chunks/mcp.js", sentenceLabel(SENTENCES.mcp, "mcp")),
+      leakLine(payload, ".next/static/chunks/request.js", sentenceLabel(SENTENCES.request, "request")),
+      leakLine(
+        payload,
+        ".next/static/chunks/writtenIn.js",
+        sentenceLabel("the alpha command this editor runs, one ", "text.writtenIn"),
+      ),
+    ]);
+  });
+
+  test("a client chunk holding the grant register schema's or the provider manifest schema's $id fails", () => {
+    const root = repository();
+    const payload = standalone({
+      ".next/static/chunks/register.js": `self.s = ${JSON.stringify({ $id: grantRegisterSchema.$id })};\n`,
+      ".next/static/chunks/manifest.js": `self.s = ${JSON.stringify({ $id: manifestSchema.$id })};\n`,
+    });
+    expect(run(root, payload).problems).toEqual([
+      leakLine(
+        payload,
+        ".next/static/chunks/manifest.js",
+        `the $id of the provider manifest schema, ${manifestSchema.$id}`,
+      ),
+      leakLine(
+        payload,
+        ".next/static/chunks/register.js",
+        `the $id of the grant register schema, ${grantRegisterSchema.$id}`,
+      ),
+    ]);
+  });
+
+  test("a chunk holding only browser-safe data passes", () => {
+    const root = repository({ engines: [ALPHA_ENGINE] });
+    // The browser holds the confirmation, the posture and the card; a register's key names and short codes are its
+    // vocabulary too. A server chunk holding the grants is not this rule's: the server reads them.
+    const payload = standalone({
+      ".next/static/chunks/safe.js": [
+        `self.c = ${JSON.stringify(ALPHA_CONFIRMATION)};`,
+        `self.p = ${JSON.stringify(BROWSER_WORDS.posture)};`,
+        `self.k = ${JSON.stringify(BROWSER_WORDS.caveat)};`,
+        'self.n = ["maskingExemptColumns", "connectionFieldClasses", "writeReach", "empty", "run_alpha_read"];',
+        "",
+      ].join("\n"),
+      ".next/server/chunks/x.js": `export const grants = ${JSON.stringify(ALPHA_GRANTS)};\n`,
+    });
+    const passed = run(root, payload);
+    expect(passed.problems).toEqual([]);
+    // One grant row; five sentences, one per server-only member of the planted agent part.
+    expect(passed.lines.at(-1)).toBe(clientLine(payload, 2, 1, 5));
+  });
+
+  test("a standalone without .next/static, or a package whose manifest has no engines list, is refused by name", () => {
+    const root = repository();
+    const bare = planted("no-static", {
+      ".next/server/chunks/core.js": "export const core = 1;\n",
+      "node_modules/clean-dep/index.js": "module.exports = {};\n",
+    });
+    expect(run(root, bare).problems).toEqual([`check-build-output: ${bare} holds no .next/static directory`]);
+
+    const payload = standalone();
+    const refusedManifest = (manifest: string | null) => {
+      const directory = planted("manifest", {
+        "package.json": `${JSON.stringify({ name: "manifest-provider", version: "1.0.0" })}\n`,
+        ...(manifest === null ? {} : { "libredb-provider.json": manifest }),
+      });
+      return {
+        file: path.join(directory, "libredb-provider.json"),
+        problems: run(root, payload, { packageDirectories: [directory] }).problems,
+      };
+    };
+    for (const manifest of [null, "not json\n", '{ "runtime": {} }\n', '{ "engines": [{ "displayName": "x" }] }\n']) {
+      const { file, problems } = refusedManifest(manifest);
+      expect([manifest, problems]).toEqual([
+        manifest,
+        [`check-build-output: ${file} is not a JSON object whose engines are objects each with a string id`],
+      ]);
+    }
+    const grants = refusedManifest(manifestText([{ id: "alpha", grants: "all" }]));
+    expect(grants.problems).toEqual([
+      `check-build-output: ${grants.file}: its engine alpha states a grants member that is not an object`,
+    ]);
+    // A grant row holding no string run long enough to be a marker could leak unseen, so it is refused.
+    const short = refusedManifest(manifestText([{ id: "alpha", grants: { grants: { statementRead: true } } }]));
+    expect(short.problems).toEqual([
+      `check-build-output: ${short.file}: its engine alpha states grants holding no string with a run of 32 bytes free of escapable characters, so no client chunk could be searched for them`,
+    ]);
+    const agent = refusedManifest(manifestText([{ id: "alpha", statementLanguageData: { agent: "none" } }]));
+    expect(agent.problems).toEqual([
+      `check-build-output: ${agent.file}: its engine alpha states a statementLanguageData or statementLanguageData.agent member that is neither an object nor null`,
+    ]);
+    // A null statement language, or a null agent part, states no sentence: the manifest schema allows both.
+    const none = planted("manifest", {
+      "package.json": `${JSON.stringify({ name: "manifest-provider", version: "1.0.0" })}\n`,
+      "libredb-provider.json": manifestText([
+        { id: "alpha", statementLanguageData: null },
+        { id: "beta", statementLanguageData: { agent: null } },
+      ]),
+    });
+    expect(run(root, payload, { packageDirectories: [none] }).problems).toEqual([]);
+  });
+
+  test("the markers are read from the repository's committed data", () => {
+    // Every server-only member yields a marker from the repository's own manifests, so a renamed member of the SDK
+    // cannot leave the rule comparing nothing for it; and the $ids are the schemas' own.
+    const markers = providerPackageDirectories(ROOT).flatMap((directory: string) => {
+      const absolute = path.join(ROOT, ...directory.split("/"));
+      const name = (JSON.parse(fs.readFileSync(path.join(absolute, "package.json"), "utf8")) as { name: string }).name;
+      const read = check.packageMarkers(absolute, name);
+      if (!("grants" in read)) throw new Error(read.join("\n"));
+      return [...read.grants, ...read.sentences];
+    });
+    // One grant marker for each engine of the repository that states grants.
+    const granted = providerPackageDirectories(ROOT).flatMap((directory: string) => {
+      const manifest = JSON.parse(
+        fs.readFileSync(path.join(ROOT, ...directory.split("/"), "libredb-provider.json"), "utf8"),
+      ) as { engines: { grants?: unknown }[] };
+      return manifest.engines.filter((engine) => engine.grants !== undefined);
+    });
+    expect(granted.length).toBeGreaterThan(0);
+    expect(markers.filter((marker) => marker.label.startsWith("the grants ")).length).toBe(granted.length);
+    for (const member of check.SERVER_ONLY_AGENT_MEMBERS) {
+      expect([
+        member.path,
+        markers.some((marker) => marker.label.endsWith(`, from statementLanguageData.agent.${member.path}`)),
+      ]).toEqual([member.path, true]);
+    }
+    expect(check.SERVER_ONLY_AGENT_MEMBERS.map((member) => member.path)).toEqual([
+      "request",
+      "mcp",
+      "text.advice",
+      "text.grounding",
+      "text.writtenIn",
+    ]);
+    expect(check.SCHEMA_ID_MARKERS.map((marker) => marker.text)).toEqual([grantRegisterSchema.$id, manifestSchema.$id]);
+    for (const marker of markers) expect(Buffer.byteLength(marker.text, "utf8")).toBeGreaterThanOrEqual(32);
   });
 });
 

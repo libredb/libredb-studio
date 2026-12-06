@@ -131,7 +131,7 @@ import {
   writeArtifact,
 } from "../../helpers/provider-artifacts";
 import { shippedEngineIds } from "../../helpers/shipped-engines";
-import { regularFiles } from "../../../scripts/check-build-output";
+import { checkBuildOutput, regularFiles } from "../../../scripts/check-build-output";
 import { moduleSpecifiers } from "../lib/db/provider-imports/scan";
 
 const ROOT = path.resolve(import.meta.dir, "../../..");
@@ -2598,6 +2598,45 @@ describe("the out-of-tree acceptance's pack, lock and build output steps", () =>
       );
     } finally {
       rmSync(standalone, { recursive: true, force: true });
+    }
+  });
+
+  test("the no-argument mode places the build's .next/static in the standalone it built, as the payload script does, so the build output step reads the client chunks there", () => {
+    // A build as `bun run build` leaves it: Next.js writes the client tree beside the standalone output, not in it.
+    const build = realpathSync(mkdtempSync(path.join(tmpdir(), "acceptance-static-")));
+    try {
+      const write = (relative: string, text: string) => {
+        const file = path.join(build, ...relative.split("/"));
+        mkdirSync(path.dirname(file), { recursive: true });
+        writeFileSync(file, text);
+      };
+      write("static/chunks/app.js", "self.app = 1;\n");
+      write("static/media/font.woff2", "a font\n");
+      const standalone = path.join(build, "standalone");
+      write("standalone/.next/server/chunks/core.js", "export const core = 1;\n");
+      write("standalone/node_modules/clean-dep/index.js", "module.exports = {};\n");
+      const checked = () =>
+        checkBuildOutput({ repositoryRoot: ROOT, standalone, packageDirectories: [], exceptions: [] }).problems;
+      expect(checked()).toEqual([`check-build-output: ${standalone} holds no .next/static directory`]);
+
+      // A client tree an earlier run left in the standalone is replaced, not merged into.
+      write("standalone/.next/static/stale.js", "self.stale = 1;\n");
+      acceptance.placeClientTree(build, standalone);
+      const relative = (files: string[]) =>
+        files.map((file) => path.relative(standalone, file).split(path.sep).join("/"));
+      expect(relative(regularFiles(path.join(standalone, ".next", "static")))).toEqual([
+        ".next/static/chunks/app.js",
+        ".next/static/media/font.woff2",
+      ]);
+      expect(checked()).toEqual([]);
+
+      // A build that wrote no client tree is refused by name.
+      rmSync(path.join(build, "static"), { recursive: true });
+      expect(() => acceptance.placeClientTree(build, standalone)).toThrow(
+        `${path.join(build, "static")} is not a directory: the build wrote no client tree to place in ${standalone}`,
+      );
+    } finally {
+      rmSync(build, { recursive: true, force: true });
     }
   });
 });

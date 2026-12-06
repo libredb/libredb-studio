@@ -21,8 +21,10 @@
  *
  * The twelve steps, each asserting its own output, so a missing provider can never pass as "no rows":
  * 1. Build Studio's standalone output (`DOCKER_BUILD=true bun run build`, credentials for build-time page data drawn
- *    at run time), or take an existing one with `--standalone <dir>`; assert its server.js and .next and print its
- *    BUILD_ID and the commit it was built from: the checkout's HEAD, or the one the payload recorded.
+ *    at run time) and place the build's client tree, .next/static, in it as scripts/build-standalone-payload.sh places
+ *    it in the payload (`placeClientTree`), or take an existing payload with `--standalone <dir>`; assert its server.js
+ *    and .next and print its BUILD_ID and the commit it was built from: the checkout's HEAD, or the one the payload
+ *    recorded.
  * 2. Pack the SDK with `bun run sdk:pack -- --out <tmp>/sdk`; assert the one absolute .tgz path it printed.
  * 3. Copy the fixture to <tmp>/provider and install the SDK tarball there with npm; assert that the installed SDK is
  *    the packed one (a directory of its own whose calls entry points under dist/, at the repository SDK's version).
@@ -104,7 +106,8 @@
  *     isolation ratchet's core roots) or packages.
  * 12. Run the build output check (scripts/check-build-output.ts) over the standalone and <tmp>/provider, the
  *     package the pack step packed: no file under the standalone's .next or node_modules equals a file of the
- *     package's source or of a driver it declares, or holds its name. Then assert that no file under .next, the
+ *     package's source or of a driver it declares, or holds its name, and no client chunk under its .next/static holds
+ *     a server-only marker. Then assert that no file under .next, the
  *     server's build output, equals a fixture file or holds the package name, an engine id as a quoted literal or an
  *     engine's display name.
  *
@@ -1288,6 +1291,22 @@ export function refusalLines(output: string, code: string | null, name: string, 
 export function porcelainProblems(stdout: string): string[] {
   const lines = stdout.split("\n").filter((line) => line.trim() !== "");
   return lines.length === 0 ? [] : [`the working tree is not clean: ${lines.join(" | ")}`];
+}
+
+/**
+ * Places `build`'s client tree, `<build>/static`, at `<standalone>/.next/static`, replacing one an earlier run left
+ * there, as scripts/build-standalone-payload.sh assembles the payload: Next.js writes the client tree beside its
+ * standalone output, not into it, and the build output check reads the client chunks there. A build that wrote no
+ * client tree raises an error naming it.
+ */
+export function placeClientTree(build: string, standalone: string): void {
+  const source = path.join(build, "static");
+  if (lstatSync(source, { throwIfNoEntry: false })?.isDirectory() !== true) {
+    throw new Error(`${source} is not a directory: the build wrote no client tree to place in ${standalone}`);
+  }
+  const target = path.join(standalone, ".next", "static");
+  rmSync(target, { recursive: true, force: true });
+  cpSync(source, target, { recursive: true });
 }
 
 /**
@@ -2500,6 +2519,8 @@ async function buildStandalone(ctx: Context): Promise<string> {
   if (!existsSync(path.join(standalone, ".next")) || !statSync(path.join(standalone, ".next")).isDirectory()) {
     throw new Error(`${standalone} holds no .next directory`);
   }
+  // A payload holds its client tree already; the build placed it beside the standalone output.
+  if (ctx.standaloneArgument === null) placeClientTree(path.join(REPO_ROOT, ".next"), standalone);
   const buildId = readFileSync(path.join(standalone, ".next", "BUILD_ID"), "utf8").trim();
   ctx.standalone = standalone;
   ctx.buildId = buildId;
