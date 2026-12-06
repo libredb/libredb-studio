@@ -127,6 +127,48 @@ describe("LoginPage", () => {
     expect(mockToastSuccess).toHaveBeenCalledWith("Welcome back, admin!");
   });
 
+  test.each([
+    { origin: "http://192.168.1.3:3000", status: 401, checksSession: true, signsIn: false },
+    { origin: "http://192.168.1.3:3000", status: 200, checksSession: true, signsIn: true },
+    { origin: "http://192.168.1.3:3000", status: 503, checksSession: true, signsIn: false },
+    { origin: "https://studio.example.com", status: 401, checksSession: false, signsIn: true },
+    { origin: "http://localhost:3000", status: 401, checksSession: false, signsIn: true },
+  ])("handles password sign-in from $origin with session status $status", async (scenario) => {
+    const previousUrl = window.location.href;
+    window.location.href = scenario.origin;
+    const mockFetch = mock<(path: string, options?: RequestInit) => Promise<Response>>(async (path) =>
+      path === "/api/auth/me"
+        ? Response.json({ authenticated: scenario.status === 200 }, { status: scenario.status })
+        : Response.json({ success: true, role: "admin" }),
+    );
+    globalThis.fetch = mockFetch as never;
+
+    try {
+      const { form, emailInput, passwordInput } = renderLogin();
+      fireEvent.change(emailInput, { target: { value: "admin@example.test" } });
+      fireEvent.change(passwordInput, { target: { value: "test-password" } });
+      fireEvent.submit(form);
+
+      if (scenario.signsIn) {
+        await waitFor(() => expect(mockRouterPush).toHaveBeenCalledWith("/admin"));
+        expect(mockToastSuccess).toHaveBeenCalledWith("Welcome back, admin!");
+      } else {
+        const message =
+          scenario.status === 401 ? /Use HTTPS.*AUTH_COOKIE_SECURE=false/ : /Could not verify your session/;
+        await waitFor(() => expect(mockToastError).toHaveBeenCalledWith(expect.stringMatching(message)));
+        expect(mockRouterPush).not.toHaveBeenCalled();
+        expect(mockToastSuccess).not.toHaveBeenCalled();
+      }
+      if (scenario.checksSession) {
+        expect(mockFetch).toHaveBeenCalledWith("/api/auth/me", { cache: "no-store" });
+      } else {
+        expect(mockFetch).toHaveBeenCalledTimes(1);
+      }
+    } finally {
+      window.location.href = previousUrl;
+    }
+  });
+
   test("redirects user to / on success", async () => {
     globalThis.fetch = mock(() =>
       Promise.resolve(new Response(JSON.stringify({ success: true, role: "user" }))),
