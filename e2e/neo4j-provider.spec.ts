@@ -86,7 +86,8 @@ test.describe("Neo4j in the connection dialog", () => {
 
   test("a neo4j:// URI carrying a user is refused with the user-and-password advice (spec E7)", async ({ page }) => {
     // The control for the test above: the same field reaches a different refusal from the userinfo,
-    // which uri.ts checks first, so the text there is what the scheme produced.
+    // which Studio's open check refuses first (assertHostAndPort in src/lib/db/open-check.ts), in the
+    // words the package's uri.ts also uses, so the text there is what the scheme produced.
     const dialog = page.locator('[role="dialog"]');
     await dialog.getByRole("button", { name: "Neo4j", exact: true }).click();
     await dialog.locator("#host").fill("neo4j://reader:Zq9pw@10.0.0.5");

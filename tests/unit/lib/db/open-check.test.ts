@@ -654,6 +654,35 @@ describe("a package's host and port (clause C-109)", () => {
       refusal(PACKAGE, "Enter the password. Nothing was sent."),
     );
   });
+
+  test("a package record's host holding a user name or password is refused with the userinfo sentence, not sent, and never repeated", () => {
+    const USERINFO =
+      "Invalid host: a user name or password belongs in the connection's user and password fields, not in the host";
+    const marker = randomUUID();
+    for (const host of [
+      `neo4j:${marker}@db.local`,
+      `${marker}@db.local`,
+      `bolt://neo4j:${marker}@db.local:7687`,
+      `${marker}@`,
+      `a b:${marker}@db.local`,
+    ]) {
+      const answer = openRefusal(PACKAGE, connectionOf(PACKAGE, { host }));
+      expect({ host, answer }).toEqual({ host, answer: unnamed(USERINFO) });
+      expect(answer.message).not.toContain(marker);
+      expect(
+        answerOf(thrownBy(() => assertOpenableBeforeTunnel(PACKAGE, connectionOf(PACKAGE, { host }), {}))),
+      ).toEqual(unnamed(USERINFO));
+    }
+    // The narrower rule does not swallow the form rule: another invalid character still answers its sentence.
+    for (const host of [`db-${marker}.local/x`, `db ${marker}.local`, `db-${marker}.local:5432`]) {
+      const answer = openRefusal(PACKAGE, connectionOf(PACKAGE, { host }));
+      expect({ host, answer }).toEqual({ host, answer: unnamed(INVALID_HOST) });
+    }
+    // A legacy record's provider checks its own host.
+    expect(() =>
+      assertOpenable(LEGACY, connectionOf(LEGACY, { host: `neo4j:${marker}@db.local` }), {}, "connect"),
+    ).not.toThrow();
+  });
 });
 
 describe("a package's host stated as an endpoint URL", () => {

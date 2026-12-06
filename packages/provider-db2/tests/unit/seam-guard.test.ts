@@ -76,8 +76,8 @@ describe("loadDb2Driver", () => {
 
   test("the loader's refusal of a platform it holds no addon for is reported as the driver's absence", async () => {
     const { loadDb2Driver } = await import("../../src/driver");
-    // db2-node's loader throws this once it finds no addon file for the platform, since the build removed its
-    // fallback to a per-platform package.
+    // db2-node's loader throws this once it finds no addon file for the platform, since the build replaced its
+    // fallback to a per-platform package with this refusal.
     const noBinding = new Error("Failed to load native binding");
 
     await expect(loadDb2Driver(async () => Promise.reject(noBinding))).rejects.toThrow(

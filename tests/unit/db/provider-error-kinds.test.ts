@@ -58,11 +58,16 @@ function tsFiles(directory: string): string[] {
     .sort();
 }
 
-/** Provider code: the legacy provider tree and the source of every provider package. */
+/**
+ * Provider code: the legacy provider tree and the source of every provider package, in name order. A directory
+ * listing comes in no stated order (on macOS, APFS listed provider-modbus before provider-firestore),
+ * and a test below compares its findings in order.
+ */
 function providerFiles(): string[] {
   const packages = readdirSync(path.join(ROOT, "packages"), { withFileTypes: true })
     .filter((entry) => entry.isDirectory() && entry.name.startsWith("provider-"))
-    .map((entry) => `packages/${entry.name}/src`);
+    .map((entry) => `packages/${entry.name}/src`)
+    .sort();
   return [path.join("src", "lib", "db", "providers"), ...packages].flatMap(tsFiles);
 }
 

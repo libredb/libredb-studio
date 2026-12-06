@@ -84,6 +84,9 @@ const digest = (value: string): string => createHash("sha256").update(value).dig
 /** The corpus the fixture was written over, in its order. */
 const corpus = [...requestReaderCorpus(READER_CORPUS), ...admission.extra];
 
+/** A corpus title reads over 9,000 commands, some past the form's bound: its own bound, past bun's default. */
+const CORPUS_MS = 60_000;
+
 /**
  * The legacy code each of the package's codes was: the legacy reader answered request for a command with no words and
  * for a NUL, and metadata-only for a filter and for a listing.
@@ -129,59 +132,69 @@ describe("the request form and its reader", () => {
     });
   });
 
-  test("every command is admitted or refused as the legacy admission did, by the legacy code", () => {
-    expect(createHash("sha256").update(JSON.stringify(corpus)).digest("hex")).toBe(admission.corpusSha256);
-    expect(admission.verdicts).toHaveLength(corpus.length);
-    const differing = corpus.flatMap((command, index) => {
-      const verdict = admission.verdicts[index] as readonly (string | number)[];
-      const reading = admit(command);
-      const same = reading.admitted ? verdict[0] === 1 : verdict[0] === 0 && verdict[1] === legacyCode(reading.refusal);
-      return same ? [] : [{ command, legacy: verdict, reading }];
-    });
-    expect(differing).toEqual([]);
-    expect(admission.verdicts.filter((verdict) => verdict[0] === 1).length).toBeGreaterThan(100);
-  });
+  test(
+    "every command is admitted or refused as the legacy admission did, by the legacy code",
+    () => {
+      expect(createHash("sha256").update(JSON.stringify(corpus)).digest("hex")).toBe(admission.corpusSha256);
+      expect(admission.verdicts).toHaveLength(corpus.length);
+      const differing = corpus.flatMap((command, index) => {
+        const verdict = admission.verdicts[index] as readonly (string | number)[];
+        const reading = admit(command);
+        const same = reading.admitted
+          ? verdict[0] === 1
+          : verdict[0] === 0 && verdict[1] === legacyCode(reading.refusal);
+        return same ? [] : [{ command, legacy: verdict, reading }];
+      });
+      expect(differing).toEqual([]);
+      expect(admission.verdicts.filter((verdict) => verdict[0] === 1).length).toBeGreaterThan(100);
+    },
+    CORPUS_MS,
+  );
 
-  test("each refusal answers its code's one sentence, the legacy one byte for byte but for the parser's sentences A2 names", () => {
-    const legacySentences = legacy.admission.sentences;
-    // Each refused command by the legacy sentence it met: kept byte for byte, or A2's row of a forwarded parser sentence.
-    const rows = new Map<string, number>();
-    corpus.forEach((command, index) => {
-      const verdict = admission.verdicts[index] as readonly (string | number)[];
-      const reading = admit(command);
-      if (reading.admitted) return;
-      const legacyDigest = admission.sentences[verdict[2] as number];
-      const kept = legacyDigest === digest(sentence(reading.refusal));
-      const named = Object.entries(legacySentences).find(([, text]) => digest(text) === legacyDigest)?.[0];
-      const row = kept
-        ? `${reading.refusal} keeps the legacy ${named ?? "admission"} sentence`
-        : reading.refusal === "request" && named === undefined
-          ? "request for the console parser's sentence"
-          : `unexplained: ${reading.refusal} for ${JSON.stringify(command.slice(0, 120))}`;
-      rows.set(row, (rows.get(row) ?? 0) + 1);
-    });
-    expect([...rows.keys()].filter((row) => !row.includes(" keeps the legacy ")).sort()).toEqual([
-      "request for the console parser's sentence",
-    ]);
-    // The filter, listing and NUL commands answer their own legacy sentences, which Q5's first form lost (OQ-J2).
-    expect(rows.get("filter keeps the legacy filter sentence")).toBe(416);
-    expect(rows.get("listing keeps the legacy listing sentence")).toBe(30);
-    expect(rows.get("nul keeps the legacy nul sentence")).toBe(22);
-    expect(rows.get("request for the console parser's sentence")).toBe(2983);
-    // The form's own steps keep the legacy sentences: past the bound under the legacy code, a blank request under
-    // the code the reader declares for a command with no operation, where the legacy admission answered request.
-    expect(form.refusals.tooLong).toEqual({
-      code: legacy.admission.tooLong.code,
-      sentence: legacy.admission.tooLong.message,
-    });
-    expect(legacy.admission.empty.code).toBe("request");
-    expect(form.refusals.empty).toEqual({ code: "empty", sentence: legacy.admission.empty.message });
-    expect(admit(" \n")).toEqual({ admitted: false, refusal: "empty" });
-    expect(admit(`aws s3api head-object --bucket sales --key ${"k".repeat(form.maxCharacters)}`)).toEqual({
-      admitted: false,
-      refusal: "agent-too-large",
-    });
-  });
+  test(
+    "each refusal answers its code's one sentence, the legacy one byte for byte but for the parser's sentences A2 names",
+    () => {
+      const legacySentences = legacy.admission.sentences;
+      // Each refused command by the legacy sentence it met: kept byte for byte, or A2's row of a forwarded parser sentence.
+      const rows = new Map<string, number>();
+      corpus.forEach((command, index) => {
+        const verdict = admission.verdicts[index] as readonly (string | number)[];
+        const reading = admit(command);
+        if (reading.admitted) return;
+        const legacyDigest = admission.sentences[verdict[2] as number];
+        const kept = legacyDigest === digest(sentence(reading.refusal));
+        const named = Object.entries(legacySentences).find(([, text]) => digest(text) === legacyDigest)?.[0];
+        const row = kept
+          ? `${reading.refusal} keeps the legacy ${named ?? "admission"} sentence`
+          : reading.refusal === "request" && named === undefined
+            ? "request for the console parser's sentence"
+            : `unexplained: ${reading.refusal} for ${JSON.stringify(command.slice(0, 120))}`;
+        rows.set(row, (rows.get(row) ?? 0) + 1);
+      });
+      expect([...rows.keys()].filter((row) => !row.includes(" keeps the legacy ")).sort()).toEqual([
+        "request for the console parser's sentence",
+      ]);
+      // The filter, listing and NUL commands answer their own legacy sentences, which Q5's first form lost (OQ-J2).
+      expect(rows.get("filter keeps the legacy filter sentence")).toBe(416);
+      expect(rows.get("listing keeps the legacy listing sentence")).toBe(30);
+      expect(rows.get("nul keeps the legacy nul sentence")).toBe(22);
+      expect(rows.get("request for the console parser's sentence")).toBe(2983);
+      // The form's own steps keep the legacy sentences: past the bound under the legacy code, a blank request under
+      // the code the reader declares for a command with no operation, where the legacy admission answered request.
+      expect(form.refusals.tooLong).toEqual({
+        code: legacy.admission.tooLong.code,
+        sentence: legacy.admission.tooLong.message,
+      });
+      expect(legacy.admission.empty.code).toBe("request");
+      expect(form.refusals.empty).toEqual({ code: "empty", sentence: legacy.admission.empty.message });
+      expect(admit(" \n")).toEqual({ admitted: false, refusal: "empty" });
+      expect(admit(`aws s3api head-object --bucket sales --key ${"k".repeat(form.maxCharacters)}`)).toEqual({
+        admitted: false,
+        refusal: "agent-too-large",
+      });
+    },
+    CORPUS_MS,
+  );
 
   test("the fingerprint is the plan the reader sends, so one read written two ways is one identity, byte for byte legacy's", () => {
     let admitted = 0;
@@ -208,22 +221,26 @@ describe("the request form and its reader", () => {
     );
   });
 
-  test("every code the reader answers is declared, and every declared code is one it answers", () => {
-    const declared = form.readerRefusals.answered.map((refusal) => refusal.code);
-    const answered = new Set<string>();
-    const read = [
-      ...corpus.filter((command) => admitDeclaredRequest(form, command) === null),
-      ...RULE_EXAMPLES.map(([, command]) => command),
-    ];
-    for (const command of read) {
-      const reading = readS3apiAgentRequest(command);
-      if (!reading.admitted) answered.add(reading.refusal);
-    }
-    expect([...answered].sort()).toEqual([...declared].sort());
-    for (const [code, command] of RULE_EXAMPLES) {
-      expect([command, readS3apiAgentRequest(command)]).toEqual([command, { admitted: false, refusal: code }]);
-    }
-  });
+  test(
+    "every code the reader answers is declared, and every declared code is one it answers",
+    () => {
+      const declared = form.readerRefusals.answered.map((refusal) => refusal.code);
+      const answered = new Set<string>();
+      const read = [
+        ...corpus.filter((command) => admitDeclaredRequest(form, command) === null),
+        ...RULE_EXAMPLES.map(([, command]) => command),
+      ];
+      for (const command of read) {
+        const reading = readS3apiAgentRequest(command);
+        if (!reading.admitted) answered.add(reading.refusal);
+      }
+      expect([...answered].sort()).toEqual([...declared].sort());
+      for (const [code, command] of RULE_EXAMPLES) {
+        expect([command, readS3apiAgentRequest(command)]).toEqual([command, { admitted: false, refusal: code }]);
+      }
+    },
+    CORPUS_MS,
+  );
 
   test("the reader reads with no connection, so a bucket outside a pin is admitted here and refused by the record", () => {
     // The language's reader knows no connection, as the legacy admission read with no pin; the record reads the same

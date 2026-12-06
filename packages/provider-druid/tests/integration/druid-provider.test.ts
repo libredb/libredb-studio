@@ -975,12 +975,14 @@ describe("DruidProvider query", () => {
     const session = await connectProvider();
     sentOptions = [];
 
-    await query(session, "SELECT COUNT(*) FROM libredb_demo", undefined, callContext(10_000));
+    // 12 s left keeps the full 5 s grace however long the call takes to reach the send: the server is given half the
+    // time left only below twice the grace, so a deadline of exactly 10 s turns the grace into 4,999 ms one tick later.
+    await query(session, "SELECT COUNT(*) FROM libredb_demo", undefined, callContext(12_000));
 
     const [{ timeoutMs, clientDeadlineMs }] = sentOptions;
     expect(bodyWith("COUNT(*)").context).toEqual({ timeout: timeoutMs });
-    expect(timeoutMs).toBeGreaterThan(4_000);
-    expect(timeoutMs).toBeLessThanOrEqual(5_000);
+    expect(timeoutMs).toBeGreaterThan(6_000);
+    expect(timeoutMs).toBeLessThanOrEqual(7_000);
     expect((clientDeadlineMs ?? 0) - (timeoutMs ?? 0)).toBe(5_000);
   });
 

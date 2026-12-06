@@ -1,7 +1,7 @@
 /**
  * The package's build, `node build.mjs`: one ES module with the SDK bundled, and beside it the driver db2-node as its
- * npm package ships it, its loader's fallbacks to per-platform packages removed and its eight native addons each at
- * the `file` the manifest's `runtime.native` declares.
+ * npm package ships it, each of its loader's fallbacks to a per-platform package replaced by the loader's own refusal,
+ * and its eight native addons each at the `file` the manifest's `runtime.native` declares.
  *
  * The package is built once, into a temporary directory, by the same function the CLI runs; the CLI's argument
  * refusals run `node build.mjs` itself in a child, since they end its process. The driver's real load runs in a
@@ -14,8 +14,9 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "n
 import { builtinModules } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { compileFunction } from "node:vm";
 import { build } from "esbuild";
-import { buildPackage, DRIVER_SPECIFIER, FALLBACK_TRIPLES, USAGE } from "../../build-steps.mjs";
+import { buildPackage, DRIVER_SPECIFIER, FALLBACK_REFUSAL, FALLBACK_TRIPLES, USAGE } from "../../build-steps.mjs";
 import manifest from "../../libredb-provider.json" with { type: "json" };
 
 const PACKAGE = path.resolve(import.meta.dir, "../..");
@@ -137,13 +138,14 @@ describe("the build", () => {
   );
 
   test(
-    "the driver's API requires its loader as binding.cjs, and the loader requires only built-ins and its own addons, every fallback to a per-platform package removed",
+    "the driver's API requires its loader as binding.cjs, and the loader requires only built-ins and its own addons, every fallback to a per-platform package replaced by the loader's refusal",
     async () => {
       const api = await requireCalls(readFileSync(path.join(out, "dist", "db2-node", "index.cjs"), "utf8"));
       expect(api).toEqual({ calls: ["node:stream", "./binding.cjs"], shim: false });
 
       const binding = readFileSync(path.join(out, "dist", "db2-node", "binding.cjs"), "utf8");
       expect(binding).not.toContain("require('db2-node-");
+      expect(binding.split(FALLBACK_REFUSAL).length - 1).toBe(FALLBACK_TRIPLES.length);
       const loader = await requireCalls(binding);
       expect(loader.shim).toBe(false);
       const outside = loader.calls.filter((name) => !BUILTINS.has(name.replace(/^node:/, "")));
@@ -153,6 +155,53 @@ describe("the build", () => {
       const original = readFileSync(path.join(path.dirname(Bun.resolveSync("db2-node", PACKAGE)), "index.js"), "utf8");
       expect([...original.matchAll(/require\('db2-node-([a-z0-9-]+)'\)/g)].map((match) => match[1]).sort()).toEqual(
         [...FALLBACK_TRIPLES].sort(),
+      );
+    },
+    BUILD_BOUND_MS,
+  );
+
+  test(
+    "on every native target the manifest declares, the copied loader requires that target's own addon",
+    () => {
+      // The copied loader is evaluated here, in this process, as CommonJS under a fake `require` and `process`: no
+      // addon is loaded, each `./db2-node.<triple>.node` answers a marker naming its file. The directory holds the
+      // declared addons, as the build writes them, so the loader must reach the one of the target it is told it runs on.
+      const text = readFileSync(path.join(out, "dist", "db2-node", "binding.cjs"), "utf8");
+      const directory = "/package/dist/db2-node";
+      const present = new Set(
+        NATIVE.targets.map((target) => path.posix.join(directory, path.posix.basename(target.file))),
+      );
+      const exportNames = ["JsClient", "JsPool", "JsPreparedStatement", "JsTransaction"];
+      const loaded = NATIVE.targets.map((target) => {
+        const fakeRequire = (specifier: string): unknown => {
+          if (specifier === "fs") {
+            return {
+              existsSync: (file: string) => present.has(file),
+              readFileSync: () => {
+                throw new Error("the loader reads no file when process.report answers");
+              },
+            };
+          }
+          if (specifier === "path") return path.posix;
+          const addon = /^\.\/(db2-node\.[a-z0-9-]+\.node)$/.exec(specifier);
+          if (addon !== null && present.has(path.posix.join(directory, addon[1]))) {
+            return Object.fromEntries(exportNames.map((name) => [name, `${addon[1]}:${name}`]));
+          }
+          throw new Error(`Cannot find module '${specifier}'`);
+        };
+        const header = "libc" in target && target.libc === "glibc" ? { glibcVersionRuntime: "2.39" } : {};
+        const fakeProcess = { platform: target.os, arch: target.cpu, report: { getReport: () => ({ header }) } };
+        const commonjs = { exports: {} as Record<string, unknown> };
+        const evaluate = compileFunction(text, ["require", "module", "exports", "process", "__dirname"]);
+        try {
+          evaluate(fakeRequire, commonjs, commonjs.exports, fakeProcess, directory);
+        } catch (error) {
+          return [target.file, (error as Error).message];
+        }
+        return [target.file, commonjs.exports.JsClient];
+      });
+      expect(loaded).toEqual(
+        NATIVE.targets.map((target) => [target.file, `${path.posix.basename(target.file)}:JsClient`]),
       );
     },
     BUILD_BOUND_MS,

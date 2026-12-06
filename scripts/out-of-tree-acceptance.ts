@@ -71,14 +71,16 @@
  *    exactly one line for the run with `status=succeeded` and no drive failure line.
  * 8. Start the server on a data directory of its own with a seed connection of the fixture engine offered to MCP
  *    (`mcp: true`) and MCP enabled, sign in, mint an MCP token from the deployment's own origin, and call MCP with it
- *    (one JSON-RPC request per POST, no `initialize`: the handler is stateless). Assert that tools/list names
- *    `list_connections` and `inspect_schema` and not the tool the fixture's language names; that `list_connections`
- *    lists exactly the seed connection, its engine, `read_tool` null and acceptance.json's `mcp.notOffered` (Studio's
- *    sentence for an engine no MCP client is offered); that `run_read_query` and `inspect_schema` on it answer
- *    `isError` with that sentence alone and no rows; and that the fixture's own tool answers the JSON-RPC error -32602
- *    naming it, since no build of Studio registers it. Once the server stopped, assert that its output holds one
- *    failure audit line on the connection for each of the two tools, none for the fixture's tool, and no success on
- *    the connection.
+ *    (one JSON-RPC request per POST, no `initialize`: the handler is stateless). Assert that tools/list names exactly
+ *    `list_connections` and `inspect_schema`: Studio registers a statement tool only while an engine it serves speaks
+ *    the tool's language, and this deployment serves only the fixture's engine, so neither `run_read_query` nor the
+ *    tool the fixture's language names is listed. Assert that `list_connections` lists exactly the seed connection,
+ *    its engine, `read_tool` null and acceptance.json's `mcp.notOffered` (Studio's sentence for an engine no MCP
+ *    client is offered); that `run_read_query` and the fixture's own tool each answer the JSON-RPC error -32602 naming
+ *    it, the SDK's answer to a tool the server does not register; and that `inspect_schema` on the connection answers
+ *    `isError` with that sentence alone and no rows. Once the server stopped, assert that its output holds exactly one
+ *    failure audit line on the connection for `inspect_schema`, none for `run_read_query` or the fixture's tool, and
+ *    no success on the connection.
  * 9. Change the bundle's final byte, its newline, to a space (the module stays valid, so only the digest check can
  *    refuse it), restart, and assert that Studio boots, logs PROVIDER_DIGEST_MISMATCH for the package, and answers
  *    PROVIDER_UNAVAILABLE for the save and the statement. It runs after every step that needs the admitted package.
@@ -1431,18 +1433,25 @@ const resultOf = (message: unknown): Record<string, unknown> | null =>
   isRecord(message) && isRecord(message.result) ? message.result : null;
 
 /**
- * The problems with step 8's tools/list answer: it must list Studio's two tools that serve every engine,
- * `list_connections` and `inspect_schema`, so an empty or failed list cannot pass, and not the fixture's own tool,
- * which no build of Studio registers.
+ * The problems with step 8's tools/list answer: it must list exactly Studio's tools that serve every engine,
+ * `list_connections` and `inspect_schema`, so an empty or failed list cannot pass. Any other name is a problem: a
+ * statement tool such as `run_read_query`, which Studio registers only while an engine it serves speaks the tool's
+ * language and a deployment serving only the fixture's engine does not, and the fixture's own tool, which no build of
+ * Studio registers, named as such.
  */
 export function toolListProblems(message: unknown, fixtureTool: string): string[] {
   const tools = resultOf(message)?.tools;
   if (!Array.isArray(tools)) return [`tools/list answered no tool list: ${JSON.stringify(message).slice(0, 500)}`];
   const names = tools.map((tool) => (isRecord(tool) ? tool.name : undefined));
-  const problems = [STUDIO.mcp.listTool, STUDIO.mcp.schemaTool]
-    .filter((name) => !names.includes(name))
-    .map((name) => `tools/list names no ${name}`);
-  if (names.includes(fixtureTool)) problems.push(`tools/list names the fixture's own tool ${fixtureTool}`);
+  const studio: unknown[] = [STUDIO.mcp.listTool, STUDIO.mcp.schemaTool];
+  const problems = studio.filter((name) => !names.includes(name)).map((name) => `tools/list names no ${String(name)}`);
+  for (const name of names.filter((listed) => !studio.includes(listed))) {
+    problems.push(
+      name === fixtureTool
+        ? `tools/list names the fixture's own tool ${fixtureTool}`
+        : `tools/list names ${String(name)}, not only ${STUDIO.mcp.listTool} and ${STUDIO.mcp.schemaTool}`,
+    );
+  }
   return problems;
 }
 
@@ -1506,35 +1515,38 @@ export function toolRefusalProblems(message: unknown, tool: string, sentence: st
 }
 
 /**
- * The problems with the answer to a call of the fixture's own MCP tool, which no build of Studio registers: the
- * JSON-RPC error `STUDIO.mcp.unknownToolCode` (the SDK's answer to an unknown tool) with a message naming the tool.
+ * The problems with the answer to a call of `tool`, an MCP tool the server does not register (`run_read_query` with
+ * no SQL engine served, or the fixture's own tool `fixtureTool`, which no build of Studio registers): the JSON-RPC
+ * error `STUDIO.mcp.unknownToolCode` (the SDK's answer to an unknown tool) with a message naming the tool. A result in
+ * its place, a refusal by grant included, means the server registered the tool.
  */
-export function unknownToolProblems(message: unknown, tool: string): string[] {
+export function unknownToolProblems(message: unknown, tool: string, fixtureTool: string): string[] {
   const code = STUDIO.mcp.unknownToolCode;
+  const named = tool === fixtureTool ? `the fixture's own tool ${tool}` : `the tool ${tool}`;
   const error = isRecord(message) ? message.error : undefined;
   if (!isRecord(error)) {
     const answered = resultOf(message) === null ? "no error" : "a result";
-    return [
-      `the fixture's own tool ${tool} answered ${answered}, not the JSON-RPC error ${code} naming it`,
-      printedAnswer(message),
-    ];
+    return [`${named} answered ${answered}, not the JSON-RPC error ${code} naming it`, printedAnswer(message)];
   }
   return error.code === code && typeof error.message === "string" && error.message.includes(tool)
     ? []
-    : [`the fixture's own tool ${tool} answered the error ${JSON.stringify(error)}, not ${code} naming it`];
+    : [`${named} answered the error ${JSON.stringify(error)}, not ${code} naming it`];
 }
 
-/** Which tools step 8 called on the fixture's connection: Studio's, each refused by grant, and the fixture's own. */
+/**
+ * Which tools step 8 called on the fixture's connection: `refused`, Studio's tools that serve every engine and refuse
+ * the connection by grant, and `unregistered`, the tools the server does not register.
+ */
 export interface AuditedTools {
   readonly refused: readonly string[];
-  readonly fixtureTool: string;
+  readonly unregistered: readonly string[];
 }
 
 /**
  * The problems with step 8's server output, read complete once the server stopped: among its MCP audit lines (JSON
  * lines of `STUDIO.mcp.auditSchema` and event `STUDIO.mcp.auditEvent`), exactly one failure for each of
- * `tools.refused` on the seed connection `seedId`, no success on that connection, and no line for the fixture's own
- * tool, which the SDK refuses before Studio's handler is reached.
+ * `tools.refused` on the seed connection `seedId`, no success on that connection, and no line for any of
+ * `tools.unregistered`, which the SDK refuses before Studio's handler is reached.
  */
 export function mcpAuditProblems(output: string, seedId: string, tools: AuditedTools): string[] {
   const audits = output
@@ -1560,8 +1572,10 @@ export function mcpAuditProblems(output: string, seedId: string, tools: AuditedT
   for (const line of audits.filter((audit) => audit.connection === seedId && audit.outcome === "success")) {
     problems.push(`the server audited a success of ${String(line.action)} on the connection`);
   }
-  if (audits.some((line) => line.action === tools.fixtureTool)) {
-    problems.push(`the server audited a call of the fixture's own tool ${tools.fixtureTool}`);
+  for (const tool of tools.unregistered) {
+    if (audits.some((line) => line.action === tool)) {
+      problems.push(`the server audited a call of ${tool}, a tool it does not register`);
+    }
   }
   return problems;
 }
@@ -2584,20 +2598,21 @@ async function listOnMcp(ctx: Context): Promise<string> {
         name: readTool,
         arguments: { connection_id: connectionId, sql: first },
       });
-      assertNone(toolRefusalProblems(read, readTool, notOffered));
+      assertNone(unknownToolProblems(read, readTool, tool));
       const schema = await call(4, "tools/call", { name: schemaTool, arguments: { connection_id: connectionId } });
       assertNone(toolRefusalProblems(schema, schemaTool, notOffered));
       const own = await call(5, "tools/call", {
         name: tool,
         arguments: { connection_id: connectionId, statement: first },
       });
-      assertNone(unknownToolProblems(own, tool));
+      assertNone(unknownToolProblems(own, tool, tool));
+      const readError = (read as { error: unknown }).error;
       const ownError = (own as { error: unknown }).error;
-      return `the token mint answered ${minted.status} (expires ${String(minted.body.expiresAt)}, url ${String(minted.body.url)}); tools/list names ${listTool} and ${schemaTool} and not ${tool}; ${listTool} lists ${connectionId} on engine ${engine} with read_tool null and ${JSON.stringify(notOffered)}; ${readTool} and ${schemaTool} on it each answer isError with that sentence alone; ${tool} answers ${JSON.stringify(ownError)}`;
+      return `the token mint answered ${minted.status} (expires ${String(minted.body.expiresAt)}, url ${String(minted.body.url)}); tools/list names exactly ${listTool} and ${schemaTool}; ${listTool} lists ${connectionId} on engine ${engine} with read_tool null and ${JSON.stringify(notOffered)}; ${readTool} answers ${JSON.stringify(readError)}; ${schemaTool} on it answers isError with that sentence alone; ${tool} answers ${JSON.stringify(ownError)}`;
     },
     (evidence, output) => {
-      assertNone(mcpAuditProblems(output, seedId, { refused: [readTool, schemaTool], fixtureTool: tool }));
-      return `${evidence}; once the server stopped, its output held one ${STUDIO.mcp.auditEvent} failure line on connection ${seedId} for each of ${readTool} and ${schemaTool}, none for ${tool} and no success on the connection`;
+      assertNone(mcpAuditProblems(output, seedId, { refused: [schemaTool], unregistered: [readTool, tool] }));
+      return `${evidence}; once the server stopped, its output held one ${STUDIO.mcp.auditEvent} failure line on connection ${seedId} for ${schemaTool}, none for ${readTool} or ${tool} and no success on the connection`;
     },
   );
 }
