@@ -28,8 +28,8 @@ const tempDir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "ne
 afterAll(() => fs.rmSync(tempDir, { recursive: true, force: true }));
 
 /**
- * The stub Next.js CLI. With no mode it prints `{ manualSignalHandling, bundledProviders, bundledLock, runtime, argv,
- * cwd, keys }`, where
+ * The stub Next.js CLI. With no mode it prints `{ manualSignalHandling, mallocTunables, bundledProviders, bundledLock,
+ * runtime, argv, cwd, keys }`, where
  * runtime is `bun` or `node` and keys are its environment's names. `exit <code>` exits with that code;
  * `die <signal>` ends itself with that signal; `wait` prints `ready` once its SIGINT and SIGTERM handlers are
  * installed and exits 130 or 143 on them; `sleep` installs no handler, so either signal ends it. Each mode that waits
@@ -52,7 +52,7 @@ if (mode === "exit") {
 } else {
   const bundledProviders = process.env.LIBREDB_BUNDLED_PROVIDERS_DIR ?? null;
   const bundledLock = bundledProviders !== null && require("node:fs").existsSync(require("node:path").join(bundledProviders, "providers.lock.json"));
-  console.log(JSON.stringify({ manualSignalHandling: process.env.NEXT_MANUAL_SIG_HANDLE ?? null, bundledProviders, bundledLock, runtime: typeof process.versions.bun === "string" ? "bun" : "node", argv: process.argv.slice(2), cwd: process.cwd(), keys: Object.keys(process.env) }));
+  console.log(JSON.stringify({ manualSignalHandling: process.env.NEXT_MANUAL_SIG_HANDLE ?? null, mallocTunables: process.env.GLIBC_TUNABLES ?? null, bundledProviders, bundledLock, runtime: typeof process.versions.bun === "string" ? "bun" : "node", argv: process.argv.slice(2), cwd: process.cwd(), keys: Object.keys(process.env) }));
 }
 `;
 
@@ -145,11 +145,17 @@ function checkout({
 }
 
 /**
- * The test's environment, plus the case's own values. Four keys are left out: NEXT_MANUAL_SIG_HANDLE and
- * LIBREDB_BUNDLED_PROVIDERS_DIR, which the cases set themselves; NODE_PATH, a further place Node.js looks for
+ * The test's environment, plus the case's own values. Five keys are left out: NEXT_MANUAL_SIG_HANDLE, GLIBC_TUNABLES
+ * and LIBREDB_BUNDLED_PROVIDERS_DIR, which the cases set themselves; NODE_PATH, a further place Node.js looks for
  * packages; and NODE_ENV, which bun test sets to test and which picks the .env files Next.js reads.
  */
-const LEFT_OUT = new Set(["NEXT_MANUAL_SIG_HANDLE", "LIBREDB_BUNDLED_PROVIDERS_DIR", "NODE_PATH", "NODE_ENV"]);
+const LEFT_OUT = new Set([
+  "NEXT_MANUAL_SIG_HANDLE",
+  "GLIBC_TUNABLES",
+  "LIBREDB_BUNDLED_PROVIDERS_DIR",
+  "NODE_PATH",
+  "NODE_ENV",
+]);
 function envWith(overrides: Record<string, string> = {}): Record<string, string> {
   const env: Record<string, string> = {};
   for (const [key, value] of Object.entries(process.env)) {
@@ -211,6 +217,7 @@ function run(root: string, args: string[], overrides: Record<string, string> = {
 /** What the stub reported, from a run that printed its report. */
 function report(result: ReturnType<typeof run>): {
   manualSignalHandling: string | null;
+  mallocTunables: string | null;
   bundledProviders: string | null;
   bundledLock: boolean;
   runtime: "bun" | "node";
@@ -491,10 +498,15 @@ ${exit}
     for (const command of ["dev", "start"]) {
       const cwd = withEnvFile(".env.local", "OTHER_SETTING=1\n");
       const reported = report(run(checkout(), [command], {}, cwd));
-      // Under start on Node.js the launcher adds the one key of its own (docs/DISTRIBUTION.md, "Stopping the server").
+      // Under start on Node.js the launcher adds its own keys (docs/DISTRIBUTION.md, "Stopping the server"), and on
+      // Linux, where glibc reads it, the fixed mmap threshold.
       expect(added(reported.keys, envWith()).sort()).toEqual(
         command === "start"
-          ? ["LIBREDB_BUNDLED_PROVIDERS_DIR", "NEXT_MANUAL_SIG_HANDLE"]
+          ? [
+              ...(process.platform === "linux" ? ["GLIBC_TUNABLES"] : []),
+              "LIBREDB_BUNDLED_PROVIDERS_DIR",
+              "NEXT_MANUAL_SIG_HANDLE",
+            ]
           : ["LIBREDB_BUNDLED_PROVIDERS_DIR"],
       );
     }
@@ -709,6 +721,19 @@ describe("bun start and NEXT_MANUAL_SIG_HANDLE", () => {
       expect(report(run(checkout(), ["start"], { NEXT_MANUAL_SIG_HANDLE: value })).manualSignalHandling).toBe(value);
     },
   );
+
+  // The launcher reads process.platform, so the expected value follows the platform the test runs on.
+  test("the server it starts gets the fixed mmap threshold on Linux", () => {
+    expect(report(run(checkout(), ["start"])).mallocTunables).toBe(
+      process.platform === "linux" ? "glibc.malloc.mmap_threshold=131072" : null,
+    );
+  });
+
+  test("start keeps the caller's GLIBC_TUNABLES, and dev and build add none", () => {
+    expect(report(run(checkout(), ["start"], { GLIBC_TUNABLES: "" })).mallocTunables).toBe("");
+    expect(report(run(checkout(), ["dev"])).mallocTunables).toBeNull();
+    expect(report(run(checkout(), ["build"])).mallocTunables).toBeNull();
+  });
 
   test.each(["dev", "build"])("%s hands the Next.js CLI no NEXT_MANUAL_SIG_HANDLE", (command) => {
     expect(report(run(checkout(), [command])).manualSignalHandling).toBeNull();

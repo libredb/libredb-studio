@@ -106,6 +106,15 @@ class LibredbStudio < Formula
       if [ -z "${NEXT_MANUAL_SIG_HANDLE+set}" ]; then
         export NEXT_MANUAL_SIG_HANDLE=true
       fi
+      # On Linux, where Homebrew runs on glibc, fix glibc's mmap threshold at
+      # its own initial 128 KiB (mallopt(3), M_MMAP_THRESHOLD): it switches
+      # off the dynamic raise under which large blocks freed during start-up
+      # stay resident, so the server's idle memory is lower and steadier.
+      # macOS has no glibc, so nothing is set there. Presence, not emptiness:
+      # an operator's value, the empty one included, is kept as given.
+      if [ "$(uname -s)" = "Linux" ] && [ -z "${GLIBC_TUNABLES+set}" ]; then
+        export GLIBC_TUNABLES=glibc.malloc.mmap_threshold=131072
+      fi
       exec "#{Formula["node@24"].opt_bin}/node" "#{libexec}/server.js" "$@"
     SCRIPT
     (bin/"libredb-studio").chmod 0755

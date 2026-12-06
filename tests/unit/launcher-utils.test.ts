@@ -19,7 +19,9 @@ import {
   extractArchive,
   extractionCommand,
   LauncherUsageError,
+  MALLOC_TUNABLES_VARIABLE,
   MANUAL_SIGNAL_HANDLING_VARIABLE,
+  mallocTunablesEnv,
   manualSignalHandlingEnv,
   mcpUrlFor,
   parseLauncherArgs,
@@ -794,6 +796,24 @@ describe("manualSignalHandlingEnv", () => {
   });
 });
 
+describe("mallocTunablesEnv", () => {
+  test("fixes glibc's mmap threshold for the server on Linux when the operator set none", () => {
+    expect(MALLOC_TUNABLES_VARIABLE).toBe("GLIBC_TUNABLES");
+    expect(mallocTunablesEnv("linux", undefined)).toEqual({ GLIBC_TUNABLES: "glibc.malloc.mmap_threshold=131072" });
+  });
+
+  test.each(["", "glibc.malloc.arena_max=2", "glibc.malloc.mmap_threshold=262144"])(
+    "passes an operator's GLIBC_TUNABLES on untouched, an empty one included: %p",
+    (current) => {
+      expect(mallocTunablesEnv("linux", current)).toEqual({});
+    },
+  );
+
+  test.each(["darwin", "win32"] as const)("adds nothing on %s", (platform) => {
+    expect(mallocTunablesEnv(platform, undefined)).toEqual({});
+  });
+});
+
 describe("resolveBindAddress (issue #813)", () => {
   /*
     Named rather than numbered, because the rows move: the pair carrying the issue
@@ -1219,7 +1239,8 @@ describe("launcher NEXT_MANUAL_SIG_HANDLE", () => {
     fs.writeFileSync(
       path.join(payload, "server.js"),
       'console.log("MANUAL=" + (process.env.NEXT_MANUAL_SIG_HANDLE ?? "<unset>")); ' +
-        'console.log("RUNTIME=" + (typeof process.versions.bun === "string" ? "bun" : "node"));',
+        'console.log("RUNTIME=" + (typeof process.versions.bun === "string" ? "bun" : "node")); ' +
+        'console.log("TUNABLES=" + (process.env.GLIBC_TUNABLES ?? "<unset>"));',
     );
     return home;
   }
@@ -1227,7 +1248,7 @@ describe("launcher NEXT_MANUAL_SIG_HANDLE", () => {
   function baseEnv(home: string, overrides: Record<string, string>): Record<string, string | undefined> {
     const env: Record<string, string | undefined> = { ...process.env };
     for (const name of Object.keys(env)) {
-      if (name.toUpperCase() === "NEXT_MANUAL_SIG_HANDLE") delete env[name];
+      if (["NEXT_MANUAL_SIG_HANDLE", "GLIBC_TUNABLES"].includes(name.toUpperCase())) delete env[name];
     }
     for (const name of ["PORT", "LIBREDB_STUDIO_ARCHIVE", "LIBREDB_BIND", "HOSTNAME"]) delete env[name];
     Object.assign(env, { HOME: home, USERPROFILE: home }, overrides);
@@ -1292,6 +1313,19 @@ describe("launcher NEXT_MANUAL_SIG_HANDLE", () => {
     const output = onNode();
     expect(output).toContain("RUNTIME=node\n");
     expect(output).toContain("MANUAL=true\n");
+  });
+
+  // The launcher reads process.platform, so the expected value follows the platform the test runs on.
+  test("hands the server glibc's fixed mmap threshold on Linux and nothing elsewhere, beside NEXT_MANUAL_SIG_HANDLE", () => {
+    const output = onNode();
+    expect(output).toContain("MANUAL=true\n");
+    expect(output).toContain(
+      process.platform === "linux" ? "TUNABLES=glibc.malloc.mmap_threshold=131072\n" : "TUNABLES=<unset>\n",
+    );
+  });
+
+  test("keeps an operator's GLIBC_TUNABLES as given", () => {
+    expect(onNode({ GLIBC_TUNABLES: "glibc.malloc.arena_max=2" })).toContain("TUNABLES=glibc.malloc.arena_max=2\n");
   });
 
   test("on Node.js keeps an operator's empty NEXT_MANUAL_SIG_HANDLE, which leaves the exit to Next.js's handler", () => {

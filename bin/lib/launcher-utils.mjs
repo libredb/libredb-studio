@@ -275,6 +275,31 @@ export function manualSignalHandlingEnv(versions, current) {
   return { [MANUAL_SIGNAL_HANDLING_VARIABLE]: "true" };
 }
 
+/** The variable glibc reads its malloc tunables from, once, when a process starts (the glibc manual, "Tunables"). */
+export const MALLOC_TUNABLES_VARIABLE = "GLIBC_TUNABLES";
+
+/**
+ * The environment a launcher adds so that glibc's malloc keeps a fixed mmap threshold in the server it starts:
+ * `glibc.malloc.mmap_threshold=131072`, glibc's own initial 128 KiB, on Linux when the operator set no
+ * GLIBC_TUNABLES, nothing otherwise. Setting the threshold switches off glibc's dynamic adjustment (mallopt(3),
+ * M_MMAP_THRESHOLD), which raises the threshold to the size of a freed mmapped block, up to 32 MiB, so later blocks
+ * of that size come from the brk heap and stay resident after they are freed; in 8-boot sets of the standalone server
+ * (#3199) the last idle reading spread from 199,692 to 294,100 KiB without the setting and stayed between 185,892
+ * and 191,032 KiB with it. A Linux libc other than glibc, such as musl, ignores the variable. Presence decides, not
+ * content: an operator's value, the empty one included, is theirs and is passed on as given, never merged, so an
+ * operator who sets GLIBC_TUNABLES for another reason loses this default unless their value repeats it. glibc reads
+ * the variable only when a process starts, so it belongs in the server's spawn environment, never in a .env file.
+ * Pure.
+ *
+ * @param {NodeJS.Platform} platform the launcher's process.platform, the server's too
+ * @param {string | undefined} current the variable in the launcher's environment, read from process.env
+ * @returns {Record<string, string>}
+ */
+export function mallocTunablesEnv(platform, current) {
+  if (current !== undefined || platform !== "linux") return {};
+  return { [MALLOC_TUNABLES_VARIABLE]: "glibc.malloc.mmap_threshold=131072" };
+}
+
 /**
  * Platform/arch pairs the release workflow builds standalone payloads for
  * (must mirror the build jobs in .github/workflows/release-artifacts.yml).

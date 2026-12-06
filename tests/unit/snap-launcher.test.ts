@@ -42,6 +42,14 @@ const DEFAULTED_KEYS = [
  */
 const MANUAL_SIGNAL_HANDLING = "NEXT_MANUAL_SIG_HANDLE";
 
+/**
+ * glibc's malloc tunables, which the launcher fixes to glibc's own initial mmap threshold (mallopt(3),
+ * M_MMAP_THRESHOLD) when the operator set none; the snap's base is glibc. Not a defaulted key either, for the same
+ * reason as the exit owner: an operator's empty value is kept. The helper below removes it unless a case sets it.
+ */
+const MALLOC_TUNABLES = "GLIBC_TUNABLES";
+const FIXED_MMAP_THRESHOLD = "glibc.malloc.mmap_threshold=131072";
+
 const SYSTEMD_INVOCATION_ID = "e7d6c5b4a3f2e1d0c9b8a7f6e5d4c3b2";
 /** Looks like what Docker exports as HOSTNAME for every container process. */
 const CONTAINER_ID = "3f9a1c2b4d5e";
@@ -56,7 +64,7 @@ describe("snap/snapcraft.yaml app environment (#807)", () => {
     expect(app.command).toBe("bin/libredb-studio-launch");
   });
 
-  test.each([...DEFAULTED_KEYS, MANUAL_SIGNAL_HANDLING])(
+  test.each([...DEFAULTED_KEYS, MANUAL_SIGNAL_HANDLING, MALLOC_TUNABLES])(
     "does not set %s, which would shadow a systemd override",
     (key) => {
       expect(Object.keys(app.environment ?? {})).not.toContain(key);
@@ -81,7 +89,8 @@ describeIf(CANNOT_RUN, "snap/local/launch.sh defaults (#807)", () => {
     writeFileSync(
       stubNode,
       `#!/bin/sh\n${DEFAULTED_KEYS.map((k) => `echo "${k}=$${k}"`).join("\n")}\n` +
-        `echo "${MANUAL_SIGNAL_HANDLING}=\${${MANUAL_SIGNAL_HANDLING}-<unset>}"\n`,
+        `echo "${MANUAL_SIGNAL_HANDLING}=\${${MANUAL_SIGNAL_HANDLING}-<unset>}"\n` +
+        `echo "${MALLOC_TUNABLES}=\${${MALLOC_TUNABLES}-<unset>}"\n`,
     );
     chmodSync(stubNode, 0o755);
     writeFileSync(join(snap, "server.js"), "");
@@ -95,6 +104,7 @@ describeIf(CANNOT_RUN, "snap/local/launch.sh defaults (#807)", () => {
       ...env,
     };
     if (!Object.hasOwn(env, MANUAL_SIGNAL_HANDLING)) delete childEnv[MANUAL_SIGNAL_HANDLING];
+    if (!Object.hasOwn(env, MALLOC_TUNABLES)) delete childEnv[MALLOC_TUNABLES];
     const result = Bun.spawnSync([SHELL!, LAUNCHER], {
       env: childEnv,
       stdout: "pipe",
@@ -124,6 +134,7 @@ describeIf(CANNOT_RUN, "snap/local/launch.sh defaults (#807)", () => {
       PORT: "3000",
       HOSTNAME: "127.0.0.1",
       NEXT_MANUAL_SIG_HANDLE: "true",
+      GLIBC_TUNABLES: FIXED_MMAP_THRESHOLD,
     });
   });
 
@@ -136,6 +147,7 @@ describeIf(CANNOT_RUN, "snap/local/launch.sh defaults (#807)", () => {
       PORT: "3999",
       HOSTNAME: "0.0.0.0",
       NEXT_MANUAL_SIG_HANDLE: "",
+      GLIBC_TUNABLES: "",
     };
     expect(runLauncher({ INVOCATION_ID: SYSTEMD_INVOCATION_ID, ...overrides }).env).toEqual(overrides);
   });
@@ -150,5 +162,16 @@ describeIf(CANNOT_RUN, "snap/local/launch.sh defaults (#807)", () => {
 
   test("hands the server NEXT_MANUAL_SIG_HANDLE=true on a direct run too", () => {
     expect(runLauncher().env.NEXT_MANUAL_SIG_HANDLE).toBe("true");
+  });
+
+  test("sets GLIBC_TUNABLES when the operator set none", () => {
+    expect(runLauncher().env.GLIBC_TUNABLES).toBe(FIXED_MMAP_THRESHOLD);
+  });
+
+  test("keeps the operator's GLIBC_TUNABLES", () => {
+    expect(runLauncher({ GLIBC_TUNABLES: "glibc.malloc.arena_max=2" }).env.GLIBC_TUNABLES).toBe(
+      "glibc.malloc.arena_max=2",
+    );
+    expect(runLauncher({ INVOCATION_ID: SYSTEMD_INVOCATION_ID, GLIBC_TUNABLES: "" }).env.GLIBC_TUNABLES).toBe("");
   });
 });

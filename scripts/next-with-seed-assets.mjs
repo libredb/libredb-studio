@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
  * The launcher of `bun dev` and `bun start` (package.json `dev` and `start`): runs the Next.js CLI with the bundled
- * providers directory it writes for the run and, under `start` on Node.js, NEXT_MANUAL_SIG_HANDLE=true, each as a
- * paragraph below says.
+ * providers directory it writes for the run and, under `start`, NEXT_MANUAL_SIG_HANDLE=true on Node.js and glibc's fixed
+ * mmap threshold on Linux, each as a paragraph below says.
  *
  * Next.js reads the process environment before any .env file and skips a key already there, so this launcher has to
  * know whether a .env file Next.js loads sets one of the variables it reads. To know, it calls Next.js's own loader,
@@ -25,6 +25,12 @@
  * environment; only a direct `bun scripts/next-with-seed-assets.mjs` run, which no package.json script makes, has Bun
  * load its own .env files first (.env, .env.local and the one for its NODE_ENV, development when unset), so that a
  * value from one of them arrives as the caller's.
+ *
+ * Under `start`, and only there, the Next.js CLI, which is the server, also gets
+ * GLIBC_TUNABLES=glibc.malloc.mmap_threshold=131072 on Linux when its caller set no GLIBC_TUNABLES, as the npx launcher
+ * gives its server (mallocTunablesEnv in bin/lib/launcher-utils.mjs says why); a value the caller set, the empty one
+ * included, is passed on as given. glibc reads the variable only when a process starts, so a .env file cannot set it
+ * and none is consulted for it.
  *
  * Every run also writes Studio's bundled providers directory and names it to the Next.js CLI with
  * LIBREDB_BUNDLED_PROVIDERS_DIR, so a checkout's server admits the packages distribution/bundled-providers.json lists,
@@ -77,7 +83,12 @@ import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { MANUAL_SIGNAL_HANDLING_VARIABLE, manualSignalHandlingEnv } from "../bin/lib/launcher-utils.mjs";
+import {
+  MALLOC_TUNABLES_VARIABLE,
+  MANUAL_SIGNAL_HANDLING_VARIABLE,
+  mallocTunablesEnv,
+  manualSignalHandlingEnv,
+} from "../bin/lib/launcher-utils.mjs";
 
 const CHECKOUT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const NODE_MODULES = path.join(CHECKOUT, "node_modules");
@@ -219,6 +230,7 @@ if (step.error !== undefined || step.status !== 0) {
 const env = {
   ...callerEnv,
   ...(start ? manualSignalHandlingEnv(process.versions, callerManualSignalHandling) : {}),
+  ...(start ? mallocTunablesEnv(process.platform, callerEnv[MALLOC_TUNABLES_VARIABLE]) : {}),
   [BUNDLED_VARIABLE]: bundled,
 };
 // Installed before the spawn, so no signal falls between the server existing and its forwarding; the listener cannot
