@@ -115,8 +115,13 @@ type ProcessResources = { tracker: ExecutionBudgetTracker; artifacts: ExecutionA
 type ProcessResourcesHolder = { [RESOURCES_KEY]?: ProcessResources };
 
 /**
- * Separate Next.js route bundles can each instantiate this module. Keep one
- * pair per process, still allocated only when a route first needs it.
+ * The process-wide pair, on a global under a registered symbol. Next.js bundles
+ * instrumentation, whose resume sweep drives runs through this module
+ * (src/lib/agent/resume-sweep.ts), apart from the route handlers, so a
+ * module-level variable would hold one pair per bundle: a route would neither
+ * read a swept run's results nor see its executions in flight. Built on first
+ * use, so merely importing this module, which a route does at build time,
+ * allocates nothing while the runtime is off.
  */
 function runResources(): ProcessResources {
   const holder = globalThis as ProcessResourcesHolder;
