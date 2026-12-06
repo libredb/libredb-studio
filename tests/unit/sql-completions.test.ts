@@ -1,7 +1,6 @@
 import "../setup";
 import { describe, test, expect } from "bun:test";
 import type * as Monaco from "monaco-editor";
-import type { DatabaseType } from "@/lib/types";
 import { sqlGrammarFor, sqlTextOf } from "@/lib/db/sql-grammar";
 import type { SqlGrammarSpec } from "@/lib/db/sql-grammar/types";
 import type { ProviderCapabilities } from "@/lib/db/types";
@@ -37,14 +36,14 @@ const DUCKDB_ROW = (() => {
 function registerSQLCompletionProvider(
   monaco: Parameters<typeof registerWithRow>[0],
   cache: SchemaCompletionCache,
-  type?: DatabaseType | SqlGrammarSpec,
+  type?: string | SqlGrammarSpec,
 ): ReturnType<typeof registerWithRow> {
   if (typeof type === "object") return registerWithRow(monaco, cache, type);
   return registerWithRow(monaco, cache, type === undefined ? sqlGrammarFor() : servedSqlText(type));
 }
 
 /** The SQL text the published catalog's entry of `type` composes. */
-function servedSqlText(type: DatabaseType): SqlGrammarSpec {
+function servedSqlText(type: string): SqlGrammarSpec {
   const row = sqlTextOf(generatorEngine(type));
   if (row === null) throw new Error(`the published catalog's ${type} entry states no SQL text`);
   return row;
@@ -800,7 +799,7 @@ describe("Completion dialect compatibility", () => {
         const row = sqlTextOf(engine);
         return row !== null && row.completion.formatSegment == null;
       })
-      .map((engine) => engine.id as DatabaseType),
+      .map((engine) => engine.id),
     undefined,
   ];
   if (otherDialects.length < 2) throw new Error("the published catalog serves no engine stating no completion quoting");
@@ -1116,7 +1115,7 @@ describe("Clause-aware suggestions", () => {
     }
   });
 
-  const labelsAt = (text: string, cursor = text.length, dialect?: DatabaseType | SqlGrammarSpec) => {
+  const labelsAt = (text: string, cursor = text.length, dialect?: string | SqlGrammarSpec) => {
     const monaco = createMockMonaco();
     registerSQLCompletionProvider(monaco, createSchemaCache(), dialect);
     return monaco
@@ -1124,7 +1123,7 @@ describe("Clause-aware suggestions", () => {
       .provideCompletionItems(createMockModel(text, text), createPosition(1, cursor + 1))
       .suggestions.map((s) => ({ label: s.label as string, table: isTable(s), column: isColumn(s) }));
   };
-  const columnsAt = (text: string, cursor?: number, dialect?: DatabaseType | SqlGrammarSpec) =>
+  const columnsAt = (text: string, cursor?: number, dialect?: string | SqlGrammarSpec) =>
     labelsAt(text, cursor, dialect)
       .filter((s) => s.column)
       .map((s) => s.label);
@@ -1231,7 +1230,7 @@ describe("Clause-aware suggestions", () => {
 });
 
 describe("Statement scope in completion", () => {
-  const at = (text: string, cursor = text.length, dialect?: DatabaseType) => {
+  const at = (text: string, cursor = text.length, dialect?: string) => {
     const monaco = createMockMonaco();
     registerSQLCompletionProvider(monaco, createSchemaCache(), dialect);
     const line = text.slice(0, cursor);

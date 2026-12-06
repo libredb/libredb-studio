@@ -79,12 +79,6 @@ export const REGISTRIES: readonly Listed[] = [
     count: 1,
     reason: DISPLAY_ORDER,
   },
-  {
-    path: "vscode-extension/src/backend/channel.ts",
-    declaration: "HELD_BACK",
-    count: 1,
-    reason: "the engines the VS Code channel holds back, a policy default, not engine behaviour",
-  },
 ];
 
 /** A spelling of a type id that names something else. */

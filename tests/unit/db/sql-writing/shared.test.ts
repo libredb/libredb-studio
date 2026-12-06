@@ -43,7 +43,6 @@ import { jsonText } from "@/lib/export/json";
 import { buildResultExport } from "@/lib/export/result-export";
 import { quoteIdentifier } from "@/lib/sql/identifier";
 import { quoteLiteral, unquoteLiteral } from "@/lib/sql/values";
-import type { DatabaseType } from "@/lib/types";
 import { IDENTIFIER_NAMES, LITERAL_VALUES, RAW_LITERALS } from "./fixtures";
 import { generatorEngine } from "../../../helpers/generator-engine";
 import { plantedSqlEngine } from "../../../helpers/planted-sql-engine";
@@ -56,7 +55,7 @@ import { plantedSqlEngine } from "../../../helpers/planted-sql-engine";
 // The standard form is the no-connection writer's: LibreDB's legacy row, its other subject, left with its move into its
 // provider package (#3182), whose manifest names the shared function (backlog PP398).
 const LITERALS: ReadonlyArray<
-  readonly [DatabaseType | undefined, (text: string) => string, (literal: string) => string | undefined]
+  readonly [string | undefined, (text: string) => string, (literal: string) => string | undefined]
 > = [[undefined, literalStandard, unquoteStandard]];
 
 // literalDoubleAndBackslash and unquoteDoubleAndBackslash have no bundled engine since MySQL's move to its provider
@@ -69,7 +68,7 @@ const LITERALS: ReadonlyArray<
 // identifierBacktickBackslash has no bundled engine since BigQuery's move to its provider package, which states it as
 // data; the provider SDK's own tests (packages/provider-sdk/tests/sql) hold its answers.
 // Double quoting is the no-connection writer's, as the standard form above (#3182).
-const IDENTIFIERS: ReadonlyArray<readonly [DatabaseType | undefined, (name: string) => string]> = [
+const IDENTIFIERS: ReadonlyArray<readonly [string | undefined, (name: string) => string]> = [
   [undefined, identifierDoubleQuoted],
 ];
 
@@ -172,7 +171,7 @@ const BYTES = new Uint8Array([0x01, 0x02, 0xde, 0xad, 0xbe, 0xef]);
 const NO_BYTES = new Uint8Array([]);
 
 /** The bundled engine `dialect` as the page's catalog serves it, labelled as its title prints it. */
-const bundled = (dialect: DatabaseType): readonly [string, () => ClientEngine] => [
+const bundled = (dialect: string): readonly [string, () => ClientEngine] => [
   `${dialect} writes today`,
   () => generatorEngine(dialect),
 ];

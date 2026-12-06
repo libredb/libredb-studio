@@ -10,7 +10,6 @@ import {
   unreadableRun,
 } from "@/lib/sql/dangerous-query";
 import { findCodeWord } from "@/lib/sql/words";
-import type { DatabaseType } from "@/lib/types";
 import { hasUnreadableRun, isDangerousQuery } from "../../helpers/browser-gate-by-type";
 import { PLANTED_GATE_IDS, plantedGateCatalog, SQL_REVIEWED_EXEMPT_FORM } from "../../helpers/planted-gate-catalog";
 import { committedPackageEngine } from "../../helpers/committed-package-catalog";
@@ -197,9 +196,9 @@ describe("isDangerousQuery's cost grows with its text and no faster", () => {
     },
   }).engine;
   /** The gate's answer for `text` on `target`, a bundled engine by its id or a planted engine's catalog entry. */
-  const asks = (text: string, target: DatabaseType | ClientEngine): boolean =>
+  const asks = (text: string, target: string | ClientEngine): boolean =>
     typeof target === "string" ? isDangerousQuery(text, target) : entryIsDangerousQuery(text, target);
-  const nameOf = (target: DatabaseType | ClientEngine): string =>
+  const nameOf = (target: string | ClientEngine): string =>
     typeof target === "string" ? target : target === procedural ? "planted procedural engine" : "planted staged engine";
 
   /**
@@ -220,7 +219,7 @@ describe("isDangerousQuery's cost grows with its text and no faster", () => {
   /** DuckDB's entry as its provider package's catalog composes it (packages/provider-duckdb). */
   const duckdb = committedPackageEngine("provider-duckdb", "duckdb").engine;
   // PostgreSQL's entry where LibreDB's legacy entry, which read its text as SQL, stood until its move (#3182).
-  const NESTED: readonly [string, DatabaseType | ClientEngine, number, (copies: number) => string][] = [
+  const NESTED: readonly [string, string | ClientEngine, number, (copies: number) => string][] = [
     [
       "CTE bodies nested in CTE bodies",
       "postgres",

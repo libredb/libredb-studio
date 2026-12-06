@@ -39,7 +39,6 @@
 import * as path from "path";
 import { canonicalPath, directoryTreeCheck, reservedStorageCheck, storageLocation } from "@/lib/data-dir";
 import { providersDirectoryCheck } from "@/lib/provider-host/providers-dir";
-import type { DatabaseType } from "@/lib/types";
 import { DatabaseConfigError } from "./errors";
 import type { StateDirectoryDeclaration } from "./types";
 import { type EngineConnection, type EngineRecord, servedEngineRecord, servedEngines } from "./server-catalog";
@@ -89,7 +88,7 @@ const FILE_SCHEME = "file:";
  */
 export interface FileRefusalForm {
   /** The provider each refusal names: the connection's type in the connection form, none for a provider package. */
-  readonly provider: DatabaseType | undefined;
+  readonly provider: string | undefined;
   /**
    * What follows `PATH_NOT_CHECKED`: the filesystem's message, which quotes the path, with the original error kept as
    * `cause` (`message`), or the filesystem's error code alone and no `cause` (`code`), so the refusal names its rule and
@@ -153,7 +152,7 @@ export function admittedFile(engine: EngineRecord, connection: EngineConnection,
 export function namedFile(
   engine: EngineRecord,
   connection: EngineConnection,
-  provider: DatabaseType | undefined,
+  provider: string | undefined,
 ): string | null {
   const fromString = engine.connection.connectionStringAccepted && connection.connectionString;
   const named: unknown = fromString ? fromString : connection.database;
@@ -175,7 +174,7 @@ export function namedFile(
  * @throws {UnknownProviderError} When the connection's type is absent, not text, or names no engine the server knows.
  * @throws {ProviderUnavailableError} When every package naming the engine was refused at boot.
  */
-export function namesInMemoryDatabase(connection: EngineConnection, provider: DatabaseType | undefined): boolean {
+export function namesInMemoryDatabase(connection: EngineConnection, provider: string | undefined): boolean {
   const engine = servedEngineRecord(connection.type);
   return engine.grants.opensLocalFile && namedFile(engine, connection, provider) === IN_MEMORY;
 }
@@ -322,7 +321,7 @@ function reservedStateDirectoryCheck(): (candidate: string) => boolean {
  *
  * @throws {DatabaseConfigError} When the variable is set to a relative path.
  */
-export function stateDirectoryRoot(declared: StateDirectoryDeclaration, provider: DatabaseType | undefined): string {
+export function stateDirectoryRoot(declared: StateDirectoryDeclaration, provider: string | undefined): string {
   const root = declaredValue(declared);
   if (root === undefined || root === "") return path.join(storageLocation().dataDirectory, declared.name);
   if (!path.isAbsolute(root)) {

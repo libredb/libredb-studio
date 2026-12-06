@@ -4,7 +4,6 @@ import { UnknownProviderError } from "@/lib/db/errors";
 import { literalBackslash, literalStandard, unquoteBackslash, unquoteStandard } from "@/lib/db/sql-writing/shared";
 import { quoteIdentifier } from "@/lib/sql/identifier";
 import { positionalPlaceholder, quoteLiteral, temporalLiteral, unquoteLiteral } from "@/lib/sql/values";
-import type { DatabaseType } from "@/lib/types";
 
 // A value reaching SQL generation is arbitrary text — a pasted cell, an imported
 // result, a natural key read back from the table. Doubling the quote is only half
@@ -120,7 +119,7 @@ describe("a packaged id", () => {
   test("a packaged id is refused by name by every by-type writer, never read from the bundled table", () => {
     // An engine id no bundled engine holds, as a package's engine's id is: no by-type writer may answer another engine's
     // spelling for it.
-    const id = `acme${randomUUID().replaceAll("-", "").slice(0, 16)}` as DatabaseType;
+    const id = `acme${randomUUID().replaceAll("-", "").slice(0, 16)}`;
     const writers: [string, () => unknown][] = [
       ["quoteLiteral", () => quoteLiteral("x", id)],
       ["temporalLiteral", () => temporalLiteral("2024-01-01", "date", id)],

@@ -12,7 +12,6 @@
 import { QueryError } from "@/lib/db/errors";
 import type {
   ContainerLevelSpec,
-  DatabaseType,
   KindCount,
   ObjectKindSpec,
   ObjectSourcePart,
@@ -231,7 +230,7 @@ export function keyBrowserKind<K extends ObjectKindView>(model: ObjectModelView<
  */
 export type ObjectPathShapeEngine = {
   /** The engine code the thrown `QueryError` is stamped with. */
-  code: DatabaseType;
+  code: string;
   /** The message's opening subject, article included: "A PostgreSQL", "An Oracle". */
   label: string;
   /**
@@ -326,7 +325,7 @@ export function assertObjectPathShape(
  */
 export type ContainerPathShapeEngine = {
   /** The engine code the thrown `QueryError` is stamped with. */
-  code: DatabaseType;
+  code: string;
   /** The message's opening subject, article included: "A MySQL", "An Oracle". */
   label: string;
   /**
@@ -715,7 +714,7 @@ export function isSourcePartStatement(
 export function requireSourceKind<K extends ObjectKindView>(
   model: ObjectModelView<K>,
   kind: string,
-  engine: { readonly displayName: string; readonly type: DatabaseType },
+  engine: { readonly displayName: string; readonly type: string },
 ): K & { readonly sourceLanguage: string } {
   const spec = findKind(model, kind);
   if (spec === undefined) {
@@ -756,7 +755,7 @@ export function requireSourceKind<K extends ObjectKindView>(
 export function requireEditableKind<K extends ObjectKindView>(
   model: ObjectModelView<K>,
   kind: string,
-  engine: { readonly displayName: string; readonly type: DatabaseType | undefined },
+  engine: { readonly displayName: string; readonly type: string | undefined },
 ): K & { readonly sourceLanguage: string } {
   const spec = findKind(model, kind);
   if (spec === undefined) {

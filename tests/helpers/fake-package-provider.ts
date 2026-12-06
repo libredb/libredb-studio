@@ -43,7 +43,7 @@ import { openEngineOnce } from "@/lib/db/factory";
 import { type EngineRecord, type ServerCatalog, servedEngineRecord } from "@/lib/db/server-catalog";
 import { teardownContractSession } from "@/lib/provider-host/core/contract-session";
 import type { ProviderExecutionContext } from "@/lib/db/types";
-import type { DatabaseConnection, DatabaseType, QueryResult } from "@/lib/types";
+import type { DatabaseConnection, QueryResult } from "@/lib/types";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import {
@@ -54,8 +54,8 @@ import {
 } from "./committed-package-catalog";
 import { withEngineRecord } from "./package-catalog";
 
-/** The engine id of the stand-in, a type id of the published union. */
-const STAND_IN_TYPE: DatabaseType = "libredb";
+/** The engine id of the stand-in. */
+const STAND_IN_TYPE: string = "libredb";
 
 /** The package engine the fake serves: its type id, and the directory of the repository package that declares it. */
 export const PACKAGE_STAND_IN = Object.freeze({

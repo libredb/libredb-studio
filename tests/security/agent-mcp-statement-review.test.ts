@@ -19,7 +19,7 @@ import { join } from "node:path";
 import type { AgentToolContext } from "@/lib/agent/tools";
 import type { McpStatementInput } from "@/lib/mcp/tools/run-statement";
 import type { ProviderCapabilities, ReadOnlyStatementBudget } from "@/lib/db/types";
-import type { DatabaseConnection, DatabaseType, QueryResult } from "@/lib/types";
+import type { DatabaseConnection, QueryResult } from "@/lib/types";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
 import { REFUSED_RUN_SESSIONS } from "../helpers/agent-engine-sessions";
@@ -28,7 +28,7 @@ import { FakePackageProvider, fakePackageCatalogBeside, PACKAGE_STAND_IN } from 
 /** The engine whose review grant this file narrows: the package stand-in. */
 const NARROWED = PACKAGE_STAND_IN.type;
 /** The control, an engine still on the record: PostgreSQL, served from its provider package (#3177) beside the stand-in. */
-const CONTROL = "postgres" as DatabaseType;
+const CONTROL = "postgres";
 
 beforeAll(() => installHostCore(createHostCore(), "test"));
 afterAll(forgetHostCore);
@@ -75,7 +75,7 @@ afterAll(async () => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-const notReviewed = (type: DatabaseType) =>
+const notReviewed = (type: string) =>
   `Provider type "${type}" is not on the review record of engines that run agent and MCP statements, so no statement is sent on it, whatever its provider implements`;
 
 const budget: ReadOnlyStatementBudget = { statementTimeoutMs: 5_000, maxResultRows: 10, maxResultBytes: 10_000 };
@@ -96,7 +96,7 @@ function settled<T>(promise: Promise<T>): Promise<T | unknown> {
  * Asserts the refusal by its class, code and message only, so an answer that is not one prints as a short line. The
  * class is `StudioProfileRefusal`, the execution profile refusal Studio's own code writes.
  */
-function expectNotReviewed(error: unknown, type: DatabaseType): void {
+function expectNotReviewed(error: unknown, type: string): void {
   const seen =
     error instanceof ExecutionProfileError
       ? [error.constructor.name, error.reasonCode, error.message]

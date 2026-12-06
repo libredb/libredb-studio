@@ -10,7 +10,7 @@ import { type EngineConnection, type EngineRecord, servedEngineRecord } from "@/
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { sessionCapacity } from "@/lib/db/session-capacity";
 import { unknownTypeSentence } from "@/lib/db/type-id";
-import type { DatabaseConnection, DatabaseType } from "@/lib/types";
+import type { DatabaseConnection } from "@/lib/types";
 import { PACKAGE_STAND_IN } from "../../helpers/fake-package-provider";
 import {
   admittedFor,
@@ -56,7 +56,7 @@ afterAll(() => {
 });
 
 /** A connection of `type` on a host, with `overrides` on top. */
-function connection(type: DatabaseType, overrides: Partial<DatabaseConnection> = {}): DatabaseConnection {
+function connection(type: string, overrides: Partial<DatabaseConnection> = {}): DatabaseConnection {
   return {
     id: `capacity-${type}`,
     name: `Capacity ${type}`,
@@ -223,7 +223,7 @@ describe("sessionCapacity", () => {
         [{ connectionString: "file:" }, NO_FILE_AFTER_SCHEME],
       ] as const) {
         const record = planted("acmecapfiled", overrides);
-        for (const provider of [undefined, "acmecapfiled" as DatabaseType]) {
+        for (const provider of [undefined, "acmecapfiled"]) {
           const refused = (() => {
             try {
               sessionCapacity(record, provider);
@@ -247,11 +247,11 @@ describe("sessionCapacity", () => {
   test("the class reads Studio's records and the connection, never a provider or a manifest", () => {
     const source = readFileSync(path.join(originalDirectory, "src/lib/db/session-capacity.ts"), "utf8");
     const imports = [...source.matchAll(/^import[^;]*?from\s+"([^"]+)";/gm)].map((match) => match[1]).sort();
-    expect(imports).toEqual(["./provider-files", "./server-catalog", "@/lib/types"]);
+    expect(imports).toEqual(["./provider-files", "./server-catalog"]);
     // A connection whose type names no engine is refused by name by the record's lookup, before the connection is read.
     const refused = (() => {
       try {
-        sessionCapacity(connection("postgres", { type: "nonesuch" as DatabaseType }), undefined);
+        sessionCapacity(connection("postgres", { type: "nonesuch" }), undefined);
       } catch (error) {
         return error;
       }

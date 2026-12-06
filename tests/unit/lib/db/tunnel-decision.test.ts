@@ -11,7 +11,7 @@ import { describe, expect, test } from "bun:test";
 import { DatabaseConfigError } from "@/lib/db/errors";
 import type { EngineRecord } from "@/lib/db/server-catalog";
 import { decideTunnel as decideWithRecord } from "@/lib/db/tunnel-decision";
-import type { DatabaseConnection, DatabaseType } from "@/lib/types";
+import type { DatabaseConnection } from "@/lib/types";
 import { randomUUID } from "node:crypto";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
@@ -22,7 +22,7 @@ const UNOPENABLE =
   "This connection's SSH tunnel is on, but the connection names no Host and Port for the tunnel to forward to, so no tunnel was opened and nothing was sent. Fill in Host and Port, or turn the tunnel off.";
 
 /** A record of `type` whose tunnel is on and well formed, with a host and a port to forward to. */
-function tunnelled(type: DatabaseType = "libredb", tunnel: Record<string, unknown> = {}): DatabaseConnection {
+function tunnelled(type: string = "libredb", tunnel: Record<string, unknown> = {}): DatabaseConnection {
   return {
     id: "fnd2-s5",
     name: "fnd2-s5",
@@ -361,7 +361,7 @@ describe("a tunnel's far end meets the egress policy's always-on rules before it
    * package record, crafted to be granted one, and a planted package's. The far end check reads the record's grant, so
    * the crafted one is what it answers from.
    */
-  const GRANTED: readonly (readonly [EngineRecord, DatabaseType | undefined])[] = [
+  const GRANTED: readonly (readonly [EngineRecord, string | undefined])[] = [
     [OFFERING, undefined],
     [PACKAGE, undefined],
   ];

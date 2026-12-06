@@ -14,7 +14,6 @@ import { applicableKinds, declaredLevels, enumerableKinds } from "@/lib/db/objec
 import type { KindCount } from "@/lib/db/types";
 import { servedEngineRecord } from "@/lib/db/server-catalog";
 import { quoteObjectPath } from "@/lib/query-generators";
-import type { DatabaseType } from "@/lib/types";
 import { BackendCatalog } from "../../src/host/backend-catalog";
 import { BackendClient, BackendError } from "../../src/host/backend-client";
 import type { BackendCrash, BackendLink } from "../../src/host/backend-supervisor";
@@ -754,7 +753,7 @@ describe("the Connections tree against PostgreSQL, SQL Server, MySQL and MongoDB
     }
 
     /** What quoteObjectPath writes for the object on its connection, and the terminator part 3's rule appends. */
-    const predicted = (connectionId: string, type: DatabaseType, path: readonly string[]): string => {
+    const predicted = (connectionId: string, type: string, path: readonly string[]): string => {
       const capabilities = capabilitiesOf(connectionId);
       return `SELECT * FROM ${quoteObjectPath(path, servedEngineRecord(type), capabilities)}${capabilities.statementTerminator ?? ";"}`;
     };
@@ -763,7 +762,7 @@ describe("the Connections tree against PostgreSQL, SQL Server, MySQL and MongoDB
     // the measured texts show on all three engines.
     const SELECT_ROWS_CASES: readonly {
       title: string;
-      type: DatabaseType;
+      type: string;
       id: string;
       path: () => readonly string[];
       text: () => string;

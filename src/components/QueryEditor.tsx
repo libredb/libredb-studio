@@ -31,7 +31,6 @@ import { writeToClipboard } from "@/components/copy-button";
 import { toast } from "sonner";
 import { cursorTarget, selectionTarget } from "@/lib/sql/run-target";
 import { sqlTextOf } from "@/lib/db/sql-grammar";
-import type { DatabaseType } from "@/lib/types";
 import { containerSpellingOf, generatorRefusalFor, quoteIdentifier } from "@/lib/query-generators";
 
 // Serve Monaco from our own origin rather than @monaco-editor/react's jsdelivr default.
@@ -96,7 +95,7 @@ export interface QueryEditorProps {
    * call needs the connection's type; with neither, the editor reads as with no connection open. A tab in another
    * language reads no grammar and no SQL quoting by it.
    */
-  databaseType?: DatabaseType;
+  databaseType?: string;
   schemaContext?: string;
   /** The connection's declaration, handed with its `databaseType`. */
   capabilities?: import("@/lib/db/types").ProviderCapabilities;

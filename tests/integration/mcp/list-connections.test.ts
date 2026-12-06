@@ -23,7 +23,6 @@ import { mcpStatementToolFor, mcpWithholdsDatabase, servingStatementArms } from 
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
 import { resetCache } from "@/lib/seed";
-import type { DatabaseType } from "@/lib/types";
 import { pinMcpTestEnvironment, resetMcpTestState, writeSeedFile, type SeedEntry } from "../../helpers/mcp-fixtures";
 import { connectClient, handlerServe, testAuthInfo, type Negotiation } from "../../helpers/mcp-harness";
 import { mcpPackageLanguageCatalog } from "../../helpers/agent-package-catalog";

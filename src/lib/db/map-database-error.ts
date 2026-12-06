@@ -4,7 +4,6 @@
  * pulls the driver rows, and through them the providers, into its bundle.
  */
 
-import type { DatabaseType } from "./types";
 import { DRIVER_ERROR_CLASSIFIERS } from "@/lib/db/driver-errors";
 import {
   type AccessRefusal,
@@ -114,7 +113,7 @@ const CANCELLED_WORDS = ["query was cancelled", "kill query"];
 /**
  * Map native database errors to our error types, keeping the driver's SQLSTATE on the mapped error.
  */
-export function mapDatabaseError(error: unknown, provider: DatabaseType, query?: string): DatabaseError {
+export function mapDatabaseError(error: unknown, provider: string, query?: string): DatabaseError {
   if (isDatabaseError(error)) {
     return error;
   }
@@ -129,7 +128,7 @@ export function mapDatabaseError(error: unknown, provider: DatabaseType, query?:
   return mapped;
 }
 
-function mapNativeError(error: Error, provider: DatabaseType, query?: string): DatabaseError {
+function mapNativeError(error: Error, provider: string, query?: string): DatabaseError {
   const message = error.message.toLowerCase();
   const fields = error as DriverErrorFields;
 

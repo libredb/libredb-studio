@@ -27,7 +27,6 @@ import {
   unresolvedPostureOf,
 } from "../../../fixtures/agent/posture/golden-posture";
 import type { AgentRunWorkflowType } from "@/lib/agent/types";
-import type { DatabaseType } from "@/lib/types";
 import { bundledClientCatalog } from "../../../helpers/engine-catalog";
 import {
   CLOSED_ENGINE,
@@ -280,7 +279,7 @@ describe("agentPosture in agent mode, on an engine it can execute on", () => {
       const posture = agentPosture({
         catalog: CATALOG,
         mode: "agent",
-        engine: engine as DatabaseType,
+        engine: engine,
         engineLabel: EXECUTION_ENGINE_LABELS[index] as string,
         handover: false,
       });
@@ -407,7 +406,7 @@ describe("agentPosture in agent mode, where it cannot execute", () => {
       const engine = `nosuch-${crypto.randomUUID()}`;
       let thrown: unknown;
       try {
-        agentPosture({ catalog: CATALOG, mode, engine: engine as DatabaseType, engineLabel: "Nosuch", handover });
+        agentPosture({ catalog: CATALOG, mode, engine: engine, engineLabel: "Nosuch", handover });
       } catch (error) {
         thrown = error;
       }
@@ -751,7 +750,7 @@ describe("the hand-over on a package SQL engine", () => {
     const posture = agentPosture({
       catalog: client,
       mode: "agent",
-      engine: planted.id as DatabaseType,
+      engine: planted.id,
       engineLabel: planted.record.displayName,
       handover: true,
     });
@@ -815,7 +814,7 @@ describe("the engine names follow the catalog", () => {
     const planted = besideLibredb(plantedClientCatalog(["acmestoreone"]).client);
     const base = {
       mode: "agent",
-      engine: "acmestoreone" as DatabaseType,
+      engine: "acmestoreone",
       engineLabel: "Acme Store",
       handover: false,
     } as const;
@@ -881,7 +880,7 @@ describe("the engine names follow the catalog", () => {
     const planted = withGrants(withGrants(SQL_CATALOG, "libredb", { statementLanguage: "sql" }), "postgres", {
       statementLanguage: null,
     });
-    const posture = (engine: DatabaseType | null, engineLabel: string) =>
+    const posture = (engine: string | null, engineLabel: string) =>
       agentPosture({ catalog: planted, mode: "agent", engine, engineLabel, handover: false });
     expect(posture("libredb", "LibreDB").tone).toBe("reads");
     expect(posture("postgres", "PostgreSQL").headline).toBe("Cannot execute on PostgreSQL");
@@ -932,7 +931,7 @@ describe("a connection whose last run was refused for the connection itself", ()
     const posture = agentPosture({
       catalog,
       mode: "agent",
-      engine: "acmestoreone" as DatabaseType,
+      engine: "acmestoreone",
       engineLabel: "Acme Store",
       handover: false,
       refusedHere: refusal,
@@ -1113,7 +1112,7 @@ describe("core decides the tone and the headline from the arm and the review rec
       agentPosture({
         catalog: unreviewed,
         mode: "agent",
-        engine: "acmestoreone" as DatabaseType,
+        engine: "acmestoreone",
         engineLabel: "Acme Store",
         handover: false,
       }),

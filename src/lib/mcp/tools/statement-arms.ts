@@ -17,7 +17,6 @@ import {
   serverCatalogBooting,
   serverCatalogBootUnfinished,
 } from "@/lib/db/server-catalog";
-import type { DatabaseType } from "@/lib/types";
 import type { McpReach } from "../context";
 import { checkReadOnlyStatement } from "../guards/execution-fence";
 import { MCP_UNTRUSTED_NOTICE } from "../output";
@@ -112,13 +111,13 @@ export interface McpStatementArm {
   /** The argument as the one statement text every later step reads, or null when it carries no statement. */
   canonicalize(raw: unknown): string | null;
   /** The defence-in-depth fence's refusal of `statement` on `type`, in this server's words, or null when admitted. */
-  fence(statement: string, type: DatabaseType): string | null;
+  fence(statement: string, type: string): string | null;
   /** The budget refusals in this language's and `type`'s words; a refusal left out answers with the shared SQL text. */
-  tooLarge(statement: string, type: DatabaseType): TooLargeTexts;
+  tooLarge(statement: string, type: string): TooLargeTexts;
   /** The answer when even the first row does not fit the result cap. */
   readonly rowOverCap: string;
   /** The hint when more rows exist than the result holds and no next offset can be named. */
-  moreRows(statement: string, type: DatabaseType, cut: MoreRowsCut): string;
+  moreRows(statement: string, type: string, cut: MoreRowsCut): string;
 }
 
 /** Where a result that holds fewer rows than exist was cut: the rows asked for, the rows returned, and which cap cut. */
@@ -165,13 +164,13 @@ function statementInputSchema(facet: AgentLanguageMcpFacet, argument: AgentState
 /** How an arm under MCP's own read-only statement fence reads, fences and answers: the shared texts. */
 const READ_ONLY_STATEMENT_READER = {
   canonicalize: (raw: unknown) => (typeof raw === "string" ? raw : null),
-  fence(statement: string, type: DatabaseType) {
+  fence(statement: string, type: string) {
     const violation = checkReadOnlyStatement(statement);
     return violation === null ? null : fenceRefusalText(violation, type);
   },
-  tooLarge: (_statement: string, type: DatabaseType) => tooLargeTextsOf(type),
+  tooLarge: (_statement: string, type: string) => tooLargeTextsOf(type),
   rowOverCap: ROW_OVER_CAP_TEXT,
-  moreRows: (_statement: string, type: DatabaseType) => moreRowsThanPageableHint(type),
+  moreRows: (_statement: string, type: string) => moreRowsThanPageableHint(type),
 } satisfies Pick<McpStatementArm, "canonicalize" | "fence" | "tooLarge" | "rowOverCap" | "moreRows">;
 
 /** How an arm fenced by its language's own admission reads, fences and answers: the agent's reader, in its words. */
@@ -197,7 +196,7 @@ function languageAdmissionReader(
     rowOverCap: own.rowOverCap,
     // A byte cut is not answered with the row-cap advice: a statement already limited to max_rows would be told to set
     // that limit again and be cut again, so it names the rows that fitted and how to read past them.
-    moreRows(statement: string, _type: DatabaseType, { maxRows, shown, cut }: MoreRowsCut) {
+    moreRows(statement: string, _type: string, { maxRows, shown, cut }: MoreRowsCut) {
       return cut === "result_bytes"
         ? `More rows exist than the 32 KiB result limit holds, and ${shown} of them fitted; this tool does not page with offset. ${own.fewerFields} to fit more rows, and to ${own.readPast(shown, cut, statement)}`
         : `More rows exist than this result holds, and this tool does not page with offset. ${server.rowCapAdvice(statement, String(maxRows))} To ${own.readPast(shown, cut, statement)}`;
@@ -372,7 +371,7 @@ export function listedStatementArms(
  * @throws {McpCatalogBootUnfinishedError} After a boot that ended by an error before it installed the server's engine
  *   catalog.
  */
-function servingArmFor(type: DatabaseType): McpStatementArm | null {
+function servingArmFor(type: string): McpStatementArm | null {
   const { arms } = mcpStatementSurface();
   const language = grantedAgentLanguage(type);
   const arm = language === null ? null : arms[language];
@@ -388,7 +387,7 @@ function servingArmFor(type: DatabaseType): McpStatementArm | null {
  * @throws {McpCatalogBootUnfinishedError} After a boot that ended by an error before it installed the server's engine
  *   catalog.
  */
-export function mcpStatementToolFor(type: DatabaseType): McpStatementTool | null {
+export function mcpStatementToolFor(type: string): McpStatementTool | null {
   return servingArmFor(type)?.tool ?? null;
 }
 
@@ -404,7 +403,7 @@ export function mcpStatementToolFor(type: DatabaseType): McpStatementTool | null
  * @throws {McpCatalogBootUnfinishedError} After a boot that ended by an error before it installed the server's engine
  *   catalog.
  */
-export function mcpWithholdsDatabase(type: DatabaseType): boolean {
+export function mcpWithholdsDatabase(type: string): boolean {
   const { arms } = mcpStatementSurface();
   const language = grantedAgentLanguage(type);
   return language === null || arms[language]?.withholdsDatabase === true;
@@ -420,7 +419,7 @@ export function mcpWithholdsDatabase(type: DatabaseType): boolean {
  * @throws {McpCatalogBootUnfinishedError} After a boot that ended by an error before it installed the server's engine
  *   catalog.
  */
-export function mcpTablelessReadTool(type: DatabaseType): McpStatementTool | null {
+export function mcpTablelessReadTool(type: string): McpStatementTool | null {
   const arm = servingArmFor(type);
   return arm?.holdsNoTables === true ? arm.tool : null;
 }

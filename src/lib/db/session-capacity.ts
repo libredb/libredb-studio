@@ -14,7 +14,6 @@
  * monitoring or health read, or a kill, runs on (`getOrCreateMetadataProvider` and `getOrCreateMetadataSession` in
  * `./factory`), and both sessions pass the same checks.
  */
-import type { DatabaseType } from "@/lib/types";
 import { namesInMemoryDatabase } from "./provider-files";
 import { type EngineConnection, servedEngineRecord } from "./server-catalog";
 
@@ -30,7 +29,7 @@ export type SessionCapacity = "one" | "several";
  * @throws {ProviderUnavailableError} When every package naming the engine was refused at boot.
  * @throws {DatabaseConfigError} When the file it names is refused by name, as the file admission refuses it.
  */
-export function sessionCapacity(connection: EngineConnection, provider: DatabaseType | undefined): SessionCapacity {
+export function sessionCapacity(connection: EngineConnection, provider: string | undefined): SessionCapacity {
   const engine = servedEngineRecord(connection.type);
   if (engine.grants.servesOneSession !== null) return "one";
   return namesInMemoryDatabase(connection, provider) ? "one" : "several";

@@ -479,9 +479,8 @@ const EXCEPTION_COPY = `${Array.from({ length: EXCEPTION.lines }, () => "// http
 const HOLDING: Readonly<Record<string, string>> = {
   [GATE]: [
     'import { DatabaseConfigError } from "@/lib/db/errors";',
-    'import type { DatabaseType } from "@/lib/types";',
     'export const OPT_IN_SUFFIX = "_SERVER_CREDENTIALS";',
-    "export function admit(provider: DatabaseType): Error {",
+    "export function admit(provider: string): Error {",
     "  return new DatabaseConfigError(OPT_IN_SUFFIX, provider);",
     "}",
     "",

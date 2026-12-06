@@ -20,7 +20,6 @@
  * catalog is composed from the committed manifests.
  */
 import { agentPosture } from "@/lib/agent/posture";
-import type { DatabaseType } from "@/lib/types";
 import { publishedClientCatalog } from "../../../helpers/planted-client-catalog";
 
 /** The refusal the refused arm quotes: a sentence of the connection refusal's shape, fixed so the answer is too. */
@@ -39,17 +38,17 @@ export type UnresolvedArm = (typeof UNRESOLVED_ARMS)[number];
 const CATALOG = publishedClientCatalog();
 
 /** Every engine the walk covers: every engine of the published catalog, in catalog order. */
-export const POSTURE_ENGINES: DatabaseType[] = CATALOG.engines.map(({ id }) => id as DatabaseType);
+export const POSTURE_ENGINES: string[] = CATALOG.engines.map(({ id }) => id);
 
 /** The product label the strip names `engine` by: its catalog entry's display name. */
-function labelOf(engine: DatabaseType): string {
+function labelOf(engine: string): string {
   const entry = CATALOG.engines.find(({ id }) => id === engine);
   if (entry === undefined) throw new Error(`the published catalog serves no ${engine}`);
   return entry.client.displayName;
 }
 
 /** What the strip renders for one engine in one arm. */
-export function postureOf(engine: DatabaseType, arm: PostureArm) {
+export function postureOf(engine: string, arm: PostureArm) {
   const base = { engine, engineLabel: labelOf(engine) };
   switch (arm) {
     case "plan":

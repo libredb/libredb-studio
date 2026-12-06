@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
 import * as COMPOSED_SQL from "@/lib/agent/composed-sql";
 import type { AgentToolContext } from "@/lib/agent/tools";
 import type { ProviderCapabilities } from "@/lib/db/types";
-import type { DatabaseConnection, DatabaseType } from "@/lib/types";
+import type { DatabaseConnection } from "@/lib/types";
 import { TABLE_LABELS } from "../../../fixtures/provider-labels";
 import { REFUSED_RUN_SESSIONS } from "../../../helpers/agent-engine-sessions";
 import { servingCommittedPackages } from "../../../helpers/committed-package-catalog";
@@ -65,7 +65,7 @@ const frozenClock = () => 1_000;
 beforeAll(() => installServerCatalog(servingCommittedPackages("provider-libredb")));
 afterAll(forgetServerCatalog);
 
-function contextFor(type: DatabaseType): { context: AgentToolContext; queryReadOnly: ReturnType<typeof mock> } {
+function contextFor(type: string): { context: AgentToolContext; queryReadOnly: ReturnType<typeof mock> } {
   const queryReadOnly = mock(async () => ({ rows: [], fields: [], rowCount: 0, executionTime: 1 }));
   const connection: DatabaseConnection = { id: "conn-1", name: "Orders", type, createdAt: new Date(0) };
   return {

@@ -560,9 +560,7 @@ export function heldQueryLanguage(engine: EngineRecord, language: string): Provi
 /** The `queryDialect` member for `dialect`, the engine's own dialect name: none where the engine declares no dialect. */
 function dialectMember(dialect: string | null): Pick<ProviderCapabilities, "queryDialect"> {
   if (dialect === null) return {};
-  // The published union names the ids frozen in `DatabaseType`; a package's dialect is the text its declaration states (clause M-50), and every reader of the member reads it as text at run
-  // time.
-  return { queryDialect: dialect as ProviderCapabilities["queryDialect"] };
+  return { queryDialect: dialect };
 }
 
 /**

@@ -38,7 +38,6 @@ mock.module("@/workspace/library-package-engines", () => ({
 
 const { StudioWorkspace } = await import("@/exports/workspace");
 import type { ProviderCapabilities } from "@/lib/db/types";
-import type { DatabaseType } from "@/lib/types";
 
 /** A host's SQL declaration that names `defaultPort` and no identifier quoting of its own. */
 function declaring(defaultPort: number | null): ProviderCapabilities {
@@ -65,7 +64,7 @@ afterEach(() => {
 });
 
 /** Mounts the published workspace on one host connection, clicks the `Order Items` table, and answers what ran. */
-async function clickOrderItems(type: DatabaseType, defaultPort: number | null): Promise<string[]> {
+async function clickOrderItems(type: string, defaultPort: number | null): Promise<string[]> {
   // The embedded shell reads through the host; a request to a route would be a defect, and it answers 404 here.
   globalThis.fetch = mock(async () => Response.json({ error: "no route here" }, { status: 404 })) as never;
   const ran: string[] = [];

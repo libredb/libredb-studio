@@ -152,7 +152,7 @@ describe("the parser names no engine", () => {
   test("the module scan finds an engine import, an unlisted re-export, a dynamic import and a require", () => {
     const plantedText = [
       'import { isAcmePaste } from "@/lib/db/providers/sql/acme/paste";',
-      'import type { DatabaseType } from "@/lib/types";',
+      "",
       'export { parseAcmeURL } from "@/lib/db/providers/sql/acme/paste";',
       'export * from "@/lib/db/connection-string";',
       'const m = await import("@/lib/db/providers/sql/snowflake/paste");',

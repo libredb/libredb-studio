@@ -15,7 +15,6 @@
  */
 import { quoteIdentifier } from "@/lib/sql/identifier";
 import { positionalPlaceholder, quoteLiteral, temporalLiteral, unquoteLiteral } from "@/lib/sql/values";
-import type { DatabaseType } from "@/lib/types";
 import { renderExportGolden } from "./export-fixtures";
 import { renderInlineEditGolden } from "./inline-edit-fixtures";
 
@@ -42,7 +41,7 @@ const TEMPORAL_VALUES: ReadonlyArray<readonly [string, "date" | "timestamp"]> = 
 const show = (value: unknown): string => (value === undefined ? "undefined" : JSON.stringify(value));
 
 export async function renderGolden(type: string | undefined): Promise<string> {
-  const dialect = type as DatabaseType | undefined;
+  const dialect = type as string | undefined;
   const lines: string[] = [];
   const line = (call: string, result: unknown) => lines.push(`${call} => ${show(result)}`);
   const t = show(type);
@@ -58,7 +57,7 @@ export async function renderGolden(type: string | undefined): Promise<string> {
   for (const name of IDENTIFIER_NAMES) {
     line(`quoteIdentifier(${show(name)}, ${t})`, quoteIdentifier(name, dialect));
   }
-  // `positionalPlaceholder` takes a `DatabaseType`, so the no-connection key has no call to make.
+  // `positionalPlaceholder` takes an engine id, so the no-connection key has no call to make.
   if (dialect !== undefined) {
     for (const position of PLACEHOLDER_POSITIONS) {
       line(`positionalPlaceholder(${t}, ${position})`, positionalPlaceholder(dialect, position));

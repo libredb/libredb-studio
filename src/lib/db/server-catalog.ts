@@ -15,11 +15,11 @@
  * The admitted packages' ids are disjoint, since the composer's `engine-id` rule refuses a package serving another
  * admitted package's id. Each lookup is a `Map` lookup, so a type
  * a client sends that names an `Object.prototype` member, such as `"constructor"`, is unknown and never an inherited
- * member. No lookup asks whether the type is a `DatabaseType`: the Map is the one answer.
+ * member. No lookup asks anything else of the type: the Map is the one answer.
  *
  * An engine record holds:
  * - `id`, an `EngineId`, a type brand with no value at run time: server code that holds an engine's id from the
- *   catalog holds one, never a `DatabaseType`;
+ *   catalog holds one, never a plain string;
  * - `displayName`: the name the server's texts give the engine, its package's declared `displayName`;
  * - `source`: the name and version the engine is served under, the digest its lock entry pins and the admitted package
  *   (`ServedPackage`, its digest, directory, whether it is bundled, validated manifest, Studio's record of it and the

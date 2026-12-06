@@ -9,7 +9,6 @@ import { createCanonicalOperationRegistry } from "@/lib/db/operations/descriptor
 import { createTargetScope } from "@/lib/db/operations/policy";
 import { QueryError } from "@/lib/db/errors";
 import type { Container, DatabaseConnection, DatabaseProvider, KindCount, QueryResult } from "@/lib/db/types";
-import type { DatabaseType } from "@/lib/types";
 import { createMockProvider } from "../../../helpers/mock-provider";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, HostCoreBootOrderError, installHostCore } from "@/lib/provider-host/instance";
@@ -66,7 +65,7 @@ function clusterProvider(containers: Container[]): { provider: DatabaseProvider;
   provider.listObjects = async (container: readonly string[], kind: string) => {
     listed.push(`${container[0]}/${kind}`);
     const holds = container[0] === "Cluster" ? kind === "nodes" : kind === "pods";
-    if (!holds) throw new QueryError(`the container ${container[0]} holds no ${kind}`, WALKED_ENGINE as DatabaseType);
+    if (!holds) throw new QueryError(`the container ${container[0]} holds no ${kind}`, WALKED_ENGINE);
     return [{ path: [...container, `${kind}-one`], name: `${kind}-one`, kind }];
   };
   return { provider, listed };

@@ -10,7 +10,6 @@
 import { setSystemTime } from "bun:test";
 import { generateMigrationSQL } from "../../../helpers/bundled-migration";
 import type { SchemaDiff } from "@/lib/schema-diff/types";
-import type { DatabaseType } from "@/lib/types";
 
 export const FROZEN_NOW = "2026-10-19T12:00:00.000Z";
 
@@ -155,7 +154,7 @@ const NO_CHANGES: SchemaDiff = { tables: [], summary: { added: 0, removed: 0, mo
  * generator answers with the no-connection spec; every other key is passed as the dialect.
  */
 export function renderGolden(key: string): string {
-  const dialect = key === "no-connection" ? undefined : (key as DatabaseType);
+  const dialect = key === "no-connection" ? undefined : key;
   setSystemTime(new Date(FROZEN_NOW));
   try {
     return (

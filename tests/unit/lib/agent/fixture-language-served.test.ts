@@ -70,7 +70,6 @@ import {
 import { type BootAdmission, bootAdmission, PROVIDER_IMPORT_DEADLINE_MS } from "@/lib/provider-host/boot";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
-import type { DatabaseType } from "@/lib/types";
 import { MANIFEST_FILE_NAME } from "@/lib/provider-host/provider-artifact";
 import { readFixture } from "../../../../scripts/out-of-tree-acceptance";
 import { configureAgentModel, restoreAgentModel } from "../../../helpers/agent-model-env";
@@ -240,7 +239,7 @@ test("the out-of-tree fixture's own language, granted by a planted row, is serve
   expect(record.offers.readOnlyStatements).toBe(true);
   expect(Object.keys(servedClientPacks())).toContain(language);
   expect(agentLanguageMcpFacets()[language as keyof ReturnType<typeof agentLanguageMcpFacets>]?.tool).toBe(tool);
-  expect(mcpStatementToolFor(engine as DatabaseType)).toBe(tool);
+  expect(mcpStatementToolFor(engine)).toBe(tool);
   expect(workflowAvailability("agent", "investigation", record, servedAvailabilityTables())).toMatchObject({
     open: true,
     statementLanguage: language,
@@ -347,7 +346,7 @@ test("with the row's digest off by one byte it is served on none", async () => {
   expect(record.grants).toMatchObject({ statementLanguage: null, decidesAlone: false, readsSqlText: true });
   expect(Object.keys(servedClientPacks())).not.toContain(language);
   expect(agentLanguageMcpFacets()[language as keyof ReturnType<typeof agentLanguageMcpFacets>]).toBeUndefined();
-  expect(mcpStatementToolFor(engine as DatabaseType)).toBeNull();
+  expect(mcpStatementToolFor(engine)).toBeNull();
   expect(mcpStatementSurface().declared.map((arm) => arm.tool)).not.toContain(tool);
   expect(workflowAvailability("agent", "investigation", record, servedAvailabilityTables())).toEqual({
     open: false,

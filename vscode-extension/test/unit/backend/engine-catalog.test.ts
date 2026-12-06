@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { inPickerOrder } from "@/lib/catalog/engine-order";
 import { pasteFormatsText } from "@/lib/connection-paste-formats";
 import type { EngineRecord } from "@/lib/db/server-catalog";
-import type { DatabaseType } from "@/lib/types";
 import { engineCatalog, engineForm } from "../../../src/backend/engine-catalog";
 import {
   committedPackageCatalog,
@@ -16,7 +15,7 @@ import {
   publishedPackageCatalog,
 } from "../../fakes/package-catalog";
 
-const V0: readonly DatabaseType[] = ["postgres", "mssql", "mysql", "mongodb"];
+const V0: readonly string[] = ["postgres", "mssql", "mysql", "mongodb"];
 /** The legacy records with the four v0 engines' packages, PostgreSQL's among them, served as boot serves them. */
 const SERVED = committedPackageCatalog(
   "provider-postgres",

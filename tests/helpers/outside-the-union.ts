@@ -2,8 +2,9 @@ import { UnknownProviderError } from "@/lib/db/errors";
 import { typeIdRefusal } from "@/lib/db/type-id";
 
 /**
- * The values outside the `DatabaseType` union that every FND-1 boundary refuses by name, as `[label, value]` rows for
- * `test.each`, so each table that pins a refusal reads the same definition of "a value outside the union".
+ * The values no served engine's id is, which every FND-1 boundary refuses by name, as `[label, value]` rows for
+ * `test.each`, so each table that pins a refusal reads the same definition of "a value outside the union", a name the
+ * FND-1 tables keep from `DatabaseType`, the union of engine ids core declared until M18a (#3204).
  *
  * - Unknown: a string that is not exactly a type id, a differently cased one, and the `Object.prototype` keys a bare
  *   index would answer with a prototype member.

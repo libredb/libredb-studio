@@ -42,7 +42,6 @@ import { readCteBodyWrite, readOperativeKeyword } from "@/lib/sql/operative-keyw
 import { hasUnterminatedSpan, readSqlSpan } from "@/lib/sql/spans";
 import { readStatementEnd } from "@/lib/sql/statement-end";
 import { findCodeWord } from "@/lib/sql/words";
-import type { DatabaseType } from "@/lib/types";
 
 // ============================================================================
 // Constants
@@ -611,7 +610,7 @@ export function isRowBound(value: unknown): value is number {
  * Throws the `QueryError` a `limit` or an `offset` that is not a row bound (`isRowBound`) gets. `applyQueryLimit`
  * calls it before anything else, and so does every `prepareQuery` that pages without `applyQueryLimit`.
  */
-export function assertRowBounds(limit: unknown, offset: unknown, type?: DatabaseType): void {
+export function assertRowBounds(limit: unknown, offset: unknown, type?: string): void {
   if (!isRowBound(limit)) throw new QueryError("The row limit must be a non-negative integer", type);
   if (!isRowBound(offset)) throw new QueryError("The row offset must be a non-negative integer", type);
 }

@@ -18,7 +18,7 @@ import {
   quoteTypedName,
 } from "@/lib/query-generators";
 import type { ProviderCapabilities } from "@/lib/db/types";
-import type { ColumnSchema, DatabaseType } from "@/lib/types";
+import type { ColumnSchema } from "@/lib/types";
 import { bundledGeneratorCatalog, generatorEngine, plantedSqlEngines } from "../../helpers/generator-engine";
 import { OUTSIDE_THE_UNION, refusalOf, refusalThrownBy } from "../../helpers/outside-the-union";
 

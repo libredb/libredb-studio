@@ -54,7 +54,7 @@ import { servedClientPacks } from "./languages/server";
 import type { ExecutionArtifactStore } from "@/lib/db/operations/artifacts";
 import type { RunReadAllowance } from "@/lib/db/read-allowance";
 import type { ExecutionBudgetTracker } from "@/lib/db/operations/budgets";
-import type { DatabaseType, QueryResult } from "@/lib/types";
+import type { QueryResult } from "@/lib/types";
 import { AgentRunStoreError } from "./run-store";
 import type { AgentLedgerEntry, AgentRunLedgerView, AgentRunStore, AgentSettledStepEvent } from "./run-store";
 import type { AgentOperationId, AgentToolName } from "./tools";

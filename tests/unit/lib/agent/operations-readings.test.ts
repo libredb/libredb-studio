@@ -19,7 +19,7 @@ import { createTargetScope } from "@/lib/db/operations/policy";
 import type { ProviderCapabilities } from "@/lib/db/types";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
-import type { DatabaseType, QueryResult } from "@/lib/types";
+import type { QueryResult } from "@/lib/types";
 import { TABLE_LABELS } from "../../../fixtures/provider-labels";
 import { REFUSED_RUN_SESSIONS } from "../../../helpers/agent-engine-sessions";
 import { PACKAGE_STAND_IN } from "../../../helpers/fake-package-provider";
@@ -46,7 +46,7 @@ afterAll(forgetServerCatalog);
 type OperationsRun = Pick<AgentRunRecord, "mode" | "workflowType" | "statementLanguage" | "engine">;
 
 /** An agent-mode operations run on `engine`, opened in the language the manifest gives it. */
-function operationsRun(engine: DatabaseType | undefined, statementLanguage?: AgentRunRecord["statementLanguage"]) {
+function operationsRun(engine: string | undefined, statementLanguage?: AgentRunRecord["statementLanguage"]) {
   return {
     mode: "agent",
     workflowType: "operations",
@@ -68,7 +68,7 @@ function kindEnumOf(definition: AgentToolDefinition): unknown {
   return schema.properties.kind.enum;
 }
 
-const OFFERED: readonly (readonly [DatabaseType, AgentRunRecord["statementLanguage"], readonly string[]])[] = [
+const OFFERED: readonly (readonly [string, AgentRunRecord["statementLanguage"], readonly string[]])[] = [
   ["libredb", undefined, ["table-stats", "storage", "health"]],
 ];
 
@@ -100,7 +100,7 @@ describe("the inspect_operations definition a run is offered", () => {
     // Every served engine whose record grants a reading: the published catalog's, since no legacy engine is left (#3182).
     const offering = [...servedEngines().values()]
       .filter((engine) => engine.grants.agentReadings.length > 0)
-      .map((engine) => engine.id as DatabaseType);
+      .map((engine) => engine.id);
     expect(offering.length).toBeGreaterThan(0);
     const descriptions = [
       AGENT_TOOL_DEFINITIONS.inspect_operations.description,
@@ -151,7 +151,7 @@ describe("the inspect_operations definition a run is offered", () => {
 
 const capabilities = { queryLanguage: "sql" } as unknown as ProviderCapabilities;
 
-function readingHarness(engine: DatabaseType | undefined, type: DatabaseType) {
+function readingHarness(engine: string | undefined, type: string) {
   const tracker = new ExecutionBudgetTracker();
   const repairs = new AgentRepairLedger();
   const context: AgentToolContext = {
@@ -176,7 +176,7 @@ function readingHarness(engine: DatabaseType | undefined, type: DatabaseType) {
   return { context, tracker, repairs };
 }
 
-const REFUSED: readonly (readonly [DatabaseType, string, string])[] = [
+const REFUSED: readonly (readonly [string, string, string])[] = [
   [
     "libredb",
     "sessions",

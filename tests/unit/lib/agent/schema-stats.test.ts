@@ -13,7 +13,7 @@ import { readStatisticsForGrounding } from "@/lib/agent/tools";
 import type { AgentInventory, AgentInventoryObject } from "@/lib/agent/types";
 import { UNTRUSTED_CONTENT_BEGIN, UNTRUSTED_CONTENT_END } from "@/lib/agent/untrusted-content";
 import { QueryError } from "@/lib/db/errors";
-import type { DatabaseType, QueryResult } from "@/lib/types";
+import type { QueryResult } from "@/lib/types";
 import { createHostCore, type HostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, hostCore, installHostCore } from "@/lib/provider-host/instance";
 import { withCatalog } from "../../../helpers/package-catalog";
@@ -662,7 +662,7 @@ describe("readSchemaStatistics — what it will not do", () => {
     // A planted SQL package engine with no dialect: LibreDB's legacy engine was this subject until its move (#3182).
     const planted = plantedSqlEngine();
     await withCatalog(planted.server, async () => {
-      const h = harness(planted.record.id as DatabaseType);
+      const h = harness(planted.record.id);
 
       expect(await readOf(h)).toEqual({ kind: "unavailable", reasonCode: "DIALECT_HAS_NO_STATISTICS" });
     });
@@ -967,7 +967,7 @@ describe("packSchemaStatistics", () => {
     const statistics = await withCatalogInPlaceOf(
       () => SERVED_POSTGRES,
       planted.server,
-      () => statisticsOf(harness(planted.record.id as DatabaseType)),
+      () => statisticsOf(harness(planted.record.id)),
     );
 
     expect(packSchemaStatistics(TABLES, statistics, { detail: "rows" })).toContain(

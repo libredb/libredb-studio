@@ -2,7 +2,6 @@ import { editorExecutionContext } from "@/lib/api/execution-context";
 import type { EngineGrants } from "@/lib/db/claim-grants";
 import { servedEngineRecord, servedEngineRefusal } from "@/lib/db/server-catalog";
 import type { ManagedConnection } from "@/lib/seed";
-import type { DatabaseType } from "@/lib/types";
 import type { McpCaller } from "./context";
 
 /**
@@ -45,7 +44,7 @@ export const MCP_ENGINE_NOT_OFFERED_TEXT =
 export function mcpConnectionUnavailable(
   caller: McpCaller,
   connection: ManagedConnection,
-  grantsOf: (type: DatabaseType) => Pick<EngineGrants, "exposable" | "deniedFileAccessRefusal"> = (type) =>
+  grantsOf: (type: string) => Pick<EngineGrants, "exposable" | "deniedFileAccessRefusal"> = (type) =>
     servedEngineRecord(type).grants,
 ): string | null {
   const refusal = servedEngineRefusal(connection.type);

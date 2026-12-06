@@ -18,7 +18,6 @@ import * as auth from "@/lib/auth";
 import * as actualResolve from "@/lib/seed/resolve-connection";
 import { DatabaseConfigError } from "@/lib/db/errors";
 import { withheldErrorMessage } from "@/lib/db/operations/provider-text";
-import type { DatabaseType } from "@/lib/types";
 import { admittedConnection, grantedSnapshot } from "../../helpers/governance/granted-snapshot";
 import { standInRecord } from "../../helpers/stand-in-record";
 import { STAND_IN_TYPE, type StandInFields, standInCatalog } from "../../helpers/stand-in-vocabulary";
@@ -96,7 +95,7 @@ const ALICE: auth.UserPayload = {
  * connection: the cases of #2204 predate the production escalation, which describe("the connection's environment")
  * tests on its own.
  */
-const governed = (id: string, type: DatabaseType) =>
+const governed = (id: string, type: string) =>
   admittedConnection(id, { name: id, extra: { type, environment: "development" } });
 const ORDERS_PG = governed("orders-pg", "postgres");
 const ORDERS_STAND_IN = governed("orders-stand-in", STAND_IN_TYPE);

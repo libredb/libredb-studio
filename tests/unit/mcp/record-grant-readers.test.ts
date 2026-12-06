@@ -33,7 +33,6 @@ import { acmereadData } from "../../helpers/declared-agent-language";
 import type { ManagedConnection } from "@/lib/seed";
 import { filterByRoles } from "@/lib/seed/connection-filter";
 import { seedRolesOf } from "@/lib/seed/roles";
-import type { DatabaseType } from "@/lib/types";
 import {
   admittedFor,
   admittedManifest,
@@ -63,7 +62,7 @@ function listed(type: string): ManagedConnection {
   return {
     id: "seed:store",
     name: "store",
-    type: type as DatabaseType,
+    type: type,
     createdAt: new Date(0),
     managed: true,
     roles: ["*"],
@@ -121,7 +120,7 @@ describe("the MCP readers of a grant", () => {
       expect(mcpConnectionUnavailable(USER, userCopy("libredb"))).toBeNull();
       expect(thrownBy(() => assertAgentCredentialWhereRequired(listed("postgres")))).toBeNull();
       expect(thrownBy(() => assertReadRootsWhereRequired(listed("postgres")))).toBeNull();
-      expect(metadataReadAnnotations(new Set<DatabaseType>(["postgres"]))).toBe(MCP_READ_ONLY_ANNOTATIONS);
+      expect(metadataReadAnnotations(new Set<string>(["postgres"]))).toBe(MCP_READ_ONLY_ANNOTATIONS);
       expect(mcpStatementEngines("sql").map((engine): string => engine.id)).toContain("postgres");
       expect<string | null>(mcpStatementToolFor("libredb")).toBe("run_libredb_read");
       expect(mcpWithholdsDatabase("libredb")).toBe(false);
@@ -139,7 +138,7 @@ describe("the MCP readers of a grant", () => {
       expect(mcpConnectionUnavailable(USER, userCopy("libredb"))).toBe(MCP_CONNECTION_UNAVAILABLE_TEXT);
       expect(denyCode(() => assertAgentCredentialWhereRequired(listed("postgres")))).toBe("AGENT_CREDENTIAL_REQUIRED");
       expect(denyCode(() => assertReadRootsWhereRequired(listed("postgres")))).toBe("READ_ROOTS_REQUIRED");
-      expect(metadataReadAnnotations(new Set<DatabaseType>(["postgres"]))).toEqual(STATE_CHANGING);
+      expect(metadataReadAnnotations(new Set<string>(["postgres"]))).toEqual(STATE_CHANGING);
       const served: readonly string[] = mcpStatementEngines("sql").map((engine) => engine.id);
       // The statement read row's own reader is held in tests/unit/mcp/served-engines.test.ts: no legacy SQL engine but
       // PostgreSQL, which stays as it is for the vacuity check below, is left to craft it on.
@@ -175,16 +174,16 @@ describe("the MCP readers of a grant", () => {
 
     await withCatalog(catalog, () => {
       // The register row's grant.
-      expect(metadataReadAnnotations(new Set(["acmerowed" as DatabaseType]))).toBe(MCP_READ_ONLY_ANNOTATIONS);
+      expect(metadataReadAnnotations(new Set(["acmerowed"]))).toBe(MCP_READ_ONLY_ANNOTATIONS);
       // The row grants the engine no statement language, so its database setting is withheld.
-      expect(mcpWithholdsDatabase("acmerowed" as DatabaseType)).toBe(true);
+      expect(mcpWithholdsDatabase("acmerowed")).toBe(true);
       // The row grants the engine no statement language, so no arm serves it.
-      expect(mcpStatementToolFor("acmerowed" as DatabaseType)).toBeNull();
+      expect(mcpStatementToolFor("acmerowed")).toBeNull();
 
       // No row: each claim's restrictive value.
-      expect(metadataReadAnnotations(new Set(["acmebare" as DatabaseType]))).toEqual(STATE_CHANGING);
-      expect(mcpWithholdsDatabase("acmebare" as DatabaseType)).toBe(true);
-      expect(mcpStatementToolFor("acmebare" as DatabaseType)).toBeNull();
+      expect(metadataReadAnnotations(new Set(["acmebare"]))).toEqual(STATE_CHANGING);
+      expect(mcpWithholdsDatabase("acmebare")).toBe(true);
+      expect(mcpStatementToolFor("acmebare")).toBeNull();
 
       // Both open checks and availability: the row's grant opens the rowed engine to MCP.
       expect(thrownBy(() => assertAgentCredentialWhereRequired(listed("acmerowed")))).toBeNull();
@@ -200,9 +199,7 @@ describe("the MCP readers of a grant", () => {
     // A package engine its row grants its own declared language is served by that language's tool.
     const data = acmereadData("acmerowedlangql", "run_acmerowedlang_read");
     await withCatalog(mcpPackageLanguageCatalog({ id: "acmerowedlang", data }), () => {
-      expect<string | null | undefined>(mcpStatementToolFor("acmerowedlang" as DatabaseType)).toBe(
-        data.agent?.mcp?.tool,
-      );
+      expect<string | null | undefined>(mcpStatementToolFor("acmerowedlang")).toBe(data.agent?.mcp?.tool);
     });
   });
 });

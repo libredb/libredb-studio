@@ -7,7 +7,6 @@ import { UnknownProviderError } from "@/lib/db/errors";
 import { unknownTypeSentence } from "@/lib/db/type-id";
 import { MCP_READ_ONLY_ANNOTATIONS } from "@/lib/mcp/output";
 import { metadataReadAnnotations } from "@/lib/mcp/tools/annotations";
-import type { DatabaseType } from "@/lib/types";
 import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
 import { servingCommittedPackages } from "../../helpers/committed-package-catalog";
 
@@ -27,23 +26,18 @@ describe("metadataReadAnnotations", () => {
     expect(metadataReadAnnotations(new Set())).toBe(MCP_READ_ONLY_ANNOTATIONS);
     // A reach of postgres, served from its provider package: no shipped type holds a false row since DuckDB's move into
     // its provider package, so the reach of two has no second engine (backlog PP398).
-    expect(metadataReadAnnotations(new Set<DatabaseType>(["postgres"]))).toBe(MCP_READ_ONLY_ANNOTATIONS);
+    expect(metadataReadAnnotations(new Set<string>(["postgres"]))).toBe(MCP_READ_ONLY_ANNOTATIONS);
   });
 
   test("reads the grants of the reader it is given", () => {
     const changed =
-      (change: Partial<Record<DatabaseType, boolean>>) =>
-      (type: DatabaseType): { metadataReadChangesState: boolean } => ({
+      (change: Partial<Record<string, boolean>>) =>
+      (type: string): { metadataReadChangesState: boolean } => ({
         metadataReadChangesState: change[type] ?? false,
       });
-    expect(metadataReadAnnotations(new Set<DatabaseType>(["postgres"]), changed({ postgres: true }))).toEqual(
-      STATE_CHANGING,
-    );
+    expect(metadataReadAnnotations(new Set<string>(["postgres"]), changed({ postgres: true }))).toEqual(STATE_CHANGING);
     expect(
-      metadataReadAnnotations(
-        new Set<DatabaseType>(["databend", "libredb"]),
-        changed({ databend: false, libredb: false }),
-      ),
+      metadataReadAnnotations(new Set<string>(["databend", "libredb"]), changed({ databend: false, libredb: false })),
     ).toBe(MCP_READ_ONLY_ANNOTATIONS);
   });
 
@@ -51,17 +45,17 @@ describe("metadataReadAnnotations", () => {
   // that holds such a type anyway is refused by name rather than read as a row of the table, inherited keys included.
   test("refuses a reach that holds a type that is no type id", () => {
     for (const type of ["acmefoo", "constructor"]) {
-      expect(() => metadataReadAnnotations(new Set([type]) as ReadonlySet<DatabaseType>)).toThrow(UnknownProviderError);
-      expect(() => metadataReadAnnotations(new Set(["postgres", type]) as ReadonlySet<DatabaseType>)).toThrow(
+      expect(() => metadataReadAnnotations(new Set([type]) as ReadonlySet<string>)).toThrow(UnknownProviderError);
+      expect(() => metadataReadAnnotations(new Set(["postgres", type]) as ReadonlySet<string>)).toThrow(
         unknownTypeSentence(type),
       );
     }
   });
 
   test("sets no idempotentHint in either answer", () => {
-    expect(metadataReadAnnotations(new Set<DatabaseType>(["postgres"]))).not.toHaveProperty("idempotentHint");
+    expect(metadataReadAnnotations(new Set<string>(["postgres"]))).not.toHaveProperty("idempotentHint");
     expect(
-      metadataReadAnnotations(new Set<DatabaseType>(["postgres"]), () => ({ metadataReadChangesState: true })),
+      metadataReadAnnotations(new Set<string>(["postgres"]), () => ({ metadataReadChangesState: true })),
     ).not.toHaveProperty("idempotentHint");
   });
 });

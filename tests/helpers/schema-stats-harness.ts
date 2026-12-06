@@ -13,7 +13,7 @@ import { ExecutionBudgetTracker } from "@/lib/db/operations/budgets";
 import { createCanonicalOperationRegistry } from "@/lib/db/operations/descriptors";
 import { createTargetScope } from "@/lib/db/operations/policy";
 import type { ProviderCapabilities } from "@/lib/db/types";
-import type { DatabaseConnection, DatabaseType, QueryResult } from "@/lib/types";
+import type { DatabaseConnection, QueryResult } from "@/lib/types";
 import { TABLE_LABELS } from "../fixtures/provider-labels";
 import { REFUSED_RUN_SESSIONS } from "./agent-engine-sessions";
 
@@ -30,7 +30,7 @@ const capabilities: ProviderCapabilities = {
   schemaRefreshPattern: "manual",
 };
 
-function connectionOf(type: DatabaseType): DatabaseConnection {
+function connectionOf(type: string): DatabaseConnection {
   return { id: "conn-1", name: "Orders", type, createdAt: new Date(0) };
 }
 
@@ -54,7 +54,7 @@ export interface Harness {
 
 /** A harness on a connection of `type`, whose sessions refuse every open. */
 export function harness(
-  type: DatabaseType,
+  type: string,
   mode: AgentRunMode = "planning",
   statementLanguage?: AgentToolContext["statementLanguage"],
 ): Harness {

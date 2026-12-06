@@ -21,7 +21,6 @@ import { ExecutionProfileError, ProviderUnavailableError, UnknownProviderError }
 import { serverCatalogInstalled } from "@/lib/db/server-catalog";
 import { type AdmittedForCatalog, composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { assertStatementsReviewed } from "@/lib/db/statement-review";
-import type { DatabaseType } from "@/lib/types";
 import { servingCommittedPackages } from "../../../helpers/committed-package-catalog";
 import {
   admittedFor,
@@ -111,17 +110,17 @@ describe("the agent readers of a grant", () => {
 
     await withCatalog(catalog, () => {
       // The register row's grant: the readings the request and the row both hold.
-      expect(thrownBy(() => assertStatementsReviewed("acmerowed" as DatabaseType))).toBeNull();
-      expect(agentReadingsOf("acmerowed" as DatabaseType)).toEqual(["sessions"]);
+      expect(thrownBy(() => assertStatementsReviewed("acmerowed"))).toBeNull();
+      expect(agentReadingsOf("acmerowed")).toEqual(["sessions"]);
       expect(RUN_HEADER_VOCABULARY.hasReading("acmerowed")).toBe(true);
 
       // No row, or a row for another digest: each claim's restrictive value.
       for (const type of ["acmebare", "acmestale"]) {
         expectNotReviewed(
-          thrownBy(() => assertStatementsReviewed(type as DatabaseType)),
+          thrownBy(() => assertStatementsReviewed(type)),
           type,
         );
-        expect(agentReadingsOf(type as DatabaseType)).toEqual([]);
+        expect(agentReadingsOf(type)).toEqual([]);
         expect(RUN_HEADER_VOCABULARY.hasReading(type)).toBe(false);
       }
 

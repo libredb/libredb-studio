@@ -62,7 +62,6 @@ import {
 } from "@/lib/agent/languages/client";
 import type { AgentPostureCopy } from "@/lib/agent/languages/pack";
 import type { AgentRunMode, AgentRunWorkflowType } from "@/lib/agent/types";
-import type { DatabaseType } from "@/lib/types";
 
 /**
  * The four levels, named by what they say about execution rather than by a colour: a tone
@@ -514,7 +513,7 @@ export function agentPosture(input: {
   readonly mode: AgentRunMode;
   /** The page's engine catalog, whose entries the engine's grants and the executing engines are read from. */
   readonly catalog: ClientCatalog;
-  readonly engine: DatabaseType | null;
+  readonly engine: string | null;
   readonly engineLabel: string;
   readonly handover: boolean;
   /** The refusal the last run on THIS connection met for the connection itself, if it met one. */

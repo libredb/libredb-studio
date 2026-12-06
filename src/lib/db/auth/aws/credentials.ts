@@ -8,7 +8,6 @@
  * every key is explicit per connection. No refusal repeats a key, a secret or a token.
  */
 import { DatabaseConfigError } from "@/lib/db/errors";
-import type { DatabaseType } from "@/lib/types";
 import type { AwsCredentials } from "./sigv4";
 
 /** What a provider read from its fields; undefined and "" both mean "not given". */
@@ -51,7 +50,7 @@ const given = (value: string | undefined): value is string => value !== undefine
  * frozen static credentials, with the session token when one is given. Every refusal is DatabaseConfigError labelled
  * with `provider` and quotes no value.
  */
-export function resolveAwsCredentials(input: AwsCredentialInput, provider: DatabaseType | undefined): AwsCredentials {
+export function resolveAwsCredentials(input: AwsCredentialInput, provider: string | undefined): AwsCredentials {
   const { accessKeyId, secretAccessKey, sessionToken } = input;
   if (!given(accessKeyId) && !given(secretAccessKey)) {
     throw new DatabaseConfigError(given(sessionToken) ? S.tokenWithoutPair : S.keysRequired, provider);

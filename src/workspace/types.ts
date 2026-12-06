@@ -1,7 +1,7 @@
 // src/workspace/types.ts
 import type { Ref } from "react";
 
-import type { DatabaseType, SavedQuery, QueryWarning } from "@/lib/types";
+import type { SavedQuery, QueryWarning } from "@/lib/types";
 import type { DetailedObject } from "@/lib/db/detailed-object";
 import type { VectorColumn } from "@/lib/db/vector/types";
 import type {
@@ -36,7 +36,7 @@ export interface WorkspaceConnection {
    * picker either, so a host that wants the workspace to move on from such a connection drops it from its list; the
    * workspace then opens the first listed connection a provider can open.
    */
-  type: DatabaseType;
+  type: string;
   /**
    * What this connection's provider can do, as `getCapabilities()` reports it.
    *
@@ -535,7 +535,7 @@ export interface StudioWorkspaceProps {
   onObjectsFetch: WorkspaceObjectReader;
 
   onTestConnection?: (config: {
-    type: DatabaseType;
+    type: string;
     host: string;
     port: number;
     database: string;

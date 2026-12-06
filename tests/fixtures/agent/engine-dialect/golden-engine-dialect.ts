@@ -47,9 +47,9 @@ import { publishedClientCatalog } from "../../../helpers/planted-client-catalog"
 import { type AgentStatisticsDetail, type AgentTableEstimate, packSchemaStatistics } from "@/lib/agent/schema-stats";
 import { type AgentProfileDepth, composeTableProfile } from "@/lib/agent/table-profile";
 import type { AgentInventory } from "@/lib/agent/types";
-import type { ColumnSchema, DatabaseType } from "@/lib/types";
+import type { ColumnSchema } from "@/lib/types";
 
-const ENGINES: readonly DatabaseType[] = [];
+const ENGINES: readonly string[] = [];
 
 const KINDS: readonly AgentCatalogKind[] = ["columns", "relations", "indexes", "statistics"];
 
@@ -138,7 +138,7 @@ const ESTIMATES: ReadonlyMap<string, AgentTableEstimate> = new Map([
   ["public.audit_log", { estimatedRows: null, columns: [{ column: "id", distinct: -1, nullFraction: null }] }],
 ]);
 
-const STATISTICS_DIALECTS: readonly DatabaseType[] = [];
+const STATISTICS_DIALECTS: readonly string[] = [];
 const DETAILS: readonly AgentStatisticsDetail[] = ["rows-and-columns", "rows"];
 
 /** A composed answer, or the composer's own refusal; anything else thrown is a defect and fails the generation. */
@@ -151,7 +151,7 @@ function outcome<T>(compose: () => T): T | { readonly reasonCode: string; readon
   }
 }
 
-function engineEntry(engine: DatabaseType) {
+function engineEntry(engine: string) {
   return {
     catalogRead: Object.fromEntries(
       KINDS.map((kind) => [
@@ -186,7 +186,7 @@ function jsonText(value: unknown): string {
 }
 
 /** The per-engine entries alone, over `engines`, as the oracle writes them under its `engines` member. */
-export function goldenEngineEntries(engines: readonly DatabaseType[]): string {
+export function goldenEngineEntries(engines: readonly string[]): string {
   return jsonText({ engines: Object.fromEntries(engines.map((engine) => [engine, engineEntry(engine)])) });
 }
 
@@ -217,6 +217,6 @@ export function goldenEngineDialect(): string {
 }
 
 if (import.meta.main) {
-  const engines = process.argv.slice(2) as DatabaseType[];
+  const engines = process.argv.slice(2) as string[];
   process.stdout.write(engines.length === 0 ? goldenEngineDialect() : goldenEngineEntries(engines));
 }

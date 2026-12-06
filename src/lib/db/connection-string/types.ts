@@ -1,4 +1,4 @@
-import type { DatabaseType, SSLMode } from "@/lib/types";
+import type { SSLMode } from "@/lib/types";
 
 /**
  * One query parameter kept in the spelling it was pasted in. The lookup is
@@ -25,7 +25,7 @@ export interface TLSIntent {
  * rows import one shape and neither imports the other.
  */
 export interface ParsedConnection {
-  type: DatabaseType;
+  type: string;
   host?: string;
   port?: string;
   user?: string;

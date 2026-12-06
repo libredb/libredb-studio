@@ -44,7 +44,6 @@ import { createHostCore } from "@/lib/provider-host/core/host-core";
 import type { OpenWait } from "@/lib/provider-host/core/open-once";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
 import type { ManagedConnection } from "@/lib/seed";
-import type { DatabaseType } from "@/lib/types";
 import { resetVaultCache } from "@/lib/seed/vault-client";
 import { pinMcpTestEnvironment, resetMcpTestState, writeSeedFile } from "../../helpers/mcp-fixtures";
 import {
@@ -637,7 +636,7 @@ describe("an engine MCP reads only beneath read roots", () => {
 });
 
 describe("an engine MCP reads only under an agent credential", () => {
-  const listed = (type: DatabaseType, fields: Record<string, string> = {}): ManagedConnection => ({
+  const listed = (type: string, fields: Record<string, string> = {}): ManagedConnection => ({
     id: "seed:store",
     name: "store",
     type,
@@ -647,7 +646,7 @@ describe("an engine MCP reads only under an agent credential", () => {
     seedId: "store",
     ...fields,
   });
-  const required = (type: DatabaseType) => ({
+  const required = (type: string) => ({
     agentCredentialRequired: type === "postgres",
   });
 

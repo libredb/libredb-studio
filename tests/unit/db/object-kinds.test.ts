@@ -53,7 +53,6 @@ import {
 import type { KindRowAction } from "@/exports/types";
 import type { ObjectModel } from "@libredb/provider-sdk/manifest";
 import { declaredObjectModel } from "../../helpers/declared-object-model";
-import type { DatabaseType } from "@/lib/types";
 
 const base = { queryLanguage: "sql" } as unknown as ProviderCapabilities;
 
@@ -156,7 +155,7 @@ describe("enumerableKinds and keyBrowserKind", () => {
   } as unknown as ProviderCapabilities;
   // A type no engine owns: these readers interpolate the type into a QueryError's sentence and read it no further.
   const keyValueType: string = "acmekeys";
-  const engine = { displayName: "A key-value engine", type: keyValueType as DatabaseType } as const;
+  const engine = { displayName: "A key-value engine", type: keyValueType } as const;
 
   test("with no enumeratedBy anywhere, every declared kind is enumerable, in declaration order", () => {
     expect(enumerableKinds(withKinds).map((kind) => kind.id)).toEqual(["table", "view", "procedure"]);

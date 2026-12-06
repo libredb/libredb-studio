@@ -219,7 +219,6 @@ import type {
   ObjectEditPreimage,
   ObjectEditStep,
 } from "@/lib/db/types";
-import type { DatabaseType } from "@/lib/types";
 import { STAND_IN_TYPE } from "../../helpers/stand-in-vocabulary";
 
 /** The sent length the identity line and the payload line both report, verbatim from the brief. */
@@ -326,7 +325,7 @@ const COMMAND_ENGINE_TYPE: string = "acmecommands";
 const COMMAND_PLAN: ObjectEditPlan = {
   ...PLAN,
   planId: "plan-command",
-  type: COMMAND_ENGINE_TYPE as DatabaseType,
+  type: COMMAND_ENGINE_TYPE,
   strategy: "replace-in-place-command",
   unit: {
     medium: "command",

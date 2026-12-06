@@ -17,7 +17,6 @@ import { logger } from "@/lib/logger";
 import { type CallerView, refusalError, stopError } from "@/lib/provider-host/access";
 import type { EditRecord, ObjectsSession } from "@/lib/provider-host/core/objects";
 import { hostCore } from "@/lib/provider-host/instance";
-import type { DatabaseType } from "@/lib/types";
 
 /*
  * THE OBJECT EDIT OF A PROVIDER PACKAGE ON THE PROVIDER HOST CORE.
@@ -238,9 +237,9 @@ export function packageFingerprint(connection: EngineConnection, engine: EngineR
  * a fresh id, the time `clock` reads, `engine`'s id, the address the REQUEST named, never one a package answered, and
  * `fingerprint`, the server the plan request resolved.
  *
- * The plan's `type` holds the engine's id. `ObjectEditPlan.type` is typed as the published `DatabaseType` union, which
- * a package's engine id need not be; every reader of a plan reads it as a filled string (`isObjectEditPlanShape` in ./object-edit-wire)
- * and the seal's digest covers it, so a plan stamped for one engine never verifies for another.
+ * The plan's `type` holds the engine's id as text; every reader of a plan reads it as a filled string
+ * (`isObjectEditPlanShape` in ./object-edit-wire) and the seal's digest covers it, so a plan stamped for one engine
+ * never verifies for another.
  */
 export function stampPackagePlan(
   answer: BuiltPackagePlan,
@@ -254,7 +253,7 @@ export function stampPackagePlan(
     planId: crypto.randomUUID(),
     issuedAt: new Date(clock()).toISOString(),
     connectionFingerprint: fingerprint,
-    type: engine as DatabaseType,
+    type: engine,
     path: [...address.path],
     kind: address.kind,
     partId: address.partId,

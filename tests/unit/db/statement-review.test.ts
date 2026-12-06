@@ -3,7 +3,6 @@ import { ExecutionProfileError, UnknownProviderError } from "@/lib/db/errors";
 import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
 import { assertStatementsReviewed } from "@/lib/db/statement-review";
 import { unknownTypeSentence } from "@/lib/db/type-id";
-import type { DatabaseType } from "@/lib/types";
 import { publishedServerCatalog } from "../../helpers/planted-client-catalog";
 import { nonEmptySubjects } from "../../helpers/served-subjects";
 
@@ -55,7 +54,7 @@ describe("the review record of agent and MCP statements", () => {
   });
 
   test("refuses a string that is not a type id by name before the record is read", () => {
-    const error = thrownBy(() => assertStatementsReviewed("acmefoo" as DatabaseType));
+    const error = thrownBy(() => assertStatementsReviewed("acmefoo"));
     expect(error).toBeInstanceOf(UnknownProviderError);
     expect((error as UnknownProviderError).message).toBe(unknownTypeSentence("acmefoo"));
     expect((error as UnknownProviderError).typeId).toBe("acmefoo");

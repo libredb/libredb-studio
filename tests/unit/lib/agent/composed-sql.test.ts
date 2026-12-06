@@ -11,7 +11,6 @@ import { AGENT_REQUIREMENT_ENGINES } from "@/lib/agent/agent-manifest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { quoteLiteral } from "@/lib/sql/values";
-import type { DatabaseType } from "@/lib/types";
 import { withCatalog } from "../../../helpers/package-catalog";
 import { plantedSqlEngine } from "../../../helpers/planted-sql-engine";
 import { plantedSqlOverlay } from "../../../helpers/planted-sql-overlay";
@@ -22,9 +21,9 @@ import { PLANTED_ESTIMATE_PREFIX } from "../../../helpers/planted-sql-agent";
  * catalog installed while `read` runs. LibreDB's legacy engine was this subject until its move into its provider
  * package (#3182).
  */
-async function withUnservedDialect(read: (engine: DatabaseType) => void): Promise<void> {
+async function withUnservedDialect(read: (engine: string) => void): Promise<void> {
   const planted = plantedSqlEngine();
-  await withCatalog(planted.server, () => read(planted.record.id as DatabaseType));
+  await withCatalog(planted.server, () => read(planted.record.id));
 }
 
 /**

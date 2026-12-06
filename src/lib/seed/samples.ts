@@ -28,7 +28,6 @@ import { readEnabledProviders } from "@/lib/db/enabled-providers";
 import { governanceEnabled } from "@/lib/governance/config";
 import { accessReviewEnabled } from "@/lib/kubernetes-access/config";
 import { logger } from "@/lib/logger";
-import type { DatabaseType } from "@/lib/types";
 import sampleOrderFile from "../../../distribution/sample-order.json";
 import { copySampleAsset, errnoCode, messageOf, type PinnedAsset, SampleCopyError } from "./sample-copy";
 import { samplePathVariable, sampleSeedId, sampleSwitchVariable } from "./sample-names";
@@ -463,15 +462,14 @@ export function sampleFilePresent(admission: SampleAdmission): boolean {
 
 /**
  * The listed connection of a sample whose file exists: editable, unmanaged, at its target, created at the epoch. Its
- * type is the engine id; a package engine's id is typed as a `DatabaseType` here, as a package engine's seed is
- * (src/lib/seed/connection-filter.ts), since `ManagedConnection` names the bundled ids.
+ * type is the engine id.
  */
 export function sampleConnection(type: string, spec: SampleSpec, target: string): ManagedConnection {
   return {
     id: `seed:${spec.seedId}`,
     seedId: spec.seedId,
     name: spec.name,
-    type: type as DatabaseType,
+    type,
     database: target,
     managed: false,
     roles: [...spec.roles],

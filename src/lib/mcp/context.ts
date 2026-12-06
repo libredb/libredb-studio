@@ -7,7 +7,6 @@ import { StudioProfileRefusal } from "@/lib/db/errors";
 import { servedEngineRecord } from "@/lib/db/server-catalog";
 import type { OpenWait } from "@/lib/provider-host/core/open-once";
 import { connectionTextScrub, type ProviderTextScrub } from "@/lib/db/operations/provider-text";
-import type { DatabaseType } from "@/lib/types";
 import { logger } from "@/lib/logger";
 import { getManagedConnections, seedRolesOf, type ManagedConnection } from "@/lib/seed";
 import { resolveVaultCredentials } from "@/lib/seed/credential-resolver";
@@ -118,8 +117,7 @@ async function resolvedSecrets(connection: ManagedConnection): Promise<ManagedCo
  */
 export function assertAgentCredentialWhereRequired(
   connection: ManagedConnection,
-  grantsOf: (type: DatabaseType) => Pick<EngineGrants, "agentCredentialRequired"> = (type) =>
-    servedEngineRecord(type).grants,
+  grantsOf: (type: string) => Pick<EngineGrants, "agentCredentialRequired"> = (type) => servedEngineRecord(type).grants,
 ): void {
   // Refuses a type the catalog serves no record of, before any grant is read, whatever `grantsOf` reads.
   servedEngineRecord(connection.type);
@@ -147,7 +145,7 @@ export function assertAgentCredentialWhereRequired(
  */
 export function assertReadRootsWhereRequired(
   connection: ManagedConnection,
-  grantsOf: (type: DatabaseType) => Pick<EngineGrants, "readRootsRequired"> = (type) => servedEngineRecord(type).grants,
+  grantsOf: (type: string) => Pick<EngineGrants, "readRootsRequired"> = (type) => servedEngineRecord(type).grants,
 ): void {
   servedEngineRecord(connection.type);
   if (!grantsOf(connection.type).readRootsRequired) return;

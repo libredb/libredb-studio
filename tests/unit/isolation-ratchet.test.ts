@@ -41,7 +41,6 @@ import {
   PATH_EXCEPTIONS,
   type PathException,
   parseBaseline,
-  PUBLISHED_UNION,
   REGENERATE_SENTENCE,
   REPORT_COUNTERS,
   realIo,
@@ -593,18 +592,6 @@ describe("engine ids and packages", () => {
 
     expect(measured.counters["coreHandwritten.linesNamingAnEngine"]).toBe(2);
     expect(measured.ids["coreHandwritten.engineIdsNamed"]).toEqual(["beta", "postgres"]);
-  });
-
-  test("a published union member may except the second engine of a package", () => {
-    const member: Exception = { file: "src/lib/types.ts", ids: ["beta"], line: '| "beta"', reason: PUBLISHED_UNION };
-    const measured = measureFiles(
-      { "src/lib/types.ts": 'export type DatabaseType =\n  | "beta"\n  | "postgres";\n' },
-      { exceptions: [member] },
-      PAIR,
-    );
-
-    expect(measured.stale).toEqual([]);
-    expect(measured.baseline.ids["coreHandwritten.engineIdsNamed"]).toEqual(["postgres"]);
   });
 
   test("a ledger row may name the second engine of a package, and its switch row is admitted when the engine is new", () => {
@@ -2133,57 +2120,21 @@ describe("exceptions", () => {
     expect(measured.stale.length).toBe(1);
   });
 
-  test("every exception is of a reviewed kind: a storage provider value, the product name libredb or a published union member", () => {
+  test("every exception is of a reviewed kind: a storage provider value or the product name libredb", () => {
     for (const entry of EXCEPTIONS) {
       const storageValue =
         entry.file.startsWith("src/lib/storage/") &&
         entry.ids.length > 0 &&
         entry.ids.every((id) => id === "postgres" || id === "sqlite");
       const productName = entry.ids.length === 1 && entry.ids[0] === "libredb";
-      // A published union member: `| "<id>"` in one of the two published union modules, its id one line's own, or
-      // `| "<id>";` where it is the union's last member.
-      const unionMember =
-        entry.reason === PUBLISHED_UNION &&
-        ["src/lib/types.ts", "src/lib/db/types.ts"].includes(entry.file) &&
-        entry.ids.length === 1 &&
-        (entry.line === `| "${entry.ids[0]}"` || entry.line === `| "${entry.ids[0]}";`);
 
-      expect({ entry, allowed: storageValue || productName || unionMember }).toEqual({
+      expect({ entry, allowed: storageValue || productName }).toEqual({
         entry,
         allowed: true,
       });
       expect(entry.reason.length).toBeGreaterThan(0);
       expect(entry.line).toBe(entry.line.trim());
     }
-  });
-
-  test("a published union member is an exception of its own kind, and a stale one fails", () => {
-    const union = 'export type DatabaseType =\n  | "beta"\n  | "postgres";\n';
-    const member: Exception = { file: "src/lib/types.ts", ids: ["beta"], line: '| "beta"', reason: PUBLISHED_UNION };
-    const files = { "src/lib/types.ts": union };
-
-    // While a provider package serves beta and no declaration states it, the line is excepted.
-    const servedBeta: Files = { ...manifest("beta", [{ id: "beta" }]), "packages/provider-beta/src/index.ts": "" };
-    const packaged = measureFiles({ ...files, ...servedBeta }, { exceptions: [member] });
-    expect(packaged.stale).toEqual([]);
-    expect(packaged.baseline.ids["coreHandwritten.engineIdsNamed"]).toEqual(["postgres"]);
-
-    // Once beta is declared again, or no package serves it, the entry is stale and excepts nothing.
-    const unpackagedTrees: Files[] = [
-      { ...servedBeta, "src/lib/db/engine-declarations/beta.json": "{}\n" },
-      { "src/lib/db/engine-declarations/beta.json": "{}\n" },
-    ];
-    for (const where of unpackagedTrees) {
-      const unpackaged = measureFiles({ ...files, ...where }, { exceptions: [member] });
-      expect(unpackaged.stale).toEqual([
-        "EXCEPTIONS: src/lib/types.ts excepts beta as a published union member, which only the id of an engine a provider package serves and no declaration states may be",
-      ]);
-      expect(unpackaged.baseline.ids["coreHandwritten.engineIdsNamed"]).toEqual(["beta", "postgres"]);
-    }
-
-    // An entry whose line is gone is stale as any exception is.
-    const gone = measureFiles(servedBeta, { exceptions: [member] });
-    expect(gone.stale).toEqual(['EXCEPTIONS: src/lib/types.ts names beta on no line that reads exactly: | "beta"']);
   });
 });
 
@@ -2696,11 +2647,10 @@ describe("the command line", () => {
     const files: Files = { ...SDK_ONLY };
     for (const entry of EXCEPTIONS) {
       files[entry.file] = `${files[entry.file] ?? ""}${entry.line}\n`;
-      // A published union member is excepted only while a provider package serves its id.
-      if (entry.reason === PUBLISHED_UNION) {
-        for (const id of entry.ids)
-          Object.assign(files, manifest(id, [{ id }]), { [`packages/provider-${id}/src/index.ts`]: "" });
-      }
+      // An exception excepts only an engine's id, so each id it names is served by a provider package, as the tree
+      // serves it.
+      for (const id of entry.ids)
+        Object.assign(files, manifest(id, [{ id }]), { [`packages/provider-${id}/src/index.ts`]: "" });
     }
     for (const entry of PATH_EXCEPTIONS) files[entry.file] = files[entry.file] ?? "";
     return files;

@@ -1,5 +1,4 @@
 import { sqlWritingFor } from "@/lib/db/sql-writing";
-import type { DatabaseType } from "@/lib/types";
 
 /**
  * Literals and binds for a call that names no engine, read from Studio's no-connection SQL writing row.
@@ -31,7 +30,7 @@ import type { DatabaseType } from "@/lib/types";
  *
  * The inverse is `unquoteLiteral` below, which reads these same rules backwards.
  */
-export function quoteLiteral(value: string, dialect: DatabaseType | undefined): string {
+export function quoteLiteral(value: string, dialect: string | undefined): string {
   return sqlWritingFor(dialect).escapeLiteral(value);
 }
 
@@ -47,7 +46,7 @@ export function quoteLiteral(value: string, dialect: DatabaseType | undefined): 
  * none, the text is quoted as it is: that is the measured status quo, not a claim that the
  * text is right everywhere, and an engine found to refuse the text states its own literal.
  */
-export function temporalLiteral(text: string, kind: "date" | "timestamp", dialect: DatabaseType | undefined): string {
+export function temporalLiteral(text: string, kind: "date" | "timestamp", dialect: string | undefined): string {
   return sqlWritingFor(dialect).temporalLiteral?.(text, kind) ?? quoteLiteral(text, dialect);
 }
 
@@ -65,7 +64,7 @@ export function temporalLiteral(text: string, kind: "date" | "timestamp", dialec
  * the end of the text is not one literal: `'a' = 'b'` is an expression, and stripping its
  * outer quotes would produce `a' = 'b`, a value nobody wrote.
  */
-export function unquoteLiteral(text: string, dialect: DatabaseType | undefined): string | undefined {
+export function unquoteLiteral(text: string, dialect: string | undefined): string | undefined {
   return sqlWritingFor(dialect).unescapeLiteral(text);
 }
 
@@ -80,6 +79,6 @@ export function unquoteLiteral(text: string, dialect: DatabaseType | undefined):
  * `null` is the signal to quote the value with `quoteLiteral` instead, never to emit
  * a placeholder nothing will bind.
  */
-export function positionalPlaceholder(dialect: DatabaseType, position: number): string | null {
+export function positionalPlaceholder(dialect: string, position: number): string | null {
   return sqlWritingFor(dialect).placeholder?.(position) ?? null;
 }

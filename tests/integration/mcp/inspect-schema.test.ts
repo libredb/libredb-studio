@@ -75,7 +75,6 @@ import {
 } from "../../helpers/fake-package-provider";
 import { admittedFor, admittedManifest, type EditableEngine, packageRow } from "../../helpers/package-catalog";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
-import type { DatabaseType } from "@/lib/types";
 import { plantMcpSqlSeeds } from "../../helpers/mcp-planted-sql-seed";
 import { setHooks } from "../../helpers/package-session-fixture";
 import { removeScratch, scratchDirectory } from "../../helpers/provider-artifacts";
@@ -106,16 +105,12 @@ const relationKind = (id: string, label: string) => ({
   group: null,
 });
 
-/** The planted models' ids, typed as a `DatabaseType` as a package engine's connection carries it. */
-const KEYS_ENGINE = "acmeinspectkeys" as DatabaseType;
-const WAREHOUSE_ENGINE = "acmeinspectwarehouse" as DatabaseType;
+/** The planted models' ids, as a package engine's connection carries them. */
+const KEYS_ENGINE = "acmeinspectkeys";
+const WAREHOUSE_ENGINE = "acmeinspectwarehouse";
 /** The fixed engines, by their container levels; `FIXED_VIEWS_ENGINE` has two levels and a view kind beside tables. */
-const FIXED_ENGINES = [
-  "acmeinspectfixed0" as DatabaseType,
-  "acmeinspectfixed1" as DatabaseType,
-  "acmeinspectfixed2" as DatabaseType,
-] as const;
-const FIXED_VIEWS_ENGINE = "acmeinspectfixedviews" as DatabaseType;
+const FIXED_ENGINES = ["acmeinspectfixed0", "acmeinspectfixed1", "acmeinspectfixed2"] as const;
+const FIXED_VIEWS_ENGINE = "acmeinspectfixedviews";
 
 /** The password of the fixed engines' seeds, generated at run time: a provider text holding it is withheld. */
 const fixedcredential = `${randomUUID()}/${randomUUID().slice(0, 8)}`;
@@ -164,7 +159,7 @@ const FIXED_IMPL: ProviderImpl<object> = {
  * metadata read, and its register row granting the read to every role.
  */
 function plantedModel(
-  id: DatabaseType,
+  id: string,
   levels: 0 | 1 | 2,
   kinds: readonly (readonly [string, string])[],
   impl: ProviderImpl<unknown>,
@@ -247,7 +242,7 @@ const STAND_IN_AUTHOR = engineAuthor(fileCatalog.engines.get(PACKAGE_STAND_IN.ty
 /** The notice an answer carrying database content opens with on this file's fake package session's connections. */
 const DATABASE_CONTENT_NOTICE = databaseContentNotice(STAND_IN_AUTHOR);
 /** The author a notice names for the provider text of engine `id`'s connections in the file's catalog. */
-const authorOf = (id: DatabaseType) => engineAuthor(fileCatalog.engines.get(id) as EngineRecord);
+const authorOf = (id: string) => engineAuthor(fileCatalog.engines.get(id) as EngineRecord);
 
 pinMcpTestEnvironment();
 isolateAcquisitionEnvironment();

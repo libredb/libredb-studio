@@ -9,7 +9,7 @@ import {
   servedEngineRecord,
   servedEngines,
 } from "@/lib/db/server-catalog";
-import type { DatabaseConnection, DatabaseType, WithLiteralSeedFile } from "@/lib/types";
+import type { DatabaseConnection, WithLiteralSeedFile } from "@/lib/types";
 import { agentCredentialStandIn, connectionFieldRuleRefusal } from "@/lib/db/connection-field-rules";
 import { publishedDefaultPairWarningIn, readOnlySeedRefusalIn } from "@/lib/db/credential-warnings";
 import { seedOnlyRefusal } from "@/lib/db/connection-fields";
@@ -70,7 +70,7 @@ function servedSeedOnlyRows(): readonly (readonly [string, NonNullable<EngineRec
  * before a "set" row's. A field the entry's own engine takes (its record's `connection.fields` or its own seed-only
  * row) is never refused, so no engine's row refuses a field another engine's provider reads.
  */
-function refuseSeedOnlyFields(conn: { readonly type: DatabaseType }, ctx: z.RefinementCtx): void {
+function refuseSeedOnlyFields(conn: { readonly type: string }, ctx: z.RefinementCtx): void {
   const own = servedEngines().get(conn.type)?.connection;
   const ownFields = new Set<string>([...(own?.fields ?? []), ...(own?.seedOnly?.fields ?? [])]);
   const rows = servedSeedOnlyRows()
@@ -96,9 +96,9 @@ function refuseSeedOnlyFields(conn: { readonly type: DatabaseType }, ctx: z.Refi
 /**
  * A reader of grant `M` of the engine a connection's type `T` names: in `SeedConnectionSchema` and a provider package
  * engine's seed schema `servedGrants`, the grants of the engine's record; in a test, a reader of the test's choosing.
- * `T` is the published `DatabaseType` union unless the reader takes any engine id, as `servedGrants` does.
+ * `T` is an engine id as text unless a test narrows it.
  */
-type GrantReader<M extends keyof EngineGrants, T extends string = DatabaseType> = (type: T) => Pick<EngineGrants, M>;
+type GrantReader<M extends keyof EngineGrants, T extends string = string> = (type: T) => Pick<EngineGrants, M>;
 
 /**
  * The grants of the engine record `type` names, which the server's catalog serves (`servedEngineRecord` in
@@ -121,7 +121,7 @@ function servedGrants(type: string): EngineGrants {
  * opt-in would load a file that asks for something the product will not do. A factory over the reader, the way
  * `readOnlyControl` takes its engine's answer, so the refusal is tested before any shipped engine answers false.
  */
-function refuseMcpWhereNotOffered<T extends string = DatabaseType>(grantsOf: GrantReader<"exposable", T>) {
+function refuseMcpWhereNotOffered<T extends string = string>(grantsOf: GrantReader<"exposable", T>) {
   return (conn: { type: T; mcp?: boolean }, ctx: z.RefinementCtx): void => {
     if (conn.mcp !== true || grantsOf(conn.type).exposable) return;
     ctx.addIssue({
@@ -141,7 +141,7 @@ function refuseMcpWhereNotOffered<T extends string = DatabaseType>(grantsOf: Gra
  * reason `refuseMcpWhereNotOffered` gives. The credential refusal and the `managed` refusal below apply on every engine
  * this admits, `none` included, because a read-only seed promises a boundary on the host as well as in Studio's code.
  */
-function refuseReadOnlyWhereOpen<T extends string = DatabaseType>(grantsOf: GrantReader<"writeReach", T>) {
+function refuseReadOnlyWhereOpen<T extends string = string>(grantsOf: GrantReader<"writeReach", T>) {
   return (conn: { type: T; readOnly?: boolean }, ctx: z.RefinementCtx): void => {
     if (conn.readOnly !== true || grantsOf(conn.type).writeReach !== "open") return;
     ctx.addIssue({
@@ -156,7 +156,7 @@ function refuseReadOnlyWhereOpen<T extends string = DatabaseType>(grantsOf: Gran
 const AGENT_FIELDS = ["agentUser", "agentPassword"] as const;
 
 /** The agent credential fields the load refusals read, as the file writes them. */
-interface AgentCredentialFields<T extends string = DatabaseType> {
+interface AgentCredentialFields<T extends string = string> {
   readonly id: string;
   readonly type: T;
   readonly user?: string;
@@ -181,9 +181,7 @@ const isLiteral = (value: string | undefined): value is string => isSet(value) &
  * warnings are read from the record its type names (`servedEngineRecord`), so a provider package's own declaration is
  * what a refusal reads for its engine.
  */
-export function refuseInvalidAgentCredential<T extends string = DatabaseType>(
-  grantsOf: GrantReader<"agentCredential", T>,
-) {
+export function refuseInvalidAgentCredential<T extends string = string>(grantsOf: GrantReader<"agentCredential", T>) {
   return (conn: AgentCredentialFields<T>, ctx: z.RefinementCtx): void => {
     const set = AGENT_FIELDS.filter((field) => isSet(conn[field]));
     const present = AGENT_FIELDS.filter((field) => conn[field] !== undefined);
@@ -270,7 +268,7 @@ export function refuseInvalidAgentCredential<T extends string = DatabaseType>(
  * (`assertAgentCredentialWhereRequired` in src/lib/mcp/context.ts). A factory over the reader for the reason
  * `refuseMcpWhereNotOffered` is one.
  */
-export function refuseMcpWithoutAgentCredential<T extends string = DatabaseType>(
+export function refuseMcpWithoutAgentCredential<T extends string = string>(
   grantsOf: GrantReader<"agentCredentialRequired", T>,
 ) {
   return (conn: AgentCredentialFields<T> & { readonly mcp?: boolean }, ctx: z.RefinementCtx): void => {
@@ -290,9 +288,7 @@ export function refuseMcpWithoutAgentCredential<T extends string = DatabaseType>
  * never a type-id branch; what the reader throws propagates. The MCP context refuses the same connection again at open
  * (`assertReadRootsWhereRequired` in src/lib/mcp/context.ts).
  */
-export function refuseMcpWithoutReadRoots<T extends string = DatabaseType>(
-  grantsOf: GrantReader<"readRootsRequired", T>,
-) {
+export function refuseMcpWithoutReadRoots<T extends string = string>(grantsOf: GrantReader<"readRootsRequired", T>) {
   return (
     conn: {
       readonly id: string;
@@ -320,7 +316,7 @@ export function refuseMcpWithoutReadRoots<T extends string = DatabaseType>(
  * nothing, and the connection would be listed as bounded when it is not. One issue at `agentReadRoots`, naming the
  * connection and the engine, never the roots.
  */
-function refuseReadRootsWhereNotRead<T extends string = DatabaseType>(grantsOf: GrantReader<"readRootsRequired", T>) {
+function refuseReadRootsWhereNotRead<T extends string = string>(grantsOf: GrantReader<"readRootsRequired", T>) {
   return (
     conn: { readonly id: string; readonly type: T; readonly agentReadRoots?: unknown },
     ctx: z.RefinementCtx,

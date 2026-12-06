@@ -4,7 +4,6 @@
  */
 
 import type { ExecuteOutcome } from "@libredb/provider-sdk/errors";
-import type { DatabaseType } from "./types";
 import { ApiErrorCode } from "@/lib/api/error-codes";
 
 const QUERY_PREVIEW_MAX_LENGTH = 100;
@@ -53,7 +52,7 @@ export class DatabaseError extends Error {
 
   constructor(
     message: string,
-    public readonly provider?: DatabaseType,
+    public readonly provider?: string,
     public readonly code?: ApiErrorCode,
     public readonly query?: string,
   ) {
@@ -87,7 +86,7 @@ export class DatabaseError extends Error {
  * specific one, as `UnknownProviderError` does.
  */
 export class DatabaseConfigError extends DatabaseError {
-  constructor(message: string, provider?: DatabaseType, code: ApiErrorCode = ApiErrorCode.CONFIG_ERROR) {
+  constructor(message: string, provider?: string, code: ApiErrorCode = ApiErrorCode.CONFIG_ERROR) {
     super(message, provider, code);
     this.name = "DatabaseConfigError";
     Object.setPrototypeOf(this, DatabaseConfigError.prototype);
@@ -109,7 +108,7 @@ export type TypeIdRefusal =
  * A connection whose `type` is absent, not text, or names no provider this Studio has (FND-1). Raised before any provider is
  * built, any SSH tunnel opened or any per-engine table read, and answered 400 `PROVIDER_UNKNOWN` with the refusal's
  * sentence. A `DatabaseConfigError`, so every existing classification of a configuration error still holds; its
- * `provider` is undefined because the value is not a `DatabaseType`.
+ * `provider` is undefined because the value names no served engine.
  */
 export class UnknownProviderError extends DatabaseConfigError {
   readonly reason: TypeIdRefusal["reason"];
@@ -131,7 +130,7 @@ export class UnknownProviderError extends DatabaseConfigError {
  * built, any SSH tunnel opened or any per-engine table read, and answered 503 `PROVIDER_UNAVAILABLE` with its sentence,
  * which names the refusal codes and never the package: the server's log names the package. A `DatabaseConfigError`, as
  * `UnknownProviderError` is, so every classification of a configuration error still holds; its `provider` is undefined
- * because the value is not a `DatabaseType`.
+ * because the value names no engine this Studio serves.
  */
 export class ProviderUnavailableError extends DatabaseConfigError {
   constructor(
@@ -179,12 +178,12 @@ export type DeclaredFacet = "maintenance" | "console" | "objects" | "monitoring"
  * before a call is made, a call or a request field a provider package's session does not offer (clause C-51).
  * Answered 400 `FACET_NOT_OFFERED` with its sentence, which names the member. A `DatabaseError` and not a
  * `DatabaseConfigError`: no setting of the connection is wrong, so a configuration error's remedy does not apply.
- * `provider` is undefined for a provider package's engine, whose id is no `DatabaseType`.
+ * `provider` is the engine's id where the caller holds one, and undefined where it does not.
  */
 export class FacetNotOfferedError extends DatabaseError {
   constructor(
     message: string,
-    provider: DatabaseType | undefined,
+    provider: string | undefined,
     readonly facet: DeclaredFacet,
     readonly operation: string,
   ) {
@@ -205,7 +204,7 @@ export class FacetNotOfferedError extends DatabaseError {
 export class ConnectionError extends DatabaseError {
   constructor(
     message: string,
-    provider?: DatabaseType,
+    provider?: string,
     public readonly host?: string,
     public readonly port?: number,
     code: ApiErrorCode = ApiErrorCode.CONNECTION_ERROR,
@@ -229,7 +228,7 @@ export class ConnectionError extends DatabaseError {
 export class TransactionLostError extends ConnectionError {
   constructor(
     message: string,
-    provider?: DatabaseType,
+    provider?: string,
     host?: string,
     port?: number,
     options: { readonly beforeSend?: true } = {},
@@ -251,7 +250,7 @@ export class AuthenticationError extends DatabaseError {
    */
   declare readonly fixStatement?: string;
 
-  constructor(message: string, provider?: DatabaseType, options: { readonly fixStatement?: string } = {}) {
+  constructor(message: string, provider?: string, options: { readonly fixStatement?: string } = {}) {
     super(message, provider, ApiErrorCode.AUTH_ERROR);
     this.name = "AuthenticationError";
     if (options.fixStatement !== undefined) this.fixStatement = options.fixStatement;
@@ -266,7 +265,7 @@ export class AuthenticationError extends DatabaseError {
  * code.
  */
 export class PermissionDeniedError extends DatabaseError {
-  constructor(message: string, provider?: DatabaseType, query?: string) {
+  constructor(message: string, provider?: string, query?: string) {
     super(message, provider, ApiErrorCode.PERMISSION_DENIED, query);
     this.name = "PermissionDeniedError";
     Object.setPrototypeOf(this, PermissionDeniedError.prototype);
@@ -279,7 +278,7 @@ export class PermissionDeniedError extends DatabaseError {
 export class PoolExhaustedError extends DatabaseError {
   constructor(
     message: string,
-    provider?: DatabaseType,
+    provider?: string,
     public readonly poolSize?: number,
   ) {
     super(message, provider, ApiErrorCode.POOL_EXHAUSTED);
@@ -298,7 +297,7 @@ export class PoolExhaustedError extends DatabaseError {
 export class QueryError extends DatabaseError {
   constructor(
     message: string,
-    provider?: DatabaseType,
+    provider?: string,
     query?: string,
     public readonly position?: number,
     public readonly detail?: string,
@@ -317,7 +316,7 @@ export class QueryError extends DatabaseError {
  * offset a provider's prepare did not apply is its subclass `StudioOffsetRefusal`.
  */
 export class OffsetUnsupportedError extends QueryError {
-  constructor(message: string, provider?: DatabaseType, query?: string) {
+  constructor(message: string, provider?: string, query?: string) {
     super(message, provider, query);
     this.name = "OffsetUnsupportedError";
     Object.setPrototypeOf(this, OffsetUnsupportedError.prototype);
@@ -336,7 +335,7 @@ export class OffsetUnsupportedError extends QueryError {
  * constructs it; tests/unit/db/operations/provider-text-census.test.ts holds that.
  */
 export class StudioOffsetRefusal extends OffsetUnsupportedError {
-  constructor(message: string, provider?: DatabaseType) {
+  constructor(message: string, provider?: string) {
     super(message, provider);
     this.name = "OffsetUnsupportedError";
     this.outcome = "not-sent";
@@ -371,7 +370,7 @@ export class StudioObjectModelRefusal extends QueryError {
  * provider, and the read allowance's (`ReadAllowanceExceededError`, which only core constructs) in Studio's words.
  */
 export class RefusedBeforeSendError extends QueryError {
-  constructor(message: string, provider?: DatabaseType, query?: string) {
+  constructor(message: string, provider?: string, query?: string) {
     super(message, provider, query);
     this.name = "RefusedBeforeSendError";
     this.outcome = "not-sent";
@@ -384,7 +383,7 @@ export class RefusedBeforeSendError extends QueryError {
  * `read-allowance.ts`). Refused before the request is sent: a smaller read that fits what is left is the repair.
  */
 export class ReadAllowanceExceededError extends RefusedBeforeSendError {
-  constructor(message: string, provider?: DatabaseType) {
+  constructor(message: string, provider?: string) {
     super(message, provider);
     this.name = "ReadAllowanceExceededError";
     Object.setPrototypeOf(this, ReadAllowanceExceededError.prototype);
@@ -400,7 +399,7 @@ export class ReadAllowanceExceededError extends RefusedBeforeSendError {
  * refusal raised before anything was sent stays a `RefusedBeforeSendError`.
  */
 export class RowBudgetRefusal extends QueryError {
-  constructor(message: string, provider?: DatabaseType, query?: string) {
+  constructor(message: string, provider?: string, query?: string) {
     super(message, provider, query);
     this.name = "QueryError";
     Object.setPrototypeOf(this, RowBudgetRefusal.prototype);
@@ -413,7 +412,7 @@ export class RowBudgetRefusal extends QueryError {
  * `byte-budget-refusal`; otherwise as `RowBudgetRefusal`, core raising its subclass `StudioByteBudgetRefusal`.
  */
 export class ByteBudgetRefusal extends QueryError {
-  constructor(message: string, provider?: DatabaseType, query?: string) {
+  constructor(message: string, provider?: string, query?: string) {
     super(message, provider, query);
     this.name = "QueryError";
     Object.setPrototypeOf(this, ByteBudgetRefusal.prototype);
@@ -428,7 +427,7 @@ export class ByteBudgetRefusal extends QueryError {
  * that raises its time refusal as a `TimeoutError` keeps that class and kind `timeout`.
  */
 export class TimeBudgetRefusal extends QueryError {
-  constructor(message: string, provider?: DatabaseType, query?: string) {
+  constructor(message: string, provider?: string, query?: string) {
     super(message, provider, query);
     this.name = "QueryError";
     Object.setPrototypeOf(this, TimeBudgetRefusal.prototype);
@@ -440,7 +439,7 @@ export class TimeBudgetRefusal extends QueryError {
  * (SQL Server's `MSSQL_CUT_VALUE_PREFIX`). Kind `cut-value-refusal`; otherwise as `RowBudgetRefusal`.
  */
 export class CutValueRefusal extends QueryError {
-  constructor(message: string, provider?: DatabaseType, query?: string) {
+  constructor(message: string, provider?: string, query?: string) {
     super(message, provider, query);
     this.name = "QueryError";
     Object.setPrototypeOf(this, CutValueRefusal.prototype);
@@ -452,7 +451,7 @@ export class CutValueRefusal extends QueryError {
  * XML, `MSSQL_SERIALISED_PREFIX`). Kind `serialised-result-refusal`; otherwise as `RowBudgetRefusal`.
  */
 export class SerialisedResultRefusal extends QueryError {
-  constructor(message: string, provider?: DatabaseType, query?: string) {
+  constructor(message: string, provider?: string, query?: string) {
     super(message, provider, query);
     this.name = "QueryError";
     Object.setPrototypeOf(this, SerialisedResultRefusal.prototype);
@@ -468,7 +467,7 @@ export class SerialisedResultRefusal extends QueryError {
  * tests/unit/db/operations/provider-text-census.test.ts holds that.
  */
 export class StudioRowBudgetRefusal extends RowBudgetRefusal {
-  constructor(message: string, provider?: DatabaseType, query?: string) {
+  constructor(message: string, provider?: string, query?: string) {
     super(message, provider, query);
     this.name = "QueryError";
     Object.setPrototypeOf(this, StudioRowBudgetRefusal.prototype);
@@ -480,7 +479,7 @@ export class StudioRowBudgetRefusal extends RowBudgetRefusal {
  * kind `studio-byte-budget-refusal`; otherwise as `StudioRowBudgetRefusal`.
  */
 export class StudioByteBudgetRefusal extends ByteBudgetRefusal {
-  constructor(message: string, provider?: DatabaseType, query?: string) {
+  constructor(message: string, provider?: string, query?: string) {
     super(message, provider, query);
     this.name = "QueryError";
     Object.setPrototypeOf(this, StudioByteBudgetRefusal.prototype);
@@ -492,7 +491,7 @@ export class StudioByteBudgetRefusal extends ByteBudgetRefusal {
  * kind `studio-time-budget-refusal`; otherwise as `StudioRowBudgetRefusal`.
  */
 export class StudioTimeBudgetRefusal extends TimeBudgetRefusal {
-  constructor(message: string, provider?: DatabaseType, query?: string) {
+  constructor(message: string, provider?: string, query?: string) {
     super(message, provider, query);
     this.name = "QueryError";
     Object.setPrototypeOf(this, StudioTimeBudgetRefusal.prototype);
@@ -538,7 +537,7 @@ export const TRANSACTION_STATE_UNREPORTED =
 export class TimeoutError extends DatabaseError {
   constructor(
     message: string,
-    provider?: DatabaseType,
+    provider?: string,
     public readonly timeout?: number,
     query?: string,
   ) {
@@ -557,7 +556,7 @@ export class TimeoutError extends DatabaseError {
  * tests/unit/db/operations/provider-text-census.test.ts holds that.
  */
 export class StudioTimeoutRefusal extends TimeoutError {
-  constructor(message: string, provider?: DatabaseType, timeout?: number) {
+  constructor(message: string, provider?: string, timeout?: number) {
     super(message, provider, timeout);
     this.name = "TimeoutError";
     Object.setPrototypeOf(this, StudioTimeoutRefusal.prototype);
@@ -568,7 +567,7 @@ export class StudioTimeoutRefusal extends TimeoutError {
  * Query cancelled error - user-initiated cancellation
  */
 export class QueryCancelledError extends DatabaseError {
-  constructor(message: string, provider?: DatabaseType, query?: string) {
+  constructor(message: string, provider?: string, query?: string) {
     super(message, provider, ApiErrorCode.QUERY_CANCELLED, query);
     this.name = "QueryCancelledError";
     Object.setPrototypeOf(this, QueryCancelledError.prototype);
@@ -692,7 +691,7 @@ export class StudioProfileRefusal extends ExecutionProfileError {
  */
 export class ProviderTextWithheldError extends DatabaseError {
   /** `provider` names the connection's engine where the caller's scrub names one, and is absent otherwise. */
-  constructor(message: string, provider?: DatabaseType) {
+  constructor(message: string, provider?: string) {
     super(message, provider);
     this.name = "ProviderTextWithheldError";
     Object.setPrototypeOf(this, ProviderTextWithheldError.prototype);

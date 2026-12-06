@@ -12,7 +12,7 @@
  * - R1a: a string literal, no-substitution template or literal type whose whole text is a pack id.
  * - R1b: a property named by a pack id: an assignment, a shorthand, a signature, a `.x` access or an `["x"]` access.
  * - R1c: any other identifier that contains a pack id, in any case, except an engine's own name (an id of
- *   `shippedEngineIds`, of either layout): engine names are the `DatabaseType` rule's, which is PR 3's.
+ *   `shippedEngineIds`, of either layout): engine names are the engine id rule's, which is PR 3's.
  * - R1d: a string or template part that names a MongoDB plan stage (`COLLSCAN`, `IXSCAN`).
  * - R1e: a string literal or literal type that starts with a pack id and a separator, or ends in `-<id>.<n>`: an
  *   operation id, a verifier id or a fingerprint prefix.
@@ -882,7 +882,7 @@ const ABSORBED = new Set([
 /**
  * R7 over `files`: every variable, function, class, type alias, interface or enum declared under an absorbed name, and
  * every name a destructuring pattern binds. It is a name check: a table renamed past `ABSORBED` is PR 3's
- * `DatabaseType`-literal rule to catch.
+ * engine id literal rule to catch.
  */
 function absorbedFindings(files: readonly string[], planted: Planted = {}): string[] {
   const findings: string[] = [];

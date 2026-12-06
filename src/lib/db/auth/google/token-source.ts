@@ -17,7 +17,6 @@ import type { EgressDecision } from "@/lib/db/http/egress-policy";
 import { endpointUrl, httpOrigin } from "@/lib/db/http/endpoint";
 import type { NodeResponse, NodeTransport, NodeTransportOptions } from "@/lib/db/http/node-transport";
 import { secretForms, serverText } from "@/lib/db/utils/server-text";
-import type { DatabaseType } from "@/lib/types";
 import { type AuthLaneSpec, authLaneOptions } from "../lanes";
 import { createRefreshingValue, type Expiring, type RefreshRun } from "../refresh";
 import {
@@ -40,7 +39,7 @@ export interface GoogleTokenSource {
 
 export interface GoogleTokenSourceDeps {
   readonly scope: string;
-  readonly provider: DatabaseType | undefined;
+  readonly provider: string | undefined;
   /** The cap on a token or metadata answer, in bytes. */
   readonly maxResponseBytes: number;
   now(): number;

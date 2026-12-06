@@ -25,7 +25,6 @@ import { type EngineRecord, servedEngineRecord } from "@/lib/db/server-catalog";
 import { logger } from "@/lib/logger";
 import { hostCore } from "@/lib/provider-host/instance";
 import type { ManagedConnection } from "@/lib/seed";
-import type { DatabaseType } from "@/lib/types";
 import {
   newMcpCorrelationId,
   recordMcpDecision,
@@ -197,7 +196,7 @@ type StatementRaced =
  */
 interface StatementCall {
   readonly arm: McpStatementArm;
-  readonly type: DatabaseType;
+  readonly type: string;
   readonly engine: EngineRecord;
   readonly author: string;
   readonly args: McpStatementInput;
@@ -282,12 +281,7 @@ function profileRefusal(
   ];
 }
 
-function resultOf(
-  call: StatementCall,
-  type: DatabaseType,
-  answer: ReadOnlyPageAnswer,
-  scrub: ProviderTextScrub,
-): Answer {
+function resultOf(call: StatementCall, type: string, answer: ReadOnlyPageAnswer, scrub: ProviderTextScrub): Answer {
   const { args, arm, offset } = call;
   const { result: raw, pageApplied } = answer;
   // A non-paging arm asked for no page, so it reports none, whatever the provider says it applied.
@@ -352,7 +346,7 @@ function resultOf(
  * provider's own paging. An offset on an engine whose SQL has none is refused before anything is acquired for the
  * statement, in the words that say how to page there instead.
  */
-function pageOf(call: StatementCall, type: DatabaseType): { readonly page: PageBound } | { readonly refused: Answer } {
+function pageOf(call: StatementCall, type: string): { readonly page: PageBound } | { readonly refused: Answer } {
   const { args, offset, statement } = call;
   if (call.arm.paging === "none") return { page: { unlimited: true } };
   if (offset > 0 && !pagesWithOffset(type)) {
@@ -514,7 +508,7 @@ async function executeOpened(
 async function statementOnHost(
   tool: McpToolCall,
   target: ReadOnlyStatementTarget,
-  type: DatabaseType,
+  type: string,
   statement: string,
   page: PageBound,
   deadline: number,
@@ -551,7 +545,7 @@ async function statementOnHost(
  * The sentence an engine this arm does not serve is refused with, naming it by its record's display name, and the tool that does serve it, or `inspect_schema` where none does, as for a
  * provider package's engine no arm serves.
  */
-function notServedText(arm: McpStatementArm, type: DatabaseType): string {
+function notServedText(arm: McpStatementArm, type: string): string {
   const elsewhere = mcpStatementToolFor(type) ?? "inspect_schema";
   return profileRefusalText(
     `this tool does not serve ${servedEngineRecord(type).displayName}; use ${elsewhere} there`,

@@ -44,14 +44,7 @@ import type {
 } from "@/lib/db/types";
 import { TABLE_LABELS } from "../../../fixtures/provider-labels";
 import { SAMPLED_MARKER } from "../../../fixtures/sampled-schema";
-import type {
-  ColumnSchema,
-  DatabaseConnection,
-  DatabaseType,
-  ForeignKeySchema,
-  IndexSchema,
-  QueryResult,
-} from "@/lib/types";
+import type { ColumnSchema, DatabaseConnection, ForeignKeySchema, IndexSchema, QueryResult } from "@/lib/types";
 import {
   type EngineRecord,
   forgetServerCatalog,
@@ -200,7 +193,7 @@ const objectCapabilities: ProviderCapabilities = {
   objectKinds: [{ id: "table", role: "relation", label: "Table", labelPlural: "Tables" }],
 };
 
-function connectionOf(type: DatabaseType): DatabaseConnection {
+function connectionOf(type: string): DatabaseConnection {
   return { id: "conn-1", name: "Orders", type, createdAt: new Date(0) };
 }
 
@@ -317,7 +310,7 @@ function failingOpen(fail: () => never): AgentEngineSessions {
  * itself.
  */
 function harness(
-  type: DatabaseType,
+  type: string,
   answer?: (sql: string) => Promise<QueryResult>,
   declared?: ProviderCapabilities,
 ): Harness {
@@ -377,7 +370,7 @@ function harness(
   };
 }
 
-async function captured(type: DatabaseType): Promise<AgentContextSnapshot> {
+async function captured(type: string): Promise<AgentContextSnapshot> {
   const capture = await captureContextSnapshot(harness(type).context);
   if (capture.kind !== "captured") throw new Error(`expected a snapshot, got ${capture.kind}`);
   return capture.snapshot;
@@ -858,7 +851,7 @@ describe("captureContextSnapshot — when no honest inventory can be built", () 
     is guessed at for an unserved dialect, then or now.
   */
   test("a dialect with no verified catalog composition composes no statement for it", async () => {
-    const h = harness(WALKED_ENGINE as DatabaseType);
+    const h = harness(WALKED_ENGINE);
 
     const capture = await captureContextSnapshot(h.context);
 
@@ -1294,7 +1287,7 @@ describe("captureContextSnapshot — what the reading charged", () => {
   test("the provider path reports its own charge, whatever the reading came to", async () => {
     // The harness's fake provider answers no reading and cannot describe itself, which is
     // the refusal it answers with.
-    const h = harness(WALKED_ENGINE as DatabaseType);
+    const h = harness(WALKED_ENGINE);
 
     const capture = await captureContextSnapshot(h.context);
 
@@ -1397,7 +1390,7 @@ describe("captureContextSnapshot — the provider's own inventory", () => {
         mode: "agent",
         workflowType: "investigation",
         actor: { sessionId: "session-1", role: "user" },
-        connection: connectionOf(WALKED_ENGINE as DatabaseType),
+        connection: connectionOf(WALKED_ENGINE),
         capabilities: objectCapabilities,
         labels: TABLE_LABELS,
         registry: options.registry ?? createCanonicalOperationRegistry(),
@@ -1510,7 +1503,7 @@ describe("captureContextSnapshot — the provider's own inventory", () => {
     test("a capture refused by a row budget class records the pair", async () => {
       const h = providerHarness({
         schema: async () => {
-          throw new RowBudgetRefusal(rowBudgetSentence(536, 200), WALKED_ENGINE as DatabaseType);
+          throw new RowBudgetRefusal(rowBudgetSentence(536, 200), WALKED_ENGINE);
         },
       });
 
@@ -1524,7 +1517,7 @@ describe("captureContextSnapshot — the provider's own inventory", () => {
     test("a capture refused by a failure whose class is no row budget's records none, whatever its words", async () => {
       const h = providerHarness({
         schema: async () => {
-          throw new QueryError(rowBudgetSentence(536, 200), WALKED_ENGINE as DatabaseType);
+          throw new QueryError(rowBudgetSentence(536, 200), WALKED_ENGINE);
         },
       });
 
@@ -1590,7 +1583,7 @@ describe("captureContextSnapshot — the provider's own inventory", () => {
   */
   test("a database that cannot be reached loses the grounding, not the run", async () => {
     const h = providerHarness({
-      acquireThrows: new ConnectionError("connect ECONNREFUSED 127.0.0.1:27017", WALKED_ENGINE as DatabaseType),
+      acquireThrows: new ConnectionError("connect ECONNREFUSED 127.0.0.1:27017", WALKED_ENGINE),
     });
 
     const capture = await captureContextSnapshot(h.context);
@@ -2035,7 +2028,7 @@ describe("captureContextSnapshot — the object surface that says what each entr
        * package, the run's statements are sent on the sessions of a package engine's run (`packageEngineRun`), each
        * answered as `answerPostgres` answers it, and the provider double is never acquired.
        */
-      readonly type?: DatabaseType;
+      readonly type?: string;
     } = {},
   ): ObjectHarness {
     const listObjects = mock(async (container: readonly string[], kind: string) => {
@@ -2121,7 +2114,7 @@ describe("captureContextSnapshot — the object surface that says what each entr
         mode: "agent",
         workflowType: "investigation",
         actor: { sessionId: "session-1", role: "user" },
-        connection: connectionOf((options.type ?? WALKED_ENGINE) as DatabaseType),
+        connection: connectionOf(options.type ?? WALKED_ENGINE),
         capabilities: modelCapabilities,
         labels: TABLE_LABELS,
         registry: createCanonicalOperationRegistry(),
@@ -2717,7 +2710,7 @@ describe("captureContextSnapshot — the object surface that says what each entr
   test("an engine whose object model states an agent walk scope of none reads nothing on either path, and is told the engine withholds its inventory", async () => {
     // neo4j has no composed catalog, so its capture would read the provider's object surface; postgres has one, so its
     // capture would send its catalog statements. The stated scope ends both before either is read.
-    for (const type of [WALKED_ENGINE as DatabaseType, "postgres" as const]) {
+    for (const type of [WALKED_ENGINE, "postgres" as const]) {
       const harness = objectHarness({ type, agentWalkScope: { mode: "none" } });
 
       // oxlint-disable-next-line no-await-in-loop -- one capture at a time, each reading its own harness.
@@ -2749,7 +2742,7 @@ describe("captureContextSnapshot — the object surface that says what each entr
     // All-or-nothing, exactly as the composed path is: a partial inventory presented as
     // complete is the failure this module exists to avoid.
     const capture = await captureContextSnapshot(
-      objectHarness({ listThrows: new QueryError("relation does not exist", WALKED_ENGINE as DatabaseType) }).context,
+      objectHarness({ listThrows: new QueryError("relation does not exist", WALKED_ENGINE) }).context,
     );
 
     expect(capture.kind).toBe("unavailable");
@@ -2977,7 +2970,7 @@ describe("captureContextSnapshot — the kind, composed on the catalog path", ()
     sql.includes("information_schema.columns") ? result(PG_KINDED_ROWS) : result([]);
 
   async function snapshotOf(
-    type: DatabaseType,
+    type: string,
     answer: (sql: string) => Promise<QueryResult>,
     kinds: readonly ObjectKindSpec[],
   ): Promise<AgentContextSnapshot> {

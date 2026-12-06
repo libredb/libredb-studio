@@ -21,7 +21,7 @@ import {
 import { PROVIDER_TEXT_WITHHELD, type ProviderTextScrub, providerTextScrub } from "@/lib/db/operations/provider-text";
 import { runReadOnlyReading } from "@/lib/db/operations/read-only-statement";
 import type { DatabaseProvider, ReadOnlyStatementBudget } from "@/lib/db/types";
-import type { DatabaseType, QueryResult } from "@/lib/types";
+import type { QueryResult } from "@/lib/types";
 import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
 import { servingCommittedPackages } from "../../../helpers/committed-package-catalog";
 
@@ -48,7 +48,7 @@ const COMMITTED_CATALOG_HELPER = path.join(ROOT, "tests/helpers/committed-packag
 const budget: ReadOnlyStatementBudget = { statementTimeoutMs: 5_000, maxResultRows: 10, maxResultBytes: 10_000 };
 
 /** The scrub of a connection with no secret, for a case that is not about scrubbing. */
-const noForms = (type: DatabaseType): ProviderTextScrub => ({ type, forms: [] });
+const noForms = (type: string): ProviderTextScrub => ({ type, forms: [] });
 
 function answer(rows: Record<string, unknown>[]): QueryResult {
   return { rows, fields: Object.keys(rows[0] ?? {}), rowCount: rows.length, executionTime: 1 };
@@ -63,7 +63,7 @@ function providerAnswering(queryReadOnly: DatabaseProvider["queryReadOnly"]) {
 function readStatement(
   provider: DatabaseProvider,
   call: {
-    readonly type: DatabaseType;
+    readonly type: string;
     readonly scrub: ProviderTextScrub;
     readonly statement: string;
     readonly budget: ReadOnlyStatementBudget;

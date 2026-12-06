@@ -13,7 +13,6 @@ import { beforeAll, afterAll, describe, expect, test } from "bun:test";
 import { QUERY_EVENT_COLUMNS } from "@/lib/governance/contract";
 import { buildQueryEvent, queryEventStart } from "@/lib/query-events/build";
 import type { QueryEventInput, QueryEventPolicy, StatementCapture } from "@/lib/query-events/types";
-import type { DatabaseType } from "@/lib/types";
 import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
 import { servingCommittedPackages } from "../helpers/committed-package-catalog";
 
@@ -39,7 +38,7 @@ const PASSWORDS = [
  * Statements that write a password, each on the engine that reads it so, or on PostgreSQL where that engine moved into
  * its provider package.
  */
-const STATEMENTS: readonly { readonly engine: DatabaseType; readonly statement: string }[] = [
+const STATEMENTS: readonly { readonly engine: string; readonly statement: string }[] = [
   { engine: "postgres", statement: `CREATE USER audit_probe PASSWORD '${PASSWORDS[0]}'` },
   { engine: "postgres", statement: `ALTER USER audit_probe IDENTIFIED BY ${PASSWORDS[1]}` },
   { engine: "postgres", statement: `SET PASSWORD FOR 'ann'@'%' = '${PASSWORDS[2]}'` },
@@ -54,7 +53,7 @@ const CAPTURES: readonly StatementCapture[] = ["none", "redacted", "full"];
  * What a careless route could hand the builder: the request body's bind parameters, the provider's result and the
  * resolved connection with its credentials, beside the fields the input names.
  */
-function leakyInput(engine: DatabaseType, statement: string): QueryEventInput {
+function leakyInput(engine: string, statement: string): QueryEventInput {
   return {
     source: "editor",
     principal: { subject: "8d0f6a4e-2b1c-4f3a-9e7d-5c6b4a3f2e1d", username: "alice@example.com", role: "user" },

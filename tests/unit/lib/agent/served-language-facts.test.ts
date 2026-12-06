@@ -57,7 +57,6 @@ import {
 } from "@/lib/db/server-catalog";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { mcpStatementToolFor, mcpTablelessReadTool, mcpWithholdsDatabase } from "@/lib/mcp/tools/statement-arms";
-import type { DatabaseType } from "@/lib/types";
 import { acmereadData } from "../../../helpers/declared-agent-language";
 import {
   admittedFor,
@@ -167,9 +166,9 @@ describe("the server's client facts of a statement language", () => {
     expect(openWorkflows("agent", record, tables)).toEqual(["operations"]);
 
     // MCP serves the arm on no package engine yet, so the engine has no statement tool and keeps its database.
-    expect(mcpStatementToolFor(ENGINE as DatabaseType)).toBeNull();
-    expect(mcpTablelessReadTool(ENGINE as DatabaseType)).toBeNull();
-    expect(mcpWithholdsDatabase(ENGINE as DatabaseType)).toBe(false);
+    expect(mcpStatementToolFor(ENGINE)).toBeNull();
+    expect(mcpTablelessReadTool(ENGINE)).toBeNull();
+    expect(mcpWithholdsDatabase(ENGINE)).toBe(false);
   });
 
   test("a package's declared language its row does not grant, or that the installed catalog no longer composes, is known to no server reader", () => {

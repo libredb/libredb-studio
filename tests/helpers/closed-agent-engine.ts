@@ -6,11 +6,10 @@
  */
 import type { AgentEngine } from "@/lib/agent/agent-manifest";
 import type { ClientCatalog } from "@/lib/catalog/client-catalog";
-import type { DatabaseType } from "@/lib/types";
 import { plantedClientCatalog, withGrants } from "./planted-client-catalog";
 
 /** The closed engine's id, a type id only its planted catalog serves. */
-export const CLOSED_ENGINE = "acmestoreone" as DatabaseType;
+export const CLOSED_ENGINE = "acmestoreone";
 
 /** The label a test hands the posture for the closed engine as its `engineLabel`; its planted entry's own display name
  * is ExampleDB, which a component reading the catalog shows. */

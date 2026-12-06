@@ -6,9 +6,9 @@
  *
  * The by-type grammar readers that stay, each with the item that moves it: the query route and the limiter's explain
  * count (src/app/api/db/query/route.ts, src/lib/db/utils/query-limiter.ts, LP-05), the agent's plan draft
- * (src/lib/agent/plan-draft.ts, LP-07), the explain strategies under src/lib/explain (LP-05), the published by-type
- * `ResultsGrid` wrapper (src/components/ResultsGrid.tsx, the library's next major), and the legacy records' composer
- * and bridge, which read Studio's own table for its own engines.
+ * (src/lib/agent/plan-draft.ts, LP-07), the explain strategies under src/lib/explain (LP-05), the published
+ * `ResultsGrid` wrapper (src/components/ResultsGrid.tsx, which takes no type and reads the compatibility grammar),
+ * and the legacy records' composer and bridge, which read Studio's own table for its own engines.
  *
  * Every browser writer of a literal, a name or a bind reads the engine's SQL writing from its catalog entry
  * (`sqlWritingOf` in src/lib/db/sql-writing), so a package engine's import, pivot statement, test data, inline edit and
@@ -109,7 +109,7 @@ describe("the browser's readers of statement text", () => {
     for (const reader of STATEMENT_TEXT_READERS) {
       expect([reader, byTypeGrammarReads(reader)]).toEqual([reader, []]);
     }
-    // Control: the published by-type grid wrapper reads its grammar by type, and the reading finds it.
+    // Control: the published grid wrapper reads the grammar module this reading looks for, and the reading finds it.
     expect(byTypeGrammarReads("src/components/ResultsGrid.tsx")).toEqual([BY_TYPE_GRAMMAR]);
   });
 

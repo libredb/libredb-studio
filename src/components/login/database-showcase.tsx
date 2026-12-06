@@ -15,7 +15,7 @@ interface DatabaseShowcaseProps {
  * each name, icon and accent colour from `presentationOf` (src/lib/engine-presentation.ts): the icon and colour a
  * provider package declares, or the neutral icon where it declares none. Nothing here types an engine name: the
  * defect issue #425 closes was two hand-written five-item arrays in `login-form.tsx` that stopped tracking
- * `DatabaseType` three providers ago, so serving an engine must be enough to publish it.
+ * the engine list three providers ago, so serving an engine must be enough to publish it.
  *
  * The two variants need two different token families and this is one of the two easiest
  * places in the page to ship invisible text (`community-section.tsx` records the other):

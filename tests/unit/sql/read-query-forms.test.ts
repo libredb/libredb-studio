@@ -13,7 +13,6 @@ import type { HostPaging } from "@/lib/db/host-paging";
 import { type EngineId, servedEngineRecord } from "@/lib/db/server-catalog";
 import { composeReadQueryForms, readQueryFormsOf } from "@/lib/sql/read-query-forms";
 import { mcpStatementToolFor } from "@/lib/mcp/tools/statement-arms";
-import type { DatabaseType } from "@/lib/types";
 import { mcpPackageSqlCatalog } from "../../helpers/agent-package-catalog";
 import { plantedEngineId } from "../../helpers/generator-engine";
 import { type EditableEngine, withCatalog } from "../../helpers/package-catalog";
@@ -124,7 +123,7 @@ describe("composeReadQueryForms for an engine whose session writes its own page"
       const engine = servedEngineRecord(id);
       expect(engine.paging).toBeNull();
       expect(readQueryFormsOf(engine)).toEqual({ statements, ...SESSION_PAGING });
-      expect(mcpStatementToolFor(id as DatabaseType)).toBe("run_read_query");
+      expect(mcpStatementToolFor(id)).toBe("run_read_query");
     });
   });
 
@@ -149,7 +148,7 @@ describe("composeReadQueryForms for an engine whose session writes its own page"
         const engine = servedEngineRecord(id);
         expect(engine.grants.reviewedGrammar).toBe(false);
         expect(engine.readQueryForms).toBeNull();
-        expect(mcpStatementToolFor(id as DatabaseType)).toBeNull();
+        expect(mcpStatementToolFor(id)).toBeNull();
       },
     );
   });

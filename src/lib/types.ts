@@ -18,230 +18,6 @@ import type { StoredObject } from "@/lib/db/detailed-object";
 import type { ObjectSourceDocument } from "@/lib/db/types";
 import type { VectorColumn } from "@/lib/db/vector/types";
 
-/**
- * The engine id type `@libredb/studio` publishes: the `index` and `types` entries export this declaration, and the
- * package's connection, saved query, schema snapshot, provider, editor and workspace types name it.
- *
- * It is frozen until the library's next major, as a union of string literals written in this declaration, never
- * derived from a table, a generated module or the engine catalog. tests/unit/exports-database-type.test.ts pins its
- * members, its form and every published position that names it. An id is added only by the change that ships its
- * engine, which adds it to that test's frozen list and states it in its PR as a new member of a published type.
- * Removing an id, or opening the type or a published position to other text, waits for the library's next major. The
- * change that first gives core an engine id outside this union declares the library's alias apart from it and keeps
- * every published position on that alias.
- */
-export type DatabaseType =
-  | "postgres"
-  | "bigquery"
-  | "snowflake"
-  | "mysql"
-  | "sqlite"
-  | "mongodb"
-  | "redis"
-  | "oracle"
-  | "mssql"
-  // IBM Db2 for Linux, UNIX and Windows (issue #786), reached through a Rust DRDA client shipped
-  // as native N-API addons, so no IBM client library is installed anywhere. Db2 for z/OS
-  // and Db2 for IBM i speak the same protocol and are out of scope: neither has been connected
-  // to, and their catalogs are not the `SYSCAT` views this provider reads.
-  | "db2"
-  | "libredb"
-  | "couchbase"
-  | "clickhouse"
-  | "druid"
-  // Two type-ids, ONE provider implementation (issue #424 Phase 1, one provider
-  // package serves both): the two products speak the same
-  // shape of SQL over HTTP and differ only in wire detail. They stay separate ids
-  // because a connection has to say which product is listening - the SQL endpoint
-  // path is product-specific and the wrong one never reaches a SQL engine - and
-  // because their grammars really do disagree (OFFSET, string escapes, `#`, `[…]`).
-  | "elasticsearch"
-  | "opensearch"
-  // Apache Cassandra (issue #424 Phase 4). A wide-column store whose CQL is
-  // SQL-SHAPED but not SQL: no JOIN, no OFFSET, no EXPLAIN and no subquery are in
-  // the grammar at all (each measured on 5.0.9). It was a dialect of Studio's
-  // former SQL base provider, because what the editor sends IS the statement text and the shared
-  // limiter's `LIMIT n` is correct CQL. The connection's `database` field pins one
-  // KEYSPACE, and `localDataCenter` is a field only this engine has - the driver
-  // refuses to connect without it.
-  | "cassandra"
-  // Trino (issue #424 Phase 2). A QUERY ENGINE rather than a store: what the
-  // connection's `database` field pins is a Trino CATALOG (`tpch`, `hive`, `iceberg`),
-  // the way a PostgreSQL connection pins a database, and the schemas inside it are the
-  // schema level. PrestoDB is deliberately NOT this id - the transport builds its
-  // header names from a dialect descriptor's prefix, so that fork is a descriptor away
-  // rather than a rewrite.
-  | "trino"
-  // libSQL (issue #424 Phase 5). SQLite's dialect over a network: a self-hosted
-  // libSQL server (`sqld`) and Turso Cloud are the SAME id, because they speak the
-  // same protocol and embed the same SQLite - the cloud is that server managed, and
-  // a connection to either differs only in host and token. It is separate from
-  // `sqlite` for the reason the two cannot share a provider: the SQLite one holds a
-  // FILE handle through a synchronous driver, and this one holds no handle at all.
-  // The credential is a token rather than a password, so the form labels it that
-  // way, and the server refuses `VACUUM`, `ANALYZE` and `PRAGMA query_only` - which
-  // is why this id offers fewer maintenance operations than `sqlite` does.
-  //
-  // Turso Database, the Rust rewrite, is NOT this id and has no row anywhere yet: it
-  // publishes no server image (`tursodatabase/turso`, `tursodb` and `turso-server`
-  // were all unpullable on 2026-08-27) and ships as an in-process npm engine, so
-  // there is nothing to connect to and #424 publishes no name it has not connected
-  // to.
-  | "libsql"
-  // DuckDB (issue #424). An EMBEDDED analytical engine: the whole connection is a
-  // file path (or `:memory:`), there is nothing listening on a port, and the driver
-  // is a native N-API addon this app loads in its own process. It is separate from
-  // `sqlite` for the reason those two cannot share a provider even though both open
-  // a local file: the dialects disagree (`[1,2][1]` is a list index here, not a
-  // quoted identifier; block comments nest; `X'…'` is a STRING rather than a blob),
-  // the catalog is DuckDB's own `duckdb_*` table functions rather than
-  // `sqlite_master`, and the file admits exactly ONE operating-system process - a
-  // second one is refused even in read-only mode, which is why this provider
-  // declares `singleWriterFile`.
-  //
-  // MotherDuck (`md:`), Quack and DuckLake are NOT this id and have no row anywhere
-  // yet: each is a different connection story than a local path, and #424 publishes
-  // no name it has not connected to.
-  | "duckdb"
-  // Prometheus (#1085). A metrics store queried in PromQL over its HTTP API, served from its provider
-  // package, which states PromQL as data: `queryLanguage: "promql"` with a `queryDialect` of its own. The
-  // connection is a host, a port and an optional credential: `user` and `password` are HTTP Basic, and a
-  // password with no user is sent as a bearer token. VictoriaMetrics speaks the same API and is a relative
-  // the package's manifest states, never an id of its own.
-  | "prometheus"
-  // Apache Kafka (#1088). A message log browsed read-only over the Kafka protocol, the first
-  // member of the `stream/` family. Its editor text is a JSON read request, so it declares
-  // `queryLanguage: "json"` with a `queryDialect` of its own. The connection is one bootstrap
-  // address plus TLS and an optional SASL credential, the mechanism that checks `user` and `password`
-  // being a field its package declares for itself; the client learns every other broker from the
-  // cluster's metadata.
-  | "kafka"
-  // etcd (#1089). A key-value store read and written over its gRPC API, served from its provider package by the
-  // package's own client. Its editor text is a subset of etcdctl's command line, which the package states as data.
-  // The connection is one endpoint plus TLS and an optional password; a client certificate names the user where
-  // etcd's RBAC is on, and `readOnly` below is a mode the package enforces.
-  | "etcd"
-  // Neo4j (issue #424). A property graph queried in Cypher over Bolt, served read-only from its provider package,
-  // which states Cypher as data. The connection is one Bolt endpoint plus TLS, a user and password, and an optional
-  // `database`; with none, the server's home database is used. Every write is refused before it is sent, whatever
-  // `readOnly` says.
-  | "neo4j"
-  // Milvus (vector-family spec 5). A vector database read over its gRPC API, served from its provider package by the
-  // package's own client. Its editor text is Milvus's own `POST /v2/vectordb/<route>` request with one JSON body, so it
-  // declares `queryLanguage: "json"` with a `queryDialect` of its own. The connection is one endpoint plus TLS, an
-  // optional user and a password or token, and an optional database; `readOnly` is a mode its provider enforces.
-  | "milvus"
-  // Qdrant (vector-family spec 6). A vector database read over its REST API, served from its provider package by the
-  // package's own client. Its editor text is Qdrant's own `METHOD /path` request with one JSON body, so it declares
-  // `queryLanguage: "json"` with a `queryDialect` of its own. The connection is one REST endpoint plus TLS and an API
-  // key or JWT in `password`; there is no user and no database, and `readOnly` is a mode its provider enforces.
-  | "qdrant"
-  // Weaviate (#1566). A vector database read over its REST API, and over GraphQL for the searches of a server below
-  // 1.39.7, served from its provider package by the package's own client. Its editor text is Weaviate's own
-  // `METHOD /v1/path` request with one JSON body, so it declares `queryLanguage: "json"` with a `queryDialect` of its
-  // own. The connection is one endpoint plus TLS and an API key or OIDC access token in `password`; there is no user
-  // and no database, and `readOnly` is a mode its provider enforces.
-  | "weaviate"
-  // InfluxDB (InfluxDB spec I2). A time-series store read over the v1 `/query` endpoint, as a form POST (R14), in
-  // InfluxQL: the TSM generation (1.x, and 2.x through its virtual DBRP mappings) and InfluxDB 3 through its
-  // v1-compatible handler. Served from its provider package, which states InfluxQL as data: `queryLanguage:
-  // "influxql"` with a `queryDialect` of its own. The connection is a host, a port, an optional user, a password or
-  // token, and an optional database; it is read-only whatever `readOnly` says.
-  | "influxdb"
-  // InfluxDB 3 (InfluxDB spec I2). InfluxDB 3 Core and Enterprise read over `POST /api/v3/query_sql` in Apache
-  // DataFusion SQL, served from the same provider package as `influxdb`. The connection is a host, a port, a token in
-  // `password` and an optional database, the one session database whose tables are top-level objects (R1, R16);
-  // there is no user. Read-only whatever `readOnly` says.
-  | "influxdb3"
-  // Oxia (CNCF Sandbox), a sharded key-value store read over its gRPC client API, served from its provider package by
-  // the package's own client. Its editor text is one `oxia client` read command, which the package states as data.
-  // Read-only in this version whatever `readOnly` says. The connection's Database field is the namespace and Password
-  // is a bearer token.
-  | "oxia"
-  // Databend, a cloud data warehouse read and written over its HTTP query API (`POST /v1/query`), served from its
-  // provider package by the package's own client. Self-hosted Databend and Databend Cloud are the same id: a Cloud
-  // connection differs in host, TLS and the `warehouse` below. The connection's Database field is the session
-  // database, inside the `default` catalog.
-  | "databend"
-  // S3-compatible object storage, read over the S3 REST API with path-style addressing and SigV4 signing, served from
-  // its provider package by the package's own client. Its editor text is one command of an AWS CLI subset, which the
-  // package states as data. Read-only in this version whatever `readOnly` says. The connection's User field is
-  // the access key ID, Password the secret access key, Database an optional pinned bucket, and `region` below the
-  // signing region; a blank key pair sends unsigned requests, never this server's own credentials.
-  | "s3"
-  // Kubernetes, one cluster read over the API server's REST API by a client of this repository's own on the provider
-  // SDK's text transport (`packages/provider-kubernetes/`). Not a database: a Lens-like, read-only browser and a
-  // kubectl-subset console beside the databases. Read-only in this version whatever `readOnly` says. The connection's
-  // Password field is a bearer token, Database the default namespace, and `apiPath`, `namespaces` and `tlsServerName`
-  // are its own fields; a client certificate rides in the SSL panel.
-  | "kubernetes"
-  // MQTT (#1635). A broker's topic tree, read only, over MQTT 5.0 on TCP or TLS by a client of this
-  // repository's own (`packages/provider-mqtt/`). MQTT has no command that lists topics, so the tree
-  // is built from what a subscription delivers and the provider never claims a read was complete; what it can
-  // prove it reports, and nothing else. The connection is one broker address plus TLS and an optional
-  // credential, with the discovery filter below naming what to subscribe to. Read-only is structural rather
-  // than a mode: the outbound path can encode only CONNECT, SUBSCRIBE, UNSUBSCRIBE, PINGREQ and DISCONNECT, so
-  // no PUBLISH and no Will exists to send.
-  | "mqtt"
-  // Google Cloud Firestore in Native mode, read only, over Firestore REST v1, served from its provider package by the
-  // package's own client on the SDK's text transport. The editor text is one statement of a read-only subset of the
-  // Admin SDK's query chain, which the package states as data. Read-only whatever `readOnly` says: the client builds
-  // only the read requests of its closed request table. The connection's Database field is the project id, Schema
-  // the database id (empty for `(default)`), and Password a service-account key, an ADC JSON or an access token;
-  // empty, the credential comes from an emulator server or an operator-seeded server identity.
-  | "firestore"
-  // RabbitMQ (#1656), one broker read only, served from its provider package: virtual hosts, streams, queues and
-  // exchanges from the management HTTP API, and a bounded, non-destructive read of a stream's messages over AMQP 0-9-1.
-  // Never takes a message from a queue and never writes to the broker. The connection's Port is the management port,
-  // the AMQP port of stream reads a field its package declares for itself (empty means browse only), and `apiPath` the
-  // management API's path prefix.
-  | "rabbitmq"
-  // OPC UA (#1677), a plant's address space read only over `opc.tcp`, served from its provider package. One connection
-  // is one endpoint URL, which carries its own host and port. Read-only is structural rather than a mode: the client
-  // seam names eight read services and none of them writes, so there is no Write, Call or HistoryUpdate to send.
-  | "opcua"
-  // Apache Spark (#1736): Spark SQL over Spark Connect (gRPC with Arrow results) for self-hosted Spark 4.1 and later,
-  // served from its provider package (`packages/provider-spark/`). One Spark session per request, released at its end,
-  // plus a provider-owned session for the tree and the panels that never runs user text. The connection's Password is the server's
-  // spark.connect.authenticate.token, Database the catalog and Schema the namespace.
-  | "spark"
-  // MTConnect (#1722). One agent read only over HTTP: the probe document's device model, its current and sample
-  // observations, and its asset documents. One connection is one agent address, and `apiPath` holds the path prefix
-  // a reverse proxy puts in front of it. There is no credential field: the agent's own interface takes none, and a proxy that asks for
-  // Basic answers with an HTML 401 rather than an MTConnect document, which the provider reports as what it is.
-  // Read-only is structural rather than a mode: its provider package's request table holds nine routes and every one
-  // of them is a GET, so there is nothing to send that writes.
-  | "mtconnect"
-  // Modbus TCP (#1723). A device or a gateway in front of serial devices, read only: the
-  // encoder names four read function codes and device identification, and no code can build a
-  // write - read-only is structural rather than a mode, as it is for the two above. Modbus has
-  // NO DISCOVERY: no request lists what a device holds, and no register carries a name, a type
-  // or a unit, so the object tree is built from a register map the user supplies with the
-  // connection rather than from the device.
-  // One connection is one device address and one unit id; `mbaps`, the protocol's TLS form on
-  // port 802, rides on the SSL panel the other engines already use. Its provider package serves it.
-  | "modbus"
-  // NETCONF (issue #1724), the configuration protocol RFC 6241 defines, read over SSH on port 830
-  // with `ssh2` and no NETCONF library: its provider writes its own framing, both of RFC 6242's
-  // forms, and sends five operations and nothing else: `get`, `get-config`, `get-data`,
-  // `get-schema` and `close-session`. Read-only is structural rather than a mode: its request
-  // builder encodes no `edit-config`, `lock` or `commit`. A device's tree is addressed by
-  // datastore and then by YANG module, so its container levels are two kinds of thing rather than
-  // one. The module list and every namespace come from the device's own YANG library, never from a
-  // guess, because a wrong namespace answers an empty document rather than an error on both
-  // servers measured.
-  | "netconf"
-  | "snmp"
-  // Eclipse Sparkplug B (#1720). One MQTT subscription read only, served from its provider package
-  // (`packages/provider-sparkplug/`) with its own bounded session rather than MQTT's read,
-  // because that read returns a map keyed by topic while a Sparkplug read depends on the ORDER of successive
-  // messages on one topic: a sequence gap is read from two consecutive data messages, a rebirth replaces a
-  // definition mid-read, and the specification warns a death can arrive after the next birth. One connection is
-  // one broker. Read-only is structural rather than a mode: the provider's encoder has no function that writes a
-  // PUBLISH, and its CONNECT takes no will parameter, because 5.4 registers an edge node's death certificate as
-  // its MQTT will and a reader that set one would publish a death when its own socket dropped.
-  | "sparkplug";
-
 export type ConnectionEnvironment = "production" | "staging" | "development" | "local" | "other";
 
 export const ENVIRONMENT_COLORS: Record<ConnectionEnvironment, string> = {
@@ -406,13 +182,14 @@ export interface DatabaseConnection {
   id: string;
   name: string;
   /**
-   * The connection's type id. A record read from storage or from a request may carry any value here: one saved by a
+   * The connection's type id: the engine's id as text, as the served engine catalog lists it. A record read from
+   * storage or from a request may carry any value here: one saved by a
    * newer Studio that shares the same storage, one listed from the operator's seed file, one a host application hands
    * the published components, or one with no type at all.
    * Studio checks the value and refuses one that names no provider it has, by name, rather than treating the record as
    * another engine.
    */
-  type: DatabaseType;
+  type: string;
   host?: string;
   port?: number;
   user?: string;
@@ -977,31 +754,12 @@ export interface QueryTab {
    */
   runError?: string;
   isExecuting: boolean;
-  type:
-    | "sql"
-    | "mongodb"
-    | "redis"
-    | "libredb"
-    | "promql"
-    | "kafka"
-    | "etcd"
-    | "cypher"
-    | "milvus"
-    | "qdrant"
-    | "weaviate"
-    | "influxql"
-    | "oxia"
-    | "s3"
-    | "kubectl"
-    | "mqtt"
-    | "firestore"
-    | "rabbitmq"
-    | "opcua"
-    | "mtconnect"
-    | "modbus"
-    | "netconf"
-    | "snmp"
-    | "sparkplug";
+  /**
+   * The tab's type as text: `sql`, or the tab type the engine it opened under states in its catalog entry, which names
+   * its editor language. A tab restored from storage may carry any value; the editor reads a type no served engine
+   * states as `sql` (`editorLanguageOfTabType` in src/lib/catalog/editor-facts.ts).
+   */
+  type: string;
   viewMode?: "results" | "explain" | "history" | "saved";
   explainPlan?: unknown;
   // Pagination state
@@ -1101,7 +859,7 @@ export interface SavedQuery {
    * saved by a newer Studio that shares the same storage, or one with no type at all. Studio keeps such a query as
    * stored, lists it as unavailable, and never loads it into the editor.
    */
-  connectionType: DatabaseType;
+  connectionType: string;
   createdAt: Date;
   updatedAt: Date;
   tags?: string[];
@@ -1111,7 +869,8 @@ export interface SchemaSnapshot {
   id: string;
   connectionId: string;
   connectionName: string;
-  databaseType: DatabaseType;
+  /** The engine id of the connection the snapshot was taken from, as text. */
+  databaseType: string;
   /**
    * The objects as the consumer held them when the snapshot was taken (#789).
    *

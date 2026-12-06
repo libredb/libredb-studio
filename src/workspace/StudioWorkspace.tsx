@@ -15,7 +15,6 @@ import { StudioTabBar, QueryToolbar, BottomPanel } from "@/components/studio/ind
 import { StudioModals } from "@/components/studio/StudioModals";
 import { DEFAULT_MASKING_CONFIG, type MaskingConfig } from "@/lib/data-masking";
 import type { DatabaseObject, ObjectRequestInput, SqlWritingInput } from "@/lib/db/types";
-import type { DatabaseType } from "@/lib/types";
 import { activationRowActionForKind, findKind, kindHasSource, relationKindIds } from "@/lib/db/object-kinds";
 import { objectPathLabel } from "@/lib/db/object-path";
 import { useToast } from "@/hooks/use-toast";
@@ -406,7 +405,7 @@ function StudioWorkspaceView({
    * Query is pressed, since the host's list can close or retype the open connection while the dialog is open. Closing
    * it loads another connection's workspace into the tabs, so the current tab is then another text.
    */
-  const [saveQueryDraft, setSaveQueryDraft] = useState<{ type: DatabaseType; query: string } | null>(null);
+  const [saveQueryDraft, setSaveQueryDraft] = useState<{ type: string; query: string } | null>(null);
   /** The open connection's type, which the toolbar's Save hands the dialog; undefined while none is open. */
   const activeType = conn.activeConnection?.type;
   const [savedKey, setSavedKey] = useState(0);

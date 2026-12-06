@@ -25,7 +25,6 @@
  * `posture.ts`), and the projections below are of the module languages alone.
  */
 import type { EngineGrants } from "@/lib/db/claim-grants";
-import type { DatabaseType } from "@/lib/types";
 import type { AgentGoalVerifierId } from "./goal-verifier";
 import {
   AGENT_PACK_REQUIREMENTS,
@@ -151,12 +150,11 @@ type AgentListedRequirement = Exclude<AgentVariantRequirement, "agent-readings">
  * operations variant names, has no list: it holds on an engine whose own grants hold at least one curated reading
  * (`operationsWorkflowOpens`), so a package engine's reading counts too.
  */
-export const AGENT_REQUIREMENT_ENGINES: Readonly<Record<AgentListedRequirement, readonly DatabaseType[]>> =
-  Object.freeze({
-    "sql-catalog": Object.freeze([]),
-    "sql-composers": Object.freeze([]),
-    ...packRequirementProjection((spec) => spec.engines),
-  } satisfies Record<AgentListedRequirement, readonly DatabaseType[]>);
+export const AGENT_REQUIREMENT_ENGINES: Readonly<Record<AgentListedRequirement, readonly string[]>> = Object.freeze({
+  "sql-catalog": Object.freeze([]),
+  "sql-composers": Object.freeze([]),
+  ...packRequirementProjection((spec) => spec.engines),
+} satisfies Record<AgentListedRequirement, readonly string[]>);
 
 /**
  * Raised when the manifest is asked about a language it does not hold, or for a variant an agent run cannot do

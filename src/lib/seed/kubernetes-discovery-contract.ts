@@ -22,7 +22,6 @@
  * A refusal names a field, a key or a Secret, never a value: the values are database passwords.
  */
 import { createHash } from "node:crypto";
-import type { DatabaseType } from "@/lib/types";
 import type {
   KUBERNETES_DISCOVERY_SECRET_KEYS,
   KubernetesDiscoveredDatabase,
@@ -61,7 +60,7 @@ export interface KubernetesContractRow {
   readonly kind: string;
   readonly plural: string;
   /** The Studio connection type the kind maps to. */
-  readonly type: DatabaseType;
+  readonly type: string;
   /** Whether the kind gives one row per database user, keyed `<namespace>/<name>/<user>`, rather than one per resource. */
   readonly perUser: boolean;
   /** The type the exporter requires of the credential Secret. */
