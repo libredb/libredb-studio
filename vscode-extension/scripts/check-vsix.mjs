@@ -1,5 +1,6 @@
 // Holds a packed VSIX to part 5 "Packaging": its budget, its allowlist and its pre-release flag.
-// Run as `node scripts/check-vsix.mjs <file>`: prints each violation and exits 1, or prints the size and entry count.
+// Run as `node scripts/check-vsix.mjs <file>`: prints each violation and exits 1, or prints the packed, unpacked and
+// backend bytes beside their budgets and the entry count.
 
 import { statSync } from "node:fs";
 import yauzl from "yauzl";
@@ -7,7 +8,18 @@ import { isDirectExecution } from "./direct-execution.mjs";
 
 const MIB = 1024 * 1024;
 
-export const BUDGET = { vsixBytes: 8 * MIB, unpackedBytes: 24 * MIB, backendBytes: 16 * MIB };
+/**
+ * The byte budgets a VSIX is held to: `vsixBytes` bounds the packed file, `unpackedBytes` the sum of its entries' sizes,
+ * and `backendBytes` the backend child bundle extension/dist/backend.js.
+ * The unpacked budget rests on the content measured at 05978d406.
+ * There the VSIX held 26,308,352 bytes unpacked, packed into 7,146,241.
+ * Of those, 23,318,241 were the bundled providers directory of 41 packages, the largest @libredb/provider-opcua at 3,031,592.
+ * Below, the budget admits that content plus one more package as large as the largest, 29,339,944 bytes.
+ * Above, it stays within what the VSIX budget admits at that packing ratio, 30,882,033 bytes, so content that compresses
+ * better than today's meets this check first.
+ * The earlier 24 MiB dated from #1882, before the engines moved into self-contained packages (#3240).
+ */
+export const BUDGET = { vsixBytes: 8 * MIB, unpackedBytes: 29 * MIB, backendBytes: 16 * MIB };
 
 /**
  * Entries every VSIX must hold, the results webview's script and stylesheet and the bundled providers directory's lock
@@ -59,11 +71,11 @@ export function vsixViolations(vsix) {
   if (vsix.vsixBytes > BUDGET.vsixBytes) {
     violations.push(`The VSIX is ${vsix.vsixBytes} bytes, above its budget of ${BUDGET.vsixBytes}.`);
   }
-  const unpacked = vsix.entries.reduce((sum, entry) => sum + entry.size, 0);
+  const unpacked = unpackedBytes(vsix.entries);
   if (unpacked > BUDGET.unpackedBytes) {
     violations.push(`The unpacked content is ${unpacked} bytes, above its budget of ${BUDGET.unpackedBytes}.`);
   }
-  const backend = vsix.entries.find((entry) => entry.path === "extension/dist/backend.js");
+  const backend = backendEntry(vsix.entries);
   if (backend && backend.size > BUDGET.backendBytes) {
     violations.push(`extension/dist/backend.js is ${backend.size} bytes, above its budget of ${BUDGET.backendBytes}.`);
   }
@@ -85,6 +97,16 @@ export function vsixViolations(vsix) {
     );
   }
   return violations;
+}
+
+/** The VSIX's unpacked content, the sum of its entries' sizes: the number the unpacked budget checks and the pass line prints. */
+function unpackedBytes(entries) {
+  return entries.reduce((sum, entry) => sum + entry.size, 0);
+}
+
+/** The backend child bundle's entry, or undefined when the VSIX lacks it (REQUIRED then reports it missing). */
+function backendEntry(entries) {
+  return entries.find((entry) => entry.path === "extension/dist/backend.js");
 }
 
 function matches(rule, path) {
@@ -124,7 +146,10 @@ export async function readVsix(file) {
   return { entries, vsixBytes: statSync(file).size, version, preRelease };
 }
 
-/** Prints each violation and exits 1, or prints the VSIX's size and entry count. */
+/**
+ * Prints each violation and exits 1, or prints the packed, unpacked and backend bytes beside their budgets and the entry
+ * count, so every passing run records the headroom; a passing VSIX holds the backend bundle, since REQUIRED names it.
+ */
 async function main(file) {
   if (!file) throw new Error("Usage: node scripts/check-vsix.mjs <file.vsix>");
   const vsix = await readVsix(file);
@@ -133,7 +158,10 @@ async function main(file) {
     for (const violation of violations) console.error(violation);
     process.exit(1);
   }
-  console.log(`${file}: ${vsix.vsixBytes} bytes, ${vsix.entries.length} entries, within budget.`);
+  const packed = `${vsix.vsixBytes} of ${BUDGET.vsixBytes} bytes packed`;
+  const unpacked = `${unpackedBytes(vsix.entries)} of ${BUDGET.unpackedBytes} unpacked`;
+  const backend = `${backendEntry(vsix.entries).size} of ${BUDGET.backendBytes} in extension/dist/backend.js`;
+  console.log(`${file}: ${packed}, ${unpacked}, ${backend}, ${vsix.entries.length} entries, within budget.`);
 }
 
 // No top-level await: the unit leg loads this module through tsx's CommonJS transform.
