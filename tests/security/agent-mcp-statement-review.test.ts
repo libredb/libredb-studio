@@ -4,14 +4,13 @@
  * of a run, the factory, the core read paths and the MCP statement tools, reads it as each engine record's
  * `agentExecution` grant (`servedEngineRecord` in src/lib/db/server-catalog.ts).
  *
- * The record is narrowed for this one process: the grant of the engine the fake legacy provider of
- * tests/helpers/fake-legacy-provider.ts is mounted on is false, because the fake implements `queryReadOnly` and connects
- * without a network, so each gate is shown refusing an engine whose provider claims the path. PostgreSQL, still on the
- * record, is the control in each test. Studio's own catalog with the narrowed engine's record changed is installed
- * before any module under test is imported, so a module that derives a set from the records as it loads (the MCP
- * statement arms) derives it from the narrowed one, PostgreSQL's provider package served beside it as the control. The
- * catalog is forgotten when the file ends. Run in its own process
- * by `tests/run-tests.ts`, so the substitution and the mount reach no other file.
+ * The record is narrowed for this one process: the grant of the package stand-in of tests/helpers/fake-package-provider.ts,
+ * LibreDB's package served with the fake package session, is false, because the fake connects without a network and
+ * answers a read-only execute, so each gate is shown refusing an engine whose package takes the path. PostgreSQL, still
+ * on the record, is the control in each test. The catalog serving both, with the narrowed engine's record changed, is
+ * installed before any module under test is imported, so a module that derives a set from the records as it loads (the
+ * MCP statement arms) derives it from the narrowed one. The catalog is forgotten when the file ends. Run in its own
+ * process by `tests/run-tests.ts`, so the substitution reaches no other file.
  */
 import { afterAll, describe, expect, mock, spyOn, test, beforeAll } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -24,37 +23,31 @@ import type { DatabaseConnection, DatabaseType, QueryResult } from "@/lib/types"
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
 import { LEGACY_RUN_SESSIONS } from "../helpers/agent-engine-sessions";
-import { FakeLegacyProvider, fakeLegacyModule, LEGACY_STAND_IN } from "../helpers/fake-legacy-provider";
+import { FakePackageProvider, fakePackageCatalogBeside, PACKAGE_STAND_IN } from "../helpers/fake-package-provider";
 
-// Before the factory loads, so the provider it builds for the narrowed engine's connection is the fake.
-mock.module(LEGACY_STAND_IN.module, fakeLegacyModule);
-
-/** The engine whose review grant this file narrows: the fake legacy provider's mount. */
-const NARROWED = LEGACY_STAND_IN.type;
-/**
- * The control, an engine still on the record: PostgreSQL, served from its provider package (#3177) beside Studio's own
- * engines, since LibreDB, the one legacy engine left after PostgreSQL's and DuckDB's moves, is the narrowed engine.
- */
+/** The engine whose review grant this file narrows: the package stand-in. */
+const NARROWED = PACKAGE_STAND_IN.type;
+/** The control, an engine still on the record: PostgreSQL, served from its provider package (#3177) beside the stand-in. */
 const CONTROL = "postgres" as DatabaseType;
 
 beforeAll(() => installHostCore(createHostCore(), "test"));
 afterAll(forgetHostCore);
 
-// The server's gates read the narrowed engine's record, so Studio's own catalog with that record's grant changed is
-// installed before any of them loads, and forgotten when the file ends.
+// The server's gates read the narrowed engine's record, so the catalog with that record's grant changed is installed
+// before any of them loads, and forgotten when the file ends.
 const { craftedCatalog } = await import("../helpers/package-catalog");
 const { servingCommittedPackages } = await import("../helpers/committed-package-catalog");
 const { forgetServerCatalog, installServerCatalog, serverCatalogInstalled, servedEngineRecord } = await import(
   "@/lib/db/server-catalog"
 );
 installServerCatalog(
-  craftedCatalog({ [NARROWED]: { agentExecution: false } }, {}, servingCommittedPackages("provider-postgres")),
+  craftedCatalog({ [NARROWED]: { agentExecution: false } }, {}, await fakePackageCatalogBeside("provider-postgres")),
 );
 afterAll(forgetServerCatalog);
 
 const { workflowAvailability } = await import("../helpers/bundled-agent-registry");
 const { servedAvailabilityTables } = await import("@/lib/agent/languages/server");
-const { acquireExecutionProfileProvider, clearProviderCache } = await import("@/lib/db/factory");
+const { clearProviderCache, getOrCreateReadOnlyStatementSession } = await import("@/lib/db/factory");
 const { ExecutionProfileError } = await import("@/lib/db/errors");
 const { runReadOnlyReading } = await import("@/lib/db/operations/read-only-statement");
 const { runReadOnlyExecute } = await import("@/lib/api/read-only-execute");
@@ -113,24 +106,27 @@ function expectNotReviewed(error: unknown, type: DatabaseType): void {
 }
 
 describe("an engine the review record does not list, though its provider implements queryReadOnly", () => {
-  test("the record this process reads is the shipped one without the fake legacy provider's engine", async () => {
-    // The shipped grant register grants the narrowed engine, so the installed record's false grant is this file's
-    // narrowing.
-    const { legacyEngineGrants } = await import("@/lib/db/claim-grants");
-    expect(legacyEngineGrants(NARROWED).agentExecution).toBe(true);
+  test("the record this process reads is the shipped one without the package stand-in's engine", async () => {
+    // The stand-in's committed package row grants the narrowed engine, so the installed record's false grant is this
+    // file's narrowing.
+    expect(servingCommittedPackages(PACKAGE_STAND_IN.directory).engines.get(NARROWED)?.grants.agentExecution).toBe(
+      true,
+    );
     expect(serverCatalogInstalled()).toBe(true);
     expect(servedEngineRecord(NARROWED).grants.agentExecution).toBe(false);
     expect(servedEngineRecord(CONTROL).grants.agentExecution).toBe(true);
-    expect(typeof FakeLegacyProvider.prototype.queryReadOnly).toBe("function");
+    expect(typeof FakePackageProvider.prototype.queryReadOnly).toBe("function");
   });
 
   test("a statement-sending agent run on the narrowed engine is refused at start as not reviewed, while plan mode, the operations workflow and an engine on the record still open", () => {
-    expect(workflowAvailability("agent", "investigation", servedEngineRecord(NARROWED))).toEqual({
+    // The stand-in's statement language is its package's, read from the served records' tables as the control's is.
+    const tables = servedAvailabilityTables();
+    expect(workflowAvailability("agent", "investigation", servedEngineRecord(NARROWED), tables)).toEqual({
       open: false,
       cause: "not-reviewed",
     });
-    expect(workflowAvailability("planning", "investigation", servedEngineRecord(NARROWED)).open).toBe(true);
-    expect(workflowAvailability("agent", "operations", servedEngineRecord(NARROWED)).open).toBe(true);
+    expect(workflowAvailability("planning", "investigation", servedEngineRecord(NARROWED), tables).open).toBe(true);
+    expect(workflowAvailability("agent", "operations", servedEngineRecord(NARROWED), tables).open).toBe(true);
     expect(
       workflowAvailability("agent", "investigation", servedEngineRecord(CONTROL), servedAvailabilityTables()).open,
     ).toBe(true);
@@ -140,34 +136,29 @@ describe("an engine the review record does not list, though its provider impleme
   // the stand-in, LibreDB, grounds through no composed catalog read, and no legacy engine left whose dialect composes one
   // is free to stand in.
 
+  // The acquisitions of the agent profiles ran on a legacy provider (`acquireExecutionProfileProvider`) until LibreDB's
+  // move into its provider package (#3182): a package engine's statements run on its read-only statement session,
+  // whose open reads the same grant, so this case holds that open, and the agent-operations half, a legacy acquisition
+  // only, left with it (backlog PP398).
   test("the agent-read-only and agent-handover acquisitions of a connection of the narrowed engine are refused by name though its provider implements queryReadOnly, and nothing is connected; agent-operations still opens it", async () => {
     const connection: DatabaseConnection = {
       id: "review-narrowed",
       name: "review narrowed",
       type: NARROWED,
-      host: "db.example.test",
       database: "shop",
       createdAt: new Date(0),
     };
     const admin = { allowExternalFileAccess: true };
-    const connect = spyOn(FakeLegacyProvider.prototype, "connect");
-    const queryReadOnly = spyOn(FakeLegacyProvider.prototype, "queryReadOnly");
+    const opened = FakePackageProvider.opened.length;
+    const queryReadOnly = spyOn(FakePackageProvider.prototype, "queryReadOnly");
     try {
-      const refusals = await Promise.all(
-        (["agent-read-only", "agent-handover"] as const).map((profile) =>
-          settled(acquireExecutionProfileProvider(connection, profile, {}, admin)),
-        ),
+      expectNotReviewed(
+        await settled(getOrCreateReadOnlyStatementSession(connection, servedEngineRecord(NARROWED), admin)),
+        NARROWED,
       );
-      for (const refusal of refusals) expectNotReviewed(refusal, NARROWED);
-      expect(connect).not.toHaveBeenCalled();
+      expect(FakePackageProvider.opened.length).toBe(opened);
       expect(queryReadOnly).not.toHaveBeenCalled();
-
-      const operations = await acquireExecutionProfileProvider(connection, "agent-operations", {}, admin);
-      expect(operations).toBeInstanceOf(FakeLegacyProvider);
-      expect(operations.isConnected()).toBe(true);
-      expect(connect).toHaveBeenCalledTimes(1);
     } finally {
-      connect.mockRestore();
       queryReadOnly.mockRestore();
       await clearProviderCache();
     }
@@ -241,7 +232,17 @@ describe("an engine the review record does not list, though its provider impleme
       artifacts: new ExecutionArtifactStore<QueryResult>({ ttlMs: 60_000, maxArtifacts: 16 }),
       deadline: new AgentRunDeadline(AGENT_WORKFLOW_BUDGETS.investigation.policy.budgets.maxTotalRunMs, () => 1_000),
       repairs: new AgentRepairLedger(),
-      sessions: LEGACY_RUN_SESSIONS,
+      // The narrowed engine is a package engine, whose statements run on its read-only statement session: the factory's
+      // real open of it, which reads the review grant before anything is opened, so a session it opened is a defect.
+      sessions: {
+        ...LEGACY_RUN_SESSIONS,
+        readOnlyStatements: () =>
+          getOrCreateReadOnlyStatementSession(
+            { id: "conn-review", name: "Shop", type: NARROWED, database: "shop", createdAt: new Date(0) },
+            servedEngineRecord(NARROWED),
+            {},
+          ).then(() => Promise.reject(new Error("the narrowed engine's read-only statement session opened"))),
+      },
       acquireProvider,
       clock: () => 1_000,
     };
@@ -257,7 +258,7 @@ describe("an engine the review record does not list, though its provider impleme
     expect(mcpStatementToolFor(NARROWED)).toBeNull();
     expect(mcpStatementToolFor(CONTROL)).toBe("run_read_query");
 
-    writeSeedFile(dir, [{ id: "shop", type: NARROWED, host: "db.example.test", database: "shop" }]);
+    writeSeedFile(dir, [{ id: "shop", type: NARROWED, database: "shop" }]);
     getServerAuditBuffer().clear();
     const arm = mcpStatementArm("run_read_query");
     const acquire = spyOn(McpConnectionContext.prototype, "acquire");

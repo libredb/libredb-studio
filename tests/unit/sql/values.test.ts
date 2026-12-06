@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { UnknownProviderError } from "@/lib/db/errors";
-import { literalBackslash, unquoteBackslash } from "@/lib/db/sql-writing/shared";
+import { literalBackslash, literalStandard, unquoteBackslash, unquoteStandard } from "@/lib/db/sql-writing/shared";
 import { quoteIdentifier } from "@/lib/sql/identifier";
 import { positionalPlaceholder, quoteLiteral, temporalLiteral, unquoteLiteral } from "@/lib/sql/values";
 import type { DatabaseType } from "@/lib/types";
@@ -16,8 +16,10 @@ import type { DatabaseType } from "@/lib/types";
 // a doubled quote, a backslash as data, `?` bound).
 
 describe("quoteLiteral", () => {
+  // The standard writer is read by its shared name, as a provider package binds it: no engine Studio bundles binds it
+  // by type since LibreDB's move into its provider package (#3182), whose row names it.
   test("doubles an embedded single quote where doubling is the escape", () => {
-    expect(quoteLiteral("O'Brien", "libredb")).toBe("'O''Brien'");
+    expect(literalStandard("O'Brien")).toBe("'O''Brien'");
   });
 
   test("escapes both the quote and the backslash with a backslash under the backslash-only writer", () => {
@@ -30,16 +32,11 @@ describe("quoteLiteral", () => {
   });
 
   test("leaves a backslash alone where it is data", () => {
-    expect(quoteLiteral("a\\b", "libredb")).toBe("'a\\b'");
+    expect(literalStandard("a\\b")).toBe("'a\\b'");
   });
 
-  test("gives the standard form to an engine that has no SQL of its own", () => {
-    // The embedded engine declares `queryLanguage: "json"`, so no statement is ever built for it to read. What a
-    // generator emits for such a connection is portable SQL meant to run elsewhere, and the standard form is the only
-    // thing it can claim.
-    expect(quoteLiteral("a\\b", "libredb")).toBe("'a\\b'");
-    expect(quoteLiteral("O'Brien", "libredb")).toBe("'O''Brien'");
-  });
+  // An engine that has no SQL of its own, given the standard form, had LibreDB's legacy engine as its last bundled
+  // subject: its provider package serves it since #3182, and its SQL writing row is its package's data.
 
   test("falls back to the standard form when no dialect is known", () => {
     // A generator that has no connection yet (no engine has been picked) can only
@@ -55,12 +52,8 @@ describe("positionalPlaceholder", () => {
   // The placeholder each dialect's driver binds was PostgreSQL's `$n` and DuckDB's `?` until both moved into their
   // provider packages (#3177), whose manifests state them and the provider SDK's tests hold; no legacy engine binds one
   // (backlog PP398).
-
-  test("returns null where this repo knows there is no positional bind form", () => {
-    // The embedded engine declares `queryLanguage: "json"`, so no SQL statement binds anything for it. Null is the
-    // signal to quote the value instead, never to emit an unbound placeholder.
-    expect(positionalPlaceholder("libredb", 1)).toBeNull();
-  });
+  // A null placeholder, where no positional bind form exists, had LibreDB's legacy engine as its last bundled subject
+  // (#3182): a row stating none composes to null in tests/unit/db/sql-writing/compose.test.ts.
 });
 
 // The inverse of `quoteLiteral`, and it lives here because the escape rules it undoes are
@@ -106,23 +99,19 @@ describe("unquoteLiteral", () => {
   // third, half-right copy of the escape rules from being written somewhere else.
   test("round-trips every value quoteLiteral can produce, on every dialect", () => {
     const values = ["", "abc", "it's", "a''b", "a\\b", "a\\", "'", "\\", "a\nb", "a\tb", "a\u0000b", "O'Brien\\"];
-    const dialects: (DatabaseType | undefined)[] = [undefined, "libredb"];
-    for (const dialect of dialects) {
-      for (const value of values) {
-        expect(unquoteLiteral(quoteLiteral(value, dialect), dialect)).toBe(value);
-      }
-    }
-    // And the backslash-only writer, read by its shared name.
+    // No dialect, the one by-type reading left (#3182), and the shared writers a provider package binds by name.
+    for (const value of values) expect(unquoteLiteral(quoteLiteral(value, undefined), undefined)).toBe(value);
+    for (const value of values) expect(unquoteStandard(literalStandard(value))).toBe(value);
     for (const value of values) expect(unquoteBackslash(literalBackslash(value))).toBe(value);
   });
 });
 
 // An engine whose dialect read a quoted string in a date position through a session mask stated a temporal literal
 // that names its own mask (Oracle's TO_DATE, #1400, which left with Oracle's move into its provider package). No
-// engine Studio bundles states one now, so every dialect writes the quoted text.
+// engine Studio bundles states one now, and none is bundled since #3182, so no dialect writes the quoted text.
 describe("temporalLiteral", () => {
-  test("every dialect, and no dialect, keeps the quoted text it had", () => {
-    expect(temporalLiteral("2026-01-27 14:30:00", "timestamp", "libredb")).toBe("'2026-01-27 14:30:00'");
+  test("no dialect keeps the quoted text it had", () => {
+    expect(temporalLiteral("2026-01-27 14:30:00", "timestamp", undefined)).toBe("'2026-01-27 14:30:00'");
     expect(temporalLiteral("2026-01-27", "date", undefined)).toBe("'2026-01-27'");
   });
 });

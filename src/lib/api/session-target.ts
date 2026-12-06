@@ -331,7 +331,7 @@ export interface ReadForm {
  * console session of it, built when this is called with a page of `rows`, so the provider's prepare writes its own
  * bound, one row past the page; its legacy result answered by reference.
  */
-export function providerSampleRead(provider: DatabaseProvider, rows: number): ReadForm {
+function providerSampleRead(provider: DatabaseProvider, rows: number): ReadForm {
   const bridged = bridgedConsole(provider, { limit: rows });
   return { session: bridged.session, pumpLimits: bridged.pumpLimits, answered: () => bridged.answered().result };
 }

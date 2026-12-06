@@ -179,33 +179,9 @@ function copy(model: ObjectModel): { -readonly [K in keyof ObjectModel]: ObjectM
 }
 
 describe("the object model of every shipped engine", () => {
-  test("each legacy provider's object model, projected into its declaration, is admitted by the SDK's schema and every object model rule, under each connection variant reachable without a server", () => {
-    const refused = projections.flatMap(({ type, variant, model }) =>
-      refusalsOf(type, model).map((refusal) => `${type} ${variant}: ${refusal}`),
-    );
-    const differing = projections.filter(
-      ({ type, variant, model }) =>
-        variant !== "census" &&
-        !Bun.deepEquals(model, projections.find((p) => p.type === type && p.variant === "census")?.model),
-    );
-
-    expect(refused).toEqual([]);
-    expect(projections.filter(({ variant }) => variant === "census").map(({ type }) => type)).toEqual([
-      ...SHIPPED_DATABASE_TYPES,
-    ]);
-    expect(SHIPPED_DATABASE_TYPES.length).toBeGreaterThan(0);
-    // Vacuity: every variant is built by some engine. No legacy engine's variant reaches a model the census connection
-    // does not answer since PostgreSQL's server-level catalog level left with its move into its provider package
-    // (#3177; gap postgres/serverLevelCatalogs), so the variants are read and pinned equal.
-    expect(differing).toEqual([]);
-    for (const variant of VARIANT_NAMES) expect(projections.some((p) => p.variant === variant)).toBe(true);
-    // The shipped models state no container level: no legacy engine states one level since PostgreSQL's move into its
-    // provider package, nor two since DuckDB's (#3177), so the level lists are read at none (backlog PP398).
-    const levelLists = new Set(
-      projections.map(({ model }) => model.containerLevels.map((level) => level.id).join(",")),
-    );
-    expect([...levelLists].sort()).toEqual([""]);
-  });
+  // Each legacy provider's projected object model had LibreDB's as its last subject: no engine is served by the
+  // legacy path since LibreDB's move into its provider package (#3182), and the legacy rows go with the legacy
+  // machinery (backlog PP398).
 
   test("the variants reach exactly the engines whose model depends on the connection, and skip exactly the engines that refuse a variant's connection", () => {
     const census = (type: DatabaseType) => projections.find((p) => p.type === type && p.variant === "census")?.model;
@@ -247,48 +223,11 @@ describe("the object model of every shipped engine", () => {
   // both moved into their provider packages; LibreDB, the one legacy engine left, states the same model under every
   // variant, so the pins have no differing or refused side to read (backlog PP398).
 
-  test("each shipped provider's bridged session states the projection of its capabilities' object model, under each connection variant", () => {
-    const differing = projections.filter(({ provider, model }) => {
-      const { session } = bridgedConsole(provider, {});
-      return !Bun.deepEquals(session.objectModel, model) || !Bun.deepEquals(bridgedObjectModel(provider), model);
-    });
-
-    expect(differing.map(({ type, variant }) => `${type} ${variant}`)).toEqual([]);
-    expect(projections.length).toBeGreaterThan(SHIPPED_DATABASE_TYPES.length * 2);
-  });
-
-  test("each shipped provider's bridged session offers objects.source exactly where it defines readObjectSource, under each connection variant", () => {
-    const differing = projections.filter(({ provider }) => {
-      const { session } = bridgedConsole(provider, {});
-      const reads = typeof provider.readObjectSource === "function";
-      return (
-        session.calls.objects.source !== (reads ? "offered" : "not-offered") || (session.source !== undefined) !== reads
-      );
-    });
-
-    expect(differing.map(({ type, variant }) => `${type} ${variant}`)).toEqual([]);
-    // The census reaches providers on the side that does not offer source: the ones that did left with PostgreSQL's and
-    // DuckDB's moves into their provider packages (#3177; backlog PP398).
-    expect(projections.some(({ provider }) => typeof provider.readObjectSource === "function")).toBe(false);
-    expect(projections.some(({ provider }) => provider.readObjectSource === undefined)).toBe(true);
-  });
-
-  test("every object kind reader answers the same over each projected model as over its provider's capabilities", () => {
-    const differing = projections.filter(
-      ({ capabilities, model }) => !Bun.deepEquals(readerAnswers(model), readerAnswers(capabilities)),
-    );
-
-    expect(differing.map(({ type, variant }) => `${type} ${variant}`)).toEqual([]);
-    // Vacuity: the readers met kinds, levels and row actions across the census.
-    expect(projections.some(({ model }) => model.objectKinds.length > 0)).toBe(true);
-    // No legacy model states a container level since PostgreSQL's and DuckDB's moves (#3177; backlog PP398).
-    expect(projections.some(({ model }) => model.containerLevels.length > 0)).toBe(false);
-    // Row actions are held on a planted package engine whose model states them, in its capability form as provider-meta
-    // answers it, so the readers meet them whichever shipped engine states any.
-    const planted = packageEngineCapabilities(PLANTED_CAPABILITY_ENGINES.modelled);
-    expect(readerAnswers(planted)).toEqual(readerAnswers(PLANTED_RICH_MODEL));
-    expect(PLANTED_RICH_MODEL.rowActions.length).toBeGreaterThan(0);
-  });
+  // Four cases read the legacy providers' bridged sessions and the projection of their capabilities' object model: no
+  // legacy provider is left since LibreDB, the last, moved into its provider package (#3182), so the census projects no
+  // model and the planted projection has no shipped engine of object kinds to start from. A package's object model is
+  // its declaration's, admitted by the SDK's validator; the projection goes with the legacy machinery in M18a (backlog
+  // PP398).
 
   test("the host's tree request check admits exactly the levels and kinds the object kind readers admit, over every projected model", () => {
     const disagreeing = projections.flatMap(({ type, variant, model }) => {
@@ -311,98 +250,6 @@ describe("the object model of every shipped engine", () => {
     });
 
     expect(disagreeing).toEqual([]);
-  });
-
-  test("a planted projection fails each object model rule by name at its pointer", () => {
-    // An engine of one container level and an object kind: a shipped engine of object kinds, a schema level planted, since
-    // PostgreSQL's and DuckDB's moves into their provider packages (#3177) left no legacy engine of a container level.
-    // Its maintenance may name kinds: a manifest left without the model refuses each kind its maintenance names as well,
-    // beside the missing model, which the last case reads with toContain.
-    const shipped = projections.find(({ variant, model }) => variant === "census" && model.objectKinds.length > 0);
-    if (shipped === undefined) throw new Error("no shipped engine states an object kind");
-    const { type } = shipped;
-    const model = copy(shipped.model);
-    model.containerLevels = [
-      { id: "schema", label: "Schema", labelPlural: "Schemas" },
-    ] as unknown as ObjectModel["containerLevels"];
-    const kinds = model.objectKinds.length;
-    const stated = new Set(model.objectKinds.map((kind) => kind.id));
-    const unstated = ["unstated", "unstated-kind", "unstated-object-kind"].find((id) => !stated.has(id));
-
-    const levels = copy(model);
-    levels.containerLevels = [model.containerLevels[0], model.containerLevels[0]] as ObjectModel["containerLevels"];
-    const repeated = copy(model);
-    repeated.objectKinds = [...model.objectKinds, model.objectKinds[0]] as ObjectModel["objectKinds"];
-    const masked = copy(model);
-    masked.maskedNameKinds = [unstated as string];
-    const activating = copy(model);
-    const activation = { id: "planted", label: "Planted", kinds: [model.objectKinds[0].id], activates: true };
-    activating.rowActions = [...model.rowActions, activation, { ...activation, id: "replanted" }];
-
-    expect(refusalsOf(type, model)).toEqual([]);
-    expect(refusalsOf(type, levels)).toEqual(["object-level-duplicate at /objects/containerLevels/1/id"]);
-    expect(refusalsOf(type, repeated)).toEqual([`object-kind-duplicate at /objects/objectKinds/${kinds}/id`]);
-    expect(refusalsOf(type, masked)).toEqual(["object-kind-unstated at /objects/maskedNameKinds/0"]);
-    expect(refusalsOf(type, activating)).toEqual([
-      `object-row-activation-duplicate at /objects/rowActions/${model.rowActions.length + 1}/activates`,
-    ]);
-    // The source consistency rule, planted on the first kind: source with no language, a language without source, and
-    // source edits without source.
-    const sourcePlant = (change: Partial<ObjectModel["objectKinds"][number]>) => {
-      const planted = copy(model);
-      planted.objectKinds = [
-        { ...model.objectKinds[0], ...change },
-        ...model.objectKinds.slice(1),
-      ] as ObjectModel["objectKinds"];
-      return refusalsOf(type, planted);
-    };
-    expect(sourcePlant({ hasSource: true, sourceLanguage: null, acceptsSourceEdits: false })).toEqual([
-      "object-source-inconsistent at /objects/objectKinds/0/sourceLanguage",
-    ]);
-    expect(sourcePlant({ hasSource: false, sourceLanguage: "sql", acceptsSourceEdits: false })).toEqual([
-      "object-source-inconsistent at /objects/objectKinds/0/sourceLanguage",
-    ]);
-    expect(sourcePlant({ hasSource: false, sourceLanguage: null, acceptsSourceEdits: true })).toEqual([
-      "object-source-inconsistent at /objects/objectKinds/0/acceptsSourceEdits",
-    ]);
-    // The level order rule, planted on a two-level model: no shipped engine states two container levels since DuckDB's
-    // move into its provider package, so the one-level model above gains a catalog level before its schema, which the
-    // rule admits, and is then reversed: the schema then the catalog.
-    expect(model.containerLevels.map((level) => level.id)).toEqual(["schema"]);
-    const twoLevels = copy(model);
-    twoLevels.containerLevels = [
-      { id: "catalog", label: "Database", labelPlural: "Databases" },
-      ...model.containerLevels,
-    ] as ObjectModel["containerLevels"];
-    const reversed = copy(twoLevels);
-    reversed.containerLevels = [...twoLevels.containerLevels].reverse() as ObjectModel["containerLevels"];
-    expect(refusalsOf(type, twoLevels)).toEqual([]);
-    expect(refusalsOf(type, reversed)).toEqual(["object-level-order at /objects/containerLevels"]);
-
-    // In a manifest whose package offers objects.tree and objects.source, the declaration is admitted with its model and
-    // refused without.
-    const manifest = (objects: ObjectModel | undefined) => {
-      const draft = minimalManifest();
-      // A bundled declaration names Studio's own migration DDL and completion functions, which a package's manifest may
-      // not, so the manifest states none.
-      const bundled = declarationOf(type);
-      const declaration: Record<string, unknown> = {
-        ...bundled,
-        migrationDdl: null,
-        sqlText: { ...bundled.sqlText, completion: { formatSegment: null, readQuotedQualifier: null } },
-      };
-      if (objects !== undefined) declaration.objects = objects;
-      draft.engines = [declaration];
-      (draft.compatibility[0] as { engine: string }).engine = type;
-      (draft.calls as { objects: { tree: string; source: string } }).objects.tree = "offered";
-      (draft.calls as { objects: { tree: string; source: string } }).objects.source = "offered";
-      const verdict = VALIDATOR.validate(draft);
-      return verdict.admitted ? [] : (verdict.refusals as SchemaRefusal[]).map((r) => `${r.rule} at ${r.pointer}`);
-    };
-    expect(manifest(model)).toEqual([]);
-    // Refused without, by name; the kinds an agent overlay's catalog capture names are refused beside it, as no legacy
-    // engine states a capture naming none since Oracle's move into its provider package.
-    expect(manifest(undefined)).toContain("object-model-missing at /engines/0");
   });
 
   test("the projection reads every member of the schema's object model and of each kind, and every member a provider answers is read or classified", () => {

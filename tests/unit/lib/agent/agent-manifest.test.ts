@@ -40,6 +40,7 @@ import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
 import { AGENT_PACKAGE_LANGUAGE, agentPackageLanguageCatalog } from "../../../helpers/agent-package-catalog";
 import { CENSUS_CONNECTION } from "../../../helpers/census-connection";
 import { servingCommittedPackages } from "../../../helpers/committed-package-catalog";
+import { publishedServerCatalog } from "../../../helpers/planted-client-catalog";
 import { acmereadText } from "../../../helpers/declared-agent-language";
 import { admittedFor, admittedManifest, packageRow, withLoosestClaims } from "../../../helpers/package-catalog";
 import {
@@ -59,6 +60,7 @@ import {
 import { censusOf } from "../../../helpers/engine-census";
 import { legacyEngineIds, shippedEngines } from "../../../helpers/shipped-engines";
 import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
+import { legacyRows } from "../../../helpers/legacy-rows";
 
 /** The legacy engines whose register row grants agent mode no operational reading, read from the grant register. */
 const WITHOUT_READINGS = shippedEngines()
@@ -86,7 +88,7 @@ describe("the statement language review rows", () => {
   test.each([...SHIPPED_DATABASE_TYPES])(
     "%s has a language exactly when its provider has queryReadOnly",
     async (type) => {
-      const provider = await createDatabaseProvider(CENSUS_CONNECTION[type]);
+      const provider = await createDatabaseProvider(legacyRows(CENSUS_CONNECTION)[type]);
       const hasPath = typeof (provider as { queryReadOnly?: unknown }).queryReadOnly === "function";
       expect(statementLanguage[type] !== null).toBe(hasPath);
     },
@@ -95,7 +97,7 @@ describe("the statement language review rows", () => {
   test.each([...SHIPPED_DATABASE_TYPES])(
     "%s: an sql language is a provider that declares queryLanguage sql",
     async (type) => {
-      const provider = await createDatabaseProvider(CENSUS_CONNECTION[type]);
+      const provider = await createDatabaseProvider(legacyRows(CENSUS_CONNECTION)[type]);
       if (statementLanguage[type] === "sql") expect(provider.getCapabilities().queryLanguage).toBe("sql");
     },
   );
@@ -149,7 +151,11 @@ describe("AGENT_LANGUAGE_COPY", () => {
   test("AgentStatementArgument is exactly the arguments the languages name", () => {
     // `satisfies` fails to compile when the union gains or loses a member this record does not name.
     const everyArgument = { sql: true, statement: true } satisfies Record<AgentStatementArgument, true>;
-    const named = new Set<string>(Object.values(AGENT_LANGUAGE_COPY).map((copy) => copy.argument));
+    // The module languages name SQL's alone since LibreDB's libredbkv became its provider package's data (#3182); a
+    // declared language names the other, as the planted one does.
+    const named = new Set<string>(
+      [...Object.values(AGENT_LANGUAGE_COPY), DECLARED_PACKS.acmeread.copy].map((copy) => copy.argument),
+    );
     expect([...named].sort()).toEqual(Object.keys(everyArgument).sort());
   });
 });
@@ -158,7 +164,6 @@ describe("the plan-estimate operation of each language", () => {
   test("names each language's plan operation, and null where a language has no plan", () => {
     expect<Readonly<Record<string, unknown>>>(AGENT_PLAN_ESTIMATE_OPERATION).toEqual({
       sql: "sql.explain.estimate",
-      libredbkv: null,
     });
     expect(Object.isFrozen(AGENT_PLAN_ESTIMATE_OPERATION)).toBe(true);
   });
@@ -240,7 +245,6 @@ describe("the SQL variants", () => {
   });
 
   test("operations is one variant for every language", () => {
-    expect(AGENT_WORKFLOW_VARIANTS.libredbkv.operations).toBe(AGENT_WORKFLOW_VARIANTS.sql.operations);
     expect(DECLARED_PACKS.acmeread.variants.operations).toBe(AGENT_WORKFLOW_VARIANTS.sql.operations);
   });
 
@@ -461,26 +465,21 @@ describe("workflowAvailability", () => {
   });
 
   test("a workflow with no variant on an engine without a reading names only plan mode as the way forward", () => {
-    // The first legacy engine granted agent execution, a read-only statement session and a statement language that has
-    // no query-optimization variant, read at run time from the variants the availability reads; its grants here hold
-    // no agent reading.
-    const engine = legacyEngineIds()
-      .map((id) => legacyAgentEngine(id))
-      .find(({ grants, offers }) => {
-        const language = grants.statementLanguage as AgentStatementLanguageId | null;
-        return (
-          language !== null &&
-          Object.hasOwn(AGENT_WORKFLOW_VARIANTS, language) &&
-          grants.agentExecution &&
-          offers.readOnlyStatements &&
-          !Object.hasOwn(AGENT_WORKFLOW_VARIANTS[language], "query-optimization")
-        );
-      });
-    if (engine === undefined) {
-      throw new Error("no legacy engine runs agent statements in a language without a query-optimization variant");
-    }
-    const unread = { id: engine.id, grants: { ...engine.grants, agentReadings: [] }, offers: engine.offers };
-    expect(workflowAvailability("agent", "query-optimization", unread)).toEqual({
+    // The first engine of the published catalog granted agent execution and a read-only statement session, its grants
+    // here holding the planted declared language, which has no query-optimization variant, and no agent reading. A
+    // legacy engine stood here until LibreDB, the last, moved into its provider package (#3182).
+    const engine = [...publishedServerCatalog().engines.values()].find(
+      ({ grants, offers }) => grants.agentExecution && offers.readOnlyStatements,
+    );
+    if (engine === undefined) throw new Error("no published engine runs agent statements");
+    expect(Object.hasOwn(DECLARED_PACKS.acmeread.variants, "query-optimization")).toBe(false);
+    const unread = {
+      id: engine.id,
+      grants: { ...engine.grants, statementLanguage: "acmeread", agentReadings: [] },
+      offers: engine.offers,
+    };
+    const tables = { ...BUNDLED_AVAILABILITY_TABLES, packs: DECLARED_PACKS };
+    expect(workflowAvailability("agent", "query-optimization", unread, tables)).toEqual({
       open: false,
       cause: "no-variant",
       sentence: "Agent mode does not offer this workflow on this engine. Plan mode drafts here.",
@@ -489,7 +488,7 @@ describe("workflowAvailability", () => {
 
   test("no availability refusal on an engine without a reading says the operations workflow runs there", () => {
     const reviewed = legacyRegisterTable("agentReadings");
-    const withoutReadings = SHIPPED_DATABASE_TYPES.filter((type) => reviewed[type].length === 0);
+    const withoutReadings = SHIPPED_DATABASE_TYPES.filter((type) => legacyRows(reviewed)[type].length === 0);
     expect([...withoutReadings].sort()).toEqual([...WITHOUT_READINGS].sort());
     const claims: string[] = [];
     for (const type of withoutReadings) {

@@ -4,11 +4,4 @@ import type { BundledEngineId } from "./catalog.generated";
 import type { MigrationDdlEntry } from "./projection";
 
 /** Each engine's migration DDL, its data and its function names, read by `MIGRATION_DDL` (CONTRACT.md, M-80). */
-export const BUNDLED_MIGRATION_DDL: Readonly<Record<BundledEngineId, MigrationDdlEntry>> = Object.freeze({
-  libredb: Object.freeze({
-    tableDdl: "refused",
-    refusal: "-- LibreDB: Cannot generate table DDL. The embedded engine speaks a JSON command grammar, not SQL DDL.",
-    transactionWrapper: null,
-    reasons: Object.freeze(["The embedded engine speaks a JSON command grammar, not SQL DDL."] as const),
-  }),
-});
+export const BUNDLED_MIGRATION_DDL: Readonly<Record<BundledEngineId, MigrationDdlEntry>> = Object.freeze({});

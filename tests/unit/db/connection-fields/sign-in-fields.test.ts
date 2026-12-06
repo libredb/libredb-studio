@@ -10,26 +10,66 @@ import { connectionIdentity } from "@/lib/agent/context-snapshot";
 import { providerCacheKey } from "@/lib/db/provider-cache-key";
 import { filterByRoles } from "@/lib/seed/connection-filter";
 import { resolveConnectionCredentials } from "@/lib/seed/credential-resolver";
-import { SeedConnectionSchema, type SeedConnection } from "@/lib/seed/types";
+import { LiteralSeedEntrySchema, type SeedConnection } from "@/lib/seed/types";
 import { CONNECTION_FIELDS } from "@/lib/storage/connection-secrets";
 import type { DatabaseConnection } from "@/lib/types";
+import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
-import { servingCommittedPackages } from "../../../helpers/committed-package-catalog";
+import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
+import { admittedFor, admittedManifest } from "../../../helpers/package-catalog";
 
-// PostgreSQL is served from its provider package (#3177), as boot admits it: each case reads its engine from the
-// package's committed manifest.
-beforeAll(() => installServerCatalog(servingCommittedPackages("provider-postgres")));
+/** A planted package engine that takes the four sign-in fields beside a host, a user, a password and a warehouse. */
+const PLANTED = "acmesignin";
+
+// Every engine is served from its provider package since LibreDB's move, the last legacy engine's, so each case reads a
+// planted package engine that declares the four fields, as Snowflake's manifest does.
+beforeAll(() =>
+  installServerCatalog(
+    composeServerCatalog(
+      [
+        admittedFor(
+          "acme-signin",
+          admittedManifest(PLANTED, (engine) => {
+            engine.connection.fields = [
+              "host",
+              "user",
+              "password",
+              "database",
+              "warehouse",
+              "authMethod",
+              "privateKey",
+              "privateKeyPassphrase",
+              "role",
+            ];
+            engine.connection.defaults = {};
+            (engine.connection.dialog as Record<string, unknown>).options = [
+              {
+                field: "authMethod",
+                choices: [
+                  { value: "keypair", label: "Key pair" },
+                  { value: "pat", label: "Access token" },
+                ],
+              },
+            ];
+          }),
+        ),
+      ],
+      [],
+      STUDIO_GRANT_REGISTER,
+    ),
+  ),
+);
 afterAll(forgetServerCatalog);
 
-// The type is any shipped one: no layer below the dialog gates these fields on the type.
-const base: DatabaseConnection = {
+// No layer below the dialog gates these fields on the type.
+const base = {
   id: "acct",
   name: "Account",
-  type: "libredb",
+  type: PLANTED,
   host: "myorg-myaccount",
   createdAt: new Date(0),
-};
-const seed: SeedConnection = { id: "s", name: "S", type: "libredb", host: "myorg-myaccount", roles: ["*"] };
+} as unknown as DatabaseConnection;
+const seed = { id: "s", name: "S", type: PLANTED, host: "myorg-myaccount", roles: ["*"] } as unknown as SeedConnection;
 const PEM = generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey.export({
   type: "pkcs8",
   format: "pem",
@@ -50,18 +90,20 @@ afterEach(() => {
 
 describe("the seed layer keeps all four", () => {
   test("the schema declares them, so zod does not strip them", () => {
-    const parsed = SeedConnectionSchema.safeParse({ ...seed, ...FIELDS });
+    // A package engine's seed entry is parsed by its engine's seed schema, which takes the fields it declares.
+    const parsed = LiteralSeedEntrySchema.safeParse({ ...seed, ...FIELDS });
     expect(parsed.success).toBe(true);
-    expect([
-      parsed.data?.authMethod,
-      parsed.data?.privateKey,
-      parsed.data?.privateKeyPassphrase,
-      parsed.data?.role,
-    ]).toEqual([FIELDS.authMethod, FIELDS.privateKey, FIELDS.privateKeyPassphrase, FIELDS.role]);
+    const data = parsed.data as Partial<Record<keyof typeof FIELDS, unknown>> | undefined;
+    expect([data?.authMethod, data?.privateKey, data?.privateKeyPassphrase, data?.role]).toEqual([
+      FIELDS.authMethod,
+      FIELDS.privateKey,
+      FIELDS.privateKeyPassphrase,
+      FIELDS.role,
+    ]);
   });
 
   test("a value that is not a string is refused, naming the field", () => {
-    const parsed = SeedConnectionSchema.safeParse({ ...seed, authMethod: 7 });
+    const parsed = LiteralSeedEntrySchema.safeParse({ ...seed, authMethod: 7 });
     expect(parsed.success).toBe(false);
     expect(parsed.error?.issues.map((issue) => issue.path.join("."))).toEqual(["authMethod"]);
   });

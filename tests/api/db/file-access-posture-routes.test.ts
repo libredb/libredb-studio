@@ -1,11 +1,11 @@
 /**
  * Every route that opens a provider hands it the file-access posture the session and the resolved
  * connection decide, never a constant and never nothing. A LibreDB connection is the engine these
- * cases drive, since it opens a local file and is served by a legacy provider, whose opens the factory this file
- * replaces takes; what is held is core's: the context each route hands the factory, which no engine fact changes
- * (`editorExecutionContext` reads the session and the connection's audience only). An engine that reads the posture
- * (DuckDB's provider package) is held end to end by `tests/api/db/file-access-package-engine.test.ts`. LibreDB's
- * record offers no maintenance, so this file installs Studio's catalog with that record offering `vacuum`, and the two
+ * cases drive, since it opens a local file; LibreDB is served from its provider package (#3182), whose sessions the
+ * factory this file replaces opens. What is held is core's: the context each route hands the factory, which no engine
+ * fact changes (`editorExecutionContext` reads the session and the connection's audience only). An engine that reads
+ * the posture is held end to end by `tests/api/db/file-access-package-engine.test.ts`. LibreDB's record offers no
+ * maintenance, so this file installs the catalog serving its package with that record offering `vacuum`, and the two
  * maintenance routes reach the factory as they do for an engine that offers one.
  *
  * `tests/api/db/file-access-package-engine.test.ts` proves the posture end to end on the routes that run a
@@ -16,9 +16,12 @@
  *
  * The factory is replaced, so what each route hands it is read back from the mock; the session,
  * the seed loader and `resolveServedConnection` are the real ones, so a seed resolves to the record the
- * product builds. Each request carries only the fields its route checks before opening a provider.
+ * product builds. Each request carries only the fields its route checks before opening a provider. The editor's and
+ * the metadata session's opens answer one session of LibreDB's package over a provider double, opened through the real
+ * factory and host core before the factory is replaced (`mockProviderSessions`), so the routes that run a statement
+ * answer 200 on it; Test Connection's one-shot open records what it was handed and opens nothing.
  */
-import { afterAll, beforeAll, beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -26,43 +29,52 @@ import * as actualDb from "@/lib/db";
 import * as actualFactory from "@/lib/db/factory";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
 import { resetCache as resetSeedCache } from "@/lib/seed";
-import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
-import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
-import { createMockProvider } from "../../helpers/mock-provider";
+import type { CachedSession } from "@/lib/db/factory";
+import { createMockProvider, mockProviderSessions } from "../../helpers/mock-provider";
 import { createMockRequest } from "../../helpers/mock-next";
-import { editorEntryOf } from "../../helpers/editor-session-entry";
 import { withEngineRecord } from "../../helpers/package-catalog";
 
-beforeAll(() => {
-  installHostCore(createHostCore(), "test");
-  installServerCatalog(
-    withEngineRecord(composeServerCatalog([], [], STUDIO_GRANT_REGISTER), "libredb", (engine) => ({
-      ...engine,
-      maintenance: Object.freeze(["vacuum"] as const),
-    })),
-  );
-});
+// Every connection this file opens is a LibreDB one, so the stand-in carries that engine's type.
+const mockProvider = createMockProvider({ type: "libredb" });
+
+// One session of LibreDB's package over the stand-in, opened through the real factory and host core before the factory
+// is replaced below, and the catalog serving that package with its record offering `vacuum`.
+installHostCore(createHostCore(), "test");
+const SESSIONS = await mockProviderSessions("provider-libredb", "libredb");
+installServerCatalog(
+  withEngineRecord(SESSIONS.catalog, "libredb", (engine) => ({
+    ...engine,
+    maintenance: Object.freeze(["vacuum"] as const),
+    // Offered on the record so the edit plan and the data profile reach their open; the session states neither, and
+    // what each route hands the open is what the cases read.
+    offers: Object.freeze({ ...engine.offers, objectEdit: true, columnProfile: true }),
+  })),
+);
+const OPENED = await SESSIONS.entryOf(mockProvider);
+/** The factory's cache entry of that session, as its editor and metadata opens answer one. */
+const SESSION_ENTRY: CachedSession = {
+  ...OPENED.entry,
+  connectionId: OPENED.connection.id,
+  frame: OPENED.connection.id,
+};
 afterAll(() => {
   forgetServerCatalog();
   forgetHostCore();
 });
-
-// Every connection this file opens is a LibreDB one, so the stand-in carries that engine's type.
-const mockProvider = createMockProvider({ type: "libredb" });
 const mockGetOrCreateProvider = mock(async (...args: unknown[]) => {
   void args;
   return mockProvider;
 });
 /**
  * The query route's, the source route's, pool statistics' and the maintenance requests' one open of any record
- * (`getOrCreateEditorSession`): its entry holds the stand-in provider.
+ * (`getOrCreateEditorSession`): its entry holds the package session over the stand-in provider.
  */
 const mockGetOrCreateEditorSession = mock(async (...args: unknown[]) => {
   void args;
-  return editorEntryOf(mockProvider);
+  return SESSION_ENTRY;
 });
 /** The tree routes' resolution, on the connection's metadata session (docs/providers/CONTRACT.md, clause C-66). */
 const mockGetOrCreateMetadataProvider = mock(async (...args: unknown[]) => {
@@ -73,12 +85,16 @@ const mockCreateDatabaseProvider = mock(async (...args: unknown[]) => {
   void args;
   return mockProvider;
 });
-/** Test Connection's one-shot open of a legacy record: the provider built with the options and the execution context. */
+/**
+ * Test Connection's one-shot open of any record: it records the connection, the options and the execution context on
+ * `mockCreateDatabaseProvider`, which the cases read, and opens nothing, since a one-shot open's session is closed
+ * after its check and the file's one session serves every other route.
+ */
 const mockOpenEngineOnce = mock(
-  async (connection: unknown, _engine: unknown, execution: unknown, _within: unknown, options: unknown) => ({
-    form: "provider",
-    provider: await mockCreateDatabaseProvider(connection, options, execution),
-  }),
+  async (connection: unknown, _engine: unknown, execution: unknown, _within: unknown, options: unknown) => {
+    await mockCreateDatabaseProvider(connection, options, execution);
+    throw new Error("this file's one-shot open records what it was handed and opens nothing");
+  },
 );
 const mockReadProviderDeclarations = mock(async (...args: unknown[]) => {
   void args;
@@ -113,10 +129,12 @@ mock.module("@/lib/db/factory", () => ({
   getOrCreateProvider: mockGetOrCreateProvider,
   getOrCreateEditorSession: mockGetOrCreateEditorSession,
   getOrCreateMetadataProvider: mockGetOrCreateMetadataProvider,
-  // The tree routes' open of any record's metadata session: a legacy record's entry holds the provider the metadata
-  // stand-in answers for the same connection and execution context, so its calls read what each route handed.
-  getOrCreateMetadataSession: async (connection: unknown, _engine: unknown, execution: unknown) =>
-    editorEntryOf(await mockGetOrCreateMetadataProvider(connection, {}, execution)),
+  // The tree routes' open of any record's metadata session: the metadata stand-in records the connection and execution
+  // context, and the entry is the file's one package session, so each case reads what each route handed.
+  getOrCreateMetadataSession: async (connection: unknown, _engine: unknown, execution: unknown) => {
+    await mockGetOrCreateMetadataProvider(connection, {}, execution);
+    return SESSION_ENTRY;
+  },
   createDatabaseProvider: mockCreateDatabaseProvider,
   readProviderDeclarations: mockReadProviderDeclarations,
   findOpenSingleWriterProvider: mockFindOpenSingleWriterProvider,
@@ -135,39 +153,39 @@ const handlers: Record<string, Handler> = {
   health: (await import("@/app/api/db/health/route")).POST as Handler,
   cancel: (await import("@/app/api/db/cancel/route")).POST as Handler,
   "pool-stats": (await import("@/app/api/db/pool-stats/route")).POST as Handler,
-  maintenance: (await import("@/app/api/db/maintenance/route")).POST as Handler,
   "maintenance/preview": (await import("@/app/api/db/maintenance/preview/route")).POST as Handler,
   "objects/containers": (await import("@/app/api/db/objects/containers/route")).POST as Handler,
   "objects/counts": (await import("@/app/api/db/objects/counts/route")).POST as Handler,
   "objects/describe": (await import("@/app/api/db/objects/describe/route")).POST as Handler,
-  "objects/edit-apply": (await import("@/app/api/db/objects/edit-apply/route")).POST as Handler,
   "objects/edit-plan": (await import("@/app/api/db/objects/edit-plan/route")).POST as Handler,
   "objects/inventory": (await import("@/app/api/db/objects/inventory/route")).POST as Handler,
   "objects/list": (await import("@/app/api/db/objects/list/route")).POST as Handler,
   "objects/search": (await import("@/app/api/db/objects/search/route")).POST as Handler,
-  "objects/source": (await import("@/app/api/db/objects/source/route")).POST as Handler,
-  "keys/scan": (await import("@/app/api/db/keys/scan/route")).POST as Handler,
-  "provider-meta": (await import("@/app/api/db/provider-meta/route")).POST as Handler,
-  "statement/analyze": (await import("@/app/api/db/statement/analyze/route")).POST as Handler,
   "test-connection": (await import("@/app/api/db/test-connection/route")).POST as Handler,
 };
+// Routes this table held while LibreDB was a legacy engine and holds no longer (#3182): `provider-meta` and
+// `statement/analyze` read a package record's declarations from the record and open nothing, so they hand no posture
+// (their legacy read of a provider's declarations goes with PP398); `objects/source`, `maintenance` and `keys/scan`
+// refuse before any open, since LibreDB's package offers no source read, maintenance run or key scan; and
+// `objects/edit-apply` checks its plan's seal against the resolved connection before its open. Their opens on an engine
+// that offers them are not held here (backlog PP404).
 const fleetHealth = (await import("@/app/api/admin/fleet-health/route")).POST as Handler;
 
 /** The fields each route checks before it opens a provider; every other route needs none. */
 const EXTRA: Record<string, Record<string, unknown>> = {
   query: { sql: "SELECT 1" },
+  "objects/edit-plan": { path: ["t"], kind: "table", partId: "definition", text: "SELECT 1" },
   "multi-query": { sql: "SELECT 1" },
   transaction: { action: "begin" },
   profile: { tablePath: ["main", "t"] },
   monitoring: {},
   cancel: { queryId: "q-1" },
-  maintenance: { type: "vacuum" },
   "maintenance/preview": { type: "vacuum", target: "t" },
   "statement/analyze": { text: "SELECT 1", selection: { start: 0, end: 0 }, cursor: 0 },
 };
 
 /** The routes refused to every role but admin before any provider is opened. */
-const ADMIN_ONLY = new Set(["maintenance", "maintenance/preview"]);
+const ADMIN_ONLY = new Set(["maintenance/preview"]);
 
 /**
  * The routes that run the request's statement through the host core this file installs, `query` through its
@@ -198,38 +216,24 @@ function onTheMetadataSession(route: string): boolean {
 }
 
 /**
- * The routes that open the editor's session of the connection's record rather than its editor provider: the query
- * route, the transaction route, which runs its transaction on the query route's session, the object source read, pool
- * statistics, which reads the editor's pool, the cancel, which finds a run on the editor's session, the maintenance
- * run and its preview, which run every operation but a kill there, and the data profile, which reads on the editor's
- * console target.
+ * The routes that open the editor's session of the connection's record: the query route, the transaction route, which
+ * runs its transaction on the query route's session, pool statistics, which reads the editor's pool, the cancel, which
+ * finds a run on the editor's session, the maintenance preview, the data profile, which reads on the editor's console
+ * target, and the edit plan, which a package's engine plans on its editor session.
  */
 const OPENS_THE_EDITOR_SESSION = new Set([
   "profile",
   "query",
   "transaction",
   "multi-query",
-  "objects/source",
   "pool-stats",
   "cancel",
-  "maintenance",
   "maintenance/preview",
+  "objects/edit-plan",
 ]);
 
 /** The routes that build their own provider rather than take a cached one. */
 const BUILDS_ITS_OWN = new Set(["test-connection"]);
-
-/**
- * The routes that read a provider's declarations without connecting it (FND-2 slice 5): `readProviderDeclarations`
- * takes the execution context as its second argument.
- */
-const READS_DECLARATIONS = new Set(["provider-meta", "statement/analyze"]);
-
-/**
- * The routes that read a provider's declarations after they opened it, for the session's maintenance
- * (docs/providers/CONTRACT.md, clause C-70): the read takes the posture the open took.
- */
-const READS_DECLARATIONS_AFTER_OPEN = new Set(["maintenance"]);
 
 const workDir = mkdtempSync(join(tmpdir(), "libredb-file-access-posture-routes-"));
 const seedConfigFile = join(workDir, "seed-connections.json");
@@ -263,10 +267,6 @@ async function postureFrom(route: string, target: Record<string, unknown>): Prom
     createMockRequest(`/api/db/${route}`, { method: "POST", body: { ...target, ...EXTRA[route] } }) as never,
   );
   if (RUNS_TO_ITS_SCOPE_END.has(route)) expect(response.status).toBe(200);
-  if (READS_DECLARATIONS.has(route)) {
-    expect(mockReadProviderDeclarations.mock.calls.length).toBeGreaterThan(0);
-    return mockReadProviderDeclarations.mock.calls[0]?.[1];
-  }
   const opener = BUILDS_ITS_OWN.has(route)
     ? mockCreateDatabaseProvider
     : OPENS_THE_EDITOR_SESSION.has(route)
@@ -278,9 +278,6 @@ async function postureFrom(route: string, target: Record<string, unknown>): Prom
   // A tree, monitoring or health route takes no editor provider, and no other route a metadata session.
   const other = onTheMetadataSession(route) ? mockGetOrCreateProvider : mockGetOrCreateMetadataProvider;
   expect([route, other.mock.calls.length]).toEqual([route, 0]);
-  if (READS_DECLARATIONS_AFTER_OPEN.has(route)) {
-    expect([route, mockReadProviderDeclarations.mock.calls[0]?.[1]]).toEqual([route, opener.mock.calls[0]?.[2]]);
-  }
   return opener.mock.calls[0]?.[2];
 }
 

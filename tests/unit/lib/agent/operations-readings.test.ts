@@ -12,7 +12,6 @@ import {
   selectAgentTools,
 } from "@/lib/agent/tools";
 import type { AgentRunRecord } from "@/lib/agent/types";
-import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { ExecutionArtifactStore } from "@/lib/db/operations/artifacts";
 import { ExecutionBudgetTracker } from "@/lib/db/operations/budgets";
 import { CURATED_OPERATION_KINDS, createCanonicalOperationRegistry } from "@/lib/db/operations/descriptors";
@@ -22,23 +21,27 @@ import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
 import type { DatabaseType, QueryResult } from "@/lib/types";
 import { TABLE_LABELS } from "../../../fixtures/provider-labels";
-import { legacyRegisterTable } from "../../../helpers/legacy-register";
 import { LEGACY_RUN_SESSIONS } from "../../../helpers/agent-engine-sessions";
-import { LEGACY_STAND_IN } from "../../../helpers/fake-legacy-provider";
-import { craftedCatalog, withCatalog } from "../../../helpers/package-catalog";
-import { servingCommittedPackages } from "../../../helpers/committed-package-catalog";
-import { legacyEngineGrants } from "@/lib/db/claim-grants";
+import { PACKAGE_STAND_IN } from "../../../helpers/fake-package-provider";
+import { craftedCatalog } from "../../../helpers/package-catalog";
+import { publishedServerCatalog } from "../../../helpers/planted-client-catalog";
+import { forgetServerCatalog, installServerCatalog, servedEngineRecord, servedEngines } from "@/lib/db/server-catalog";
+import { withCatalogInPlaceOf } from "../../../helpers/committed-package-catalog";
 
 /**
  * The curated readings agent mode is offered (FND-4 slice 3): `inspect_operations` offers each run exactly the kinds
- * Studio grants its recorded engine, as its legacy row in the grant register reviews them, says nothing about every
- * engine, and refuses any other kind by name before it acquires a provider, charges the budget or makes a repair entry. No module is mocked here; a reading
- * that is taken runs through the host core, which the file installs, on the bridged session of a provider of the
- * connection's type.
+ * Studio grants its recorded engine, as its record's grants review them, says nothing about every engine, and refuses
+ * any other kind by name before it acquires a session, charges the budget or makes a repair entry. No module is mocked
+ * here; the host core is installed, and the published catalog serves every engine, LibreDB's package among them.
  */
 
 beforeAll(() => installHostCore(createHostCore(), "test"));
 afterAll(forgetHostCore);
+
+// LibreDB is served by its provider package (#3182): every case reads the published catalog, and a case that crafts a
+// catalog of its own installs it in the published catalog's place and the published one again after.
+beforeAll(() => installServerCatalog(publishedServerCatalog()));
+afterAll(forgetServerCatalog);
 
 type OperationsRun = Pick<AgentRunRecord, "mode" | "workflowType" | "statementLanguage" | "engine">;
 
@@ -94,8 +97,11 @@ describe("the inspect_operations definition a run is offered", () => {
   });
 
   test("no inspect_operations description claims every engine", () => {
-    const reviewed = legacyRegisterTable("agentReadings");
-    const offering = SHIPPED_DATABASE_TYPES.filter((engine) => reviewed[engine].length > 0);
+    // Every served engine whose record grants a reading: the published catalog's, since no legacy engine is left (#3182).
+    const offering = [...servedEngines().values()]
+      .filter((engine) => engine.grants.agentReadings.length > 0)
+      .map((engine) => engine.id as DatabaseType);
+    expect(offering.length).toBeGreaterThan(0);
     const descriptions = [
       AGENT_TOOL_DEFINITIONS.inspect_operations.description,
       ...offering.map((engine) => inspectOperationsOf(operationsRun(engine)).description),
@@ -113,25 +119,29 @@ describe("the inspect_operations definition a run is offered", () => {
     // Two engines with one list are handed one set: the tools depend on the readings alone, never on the type id.
     // PostgreSQL's record, served from its provider package (#3177), offers other readings, then is crafted to offer
     // LibreDB's.
-    const serving = servingCommittedPackages("provider-postgres");
-    await withCatalog(serving, () => {
+    const serving = publishedServerCatalog();
+    await withCatalogInPlaceOf(publishedServerCatalog, serving, () => {
       expect(selectAgentTools(operationsRun("postgres"))).not.toBe(selectAgentTools(operationsRun("libredb")));
     });
-    const readings = legacyEngineGrants("libredb").agentReadings;
-    await withCatalog(craftedCatalog({ postgres: { agentReadings: readings } }, {}, serving), () => {
-      expect(selectAgentTools(operationsRun("postgres"))).toBe(selectAgentTools(operationsRun("libredb")));
-    });
+    const readings = servedEngineRecord("libredb").grants.agentReadings;
+    await withCatalogInPlaceOf(
+      publishedServerCatalog,
+      craftedCatalog({ postgres: { agentReadings: readings } }, {}, serving),
+      () => {
+        expect(selectAgentTools(operationsRun("postgres"))).toBe(selectAgentTools(operationsRun("libredb")));
+      },
+    );
   });
 
   test("a run in another workflow is handed its variant's tools, with no inspect_operations to narrow", () => {
-    const tools = selectAgentTools({ mode: "agent", workflowType: "investigation", engine: LEGACY_STAND_IN.type });
+    const tools = selectAgentTools({ mode: "agent", workflowType: "investigation", engine: PACKAGE_STAND_IN.type });
 
     expect(tools.map((tool) => tool.name)).not.toContain("inspect_operations");
   });
 
   test("an engine that offers no reading has no inspect_operations to build", async () => {
     // LibreDB's record, crafted to offer agent mode no reading.
-    await withCatalog(craftedCatalog({ libredb: { agentReadings: [] } }), () => {
+    await withCatalogInPlaceOf(publishedServerCatalog, craftedCatalog({ libredb: { agentReadings: [] } }), () => {
       expect(() => selectAgentTools(operationsRun("libredb"))).toThrow(
         "agent tool layer: no operations reading to offer",
       );
@@ -216,28 +226,14 @@ describe("inspectOperationsTool on a run's recorded engine", () => {
     },
   );
 
-  test("a kind the engine offers is acquired and read", async () => {
-    const h = readingHarness(LEGACY_STAND_IN.type, LEGACY_STAND_IN.type);
-
-    const outcome = await inspectOperationsTool(h.context, { kind: "health" });
-
-    expect(outcome.kind).toBe("completed");
-    expect(h.acquireProvider).toHaveBeenCalledTimes(1);
-  });
-
-  test("a context without an engine reads every kind, as a run recorded before the field does", async () => {
-    // An embedded store connection, the legacy stand-in since PostgreSQL's move into its provider package (#3177), whose
-    // provider's session offers the tables panel the reading is read through.
-    const h = readingHarness(undefined, "libredb");
-
-    const outcome = await inspectOperationsTool(h.context, { kind: "table-stats" });
-
-    expect(outcome.kind).toBe("completed");
-    expect(h.acquireProvider).toHaveBeenCalledTimes(1);
-  });
+  // Two cases of a reading taken on the legacy arm, a provider acquired and read ("a kind the engine offers is acquired
+  // and read", "a context without an engine reads every kind, as a run recorded before the field does"), left with
+  // LibreDB's legacy provider, the last legacy engine (#3182; backlog PP398): a package engine's readings are taken on its
+  // run's monitoring session, which tests/unit/lib/agent/tools.test.ts holds in its inspectOperationsTool describe of
+  // what the engine says about itself.
 
   test("a kind that is no reading at all is still refused as invalid input, before the engine is asked", async () => {
-    const h = readingHarness(LEGACY_STAND_IN.type, LEGACY_STAND_IN.type);
+    const h = readingHarness(PACKAGE_STAND_IN.type, PACKAGE_STAND_IN.type);
 
     const outcome = await inspectOperationsTool(h.context, { kind: "locks" });
 

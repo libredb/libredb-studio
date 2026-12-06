@@ -1,26 +1,29 @@
 /**
  * The editor call's open allowance with a real timer, in a bounded Node child (src/lib/api/editor-query.ts,
- * `openWithinCall`; docs/providers/CONTRACT.md, clauses C-44 and C-51): an open that never settles, shared through the
+ * `openWithinBudget`, the wait every engine's open takes with the connect budget its record states;
+ * docs/providers/CONTRACT.md, clauses C-44 and C-51): an open that never settles, shared through the
  * host core's open table as the factory shares it, is cut at the call's allowance and answered not-sent, so the child
  * answers within its spawn timeout. Without the call's wait reaching the open table, the child waits until the spawn
  * timeout kills it, and the case fails within seconds; the child holds a referenced interval, so Node cannot exit early
- * on the unsettled wait (tests/helpers/bounded-node-child.ts).
+ * on the unsettled wait (tests/helpers/bounded-node-child.ts). The allowance is the SDK's default connect budget: the
+ * case read a legacy engine's budget by type (`openWithinCall`) before LibreDB, the last legacy engine, moved into its
+ * provider package (#3182).
  *
  * `editor-query.test.ts` holds the same rule with caller-driven aborts and an allowance already passed, in the test
  * process.
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import path from "node:path";
-import type { openWithinCall } from "@/lib/api/editor-query";
-import type { connectBudgetFor } from "@/lib/db/connect-budget";
+import { DEFAULT_CONNECT_BUDGET_MS } from "@libredb/provider-sdk/calls";
+import type { openWithinBudget } from "@/lib/api/editor-query";
 import type { errorKind, errorOutcome } from "@/lib/db/error-record";
 import type { StudioTimeoutRefusal } from "@/lib/db/errors";
 import type { createOpenFlights, openOnce } from "@/lib/provider-host/core/open-once";
 import { boundedChild } from "../../../helpers/bounded-node-child";
 
 interface ChildDeps {
-  readonly connectBudgetFor: typeof connectBudgetFor;
-  readonly openWithinCall: typeof openWithinCall;
+  readonly BUDGET: number;
+  readonly openWithinBudget: typeof openWithinBudget;
   readonly createOpenFlights: typeof createOpenFlights;
   readonly openOnce: typeof openOnce;
   readonly errorKind: typeof errorKind;
@@ -33,8 +36,9 @@ const SOURCE = path.join(import.meta.dir, "..", "..", "..", "..", "src");
 const child = boundedChild({
   label: "editor-open-bounds",
   imports: [
-    { from: path.join(SOURCE, "lib", "api", "editor-query.ts"), names: ["openWithinCall"] },
-    { from: path.join(SOURCE, "lib", "db", "connect-budget.ts"), names: ["connectBudgetFor"] },
+    { from: path.join(SOURCE, "lib", "api", "editor-query.ts"), names: ["openWithinBudget"] },
+    // The SDK's default connect budget, handed to the child as data from this process.
+    { from: "planted:connect-budget", names: ["BUDGET"] },
     {
       from: path.join(SOURCE, "lib", "provider-host", "core", "open-once.ts"),
       names: ["createOpenFlights", "openOnce"],
@@ -45,12 +49,12 @@ const child = boundedChild({
   runCase: async (deps: ChildDeps) => {
     const flights = deps.createOpenFlights<object, object>(() => {});
     try {
-      await deps.openWithinCall(
+      await deps.openWithinBudget(
         new AbortController().signal,
-        "libredb",
+        deps.BUDGET,
         (wait) => deps.openOnce(flights, "key", {}, () => new Promise<object>(() => {}), wait),
-        // The allowance, the engine's connect budget, ends 50 ms from now.
-        Date.now() - deps.connectBudgetFor("libredb") + 50,
+        // The allowance, the connect budget, ends 50 ms from now.
+        Date.now() - deps.BUDGET + 50,
       );
       return "answered";
     } catch (error) {
@@ -60,6 +64,7 @@ const child = boundedChild({
   },
   heapLimitMiB: 256,
   timeoutMs: 3_000,
+  stubs: [{ specifier: "planted:connect-budget", source: `export const BUDGET = ${DEFAULT_CONNECT_BUDGET_MS};\n` }],
 });
 
 beforeAll(async () => {

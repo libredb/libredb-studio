@@ -5,8 +5,8 @@ import React from "react";
  *
  * Deliberately hand-drawn rather than pulled from an icon package: adding a runtime
  * dependency (or a remote image host) for eight glyphs would put the product's front
- * door behind someone else's release cadence and CDN. They follow the same contract as
- * `db-icons.tsx` - `viewBox="0 0 24 24"`, no width/height attributes so the caller's size
+ * door behind someone else's release cadence and CDN. They follow the embedded-mode icon
+ * contract - `viewBox="0 0 24 24"`, no width/height attributes so the caller's size
  * classes win, and `currentColor` throughout so one component works both inside the
  * hero's pinned-dark subtree and in the theme-following mobile block.
  *

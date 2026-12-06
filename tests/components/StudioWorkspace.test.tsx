@@ -1295,11 +1295,7 @@ describe("StudioWorkspace", () => {
     expect(capturedQueryEditorProps.language).toBe("sql");
   });
 
-  test("editor language is libredb for libredb tabs", () => {
-    tabMgrOverride = { currentTab: { ...baseTab, type: "libredb" } };
-    renderWorkspace();
-    expect(capturedQueryEditorProps.language).toBe("libredb");
-  });
+  // A bundled engine's own tab type had LibreDB's as its last subject (#3182): a package engine's is the planted one's.
 
   test("editor language is the planted engine's for its tabs (#427)", () => {
     tabMgrOverride = { currentTab: { ...baseTab, type: PLANTED.engine.client.editor.tabType as QueryTab["type"] } };

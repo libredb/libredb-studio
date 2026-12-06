@@ -14,7 +14,7 @@ import { join } from "node:path";
 import ts from "typescript";
 import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { DIALECT_GENERATORS, LANGUAGE_GENERATORS, sqlFormsOf } from "@/lib/db/query-generators";
-import { QUERY_DIALECTS } from "@/lib/db/query-dialects";
+import { type DialectSpec, QUERY_DIALECTS } from "@/lib/db/query-dialects";
 
 import { bundledGeneratorCatalog } from "../../helpers/generator-engine";
 import { shippedEngines } from "../../helpers/shipped-engines";
@@ -120,7 +120,9 @@ describe("the generator registry", () => {
     ];
     expect(imports.filter((specifier) => core.includes(specifier)).sort()).toEqual(core);
     const rows = imports.filter((specifier) => !core.includes(specifier));
-    const templated = Object.values(QUERY_DIALECTS).filter((spec) => spec.generators !== null).length;
+    const templated = Object.values(QUERY_DIALECTS as Readonly<Record<string, DialectSpec>>).filter(
+      (spec) => spec.generators !== null,
+    ).length;
     // One module per dialect row Studio writes with its own functions and per language row; no legacy SQL engine's
     // generator function module is left since MySQL's and Oracle's moved into their packages.
     // The dialect rows stating request templates are the legacy part of the dialects every shipped engine's declaration

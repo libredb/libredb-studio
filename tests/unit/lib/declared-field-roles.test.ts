@@ -16,12 +16,11 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { createHash, randomUUID } from "node:crypto";
 import { connectionResolutionKey } from "@/hooks/use-connection-payload";
 import { connectionIdentity } from "@/lib/agent/context-snapshot";
-import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { connectionFingerprint } from "@/lib/db/connection-fingerprint";
 import { composeDeclaredFieldRoles } from "@/lib/db/declared-field-roles";
 import { providerCacheKey } from "@/lib/db/provider-cache-key";
 import { forgetServerCatalog, installServerCatalog, servedEngineRecord } from "@/lib/db/server-catalog";
-import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
+import { servingCommittedPackagesBeside } from "../../helpers/committed-package-catalog";
 import { storedFieldClasses } from "@/lib/db/stored-field-classes";
 import { filterByRoles } from "@/lib/seed/connection-filter";
 import {
@@ -72,9 +71,8 @@ beforeEach(() => {
       { field: "routeNote", class: "public" },
     ],
   } as const;
-  installServerCatalog(
-    composeServerCatalog([pkg], [], STUDIO_GRANT_REGISTER.withPackageRows([packageRow(pkg, ENGINE, granted)])),
-  );
+  // Beside LibreDB's package, the other engine a case's connection names (served from its package since #3182).
+  installServerCatalog(servingCommittedPackagesBeside([pkg], [packageRow(pkg, ENGINE, granted)], "provider-libredb"));
 });
 
 afterEach(() => {

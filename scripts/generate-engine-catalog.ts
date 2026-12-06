@@ -467,12 +467,15 @@ export function authoredMembersOf(value: unknown, file: string): AuthoredMembers
 }
 
 /**
- * The parsed text of every entry of `directory`, in file name order, with its file name.
+ * The parsed text of every entry of `directory`, in file name order, with its file name; none when the directory does
+ * not exist, which is how git holds a declaration set with no entry (no engine has been served by a committed
+ * declaration since LibreDB's move into its provider package, #3182), as scripts/generate-engine-declarations.ts reads
+ * it too.
  *
  * @throws {Error} Naming the entry, for an entry that is not a `.json` file and a file that is not JSON.
  */
 function declarationFiles(directory: string): { readonly file: string; readonly value: unknown }[] {
-  return readdirSync(directory)
+  return entriesOf(directory)
     .sort()
     .map((file) => {
       if (!file.endsWith(".json")) throw new Error(`${file} is not a declaration`);
@@ -483,6 +486,16 @@ function declarationFiles(directory: string): { readonly file: string; readonly 
         throw new Error(`${file} is not JSON: ${(error as Error).message}`, { cause: error });
       }
     });
+}
+
+/** The directory's entries, or none when it does not exist. */
+function entriesOf(directory: string): string[] {
+  try {
+    return readdirSync(directory);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+    throw error;
+  }
 }
 
 /**
@@ -546,9 +559,14 @@ export function renderCatalog(catalog: EngineCatalog): string {
     'import type { CatalogEntry } from "./projection";',
     "",
     "/** Studio's engine catalog, projected from the admitted declarations (M-70); its keys are `BundledEngineId`. */",
-    "export const BUNDLED_CATALOG = Object.freeze({",
-    ...entries,
-    "}) satisfies Readonly<Record<string, CatalogEntry>>;",
+    // An empty catalog is written on one line, as the formatter lays it out.
+    ...(entries.length === 0
+      ? ["export const BUNDLED_CATALOG = Object.freeze({}) satisfies Readonly<Record<string, CatalogEntry>>;"]
+      : [
+          "export const BUNDLED_CATALOG = Object.freeze({",
+          ...entries,
+          "}) satisfies Readonly<Record<string, CatalogEntry>>;",
+        ]),
     "export type BundledEngineId = keyof typeof BUNDLED_CATALOG;",
     "",
   ].join("\n");

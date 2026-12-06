@@ -12,8 +12,6 @@ describe("execution UI shared building block", () => {
     expect(SQL_COMMIT_KEYWORD).toBe("COMMIT");
   });
 
-  test("the libredb golden names it in the rolled-back notice", () => {
-    const golden = readFileSync(join(import.meta.dir, "golden", "libredb.txt"), "utf8");
-    expect(golden).toContain(`Add ${SQL_COMMIT_KEYWORD} to keep them.`);
-  });
+  // LibreDB's golden left with its move into its provider package (#3182), whose manifest states its execution UI; the
+  // bundled goldens go with the legacy machinery (backlog PP398).
 });

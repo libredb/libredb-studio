@@ -199,7 +199,7 @@ describe("the generators read the engine's catalog entry", () => {
   });
 
   test("every bundled dialect row states no request functions", () => {
-    for (const [dialect, row] of Object.entries(BUNDLED_QUERY_DIALECTS)) {
+    for (const [dialect, row] of Object.entries(BUNDLED_QUERY_DIALECTS as Readonly<Record<string, object>>)) {
       expect({ dialect, states: Object.hasOwn(row, "requestFunctions") }).toEqual({ dialect, states: false });
     }
     for (const engine of bundledGeneratorCatalog().engines) {
@@ -324,9 +324,9 @@ describe("the generators read the engine's catalog entry", () => {
       }
       expect([engine.id, forms?.countExpression]).toEqual([engine.id, row.countExpression]);
     }
-    // Vacuity: some bundled engines state none; no legacy engine states forms of its own since MySQL's and Oracle's
-    // moves into their provider packages (backlog PP395).
-    expect(stated).toBeLessThan(catalog.engines.length);
+    // No bundled engine is left since LibreDB, the last, moved into its provider package (#3182), so the floor that some
+    // stated none left with it (backlog PP395, PP398).
+    expect(stated).toBe(0);
 
     // A crafted copy stating a quoting by a name Studio holds no function for is refused: a planted SQL package
     // engine's, since no bundled engine speaks SQL after PostgreSQL's and DuckDB's moves (#3177).

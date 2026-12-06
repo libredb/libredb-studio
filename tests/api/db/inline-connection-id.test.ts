@@ -51,7 +51,7 @@ const { POST: healthPost } = await import("@/app/api/db/health/route");
 const { POST: multiQueryPost } = await import("@/app/api/db/multi-query/route");
 const { POST: testConnectionPost } = await import("@/app/api/db/test-connection/route");
 const { clearProviderCache, getProviderCacheStats } = await import("@/lib/db/factory");
-const { LEGACY_STAND_IN } = await import("../../helpers/fake-legacy-provider");
+const { PACKAGE_STAND_IN } = await import("../../helpers/fake-package-provider");
 
 const workDir = mkdtempSync(join(tmpdir(), "libredb-inline-id-"));
 const previousSeedConfigPath = process.env.SEED_CONFIG_PATH;
@@ -118,15 +118,6 @@ describe("an inline connection without an id is refused with 400 CONFIG_ERROR (#
     });
   }
 
-  // The provider's own `validate()` is a legacy provider's: a legacy engine's record, since PostgreSQL moved into its
-  // provider package (#3177).
-  test("test-connection keeps the same 400 it already answered", async () => {
-    const legacy = bodyWithoutId();
-    const { status, body } = await post(testConnectionPost as unknown as Handler, {
-      connection: { ...(legacy.connection as Record<string, unknown>), type: LEGACY_STAND_IN.type },
-    });
-    expect(status).toBe(400);
-    expect(body.error).toBe("Connection ID is required");
-    expect(body.code).toBe("CONFIG_ERROR");
-  });
+  // "test-connection keeps the same 400 it already answered" left with LibreDB's legacy provider, the last legacy engine
+  // (#3182; backlog PP398): it read a legacy provider's own `validate()`, which no package engine's open has.
 });

@@ -1,7 +1,7 @@
 /**
  * The provider host's rules for the query, cancel and transaction surface (docs/providers/CONTRACT.md, clauses C-27,
  * C-28, C-30, C-48 and E-5), held through the caller facades (src/lib/api/editor-query.ts and
- * src/lib/api/editor-transaction.ts), the legacy bridge and the host core together: no statement starts once the call's
+ * src/lib/api/editor-transaction.ts), a provider package's session and the host core together: no statement starts once the call's
  * signal aborted, a cancel answers what the engine did, an engine that cannot cancel is called for nothing, every
  * provider promise the host abandons keeps a rejection handler, and a failure's outcome says whether the statement can
  * have reached the database; and the protected read path is never left for the plain one (E21-K8, clause C-39).
@@ -14,7 +14,6 @@ import { afterAll, beforeAll, describe, expect, mock, spyOn, test } from "bun:te
 import { randomUUID } from "node:crypto";
 import { BATCH_MAX_BYTES, envReader, PAGE_MAX_BYTES, rowsSource } from "@libredb/provider-sdk/calls";
 import { cancelEditorRun, runEditorQuery } from "@/lib/api/editor-query";
-import { providerConsoleTarget } from "@/lib/api/session-target";
 import { beginInTransaction, runInTransaction } from "@/lib/api/editor-transaction";
 import { databaseErrorBody } from "@/lib/api/error-body";
 import { errorOutcome } from "@/lib/db/error-record";
@@ -25,7 +24,8 @@ import { logger } from "@/lib/logger";
 import { consoleCalls, type ExecuteRecord } from "@/lib/provider-host/core/console";
 import { createPageBudget, LARGE_PAGE_SLOTS } from "@/lib/provider-host/core/page-budget";
 import type { DatabaseConnection, QueryResult } from "@/lib/types";
-import { createMockProvider } from "../../../helpers/mock-provider";
+import { createMockProvider, mockProviderSessions } from "../../../helpers/mock-provider";
+import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, hostCore, installHostCore } from "@/lib/provider-host/instance";
 import { bridgedReadOnlyStatements } from "@/lib/provider-host/legacy-bridge";
@@ -34,6 +34,16 @@ import { StudioProfileRefusal } from "@/lib/db/errors";
 // The editor query reads the process's host core (src/lib/provider-host/instance.ts), so this file composes its own.
 beforeAll(() => installHostCore(createHostCore(), "test"));
 afterAll(forgetHostCore);
+
+/**
+ * The sessions every fake is served by: PostgreSQL's committed package, its session the fake
+ * (tests/helpers/mock-provider.ts `mockProviderSessions`). The rules ran on the legacy bridge's sessions before
+ * LibreDB, the last legacy engine, moved into its provider package (#3182); the bridge goes with the legacy machinery in
+ * M18a (backlog PP398).
+ */
+const sessions = await mockProviderSessions();
+beforeAll(() => installServerCatalog(sessions.catalog));
+afterAll(forgetServerCatalog);
 
 const marker = (): string => randomUUID();
 
@@ -101,7 +111,7 @@ describe("E21-K10: cancellation and abandonment", () => {
     const controller = new AbortController();
     controller.abort();
 
-    const caught = await runEditorQuery(providerConsoleTarget(provider), runOf(controller.signal, "q-1")).catch(
+    const caught = await runEditorQuery(await sessions.console(provider), runOf(controller.signal, "q-1")).catch(
       (error: unknown) => error,
     );
 
@@ -117,7 +127,7 @@ describe("E21-K10: cancellation and abandonment", () => {
     const provider = Object.assign(createMockProvider({ config: connection }), { cancelQuery });
 
     const answer = await cancelEditorRun(
-      providerConsoleTarget(provider),
+      await sessions.console(provider),
       marker(),
       new AbortController().signal,
       "host-rules",
@@ -131,7 +141,7 @@ describe("E21-K10: cancellation and abandonment", () => {
     const provider = createMockProvider({ config: connection });
 
     const answer = await cancelEditorRun(
-      providerConsoleTarget(provider),
+      await sessions.console(provider),
       marker(),
       new AbortController().signal,
       "host-rules",
@@ -147,7 +157,7 @@ describe("E21-K10: cancellation and abandonment", () => {
     const late = heldProvider({ cancelQuery });
     const controller = new AbortController();
 
-    const running = runEditorQuery(providerConsoleTarget(late.provider), runOf(controller.signal, "q-2"));
+    const running = runEditorQuery(await sessions.console(late.provider), runOf(controller.signal, "q-2"));
     await late.started;
     controller.abort();
     const caught = await running.catch((error: unknown) => error);
@@ -223,7 +233,7 @@ describe("E21-K16: abandoned promises", () => {
         }),
       });
       const controller = new AbortController();
-      const running = runEditorQuery(providerConsoleTarget(held.provider), runOf(controller.signal, "q-3"));
+      const running = runEditorQuery(await sessions.console(held.provider), runOf(controller.signal, "q-3"));
       await held.started;
       controller.abort();
       expect(await running.catch((error: unknown) => error)).toBeInstanceOf(QueryCancelledError);
@@ -296,7 +306,7 @@ describe("E23-K1: what a lost or failed connection answers", () => {
       }),
     });
 
-    const caught = await runEditorQuery(providerConsoleTarget(provider), runOf(new AbortController().signal)).catch(
+    const caught = await runEditorQuery(await sessions.console(provider), runOf(new AbortController().signal)).catch(
       (error: unknown) => error,
     );
 
@@ -334,7 +344,7 @@ describe("E23-K1: what a lost or failed connection answers", () => {
       ),
     });
 
-    const caught = await runEditorQuery(providerConsoleTarget(provider), runOf(new AbortController().signal)).catch(
+    const caught = await runEditorQuery(await sessions.console(provider), runOf(new AbortController().signal)).catch(
       (error: unknown) => error,
     );
 
@@ -378,7 +388,7 @@ describe("E23-K1: what a lost or failed connection answers", () => {
       ),
     });
 
-    const outcome = await beginInTransaction(providerConsoleTarget(provider), false, {
+    const outcome = await beginInTransaction(await sessions.console(provider), false, {
       signal: new AbortController().signal,
       route: "host-rules",
     });
@@ -405,7 +415,7 @@ describe("E23-K1: what a lost or failed connection answers", () => {
     session.open = true;
 
     const outcome = await runInTransaction(
-      providerConsoleTarget(provider),
+      await sessions.console(provider),
       { statement: "UPDATE t SET n = 1", options: {}, scrub },
       { signal: new AbortController().signal, route: "host-rules" },
     );

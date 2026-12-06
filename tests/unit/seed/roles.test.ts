@@ -4,7 +4,9 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { getManagedConnections, resetCache } from "@/lib/seed";
 import { KUBERNETES_REVIEWED_ROLE, seedRolesOf } from "@/lib/seed/roles";
-import { SeedConnectionSchema } from "@/lib/seed/types";
+import { LiteralSeedEntrySchema } from "@/lib/seed/types";
+import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
+import { servingCommittedPackages } from "../../helpers/committed-package-catalog";
 
 describe("seedRolesOf", () => {
   const originalEnv = process.env.OIDC_ROLE_PREFIX;
@@ -151,7 +153,18 @@ describe("KUBERNETES_REVIEWED_ROLE", () => {
     expect(roles).not.toContain(KUBERNETES_REVIEWED_ROLE);
   });
 
+  // The entry is LibreDB's, parsed by its provider package's seed schema under the catalog serving it (#3182): the legacy
+  // seed schema, which read it before the move, serves no type since (backlog PP398).
   test("seedRolesOf drops exactly the claim roles whose characters the seed schema refuses in a role name", () => {
+    installServerCatalog(servingCommittedPackages("provider-libredb"));
+    try {
+      rolesParity();
+    } finally {
+      forgetServerCatalog();
+    }
+  });
+
+  function rolesParity(): void {
     process.env.OIDC_ROLE_PREFIX = "libredb:";
     const notable = [0x061c, 0x180e, 0x200b, 0x200e, 0x2028, 0x2029, 0x202e, 0x2066, 0xfeff, 0xfff9, 0xffff];
     const verdicts = [...Array.from({ length: 0x300 }, (_, codePoint) => codePoint), ...notable].map((codePoint) => {
@@ -159,7 +172,7 @@ describe("KUBERNETES_REVIEWED_ROLE", () => {
       return {
         codePoint,
         kept: seedRolesOf({ role: "user", claimRoles: [role] }).includes(role),
-        accepted: SeedConnectionSchema.safeParse({ id: "parity", name: "Parity", type: "libredb", roles: [role] })
+        accepted: LiteralSeedEntrySchema.safeParse({ id: "parity", name: "Parity", type: "libredb", roles: [role] })
           .success,
       };
     });
@@ -169,7 +182,7 @@ describe("KUBERNETES_REVIEWED_ROLE", () => {
       ...Array.from({ length: 0x20 }, (_, codePoint) => codePoint),
       ...Array.from({ length: 0x21 }, (_, offset) => 0x7f + offset),
     ]);
-  });
+  }
 
   test("a seed file declaring it is refused at load", async () => {
     const dir = mkdtempSync(path.join(tmpdir(), "reserved-role-"));

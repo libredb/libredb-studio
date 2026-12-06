@@ -249,10 +249,6 @@ describe("AnswerCard — a plan run's statement", () => {
     expect(own.getByTestId("agent-answer-statement").getAttribute("data-language")).toBe(
       planted.engine.client.editor.tabEditor.monacoId,
     );
-    cleanup();
-
-    const libredb = render(<AnswerCard timeline={checkedTimeline()} engine={engineFor("json", "libredb")} />);
-    expect(libredb.getByTestId("agent-answer-statement").getAttribute("data-language")).toBe("libredb");
   });
 
   test("a package engine stating a step's base accent is drawn in the base, never in its -alt step", () => {
@@ -298,9 +294,15 @@ describe("AnswerCard — a plan run's statement", () => {
 
     // A crafted catalog whose accent for that Monaco id is another language's, in every engine stating it: the block
     // takes the entry's accent, which no generated record maps to the language.
+    // The donor of another language's accent is an engine of the published catalog: the planted catalog serves the
+    // planted engine alone since LibreDB, the last bundled engine, moved into its provider package (#3182).
     const served = planted.catalog;
-    const donor = served.engines.find((engine) => engine.client.editor.tabEditor.monacoId !== monacoId);
-    if (donor === undefined) throw new Error("every served engine states one Monaco id");
+    const donor = defaultClientCatalog().engines.find(
+      (engine) =>
+        engine.client.editor.tabEditor.monacoId !== monacoId &&
+        engine.client.editor.language.accent !== planted.engine.client.editor.language.accent,
+    );
+    if (donor === undefined) throw new Error("every published engine states the planted engine's Monaco id or accent");
     const accent = donor.client.editor.language.accent;
     const crafted = craftedCatalog(served, (copy) => {
       for (const engine of copy.engines) {
@@ -445,7 +447,11 @@ describe("AnswerCard — a plan run's statement", () => {
         noun: { singular: "collection", plural: "collections" },
       }),
     });
-    const { getByTestId } = render(<AnswerCard timeline={timeline} engine={engineFor("json", "libredb")} />);
+    // A JSON engine with a dialect of its own: no bundled engine states one since LibreDB's moved into its package.
+    const planted = plantedEditorEngine();
+    const { getByTestId } = render(<AnswerCard timeline={timeline} engine={planted.engine} />, {
+      catalog: planted.catalog,
+    });
 
     // The guard's reading is unchanged: nothing examined this draft, and no chip says
     // it did.
@@ -527,8 +533,11 @@ describe("AnswerCard — what the guard did, and did not, examine", () => {
       guardApplicable: false,
       identifiers: { kind: "not-applicable" },
     });
+    // A JSON engine with a dialect of its own: no bundled engine states one since LibreDB's moved into its package.
+    const planted = plantedEditorEngine();
     const { getByTestId, queryAllByText } = render(
-      <AnswerCard timeline={timeline} engine={engineFor("json", "libredb")} onApplyStatement={() => {}} />,
+      <AnswerCard timeline={timeline} engine={planted.engine} onApplyStatement={() => {}} />,
+      { catalog: planted.catalog },
     );
 
     expect(getByTestId("agent-answer-guard").textContent).toBe(

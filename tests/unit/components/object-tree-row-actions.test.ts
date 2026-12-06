@@ -51,12 +51,13 @@ function capabilitiesOf(model: Model): ProviderCapabilities {
 
 /**
  * The dialect row the engine these capabilities describe states in its catalog entry: Studio's bundled row of the
- * dialect they name, or none. Every fixture handed here describes a bundled engine, whose entry states exactly that row;
- * the planted dialect engine's cases hand `rowActions` its own row.
+ * dialect they name, `GENERATING_ROW` for `GENERATING_DIALECT`, or none. Every other fixture handed here describes a
+ * bundled engine, whose entry states exactly that row; the planted dialect engine's cases hand `rowActions` its own row.
  */
 function rowOf(capabilities: ProviderCapabilities): DialectOffers | null {
   const dialect = capabilities.queryDialect;
   if (dialect === undefined) return null;
+  if (dialect === GENERATING_DIALECT) return GENERATING_ROW;
   if (!Object.hasOwn(QUERY_DIALECTS, dialect)) {
     throw new Error(`the fixture names the dialect ${dialect}, which no bundled engine's row states`);
   }
@@ -118,6 +119,22 @@ const PLANTED_TEMPLATED_ROW: DialectOffers = {
     table: { objectMember: "acmename", members: [{ name: "acmefrom", value: "latest" }] },
     select: { objectMember: "acmename", members: [{ name: "acmefrom", value: "earliest" }] },
   },
+};
+
+/**
+ * A dialect of a planted JSON engine's own whose row offers the code generator and SQL export and withholds profiling
+ * and the count, with no request templates: LibreDB's row, the last bundled one, until its move into its provider
+ * package (#3182).
+ */
+const GENERATING_DIALECT = `x${randomUUID().replaceAll("-", "").slice(0, 24)}` as never;
+
+/** `GENERATING_DIALECT`'s row. */
+const GENERATING_ROW: DialectOffers = {
+  offersColumnProfiling: false,
+  offersCodeGeneration: true,
+  offersCountQuery: false,
+  offersSqlExport: true,
+  generators: null,
 };
 
 /** Everything the shell can offer, so a missing action is the DECLARATION and not the shell. */
@@ -226,7 +243,7 @@ describe("rowActions on an object row", () => {
     expect(idsFor(folderRow("table"), postgres, handlers)).not.toContain("generate-count");
     for (const capabilities of [
       { ...postgres, tablesAreDerivedGroupings: true },
-      { ...postgres, queryDialect: "libredb" as const },
+      { ...postgres, queryDialect: GENERATING_DIALECT },
       { ...postgres, queryLanguage: "promql" as const },
       { ...postgres, queryLanguage: "influxql" as const },
     ]) {
@@ -1011,7 +1028,11 @@ describe("the actions whose destination speaks only some query languages", () =>
   test("JSON in a dialect of its own is not profiled, and still generates code", () => {
     // A JSON dialect of its own WITHOUT `tablesAreDerivedGroupings`, so the language gate is the only one
     // here that can withhold Profile.
-    const ownDialect = capabilitiesOf({ queryLanguage: "json", queryDialect: "libredb", objectKinds: [table] });
+    const ownDialect = capabilitiesOf({
+      queryLanguage: "json",
+      queryDialect: GENERATING_DIALECT,
+      objectKinds: [table],
+    });
     expect(idsFor(objectRow("table"), ownDialect)).toEqual(["generate-select", "generate-code"]);
   });
 

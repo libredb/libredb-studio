@@ -20,14 +20,11 @@
  * `bun run chart:bump` actually produces — CI catches it, and this is the local guard.
  */
 import { describe, expect, test } from "bun:test";
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { operatorCopyViolations } from "../../scripts/sync-chart-version.mjs";
 import { namedList } from "@/lib/agent/engine-support";
 import { AGENT_HISTORY_MAX_CONVERSATIONS, AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
-import type { DatabaseType } from "@/lib/types";
-import { legacyRegisterEngines } from "../helpers/legacy-register";
-import { providerTriad } from "../helpers/provider-layout";
 import { publishedServerCatalog } from "../helpers/planted-client-catalog";
 
 const ROOT = path.resolve(import.meta.dir, "../..");
@@ -281,33 +278,6 @@ describe("the chart says the zero-config durable backend is single-instance", ()
   });
 });
 
-/** The engines whose legacy row of the grant register grants agent execution, in catalog order: the list. */
-const AGENT_EXECUTION = legacyRegisterEngines("agentExecution");
-
-/** A provider module that defines the `queryReadOnly` method, read from its source. */
-const DEFINES_QUERY_READ_ONLY = /^\s+(public\s+)?(override\s+)?(async\s+)?queryReadOnly\s*\(/m;
-
-/**
- * The provider files that implement a listed engine's `queryReadOnly`, which `docs/AGENT.md` links in its engine
- * paragraph, read from the tree: the files of the engine's provider code (`providerTriad`) that define the method.
- */
-function readOnlyProviderFiles(type: DatabaseType): string[] {
-  const code = providerTriad(ROOT, type).code;
-  const files = statSync(code).isFile()
-    ? [code]
-    : readdirSync(code)
-        .filter((name) => name.endsWith(".ts"))
-        .map((name) => path.join(code, name));
-  return files
-    .filter((file) => DEFINES_QUERY_READ_ONLY.test(readFileSync(file, "utf8")))
-    .map((file) => path.relative(ROOT, file).split(path.sep).join("/"));
-}
-
-/** The one read-only provider file of each listed engine, keyed by the list. */
-const READ_ONLY_PROVIDER_FILES: Readonly<Record<string, string>> = Object.fromEntries(
-  AGENT_EXECUTION.map((type) => [type, readOnlyProviderFiles(type).join(", ")]),
-);
-
 /**
  * The copy that names the engines agent mode executes on: the READMEs and their translations, the agent pages, and the
  * marketplace listings (the `LISTINGS` of `tests/unit/marketplace-copy.test.ts` that carry such a sentence, plus the
@@ -393,11 +363,9 @@ describe("every agent-mode engine sentence is the one engine list (#246)", () =>
     expect(prose("src/lib/db/factory.ts")).toContain(`implement that: ${list} (`);
   });
 
-  test("each engine on the list has exactly one read-only provider file", () => {
-    expect(AGENT_EXECUTION.length).toBeGreaterThan(0);
-    for (const type of AGENT_EXECUTION) expect([type, readOnlyProviderFiles(type).length]).toEqual([type, 1]);
-    for (const file of Object.values(READ_ONLY_PROVIDER_FILES)) expect(existsSync(path.join(ROOT, file))).toBe(true);
-  });
+  // The case "each engine on the list has exactly one read-only provider file" read the legacy register rows that
+  // grant agent execution and each one's legacy provider module, of which none is left since LibreDB moved into its
+  // provider package (#3182); the legacy layout goes with PP398. A package engine's read-only session is its package's.
 
   test.each([
     ...ENGINE_CLAIM_FILES,

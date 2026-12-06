@@ -60,13 +60,15 @@ function expectNotReviewed(error: unknown, type: string): void {
 
 describe("the agent readers of a grant", () => {
   test("each agent reader answers the engine record's installed grant, not Studio's table", async () => {
-    // Studio's grants, read with nothing installed, and PostgreSQL's, served from its provider package since #3177:
-    // what each crafted grant below differs from.
-    const servingPostgres = servingCommittedPackages("provider-postgres");
-    expect(await withCatalog(servingPostgres, () => agentEnginePack("postgres").id)).toBe("sql");
-    expect(RUN_HEADER_VOCABULARY.hasReading("libredb")).toBe(true);
-    expect(agentReadingsOf("libredb").length).toBeGreaterThan(0);
-    expect(thrownBy(() => assertStatementsReviewed("libredb"))).toBeNull();
+    // PostgreSQL's grants and LibreDB's, each served from its provider package (#3177, #3182): what each crafted grant
+    // below differs from.
+    const servingPostgres = servingCommittedPackages("provider-postgres", "provider-libredb");
+    await withCatalog(servingPostgres, () => {
+      expect(agentEnginePack("postgres").id).toBe("sql");
+      expect(RUN_HEADER_VOCABULARY.hasReading("libredb")).toBe(true);
+      expect(agentReadingsOf("libredb").length).toBeGreaterThan(0);
+      expect(thrownBy(() => assertStatementsReviewed("libredb"))).toBeNull();
+    });
     // No legacy engine is unreviewed since Snowflake's move, so no crafted grant opens one (backlog PP392).
 
     const catalog = craftedCatalog(

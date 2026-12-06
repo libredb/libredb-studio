@@ -29,7 +29,6 @@ import {
   type ManifestValidator,
   ManifestSchemaDigestError,
 } from "@libredb/provider-sdk/manifest";
-import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { BUNDLED_QUERY_DIALECTS } from "@/lib/db/engine-catalog/query-editor.generated";
 import { STUDIO_HELD_NAMES } from "@/lib/db/studio-held-names";
 import {
@@ -650,13 +649,8 @@ describe("before the import", () => {
   });
 
   test("an engine id already served is refused", async () => {
-    // A bundled engine id: the lock's read refuses it first, so the package is built from a walk.
-    const bundledId = SHIPPED_DATABASE_TYPES[0] as string;
-    const bundled = write({ id: bundledId });
-    expect(await outcome(verifiedFromWalk(bundled, { engines: [bundledId] }))).toBe(
-      "PROVIDER_ID_COLLISION bundled-engine",
-    );
-    expect(fs.existsSync(bundled.sentinel)).toBe(false);
+    // A bundled engine id was refused first until LibreDB, the last bundled engine, moved into its provider package
+    // (#3182): no id is bundled since (backlog PP398).
 
     // A member every object inherits.
     const inherited = write({ id: "constructor" });
@@ -1004,7 +998,8 @@ describe("before the import", () => {
       const manifest = manifestFor(own.id);
       const engine = engineOf(manifest);
       engine.editor.explainFormat = at(held.explainFormats, index);
-      engine.editor.dialect = dialectRow(at(dialects, index));
+      // No legacy declaration states a dialect since LibreDB's, the last, moved into its provider package (#3182).
+      if (dialects.length > 0) engine.editor.dialect = dialectRow(at(dialects, index));
       engine.editor.language.queryLanguage = at(held.queryLanguages, index);
       engine.editor.language.monacoId = at(held.monacoLanguages, index);
       engine.sqlText.grammar.formatterLanguage = at(held.formatterLanguages, index);

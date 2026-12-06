@@ -10,6 +10,7 @@ import { channelEnabledEngines, HELD_BACK } from "../../src/backend/channel";
 import { ENVIRONMENTS } from "../../src/host/connections/profile";
 import { CONNECTIONS_VIEW, RESULTS_CONTAINER, RESULTS_VIEW, VIEW_CONTAINER } from "../../src/host/names";
 import { FLOOR_NODE, STABLE_RUNTIME } from "../vscode-floor";
+import { type LegacyRowOf, legacyRows } from "../fakes/legacy-rows";
 
 const root = join(__dirname, "..", "..");
 const read = (path: string) => JSON.parse(readFileSync(join(root, path), "utf8"));
@@ -170,7 +171,8 @@ describe("the manifest", () => {
       ),
     );
     for (const type of Object.keys(HELD_BACK)) {
-      const label = packaged.get(type) ?? typeIdRow(CONNECTION_FORM, type).label;
+      const label =
+        packaged.get(type) ?? (typeIdRow(CONNECTION_FORM, type) as LegacyRowOf<typeof CONNECTION_FORM>).label;
       assert.ok(!manifest.description.includes(label), label);
     }
     assert.deepEqual(manifest.categories, ["Other"]);
@@ -188,7 +190,7 @@ describe("the manifest", () => {
       ),
     );
     const labels = new Set([
-      ...ENABLED.map((type) => CONNECTION_FORM[type as keyof typeof CONNECTION_FORM].label),
+      ...ENABLED.map((type) => legacyRows(CONNECTION_FORM)[type as keyof typeof CONNECTION_FORM].label),
       ...bundled,
     ]);
     const engines = manifest.keywords.slice(0, -1) as string[];

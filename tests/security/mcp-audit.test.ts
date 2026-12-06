@@ -31,7 +31,7 @@ import { mintTestToken, useMcpChannel } from "../helpers/mcp-token";
 import { registeredMcpToolNames } from "../helpers/mcp-tool-names";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
-import { forgetServerCatalog } from "@/lib/db/server-catalog";
+import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
 import {
   type PlantedMcpSqlSeeds,
   plantMcpSqlSeeds,
@@ -40,35 +40,31 @@ import {
 } from "../helpers/mcp-planted-sql-seed";
 import { removeScratch, scratchDirectory } from "../helpers/provider-artifacts";
 import {
-  builtLegacyStandIn,
-  FakeLegacyProvider,
-  fakeLegacyModule,
-  LEGACY_STAND_IN,
-  resetFakeLegacy,
-} from "../helpers/fake-legacy-provider";
-
-mock.module(LEGACY_STAND_IN.module, fakeLegacyModule);
+  openedPackageStandIn,
+  FakePackageProvider,
+  fakePackageBeside,
+  PACKAGE_STAND_IN,
+  resetFakePackage,
+} from "../helpers/fake-package-provider";
 
 /**
  * The fake's read answers one row; a case that reads rows reads these. The `warehouse` database has one schema level
  * holding `main`, so a schema named outside it is not found.
  */
 beforeEach(() => {
-  FakeLegacyProvider.answer = () => ({ rows: [{ id: 1 }], fields: ["id"], rowCount: 1, executionTime: 1 });
-  FakeLegacyProvider.tree = {
+  FakePackageProvider.answer = () => ({ rows: [{ id: 1 }], fields: ["id"], rowCount: 1, executionTime: 1 });
+  FakePackageProvider.tree = {
     warehouse: {
-      containerLevels: [{ id: "schema", label: "Schema", labelPlural: "Schemas" }],
-      objectKinds: [{ id: "table", role: "relation", label: "Table", labelPlural: "Tables" }],
       containers: [{ name: "main", path: ["main"], level: 0, isSessionDefault: true }],
       objects: [],
       details: [],
     },
   };
 });
-afterEach(resetFakeLegacy);
+afterEach(resetFakePackage);
 
 test("the provider the factory built is the fake", async () => {
-  expect(await builtLegacyStandIn()).toBeInstanceOf(FakeLegacyProvider);
+  expect(await openedPackageStandIn()).toBeInstanceOf(FakePackageProvider);
 });
 
 beforeAll(() => installHostCore(createHostCore(), "test"));
@@ -90,13 +86,13 @@ let sink: ReturnType<typeof spyOn<Console, "log">>;
 
 /**
  * The planted SQL engine (tests/helpers/mcp-planted-sql-seed.ts) is run_read_query's subject here: run_read_query does
- * not serve LibreDB, the fake legacy provider's engine since PostgreSQL moved into its provider package (#3177).
+ * not serve LibreDB, the fake package session's engine.
  */
 const planting = scratchDirectory("studio-mcp-audit-planted-");
 let planted: PlantedMcpSqlSeeds;
 
 beforeAll(async () => {
-  planted = await plantMcpSqlSeeds(planting);
+  planted = await plantMcpSqlSeeds(planting, [], await fakePackageBeside());
 });
 
 beforeEach(async () => {
@@ -104,8 +100,8 @@ beforeEach(async () => {
   restoreChannel = useMcpChannel();
   token = await mintTestToken({ username: "alice", role: "admin" });
   writeSeedFile(dir, [
-    { id: "shop", type: LEGACY_STAND_IN.type, host: "db.example.test", database: "shop" },
-    { id: "warehouse", type: LEGACY_STAND_IN.type, host: "db.example.test", database: "warehouse" },
+    { id: "shop", type: PACKAGE_STAND_IN.type, database: "shop" },
+    { id: "warehouse", type: PACKAGE_STAND_IN.type, database: "warehouse" },
     { id: "sqlshop", type: planted.sql.id, host: "db.example.test" },
   ]);
   servePlantedSql(planted.sql.id, () => plantedRows(["id"], [[1]]));
@@ -156,7 +152,7 @@ async function callTool(name: string, args: Record<string, unknown>, id: number 
 describe("a call whose decision cannot be recorded does not run", () => {
   test("run_read_query never reaches queryReadOnly, and the client reads only the fixed sentence", async () => {
     failAuditLines("audit sink unavailable at the log volume");
-    const reads = countMethod(FakeLegacyProvider.prototype, "queryReadOnly");
+    const reads = countMethod(FakePackageProvider.prototype, "queryReadOnly");
     const errorLog = spyOn(logger, "error").mockImplementation(() => {});
     try {
       const reply = await callTool("run_read_query", { connection_id: "seed:shop", sql: "SELECT id FROM numbers" });
@@ -171,7 +167,7 @@ describe("a call whose decision cannot be recorded does not run", () => {
 
   test("inspect_schema never reaches its provider", async () => {
     failAuditLines("audit sink unavailable");
-    const connects = countMethod(FakeLegacyProvider.prototype, "connect");
+    const connects = countMethod(FakePackageProvider.prototype, "connect");
     const errorLog = spyOn(logger, "error").mockImplementation(() => {});
     try {
       const reply = await callTool("inspect_schema", { connection_id: "seed:shop" });
@@ -235,7 +231,7 @@ describe("every refusal exit writes one event with its reason", () => {
   });
 
   test("an abort during acquisition is the outcome mcp_cancelled", async () => {
-    const gate = gateMethod(FakeLegacyProvider.prototype, "connect");
+    const gate = gateMethod(FakePackageProvider.prototype, "connect");
     try {
       const controller = new AbortController();
       const context = new McpConnectionContext({ username: "alice", role: "admin" });
@@ -328,9 +324,9 @@ describe("what the trail records", () => {
   test("a provider failure writes mcp_execution_failed, and the client reads it redacted", async () => {
     const secret = randomUUID();
     const failing = failNextCall(
-      FakeLegacyProvider.prototype,
+      FakePackageProvider.prototype,
       "queryReadOnly",
-      new Error(`login failed for ${LEGACY_STAND_IN.type}://reader:${secret}@db.example.test/app`),
+      new Error(`login failed for ${PACKAGE_STAND_IN.type}://reader:${secret}@db.example.test/app`),
     );
     try {
       const reply = await callTool("run_read_query", { connection_id: "seed:shop", sql: "SELECT 1" });

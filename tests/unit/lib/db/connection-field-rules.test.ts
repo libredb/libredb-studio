@@ -7,22 +7,19 @@
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { builtinModules } from "node:module";
-import { CONNECTION_FORM, type FieldRuleSpec } from "@/lib/db/connection-form";
+import { connectionFormOf, type FieldRuleSpec } from "@/lib/db/connection-form";
+import type { EngineRecord } from "@/lib/db/server-catalog";
 import {
   agentCredentialStandIn,
   connectionFieldRefusal,
   connectionFieldRuleRefusal,
   requiredSecretOf,
 } from "@/lib/db/connection-field-rules";
-import type { DatabaseConnection, DatabaseType } from "@/lib/types";
-import { fieldRuleBase } from "../../../helpers/field-rule-corpus";
+import type { DatabaseConnection } from "@/lib/types";
+import { servingCommittedPackages } from "../../../helpers/committed-package-catalog";
 import { valueImportClosure, valueImportsOf } from "../../../helpers/value-import-closure";
 
 const MODULE = "src/lib/db/connection-field-rules.ts";
-
-/** `type`'s base connection of the field rule corpus with `fields` set. */
-const withFields = (type: DatabaseType, fields: Record<string, unknown>): DatabaseConnection =>
-  ({ ...fieldRuleBase(type), ...fields }) as DatabaseConnection;
 
 describe("src/lib/db/connection-field-rules.ts", () => {
   test("its run-time graph reaches no React, component, provider or Node built-in module", () => {
@@ -75,29 +72,36 @@ describe("src/lib/db/connection-field-rules.ts", () => {
   });
 
   test("a field holding null holds no value: its required rule refuses it and no other check reads it", () => {
+    // LibreDB's form as its provider package serves it since #3182, the form each planted one below extends.
+    const LIBREDB_FORM = connectionFormOf(
+      servingCommittedPackages("provider-libredb").engines.get("libredb") as EngineRecord,
+    );
+    /** A LibreDB connection naming its file, with `fields` set. */
+    const libredbWith = (fields: Record<string, unknown>): DatabaseConnection =>
+      ({ id: "c", name: "LibreDB", type: "libredb", database: "/data/app.libredb", ...fields }) as DatabaseConnection;
     // A planted form whose one rule is an optional field's format: null is no value, so the format is never read.
     const sentence = `Path prefix must be one lowercase segment (${randomUUID()}).`;
     const planted = {
-      ...CONNECTION_FORM.libredb,
-      connectionFields: [...CONNECTION_FORM.libredb.connectionFields, "apiPath" as const],
+      ...LIBREDB_FORM,
+      connectionFields: [...LIBREDB_FORM.connectionFields, "apiPath" as const],
       fieldRules: { apiPath: { format: { pattern: /^\/[a-z]+$/, sentence } } },
     };
-    expect(connectionFieldRefusal(planted, withFields("libredb", { apiPath: null }))).toBeUndefined();
+    expect(connectionFieldRefusal(planted, libredbWith({ apiPath: null }))).toBeUndefined();
     // A required field holding null is blank, so its required sentence answers, as the provider's does.
     // A secret's reading is unchanged: null is not text, so a required token is blank, to the dialog and to core.
     const tokenRequired = `Enter the token (${randomUUID()}).`;
     // LibreDB's form with a password field, since PostgreSQL's, which these cases spread, moved into its provider
-    // package (#3177).
+    // package (#3177); LibreDB's is its package's since #3182.
     const secretRules = {
-      ...CONNECTION_FORM.libredb,
-      connectionFields: [...CONNECTION_FORM.libredb.connectionFields, "password" as const],
+      ...LIBREDB_FORM,
+      connectionFields: [...LIBREDB_FORM.connectionFields, "password" as const],
       fieldRules: { password: { required: tokenRequired } },
     };
-    const tokenless = withFields("libredb", { password: null });
+    const tokenless = libredbWith({ password: null });
     expect(connectionFieldRefusal(secretRules, tokenless)).toBe(tokenRequired);
     expect(requiredSecretOf(secretRules, tokenless)).toBe(tokenRequired);
     // The control: a value that is text is still read by every check.
-    expect(connectionFieldRefusal(planted, withFields("libredb", { apiPath: "null" }))).toBe(sentence);
+    expect(connectionFieldRefusal(planted, libredbWith({ apiPath: "null" }))).toBe(sentence);
   });
 
   test("a required field left blank is met by a stand-in that is not blank by the field's own test, and by nothing else", () => {

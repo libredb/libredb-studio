@@ -11,9 +11,7 @@ import type { CachedSession } from "@/lib/db/factory";
 import type { EngineConnection, EngineRecord } from "@/lib/db/server-catalog";
 import type { DatabaseProvider, MaintenanceDeclaration } from "@/lib/db/types";
 import { HOST_DEFECT_PREFIX, HostDefectError } from "@/lib/provider-host/access";
-import { bridgedMaintenance } from "@/lib/provider-host/legacy-bridge";
 import type { DatabaseConnection } from "@/lib/types";
-import { createMockProvider } from "../../../helpers/mock-provider";
 
 const opened: { connection: DatabaseConnection; context: unknown; wait: unknown[] }[] = [];
 let connected: DatabaseProvider;
@@ -172,20 +170,12 @@ describe("editorTarget", () => {
     return { entry: entry as CachedSession, session, env };
   }
 
-  test("editorTarget opens any record's editor session under the session's editor posture: a legacy provider in the request's catalog, and a package's session with its entry and the connection's statement timeout", async () => {
-    const shopCapabilities = {};
-    const serverCapabilities = { catalogSessions: true };
-    const shop = providerOf(shopCapabilities);
-    const server = providerOf(serverCapabilities, { shop });
-    editorEntry = { opened: { form: "provider", provider: server }, engine: legacyEngine } as unknown as CachedSession;
+  test("editorTarget opens a package record's editor session under the session's editor posture: its session with its entry and the connection's statement timeout", async () => {
+    // The case also read a legacy provider's console target in the request's catalog before LibreDB, the last legacy
+    // engine, moved into its provider package (#3182); that path goes with the legacy machinery in M18a (backlog
+    // PP398).
     openedEditor.length = 0;
     const wait = { signal: new AbortController().signal };
-
-    // A legacy provider's console target reads the provider it was built from: the catalog's session, or the server's.
-    const legacy = await editorTarget(session("admin"), connection, legacyEngine, "shop", wait);
-    expect(legacy.explainSupport()).toBe(shopCapabilities as never);
-    const whole = await editorTarget(session("user"), connection, legacyEngine, undefined);
-    expect(whole.explainSupport()).toBe(serverCapabilities as never);
 
     // A package's: its session, its declared environment, the connection's statement timeout, each call on the entry.
     const { entry, session: packageSession, env } = sessionEntry();
@@ -201,13 +191,9 @@ describe("editorTarget", () => {
 
     // One open per call, of the record handed, under the editor posture of the session, with the request's own wait.
     expect(openedEditor.map((open) => [open.connection, open.engine, open.context])).toEqual([
-      [connection, legacyEngine, { allowExternalFileAccess: true }],
-      [connection, legacyEngine, { allowExternalFileAccess: false }],
       [packageConnection, packageEngine, { allowExternalFileAccess: false }],
     ]);
     expect(openedEditor[0]?.rest[0]).toBe(wait);
-    expect(openedEditor[1]?.rest).toEqual([undefined]);
-    expect(openedEditor[2]?.rest[0]).toBe(wait);
   });
 
   test("a catalog handed with a provider package's session is Studio's host defect, raised by name before any run", async () => {
@@ -423,24 +409,11 @@ describe("metadataTreeTarget", () => {
   const packageEngine = { id: "acmeps", offers: { legacyProvider: false } } as unknown as EngineRecord;
   const packageConnection = { id: "p", name: "p", type: "acmeps", queryTimeout: 1234 } as unknown as EngineConnection;
 
-  test("the metadata tree target is the record's metadata session by its form, and a provider's target is one bridged session", async () => {
-    // A legacy record's entry holds a provider: its target is one bridged session of it, no environment, the
-    // provider's statement timeout, no marks, and its type as the whole server where it declares catalog sessions.
-    const server = providerOf({ catalogSessions: true });
-    metadataEntry = {
-      opened: { form: "provider", provider: server },
-      engine: legacyEngine,
-    } as unknown as CachedSession;
+  test("the metadata tree target is a package record's metadata session", async () => {
+    // The case also read a legacy record's entry, one bridged session of its provider before LibreDB, the last legacy
+    // engine, moved into its provider package (#3182); that path goes with the legacy machinery in M18a (backlog
+    // PP398).
     openedMetadataSessions.length = 0;
-    const legacy = await metadataTreeTarget(session("admin"), connection, legacyEngine);
-    expect(legacy.session.calls.objects.tree).toBe("offered");
-    expect(legacy.session.objectModel).toEqual(providerTreeTarget(server).session.objectModel);
-    expect(() => legacy.env.get("PATH")).toThrow();
-    expect([legacy.timeout(), legacy.wholeServer()]).toEqual([60_000, connection.type]);
-    expect(providerTreeTarget(providerOf({})).wholeServer()).toBeNull();
-    expect(providerTreeTarget({ ...providerOf({}), config: { ...connection, queryTimeout: 5 } }).timeout()).toBe(5);
-    legacy.started();
-    legacy.ended(undefined);
 
     // A provider package's entry holds its session: its target is that session with its declared environment, the
     // connection's own statement timeout, no whole server, and each read counted on the entry while it runs.
@@ -484,7 +457,6 @@ describe("metadataTreeTarget", () => {
 
     // One open per call, of the record handed, under the editor posture of the session.
     expect(openedMetadataSessions.map((open) => [open.connection, open.engine, open.context, open.rest])).toEqual([
-      [connection, legacyEngine, { allowExternalFileAccess: true }, []],
       [packageConnection, packageEngine, { allowExternalFileAccess: false }, []],
       [{ ...packageConnection, queryTimeout: undefined }, packageEngine, { allowExternalFileAccess: false }, []],
     ]);
@@ -507,30 +479,10 @@ describe("the monitoring openers", () => {
     return { entry: entry as CachedSession, packageSession, env };
   }
 
-  test("the monitoring openers open any record's metadata or editor session, scope a legacy provider to the request's catalog, and refuse a catalog the record does not offer before any open", async () => {
-    // A legacy record: the metadata session for the dashboard and health, the editor's for pool statistics, each
-    // scoped to the request's catalog through the same `scopeToCatalog`.
-    const shop = providerOf({ supportsMaintenance: true, maintenanceOperations: ["vacuum"] });
-    const server = providerOf({ catalogSessions: true }, { shop });
-    metadataEntry = { opened: { form: "provider", provider: server } } as unknown as CachedSession;
-    editorEntry = { opened: { form: "provider", provider: server } } as unknown as CachedSession;
-    openedMetadataSessions.length = 0;
-    openedEditor.length = 0;
-    const metadata = await metadataMonitoringTarget(session("admin"), connection, legacyEngine, "shop");
-    const editor = await editorMonitoringTarget(session("user"), connection, legacyEngine, "shop");
-    const whole = await metadataMonitoringTarget(session("user"), connection, legacyEngine, undefined);
-    expect([metadata.accepted(), editor.accepted()]).toEqual([shop.getCapabilities(), shop.getCapabilities()]);
-    expect(whole.accepted()).toEqual(server.getCapabilities());
-    expect(openedMetadataSessions.map((open) => [open.connection, open.engine, open.context, open.rest])).toEqual([
-      [connection, legacyEngine, { allowExternalFileAccess: true }, []],
-      [connection, legacyEngine, { allowExternalFileAccess: false }, []],
-    ]);
-    // The editor's session with no wait of the request's own, as pool statistics opened it before.
-    expect(openedEditor.map((open) => [open.connection, open.engine, open.context, open.rest])).toEqual([
-      [connection, legacyEngine, { allowExternalFileAccess: false }, []],
-    ]);
-
-    // A provider package's entry: its session with its declared environment and the connection's timeout.
+  test("the monitoring openers open a package record's metadata or editor session, and refuse a catalog the record does not offer before any open", async () => {
+    // The case also read a legacy record's sessions scoped to the request's catalog before LibreDB, the last legacy
+    // engine, moved into its provider package (#3182); that path goes with the legacy machinery in M18a (backlog
+    // PP398). A provider package's entry: its session with its declared environment and the connection's timeout.
     const { entry, packageSession, env } = sessionEntry();
     metadataEntry = entry;
     editorEntry = entry;
@@ -581,51 +533,11 @@ describe("the maintenance openings", () => {
     maintenanceOperationSpecs: { vacuum: { label: "Vacuum", perEntity: false, global: true } },
   };
 
-  test("the maintenance openings open any record's editor or metadata session, read the accepted maintenance after the open and the target after the checks, and refuse a catalog the record does not offer before any open", async () => {
-    // A legacy record: the editor's session, or the metadata session, each with no wait of the request's own and
-    // scoped to the request's catalog through the same `scopeToCatalog`.
-    const shop = providerOf({ supportsMaintenance: true, maintenanceOperations: ["vacuum"] });
-    const server = providerOf({ catalogSessions: true }, { shop });
-    metadataEntry = { opened: { form: "provider", provider: server } } as unknown as CachedSession;
-    editorEntry = { opened: { form: "provider", provider: server } } as unknown as CachedSession;
-    openedMetadataSessions.length = 0;
-    openedEditor.length = 0;
-    declarationReads.length = 0;
-    const editor = await editorMaintenanceOpening(session("admin"), connection, legacyEngine, "shop");
-    const metadata = await metadataMaintenanceOpening(session("user"), connection, legacyEngine, "shop");
-    expect([editor.accepted(), metadata.accepted()]).toEqual([shop.getCapabilities(), shop.getCapabilities()]);
-    expect(openedEditor.map((open) => [open.connection, open.engine, open.context, open.rest])).toEqual([
-      [connection, legacyEngine, { allowExternalFileAccess: true }, []],
-    ]);
-    expect(openedMetadataSessions.map((open) => [open.connection, open.engine, open.context, open.rest])).toEqual([
-      [connection, legacyEngine, { allowExternalFileAccess: false }, []],
-    ]);
-    // Nothing of the declarations is read until the target is asked for, after the route's checks.
-    expect(declarationReads).toEqual([]);
-
-    // The target reads the provider's declarations once, under the editor posture, and is the provider's maintenance
-    // target: its maintenance the declaration narrowed by what the provider accepts, its engine user the provider's.
-    const engineUser = `user-${randomUUID()}`;
-    const provider = createMockProvider({
-      config: connection,
-      capabilities: { supportsMaintenance: true, ...DECLARED },
-    });
-    const named = { ...provider, engineUser: () => engineUser } as DatabaseProvider;
-    editorEntry = { opened: { form: "provider", provider: named } } as unknown as CachedSession;
-    declared = DECLARED;
-    const opening = await editorMaintenanceOpening(session("admin"), connection, legacyEngine, undefined);
-    const capabilities = provider.getCapabilities as unknown as ReturnType<typeof mock>;
-    capabilities.mockClear();
-    expect(opening.accepted()).toEqual(provider.getCapabilities());
-    expect(capabilities.mock.calls.length).toBe(2);
-    const target = await opening.target();
-    expect(declarationReads).toEqual([{ connection, context: { allowExternalFileAccess: true } }]);
-    expect(declarationReads[0]?.connection).toBe(connection);
-    expect(target.maintenance()).toEqual(bridgedMaintenance(named, DECLARED));
-    expect(target.engineUser()).toBe(engineUser);
-    expect(target.session.calls.maintenance.run).toBe("offered");
-
-    // A provider package's entry: its session's opening, the session's narrowed maintenance accepted.
+  test("the maintenance openings open a package record's editor or metadata session, read the accepted maintenance after the open and the target after the checks, and refuse a catalog the record does not offer before any open", async () => {
+    // The case also read a legacy record's sessions scoped to the request's catalog and its declarations read for the
+    // target before LibreDB, the last legacy engine, moved into its provider package (#3182); that path goes with the
+    // legacy machinery in M18a (backlog PP398). A provider package's entry: its session's opening, the session's
+    // narrowed maintenance accepted.
     const packageSession = {
       calls: { maintenance: { run: "offered" } },
       maintenance: { maintenance: ["vacuum"], maintenanceSpecs: [] },
@@ -717,30 +629,11 @@ describe("editorSourceTarget", () => {
   const packageEngine = { id: "acmeps", offers: { legacyProvider: false } } as unknown as EngineRecord;
   const packageConnection = { id: "p", name: "p", type: "acmeps", queryTimeout: 1234 } as unknown as EngineConnection;
 
-  test("the editor's source target is the record's editor session by its form, and a provider's target is one bridged session", async () => {
-    // A legacy record's entry holds a provider: its target is one bridged session of it, offering objects.source
-    // exactly where the provider defines readObjectSource, no environment, the provider's statement timeout, no marks.
-    const reader = {
-      ...providerOf({}),
-      config: { ...connection, queryTimeout: 5 },
-      readObjectSource: async () => ({ path: [], kind: "view", parts: [] }),
-    } as unknown as DatabaseProvider;
-    editorEntry = { opened: { form: "provider", provider: reader }, engine: legacyEngine } as unknown as CachedSession;
+  test("the editor's source target is a package record's editor session", async () => {
+    // The case also read a legacy record's entry, one bridged session of its provider before LibreDB, the last legacy
+    // engine, moved into its provider package (#3182); that path goes with the legacy machinery in M18a (backlog
+    // PP398).
     openedEditor.length = 0;
-    const legacy = await editorSourceTarget(session("admin"), connection, legacyEngine);
-    expect(legacy.session.calls.objects.source).toBe("offered");
-    expect(legacy.session.objectModel).toEqual(providerSourceTarget(reader).session.objectModel);
-    expect(() => legacy.env.get("PATH")).toThrow();
-    expect(legacy.timeout()).toBe(5);
-    legacy.started();
-    legacy.ended(undefined);
-    editorEntry = {
-      opened: { form: "provider", provider: providerOf({}) },
-      engine: legacyEngine,
-    } as unknown as CachedSession;
-    const plain = await editorSourceTarget(session("admin"), connection, legacyEngine);
-    expect(plain.session.calls.objects.source).toBe("not-offered");
-    expect(Object.hasOwn(plain.session, "source")).toBe(false);
 
     // A provider package's entry holds its session: its target is that session with its declared environment, the
     // connection's own statement timeout or Studio's default, and each read counted on the entry while it runs.
@@ -784,8 +677,6 @@ describe("editorSourceTarget", () => {
 
     // One open per call, of the record handed, under the editor posture of the session, with no wait of its own.
     expect(openedEditor.map((open) => [open.connection, open.engine, open.context, open.rest])).toEqual([
-      [connection, legacyEngine, { allowExternalFileAccess: true }, []],
-      [connection, legacyEngine, { allowExternalFileAccess: true }, []],
       [packageConnection, packageEngine, { allowExternalFileAccess: false }, []],
       [{ ...packageConnection, queryTimeout: undefined }, packageEngine, { allowExternalFileAccess: false }, []],
     ]);
@@ -806,25 +697,15 @@ describe("cachedEditorConsoleTarget", () => {
     return { entry: entry as CachedSession, packageSession, env };
   }
 
-  test("answers the console target of the editor entry the frame names, a legacy provider in the request's catalog and a package's session counting each call on its entry, null where none is cached, and opens nothing", async () => {
-    const shopCapabilities = {};
-    const serverCapabilities = { catalogSessions: true };
-    const shop = providerOf(shopCapabilities);
-    const server = providerOf(serverCapabilities, { shop });
+  test("answers the console target of the editor entry the frame names, a package's session counting each call on its entry, null where none is cached, and opens nothing", async () => {
+    // The case also read a legacy provider's entry in the request's catalog before LibreDB, the last legacy engine,
+    // moved into its provider package (#3182); that path goes with the legacy machinery in M18a (backlog PP398).
     cachedEntries.clear();
     lookups.length = 0;
-    cachedEntries.set(`${connection.id}\u0000frame-of-the-write-credential`, {
-      opened: { form: "provider", provider: server },
-    } as unknown as CachedSession);
     const { entry, packageSession, env } = sessionEntry();
     cachedEntries.set(`${packageConnection.id}\u0000package-frame`, entry);
     opened.length = 0;
     openedEditor.length = 0;
-
-    const whole = await cachedEditorConsoleTarget(connection, "frame-of-the-write-credential", undefined);
-    expect(whole?.explainSupport()).toBe(serverCapabilities as never);
-    const inShop = await cachedEditorConsoleTarget(connection, "frame-of-the-write-credential", "shop");
-    expect(inShop?.explainSupport()).toBe(shopCapabilities as never);
 
     const target = await cachedEditorConsoleTarget(packageConnection, "package-frame", undefined);
     expect([target?.session as unknown, target?.env as unknown, target?.timeout()]).toEqual([
@@ -841,8 +722,6 @@ describe("cachedEditorConsoleTarget", () => {
     expect(await cachedEditorConsoleTarget(connection, "frame-of-the-read-credential", undefined)).toBeNull();
     // Each lookup names the connection's own id and the frame, and nothing was opened.
     expect(lookups).toEqual([
-      [connection.id, "frame-of-the-write-credential"],
-      [connection.id, "frame-of-the-write-credential"],
       [packageConnection.id, "package-frame"],
       [connection.id, "frame-of-the-read-credential"],
     ]);

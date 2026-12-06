@@ -46,6 +46,11 @@ import { resetLiteralModeNotices, UndefinedSeedVariableError } from "@/lib/seed/
 import { OperatorSourceError } from "@/lib/seed/sources/types";
 import { GET } from "@/app/api/connections/managed/route";
 import { SEED_CONFIG_UNREADABLE_REASON } from "@/hooks/use-connection-payload";
+import { installServerCatalog } from "@/lib/db/server-catalog";
+import { servingCommittedPackages } from "../../helpers/committed-package-catalog";
+
+// The entries name LibreDB, served from its provider package since its move, the last legacy engine's, as boot admits it.
+installServerCatalog(servingCommittedPackages("provider-libredb"));
 
 type LoadFn = (context: OperatorLoadContext) => Promise<OperatorSourceResult>;
 type FakeSource = { readonly name: OperatorSourceName; readonly load: Mock<LoadFn> };
@@ -67,7 +72,7 @@ function entry(id: string, origin: string, extra: Partial<SeedConnection> = {}, 
   const connection: SeedConnection = {
     id,
     name: `Name ${id}`,
-    type: "libredb",
+    type: "libredb" as SeedConnection["type"],
     host: `${id}.internal`,
     roles: ["admin"],
     ...extra,

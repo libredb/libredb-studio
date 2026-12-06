@@ -53,9 +53,11 @@ import { plantedSqlEngine } from "../../../helpers/planted-sql-engine";
  * of that form, over the golden fixture values, so an engine module that imports one by
  * name inherits today's output and nothing else.
  */
+// The standard form is the no-connection writer's: LibreDB's legacy row, its other subject, left with its move into its
+// provider package (#3182), whose manifest names the shared function (backlog PP398).
 const LITERALS: ReadonlyArray<
-  readonly [DatabaseType, (text: string) => string, (literal: string) => string | undefined]
-> = [["libredb", literalStandard, unquoteStandard]];
+  readonly [DatabaseType | undefined, (text: string) => string, (literal: string) => string | undefined]
+> = [[undefined, literalStandard, unquoteStandard]];
 
 // literalDoubleAndBackslash and unquoteDoubleAndBackslash have no bundled engine since MySQL's move to its provider
 // package, which states them as data; the provider SDK's own tests (packages/provider-sdk/tests/sql) hold their answers.
@@ -66,8 +68,9 @@ const LITERALS: ReadonlyArray<
 
 // identifierBacktickBackslash has no bundled engine since BigQuery's move to its provider package, which states it as
 // data; the provider SDK's own tests (packages/provider-sdk/tests/sql) hold its answers.
-const IDENTIFIERS: ReadonlyArray<readonly [DatabaseType, (name: string) => string]> = [
-  ["libredb", identifierDoubleQuoted],
+// Double quoting is the no-connection writer's, as the standard form above (#3182).
+const IDENTIFIERS: ReadonlyArray<readonly [DatabaseType | undefined, (name: string) => string]> = [
+  [undefined, identifierDoubleQuoted],
 ];
 
 // identifierBacktickDoubled has no bundled engine since MySQL's move to its provider package, which states it as data;
@@ -81,7 +84,7 @@ const IDENTIFIERS: ReadonlyArray<readonly [DatabaseType, (name: string) => strin
 
 describe("SQL writing shared building blocks", () => {
   for (const [engine, escape, unescape] of LITERALS) {
-    test(`${escape.name} and ${unescape.name} answer as ${engine} does today`, () => {
+    test(`${escape.name} and ${unescape.name} answer as ${engine ?? "no connection"} does today`, () => {
       for (const value of LITERAL_VALUES) {
         const quoted = quoteLiteral(value, engine);
         expect(escape(value)).toBe(quoted);
@@ -94,7 +97,7 @@ describe("SQL writing shared building blocks", () => {
   }
 
   for (const [engine, quote] of IDENTIFIERS) {
-    test(`${quote.name} answers as ${engine} does today`, () => {
+    test(`${quote.name} answers as ${engine ?? "no connection"} does today`, () => {
       for (const name of IDENTIFIER_NAMES) {
         expect(quote(name)).toBe(quoteIdentifier(name, engine));
       }

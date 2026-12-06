@@ -44,16 +44,8 @@ describe("supportsTestDataGeneration (#1468)", () => {
     expect(await offeredOn(type)).toBe(censusOf(type).testDataOffered);
   });
 
-  test("the offered set is the census modules' offered engines, none of the legacy engines", async () => {
-    const offered: DatabaseType[] = [];
-    for (const type of TYPES) if (await offeredOn(type)) offered.push(type);
-    const expected = TYPES.filter((type) => censusOf(type).testDataOffered);
-    expect(offered).toEqual(expected);
-    // PostgreSQL's and DuckDB's offers left with their moves into their provider packages (#3177); the package case
-    // below reads the offered side (backlog PP398).
-    expect(expected).toEqual([]);
-    expect(TYPES.length).toBeGreaterThan(0);
-  });
+  // The legacy engines' offered set had LibreDB as its last subject: no engine is served by the legacy path since its
+  // move into its provider package (#3182); the package case below reads the offered side (backlog PP398).
 
   test("a package engine is offered Generate Test Data exactly where its declaration offers it and a kind of its model accepts row writes, and never where it states no SQL writing", () => {
     /** The planted engine declaring `PLANTED_TREE_MODEL`, whose `item` kind accepts row writes, and `edit`. */

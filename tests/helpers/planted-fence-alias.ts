@@ -14,6 +14,7 @@ import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import type { ServerCatalog } from "@/lib/db/server-catalog";
 import { agentRailOfRecords } from "./bundled-agent-registry";
+import type { CommittedPackages } from "./committed-package-catalog";
 import { admittedFor, admittedManifest } from "./package-catalog";
 
 /** The planted package engine's id. */
@@ -28,15 +29,18 @@ export interface PlantedFenceCatalog {
   readonly client: ClientCatalog;
 }
 
-/** The bundled engines, then one admitted package serving `PLANTED_FENCE_ENGINE` with its alias. */
-export function plantedFenceCatalog(): PlantedFenceCatalog {
+/**
+ * The bundled engines, then one admitted package serving `PLANTED_FENCE_ENGINE` with its alias, beside the committed
+ * packages `beside` names, if any.
+ */
+export function plantedFenceCatalog(beside?: CommittedPackages): PlantedFenceCatalog {
   const manifest = admittedManifest(PLANTED_FENCE_ENGINE, (engine) => {
     engine.editor.fenceAliases = [PLANTED_FENCE_ALIAS];
   });
   const server = composeServerCatalog(
-    [admittedFor(`acme-${PLANTED_FENCE_ENGINE}`, manifest)],
+    [admittedFor(`acme-${PLANTED_FENCE_ENGINE}`, manifest), ...(beside?.admitted ?? [])],
     [],
-    STUDIO_GRANT_REGISTER,
+    beside === undefined ? STUDIO_GRANT_REGISTER : beside.withRows(STUDIO_GRANT_REGISTER),
   );
   const client: ClientCatalog = JSON.parse(
     canonicalJsonText(

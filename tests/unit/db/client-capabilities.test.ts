@@ -30,14 +30,9 @@ function declaring(exemption: ProviderCapabilities["maskingExemptColumns"]): Pro
 }
 
 describe("clientCapabilities", () => {
-  test("answers no masking exemption where Studio's grant holds none, whatever the provider declares", () => {
-    expect(legacyEngineGrants("libredb").maskingExemptColumns).toBeNull();
-
-    const answered = clientCapabilities("libredb", declaring({ column: ".*", reason: WIDE_REASON }));
-
-    expect(Object.hasOwn(answered, "maskingExemptColumns")).toBe(false);
-    expect(answered).toEqual(DECLARED);
-  });
+  // A legacy engine's grant holding no masking exemption had LibreDB's as its last subject: no engine is served by the
+  // legacy path since its move into its provider package (#3182); the legacy grants and the by-type client capabilities go
+  // with the legacy machinery (backlog PP398).
 
   test("answers Studio's grant of the masking exemption where the provider declares none or another", async () => {
     await withCatalog(plantedCapabilitiesCatalog(), () => {

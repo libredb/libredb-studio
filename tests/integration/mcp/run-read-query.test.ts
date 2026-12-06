@@ -1,28 +1,23 @@
 /**
- * run_read_query (#246) on a real LibreDB file, and on the fake legacy provider where a case refuses the call before
- * any statement is sent: the engine gate, the boundary, the signal, the host core, the audit sequence and who wrote a
- * refusal. The cases that read rows, pages and budgets through the fake legacy
- * provider left with PostgreSQL's legacy provider (#3177), since run_read_query does not serve LibreDB, its stand-in now;
- * a provider package SQL engine's are in tests/integration/mcp/run-statement-package-engine.test.ts.
+ * run_read_query (#246) where a case refuses the call before any statement is sent: the engine gate, the boundary, the
+ * signal, the host core, the audit sequence and who wrote a refusal. The `shop` seed is of LibreDB's type, which
+ * run_read_query does not serve; the describe that plants packages serves LibreDB's package beside them with the fake
+ * session of tests/helpers/fake-package-provider.ts. The cases that read rows, pages and budgets through the fake legacy provider left with PostgreSQL's legacy
+ * provider (#3177); a provider package SQL engine's are in tests/integration/mcp/run-statement-package-engine.test.ts.
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, jest, mock, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { open, table } from "@libredb/libredb";
 import { getServerAuditBuffer } from "@/lib/audit";
-import { LibreDBProvider } from "@/lib/db/providers/embedded/libredb";
 import { forgetServerCatalog, installServerCatalog, servedEngineRecord } from "@/lib/db/server-catalog";
 import type { DatabaseProvider } from "@/lib/db/types";
 import { logger } from "@/lib/logger";
 import { McpConnectionContext } from "@/lib/mcp/context";
 import { MCP_CANCELLED_TEXT, MCP_NOT_VISIBLE_TEXT } from "@/lib/mcp/output";
 import { namedList } from "@/lib/agent/engine-support";
-import { getDBConfig } from "@/lib/db-ui-config";
-import { timeoutText } from "@/lib/mcp/tools/read-query-limits";
 import {
-  RUN_READ_QUERY_DESCRIPTION,
   RUN_READ_QUERY_ENGINES,
   RUN_READ_QUERY_TYPES,
   RunReadQueryInputSchema,
@@ -38,34 +33,21 @@ import type { DatabaseType } from "@/lib/types";
 import {
   countMethod,
   fakeTextScrub,
-  gateMethod,
   pinMcpTestEnvironment,
   resetMcpTestState,
-  waitFor,
   writeSeedFile,
 } from "../../helpers/mcp-fixtures";
-import {
-  connectClient,
-  handlerServe,
-  legacyPost,
-  readSseMessages,
-  testAuthInfo,
-  type Negotiation,
-} from "../../helpers/mcp-harness";
+import { connectClient, handlerServe, testAuthInfo, type Negotiation } from "../../helpers/mcp-harness";
 import { STATEMENT_ROW_ENGINE, statementRowCatalog } from "../../helpers/package-statement-row";
 import {
-  FakeLegacyProvider,
-  fakeLegacyModule,
-  LEGACY_STAND_IN,
-  resetFakeLegacy,
-} from "../../helpers/fake-legacy-provider";
+  FakePackageProvider,
+  fakePackageBeside,
+  PACKAGE_STAND_IN,
+  resetFakePackage,
+} from "../../helpers/fake-package-provider";
 import { type PlantedMcpSqlSeeds, plantMcpSqlSeeds } from "../../helpers/mcp-planted-sql-seed";
 import { setHooks } from "../../helpers/package-session-fixture";
 import { removeScratch, scratchDirectory } from "../../helpers/provider-artifacts";
-
-// Before the legacy adapter's dynamic import of the stand-in's provider module, so the factory builds the fake for the
-// `shop` seed and every hand-made context's connection of the stand-in's type.
-mock.module(LEGACY_STAND_IN.module, fakeLegacyModule);
 
 pinMcpTestEnvironment();
 
@@ -73,7 +55,7 @@ const dir = mkdtempSync(join(tmpdir(), "libredb-mcp-query-"));
 const serve = handlerServe(testAuthInfo());
 
 /**
- * The `shop` database's tables, stated: what the fake legacy provider's read answers for a statement on one of them.
+ * The `shop` database's tables, stated: what the fake package session's read answers for a statement on one of them.
  * A pad is one string shared by every row, so a table of large rows costs one string.
  */
 const ids = (count: number) => Array.from({ length: count }, (_, index) => ({ id: index + 1 }));
@@ -87,11 +69,11 @@ const SHOP = {
 };
 
 /**
- * States `rows` as what the fake legacy provider's read answers: the slice the statement's trailing `LIMIT n` and
+ * States `rows` as what the fake package session's read answers: the slice the statement's trailing `LIMIT n` and
  * `OFFSET m` name, as the core's preparation writes them, or every row of a statement that names none.
  */
 function answers(rows: readonly Record<string, unknown>[], columnTypes?: Record<string, string>): void {
-  FakeLegacyProvider.answer = (statement) => {
+  FakePackageProvider.answer = (statement) => {
     const page = / LIMIT (\d+)(?: OFFSET (\d+))?\s*$/i.exec(statement);
     const offset = Number(page?.[2] ?? 0);
     const sliced = page === null ? [...rows] : rows.slice(offset, offset + Number(page[1]));
@@ -108,24 +90,12 @@ function answers(rows: readonly Record<string, unknown>[], columnTypes?: Record<
 beforeAll(() => installHostCore(createHostCore(), "test"));
 afterAll(forgetHostCore);
 
-beforeAll(async () => {
-  const libredb = open({ path: join(dir, "notes.libredb") });
-  table(libredb, "employees", { primaryKey: "id", columns: { id: "string", name: "string" } }).insert({
-    id: "1",
-    name: "Ada",
-  });
-  libredb.close();
-});
-
 beforeEach(() => {
-  writeSeedFile(dir, [
-    { id: "shop", type: LEGACY_STAND_IN.type, host: "db.example.test", database: "shop" },
-    { id: "notes", type: "libredb", database: join(dir, "notes.libredb") },
-  ]);
+  writeSeedFile(dir, [{ id: "shop", type: PACKAGE_STAND_IN.type, database: "shop" }]);
 });
 
 afterEach(async () => {
-  resetFakeLegacy();
+  resetFakePackage();
   await resetMcpTestState();
 });
 
@@ -168,7 +138,7 @@ const SERVER_LEVEL = { id: "seed:fake", name: "fake", type: "postgres", database
  */
 function fakeContext(
   provider: Partial<DatabaseProvider>,
-  type: DatabaseType = LEGACY_STAND_IN.type,
+  type: DatabaseType = PACKAGE_STAND_IN.type,
   fields: Partial<ManagedConnection> = {},
   acquire: () => Promise<DatabaseProvider> = async () => provider as DatabaseProvider,
 ): McpConnectionContext {
@@ -211,65 +181,9 @@ describe("the boundary", () => {
   // is LibreDB now, which run_read_query does not serve, and no legacy engine left that it serves is free to stand in. A
   // provider package SQL engine's run_read_query is held in tests/integration/mcp/run-statement-package-engine.test.ts.
 
-  test("an engine whose statements another tool reads is refused before anything is acquired, and no writable method runs", async () => {
-    const acquisitions = countMethod(McpConnectionContext.prototype, "acquire");
-    const writes = countMethod(LibreDBProvider.prototype, "query");
-    try {
-      const result = await direct({ connection_id: "seed:notes", sql: "SELECT 1" });
-      expect(result).toEqual({
-        isError: true,
-        content: [{ type: "text", text: notServed("LibreDB", "run_libredb_read") }],
-      });
-      expect(acquisitions.calls).toBe(0);
-      expect(writes.calls).toBe(0);
-      expect(mcpEvents()).toEqual([
-        expect.objectContaining({
-          target: "mcp/decision",
-          result: "failure",
-          reason: "mcp_execution_failed",
-          connectionName: "notes",
-        }),
-      ]);
-    } finally {
-      acquisitions.restore();
-      writes.restore();
-    }
-  });
-
-  test.each([
-    ["a SELECT", "SELECT 1"],
-    ["its own kubectl command", "get pods"],
-  ])(
-    "a LibreDB connection sent %s is refused before the fence and before anything is acquired, naming run_libredb_read",
-    async (_sent, sql) => {
-      // Agent mode executes kubectl, so its provider has a read-only path; this tool's input is SQL,
-      // and the provider handed out here would answer, so only the gate keeps the call off it. Its
-      // kubectl command is read by its own arm, which the refusal names.
-      const queryReadOnly = mock(async () => ({ rows: [{ one: 1 }], fields: ["one"], rowCount: 1, executionTime: 0 }));
-      const provider = {
-        getCapabilities: () => ({}),
-        prepareQuery: (query: string) => ({ query, wasLimited: false, limit: 0, offset: 0 }),
-        queryReadOnly,
-      };
-      const context = fakeContext(provider as unknown as Partial<DatabaseProvider>, "libredb");
-      const acquire = spyOn(context, "acquire");
-      const result = await direct({ connection_id: "seed:fake", sql }, undefined, context);
-      expect(result).toEqual({
-        isError: true,
-        content: [{ type: "text", text: notServed("LibreDB", "run_libredb_read") }],
-      });
-      expect(acquire).not.toHaveBeenCalled();
-      expect(queryReadOnly).not.toHaveBeenCalled();
-      expect(mcpEvents()).toEqual([
-        expect.objectContaining({
-          target: "mcp/decision",
-          result: "failure",
-          reason: "mcp_execution_failed",
-          connectionName: "fake",
-        }),
-      ]);
-    },
-  );
+  // An engine whose statements another tool reads had LibreDB's legacy provider as its last subject, refused naming
+  // run_libredb_read: its provider package serves it since #3182, and a package engine's statement tool is held by
+  // run-statement-package-engine.test.ts.
 
   test("the statement core never calls query()", () => {
     const source = readFileSync(join(import.meta.dir, "../../../src/lib/mcp/tools/run-statement.ts"), "utf8");
@@ -288,7 +202,7 @@ describe("a connection no MCP open can serve for the caller", () => {
   let planted: PlantedMcpSqlSeeds;
   let opens = 0;
   beforeAll(async () => {
-    planted = await plantMcpSqlSeeds(providers);
+    planted = await plantMcpSqlSeeds(providers, [], await fakePackageBeside());
     setHooks(planted.file.id, {
       open: () => {
         opens += 1;
@@ -420,7 +334,7 @@ describe("a connection no MCP open can serve for the caller", () => {
         textScrub: fakeTextScrub,
         acquire,
       } as unknown as McpConnectionContext;
-      const connects = countMethod(FakeLegacyProvider.prototype, "connect");
+      const connects = countMethod(FakePackageProvider.prototype, "connect");
       const real = hostCore();
       forgetHostCore();
       try {
@@ -514,7 +428,7 @@ describe("the audit sequence", () => {
   });
 
   test("never reaches the statement when the decision cannot be recorded", async () => {
-    const reads = countMethod(FakeLegacyProvider.prototype, "queryReadOnly");
+    const reads = countMethod(FakePackageProvider.prototype, "queryReadOnly");
     const sink = spyOn(console, "log").mockImplementation(() => {
       throw new Error("audit sink unavailable");
     });

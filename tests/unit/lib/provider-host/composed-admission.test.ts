@@ -23,7 +23,7 @@ import {
   type ComposedPackage,
   composedAdmission,
 } from "@/lib/provider-host/composed-admission";
-import { LEGACY_ENGINE_IDS, LEGACY_SOURCE_NAME } from "@/lib/provider-host/legacy-adapter/identity";
+import { LEGACY_SOURCE_NAME } from "@/lib/provider-host/legacy-adapter/identity";
 import type { PackageName } from "@/lib/provider-host/provider-refusals";
 import { type EditableEngine, rawManifest, VALIDATOR, withStateDirectory } from "../../../helpers/package-catalog";
 import { removeScratch, scratchDirectory } from "../../../helpers/provider-artifacts";
@@ -168,11 +168,9 @@ describe("the composed admission refuses before the load", () => {
     expect(loads()).toBe(0);
   });
 
-  test("a composed package serving an engine id the legacy adapter serves, under the legacy source name, or an inherited name is refused as PROVIDER_ID_COLLISION", async () => {
-    const legacy = plain({ ...names(), engine: LEGACY_ENGINE_IDS[0] as string });
-    expect((await refusalOf([legacy.row])).refusal.rule).toBe("bundled-engine");
-    expect(legacy.loads()).toBe(0);
-
+  // An engine id the legacy adapter serves was refused as bundled-engine until LibreDB, the last legacy engine, moved
+  // into its provider package (#3182): the adapter serves no id since (backlog PP398).
+  test("a composed package under the legacy source name, or serving an inherited name, is refused as PROVIDER_ID_COLLISION", async () => {
     const source = plain({ ...names(), name: LEGACY_SOURCE_NAME });
     expect((await refusalOf([source.row])).refusal.rule).toBe("legacy-package");
     expect(source.loads()).toBe(0);

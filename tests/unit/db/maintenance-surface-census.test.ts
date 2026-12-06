@@ -75,15 +75,9 @@ describe("every shipped provider's per-row maintenance controls (R46 C3)", () =>
     expect(surfacesOf(provider.getCapabilities(), provider.getLabels())).toEqual(censusOf(type).maintenanceSurface);
   });
 
-  test("no legacy engine offers per-row controls on the two tabs or on the row menus", () => {
-    // PostgreSQL's and DuckDB's per-row controls left with their moves into their provider packages (#3177); LibreDB
-    // offers none, and the planted providers below read the offering side (backlog PP398).
-    const rows = legacyEngineIds().map((type) => censusOf(type).maintenanceSurface);
-    expect(rows.length).toBeGreaterThan(0);
-    for (const offering of [rows.filter((row) => row.tabs !== ""), rows.filter((row) => row.tree !== "")]) {
-      expect(offering).toEqual([]);
-    }
-  });
+  // The legacy engines' per-row controls had LibreDB as their last subject: no engine is served by the legacy path
+  // since its move into its provider package (#3182); the planted provider below reads the offering side (backlog
+  // PP398).
 
   test("a planted provider declaring per-row operations outside MaintenanceType is offered them outside MaintenanceType", () => {
     // `disarm` and `compact` run per row, `defragment` only on the whole database, and `analyze` is a member.

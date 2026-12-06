@@ -132,16 +132,16 @@ describe("the engine overlay types", () => {
       {
         // @ts-expect-error: the adapter is read by family, so an engine cannot derive its own.
         adapter: (base) => base,
-      } as const satisfies AgentEngineServerOverlay<"libredbkv">,
+      } as const satisfies AgentEngineServerOverlay<"sql">,
       {
         // @ts-expect-error: base definitions are merged across families by name, so an engine cannot give its own.
         baseDefinitions: {},
-      } as const satisfies AgentEngineServerOverlay<"libredbkv">,
+      } as const satisfies AgentEngineServerOverlay<"sql">,
     ];
     expect(fixtures).toHaveLength(14);
   });
 
-  test("accept an override of a member ENGINE_OVERRIDABLE_SERVER_MEMBERS names, beside a dialect or without one", () => {
+  test("accept an override of a member ENGINE_OVERRIDABLE_SERVER_MEMBERS names, beside a dialect", () => {
     const fixtures: readonly unknown[] = [
       {
         dialect: {
@@ -152,14 +152,13 @@ describe("the engine overlay types", () => {
           catalogCapture: "unsupported",
         },
         grounding: (base) => base,
-      } as const satisfies AgentEngineServerOverlay<"sql">,
-      { grounding: (base) => base } as const satisfies AgentEngineServerOverlay<"libredbkv">,
-      {
         workflowToolRules: (base) => base,
         answerNotADataRead: "That is not a read of data.",
-      } as const satisfies AgentEngineServerOverlay<"libredbkv">,
+      } as const satisfies AgentEngineServerOverlay<"sql">,
     ];
-    expect(fixtures).toHaveLength(3);
+    // An overlay without a dialect had LibreDB's libredbkv family, which states none, as its last subject (#3182): SQL's
+    // overlay states one.
+    expect(fixtures).toHaveLength(1);
   });
 
   test("hold a client overlay to its family's client dialect", () => {
@@ -198,7 +197,8 @@ describe("the engine overlay types", () => {
     } as const;
     // The double is the overlay a row would state; the registry below states none.
     expect(Object.keys(sql)).toEqual(["dialect"]);
-    // @ts-expect-error: the registry is total over the legacy engines that state an overlay, so an empty one does not type.
+    // The registry is total over the legacy engines that state an overlay: none since LibreDB, the last, moved into its
+    // provider package (#3182), so an empty one types (backlog PP398).
     const missing: AgentEngineServerOverlays = {};
     expect(Object.keys(missing)).toEqual([]);
   });
@@ -214,9 +214,10 @@ describe("the engine overlay types", () => {
     type Widened = AgentStatementLanguageId | "gremlin";
     // @ts-expect-error: a third language has no row until one is written for it, and a default branch would give it one.
     type Fourth = AgentFamilyDialectRows["gremlin" & Widened];
-    const rows: readonly (keyof AgentFamilyDialect)[] = ["sql", "libredbkv"];
+    // SQL's row alone since LibreDB's libredbkv became its provider package's data (#3182).
+    const rows: readonly (keyof AgentFamilyDialect)[] = ["sql"];
     const fourth: Fourth | undefined = undefined;
-    expect([rows.length, fourth]).toEqual([2, undefined]);
+    expect([rows.length, fourth]).toEqual([1, undefined]);
   });
 
   test("accept 'unsupported' for every member, and a dialect laid over a family facet", () => {

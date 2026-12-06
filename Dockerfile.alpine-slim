@@ -101,6 +101,7 @@ COPY packages/provider-firestore/package.json ./packages/provider-firestore/
 COPY packages/provider-influxdb/package.json ./packages/provider-influxdb/
 COPY packages/provider-kafka/package.json ./packages/provider-kafka/
 COPY packages/provider-kubernetes/package.json ./packages/provider-kubernetes/
+COPY packages/provider-libredb/package.json ./packages/provider-libredb/
 COPY packages/provider-libsql/package.json ./packages/provider-libsql/
 COPY packages/provider-milvus/package.json ./packages/provider-milvus/
 COPY packages/provider-modbus/package.json ./packages/provider-modbus/
@@ -193,8 +194,8 @@ RUN node scripts/build-lock-module.mjs
 # them, so the image pays for the package twice. Measured on this file before
 # the fix: 4.7 MB of a 55 MB image, and the published Debian image carries the
 # same duplication today.
-# Only those packages: the rest of the traced @libredb scope stays, because the
-# runner copies nothing else of it. @libredb/provider-loader is in
+# Only that package: the traced @libredb scope stays whole, because the runner
+# copies nothing of it. @libredb/provider-loader is in
 # serverExternalPackages, so the server requires it by name at boot and the
 # traced copy is the only one the image has (docs/TOOLCHAIN.md, "The provider
 # loader"); deleting the whole scope booted to "Cannot find module".
@@ -210,7 +211,7 @@ RUN set -eux; \
     done; \
     ARCH="$(node -p 'process.arch')"; \
     find node_modules/better-sqlite3/prebuilds -maxdepth 1 -type f -name '*.node' ! -name "linuxmusl-${ARCH}.node" -delete; \
-    rm -rf .next/standalone/node_modules/better-sqlite3 .next/standalone/node_modules/@libredb/libredb; \
+    rm -rf .next/standalone/node_modules/better-sqlite3; \
     rm -rf public/screenshots .next/standalone/public/screenshots; \
     bash scripts/lib/prune-standalone-payload.sh .next/standalone; \
     test -f "node_modules/better-sqlite3/prebuilds/linuxmusl-${ARCH}.node"; \
@@ -277,7 +278,6 @@ COPY --chown=nextjs:nodejs --from=builder /usr/src/app/public ./public
 COPY --chown=nextjs:nodejs --from=builder /usr/src/app/.next/standalone ./
 COPY --chown=nextjs:nodejs --from=builder /usr/src/app/.next/static ./.next/static
 COPY --chown=nextjs:nodejs --from=builder /usr/src/app/node_modules/better-sqlite3 ./node_modules/better-sqlite3
-COPY --chown=nextjs:nodejs --from=builder /usr/src/app/node_modules/@libredb/libredb ./node_modules/@libredb/libredb
 # The built-in samples' assets, which SEED_ASSETS_DIR names for the server.
 COPY --chown=nextjs:nodejs --from=builder /usr/src/app/seed-assets ./seed-assets
 ENV SEED_ASSETS_DIR=/app/seed-assets

@@ -31,7 +31,6 @@ import {
 import type { AgentRunWorkflowType } from "@/lib/agent/types";
 import { getDBConfig } from "@/lib/db-ui-config";
 import type { DatabaseType } from "@/lib/types";
-import { legacyRegisterEngines } from "../../../helpers/legacy-register";
 import { bundledClientCatalog } from "../../../helpers/engine-catalog";
 import { legacyAgentEngine } from "../../../helpers/legacy-agent-engine";
 import {
@@ -78,21 +77,44 @@ import { plantedSqlOverlay } from "../../../helpers/planted-sql-overlay";
  *    that guard: it reads a catalog with a third executing engine and fails if the copy does not follow.
  */
 
+/** LibreDB's entry as the published catalog serves it, from its provider package since #3182. */
+const LIBREDB_ENTRY = (() => {
+  const libredb = publishedClientCatalog().engines.find(({ id }) => id === "libredb");
+  if (libredb === undefined) throw new Error("the published catalog serves no LibreDB");
+  return libredb;
+})();
+/**
+ * The browser's copy of the catalog Studio's own engine and the closed engine make: LibreDB's published entry, then
+ * the closed engine, granted every reading, as the bundled catalog held LibreDB before its move into its package.
+ */
+const CATALOG: ClientCatalog = (() => {
+  const closed = closedClientCatalog();
+  return { engines: [LIBREDB_ENTRY, ...closed.engines], unavailable: closed.unavailable };
+})();
+/**
+ * The engines of `CATALOG` whose package row grants agent execution, in catalog order, read from each package's
+ * committed manifest rather than from the catalog the posture is handed.
+ */
+const AGENT_EXECUTION = CATALOG.engines
+  .map(({ id }) => id)
+  .filter((id) => shippedEngines().some((engine) => engine.id === id && engine.grants.agentExecution === true));
+/** The same engines' display names, as the posture is handed them. */
+const EXECUTION_ENGINE_LABELS: readonly string[] = AGENT_EXECUTION.map((id) => {
+  const label = CATALOG.engines.find((engine) => engine.id === id)?.client.displayName;
+  if (label === undefined) throw new Error(`the catalog serves no ${id}`);
+  return label;
+});
 /**
  * The same join the copy uses, and it is `namedList` rather than a local `join(" and ")`:
  * a local copy would have gone on asserting "PostgreSQL and SQLite and DuckDB" - the
  * sentence a three-engine list produced before the shared helper existed.
  */
-const labelsOf = (types: readonly string[]): string =>
-  namedList(types.map((type) => getDBConfig(type as Parameters<typeof getDBConfig>[0]).label));
-
-/** The engines whose legacy row of the grant register grants agent execution, in catalog order. */
-const AGENT_EXECUTION = legacyRegisterEngines("agentExecution");
-const EXECUTION_ENGINE_NAMES = labelsOf(AGENT_EXECUTION);
-/** The same engines' display names, as the posture is handed them. */
-const EXECUTION_ENGINE_LABELS = AGENT_EXECUTION.map((type) => getDBConfig(type).label);
-/** The browser's copy of the bundled catalog, the one GET /api/engines answers with nothing installed. */
-const CATALOG = closedClientCatalog();
+const EXECUTION_ENGINE_NAMES = namedList(EXECUTION_ENGINE_LABELS);
+/** `catalog` with LibreDB's published entry first, as the bundled catalog's own engine came before a planted one. */
+const besideLibredb = (catalog: ClientCatalog): ClientCatalog => ({
+  engines: [LIBREDB_ENTRY, ...catalog.engines],
+  unavailable: catalog.unavailable,
+});
 /**
  * The closed catalog with PostgreSQL's entry as the published catalog serves it, from its provider package since #3177:
  * the SQL engine the posture's SQL cases read, after Studio's own engines.
@@ -126,7 +148,7 @@ describe("agentPosture in plan mode", () => {
       catalog: CATALOG,
       mode: "planning",
       engine: "libredb",
-      engineLabel: getDBConfig("libredb").label,
+      engineLabel: LIBREDB_ENTRY.client.displayName,
       handover: false,
     });
 
@@ -282,12 +304,12 @@ describe("agentPosture in agent mode, on an engine it can execute on", () => {
   });
 
   test("every executable engine reads the same, on the same tone", () => {
-    for (const engine of AGENT_EXECUTION) {
+    for (const [index, engine] of AGENT_EXECUTION.entries()) {
       const posture = agentPosture({
         catalog: CATALOG,
         mode: "agent",
-        engine,
-        engineLabel: getDBConfig(engine).label,
+        engine: engine as DatabaseType,
+        engineLabel: EXECUTION_ENGINE_LABELS[index] as string,
         handover: false,
       });
       expect(posture.tone).toBe("reads");
@@ -834,7 +856,7 @@ describe("the engine names follow the catalog", () => {
   });
 
   test("the posture reads its engine's grants and the executing engines from the catalog: a served package engine reads, is blocked or is not reviewed as its entry grants", () => {
-    const planted = plantedClientCatalog(["acmestoreone"]).client;
+    const planted = besideLibredb(plantedClientCatalog(["acmestoreone"]).client);
     const base = {
       mode: "agent",
       engine: "acmestoreone" as DatabaseType,
@@ -890,7 +912,9 @@ describe("the engine names follow the catalog", () => {
       `Agent mode executes only where the provider implements a read-only statement path under a boundary it declares: ${EXECUTION_ENGINE_NAMES}. On Acme Store a run whose workflow sends a statement is refused when it is started, before a run is opened. The operations workflow still runs here, because it sends no statement at all: it takes the operational readings this engine offers agent mode. Plan mode drafts on every engine.`,
     );
     // An admitted package engine whose grants hold agent execution is named, in the catalog's order.
-    const planted = withGrants(plantedClientCatalog(["acmestoreone"]).client, "acmestoreone", { agentExecution: true });
+    const planted = withGrants(besideLibredb(plantedClientCatalog(["acmestoreone"]).client), "acmestoreone", {
+      agentExecution: true,
+    });
     const name = planted.engines.find((engine) => engine.id === "acmestoreone")?.client.displayName as string;
     expect(startRefusalSentence(noAdapter, closed, planted)).toContain(
       `boundary it declares: ${namedList([...EXECUTION_ENGINE_LABELS, name])}.`,
@@ -931,7 +955,7 @@ describe("a connection whose last run was refused for the connection itself", ()
       catalog: CATALOG,
       mode: "agent",
       engine: "libredb",
-      engineLabel: getDBConfig("libredb").label,
+      engineLabel: LIBREDB_ENTRY.client.displayName,
       handover: false,
       refusedHere: refusal,
     });
@@ -968,7 +992,7 @@ describe("a connection whose last run was refused for the connection itself", ()
       catalog: CATALOG,
       mode: "agent",
       engine: "libredb",
-      engineLabel: getDBConfig("libredb").label,
+      engineLabel: LIBREDB_ENTRY.client.displayName,
       handover: false,
       refusedHere: refusal,
     });
@@ -1057,16 +1081,24 @@ describe("core decides the tone and the headline from the arm and the review rec
   });
 
   test("the widened arm follows the language's variants, not the copy its pack holds", async () => {
-    // libredbkv offers no hand-over, so a tick reads as the reads arm even with a widened copy in the pack.
+    // SQL with no variant that hands a statement over: a tick reads as the reads arm even with a widened copy in the
+    // pack. LibreDB's libredbkv, which offered no hand-over, was this subject until it became its provider package's
+    // data (#3182).
     await withPack(
-      "libredbkv",
-      (pack) => ({ ...pack, posture: { ...pack.posture, widened: () => copy("widened") } }),
+      "sql",
+      (pack) => ({
+        ...pack,
+        variants: Object.fromEntries(
+          Object.entries(pack.variants).map(([workflow, variant]) => [workflow, { ...variant, canAutoExecute: false }]),
+        ) as typeof pack.variants,
+        posture: { ...pack.posture, widened: () => copy("widened") },
+      }),
       (posture) => {
         const ticked = posture({
-          catalog: CATALOG,
+          catalog: SQL_CATALOG,
           mode: "agent",
-          engine: "libredb",
-          engineLabel: "LibreDB",
+          engine: "postgres",
+          engineLabel: "PostgreSQL",
           handover: true,
         });
         expect(ticked.tone).toBe("reads");
@@ -1076,15 +1108,17 @@ describe("core decides the tone and the headline from the arm and the review rec
     );
     // The same language with a variant that hands a statement over widens, in its own copy.
     await withPack(
-      "libredbkv",
-      (pack) => ({
-        ...pack,
-        variants: { ...pack.variants, investigation: { ...pack.variants.investigation!, canAutoExecute: true } },
-        posture: { ...pack.posture, widened: () => copy("widened") },
-      }),
+      "sql",
+      (pack) => ({ ...pack, posture: { ...pack.posture, widened: () => copy("widened") } }),
       (posture) => {
         expect(
-          posture({ catalog: CATALOG, mode: "agent", engine: "libredb", engineLabel: "LibreDB", handover: true }),
+          posture({
+            catalog: SQL_CATALOG,
+            mode: "agent",
+            engine: "postgres",
+            engineLabel: "PostgreSQL",
+            handover: true,
+          }),
         ).toEqual({
           tone: "widened",
           headline: "Reads only, and one statement in your editor",

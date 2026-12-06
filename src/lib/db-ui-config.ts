@@ -1,5 +1,4 @@
 import type { LucideIcon } from "lucide-react";
-import { LibreDBIcon } from "@/components/icons/db-icons";
 import type { HostUriScheme } from "@/lib/connection-host-uri";
 import type { ConnectionField } from "@/lib/db/connection-fields";
 import { CONNECTION_FORM, type ConnectionFormSpec, connectionFormOf } from "@/lib/db/connection-form";
@@ -43,13 +42,7 @@ function branded<F extends object>(form: F, icon: DBIcon, color: string): F & { 
   };
 }
 
-export const DB_UI_CONFIG: Readonly<Record<BundledEngineId, DatabaseUIConfig>> = {
-  // A generic bucket drawn for Studio, never a vendor's logo.
-  // `hue-green` was Kafka's; of the hues with no identity `-alt` (amber, pink, green, cyan), `green-alt` left the light
-  // set's minimum where it was within 0.0006 and the dark one unchanged, which is why `green` joined IDENTITY_ALTS in
-  // tests/unit/theme-accent-contrast.test.ts with this entry.
-  libredb: branded(CONNECTION_FORM.libredb, LibreDBIcon, "text-hue-violet"),
-};
+export const DB_UI_CONFIG: Readonly<Record<BundledEngineId, DatabaseUIConfig>> = {};
 
 /**
  * The one read of an entry by the lookups below, which the agent rail's readers reach. A

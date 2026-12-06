@@ -15,7 +15,7 @@ import type { ClientEngine } from "@/lib/catalog/client-catalog";
 import { grammarFromFacts, SQL_GRAMMAR, sqlTextOf } from "@/lib/db/sql-grammar";
 import { NO_CONNECTION_SQL_GRAMMAR } from "@/lib/db/sql-grammar/no-connection";
 import type { SqlGrammarSpec } from "@/lib/db/sql-grammar/types";
-import { bundledGeneratorCatalog } from "../../../helpers/generator-engine";
+import { bundledGeneratorCatalog, generatorEngine } from "../../../helpers/generator-engine";
 import { plantedSqlEngine } from "../../../helpers/planted-sql-engine";
 
 /** Every function `value` holds, with its path, in member order: a clause, a set and a list of words hold none. */
@@ -59,8 +59,9 @@ describe("an engine's SQL text from its catalog entry", () => {
   });
 
   test("an entry's SQL text is composed once", () => {
-    const [engine] = bundledGeneratorCatalog().engines;
-    if (engine === undefined) throw new Error("the bundled catalog serves no engine");
+    // LibreDB's entry of the published catalog: a bundled entry stood here until it moved into its provider package
+    // (#3182).
+    const engine = generatorEngine("libredb");
     const row = sqlTextOf(engine);
     expect(sqlTextOf(engine)).toBe(row);
     // A later catalog's entry, a new object stating the same facts, is composed anew to an equal row.

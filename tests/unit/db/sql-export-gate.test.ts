@@ -25,14 +25,15 @@ describe("offersSqlExport", () => {
   });
 
   test("offers them to every shipped dialect whose record offers them", () => {
-    // The dialects whose legacy declaration's row offers the SQL formats, read from the JSON.
+    // The dialects whose legacy declaration's row offers the SQL formats, read from the JSON: none since LibreDB's, the
+    // last legacy dialect, moved into its provider package (#3182), so the planted row below stands for one.
     const offering = shippedEngines().flatMap(({ layout, declaration: { editor } }) =>
       layout === "legacy" && editor.dialect?.offersSqlExport ? [editor.dialect.name] : [],
     );
-    expect(offering.length).toBeGreaterThan(0);
     for (const dialect of offering) {
       expect(offersSqlExport(QUERY_DIALECTS[dialect as keyof typeof QUERY_DIALECTS]), dialect).toBe(true);
     }
+    expect(offersSqlExport(ROW)).toBe(true);
   });
 
   test("withholds them only from a record that declines them", () => {

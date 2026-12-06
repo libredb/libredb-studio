@@ -17,17 +17,7 @@
  * copy of the sources it reads.
  */
 import { describe, expect, test } from "bun:test";
-import {
-  copyFileSync,
-  cpSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { FieldName } from "@libredb/provider-sdk/manifest";
@@ -145,9 +135,7 @@ import {
   QUERY_LANGUAGE_TAB_TYPES,
 } from "@/lib/db/engine-catalog/projection";
 import { typeIdRow } from "@/lib/db/type-id";
-import { type BundledTabType, DIALECT_EDITORS, type DialectEditor } from "@/lib/editor/dialect-editors";
 import type { DatabaseType } from "@/lib/types";
-import { LEGACY_STAND_IN } from "../../helpers/fake-legacy-provider";
 import {
   ACME_LANGUAGE_DATA,
   admittedManifest,
@@ -187,14 +175,24 @@ function keywordMarker(): string {
 
 /**
  * DuckDB's declaration as its provider package states it (packages/provider-duckdb): a real second engine's declaration
- * beside the one Studio still admits, LibreDB's, since Studio ships neither DuckDB's nor PostgreSQL's (#3177).
+ * beside LibreDB's, since Studio ships neither.
  */
 const DUCKDB = committedPackageEngineDeclaration("provider-duckdb", "duckdb") as unknown as BundledDeclaration;
 
-/** The admitted declaration of `id`. */
+/**
+ * LibreDB's declaration as its provider package states it (packages/provider-libredb): the projections' subject since
+ * LibreDB's move took the last declaration Studio admitted, so the admitted set is empty (the legacy declarations and
+ * their generator go with backlog PP398).
+ */
+const LIBREDB = committedPackageEngineDeclaration("provider-libredb", "libredb") as unknown as BundledDeclaration;
+
+/** The declarations a projection case reads whole: the admitted ones and LibreDB's package declaration. */
+const SUBJECTS: readonly BundledDeclaration[] = [...ADMITTED, LIBREDB];
+
+/** The declaration of `id` among `SUBJECTS`. */
 function admitted(id: string): BundledDeclaration {
-  const declaration = ADMITTED.find((d) => d.id === id);
-  if (declaration === undefined) throw new Error(`no admitted declaration of ${id}`);
+  const declaration = SUBJECTS.find((d) => d.id === id);
+  if (declaration === undefined) throw new Error(`no declaration of ${id} among the subjects`);
   return declaration;
 }
 
@@ -380,34 +378,6 @@ function plantedRefusedDdl(): BundledDeclaration {
   });
 }
 
-/**
- * The first committed declaration, in id order, stating a query dialect and that is not `except`: the subject of a
- * generator run that flips that dialect's count query offer, chosen by shape so the case names no engine. Kubernetes'
- * move took the last bundled dialect offering no count query, so the run flips whichever offer the dialect states.
- *
- * @throws {Error} When no committed declaration states a dialect.
- */
-function dialectDeclaration(except: readonly string[] = []): BundledDeclaration {
-  const declaration = ADMITTED.find(
-    (d) => !except.includes(d.id) && d.editor.dialect !== null && d.editor.dialect !== undefined,
-  );
-  if (declaration === undefined) throw new Error("no committed declaration states a query dialect");
-  return declaration;
-}
-
-/**
- * The first committed declaration, in id order, writing its queries in a Monaco language of its own (neither `sql` nor
- * `json`): the subject of a generator run that edits that language's accent, chosen by shape so the case names no
- * engine. A planted declaration cannot be that subject: the generator refuses an id with no legacy provider module.
- *
- * @throws {Error} When no committed declaration states such a language.
- */
-function ownLanguageDeclaration(): BundledDeclaration {
-  const declaration = ADMITTED.find((d) => !["sql", "json"].includes(d.editor.language.monacoId));
-  if (declaration === undefined) throw new Error("no committed declaration states a Monaco language of its own");
-  return declaration;
-}
-
 /** The text of a declaration file planting the SDK's minimal manifest's engine under `id`. */
 function plantedDeclarationText(id: string): string {
   return JSON.stringify(rawManifest(id).engines[0]);
@@ -422,56 +392,6 @@ function scratchDirectory(): { readonly directory: string; readonly remove: () =
     copyFileSync(path.join(DIRECTORY, `${declaration.id}.json`), path.join(directory, `${declaration.id}.json`));
   }
   return { directory, remove: () => rmSync(root, { recursive: true, force: true }) };
-}
-
-/**
- * A scratch copy of the sources the generators read, its node_modules linked to the repository's, so
- * `bun run engines:generate` runs with the copy as its repository root and never writes the committed tree.
- */
-/**
- * The source files under src/, other than the generated modules and the language's own, that import a module in the
- * legacy language `language`'s directory, read from their `from "..."` specifiers (the `@/` alias and relative ones).
- */
-function handWrittenImporters(language: string): string[] {
-  const directory = path.join(ROOT, AGENT_LANGUAGES_DIRECTORY, language);
-  const inside = (file: string) => file === directory || file.startsWith(`${directory}${path.sep}`);
-  return [...new Bun.Glob("src/**/*.{ts,tsx}").scanSync({ cwd: ROOT })]
-    .map((file) => path.join(ROOT, file))
-    .filter((file) => !inside(file) && !file.endsWith(".generated.ts"))
-    .filter((file) =>
-      [...readFileSync(file, "utf8").matchAll(/from "([^"]+)"/g)].some(([, specifier = ""]) => {
-        if (specifier.startsWith("@/")) return inside(path.join(ROOT, "src", specifier.slice(2)));
-        return specifier.startsWith(".") && inside(path.resolve(path.dirname(file), specifier));
-      }),
-    );
-}
-
-function generatingCopy(): {
-  readonly root: string;
-  readonly generate: () => { readonly exitCode: number; readonly stderr: string };
-  readonly remove: () => void;
-} {
-  const root = mkdtempSync(path.join(tmpdir(), "engines-generate-"));
-  for (const entry of ["package.json", "tsconfig.json", "scripts", "src", "packages", "tests/helpers"]) {
-    cpSync(path.join(ROOT, entry), path.join(root, entry), {
-      recursive: true,
-      filter: (source) => path.basename(source) !== "node_modules",
-    });
-  }
-  symlinkSync(path.join(ROOT, "node_modules"), path.join(root, "node_modules"), "junction");
-  return {
-    root,
-    generate: () => {
-      const run = Bun.spawnSync([process.execPath, "run", "engines:generate"], {
-        cwd: root,
-        env: { ...process.env, SEED_CONFIG_PATH: "" },
-        stdout: "pipe",
-        stderr: "pipe",
-      });
-      return { exitCode: run.exitCode, stderr: run.stderr.toString() };
-    },
-    remove: () => rmSync(root, { recursive: true, force: true }),
-  };
 }
 
 /**
@@ -529,9 +449,9 @@ describe("the engine catalog, projected from the admitted declarations", () => {
   test("the catalog reads only the members a declaration authors", () => {
     // Every member but the authored ones replaced with the embedded store's: the catalog the generator writes first, before the
     // declaration generator rewrites those members, is therefore already the final one (D-2's premise).
-    // DuckDB's package declaration is the donor: LibreDB's is the one admitted declaration left (#3177; backlog PP398).
+    // DuckDB's package declaration is the donor, LibreDB's package declaration the subject (backlog PP398).
     const donor = DUCKDB;
-    const replaced = ADMITTED.map(
+    const replaced = SUBJECTS.map(
       (d): BundledDeclaration => ({
         ...donor,
         id: d.id,
@@ -540,9 +460,9 @@ describe("the engine catalog, projected from the admitted declarations", () => {
       }),
     );
 
-    expect(projectCatalog(replaced)).toEqual(projectCatalog(ADMITTED));
+    expect(projectCatalog(replaced)).toEqual(projectCatalog(SUBJECTS));
     // Vacuity: the replacement changed members the catalog would read if it read them.
-    expect(replaced.filter((d, index) => d.displayName !== ADMITTED[index].displayName).length).toBeGreaterThan(0);
+    expect(replaced.filter((d, index) => d.displayName !== SUBJECTS[index].displayName).length).toBeGreaterThan(0);
   });
 
   test("the connection tables hold one row per declaration, keyed in ascending id order whatever order they come in", () => {
@@ -630,9 +550,9 @@ describe("the engine catalog, projected from the admitted declarations", () => {
   test("the connection tables read only the members a declaration authors", () => {
     // Every member but the authored ones replaced with the embedded store's: the tables the generator writes first, before the
     // declaration generator rewrites those members, are therefore already the final ones.
-    // DuckDB's package declaration is the donor: LibreDB's is the one admitted declaration left (#3177; backlog PP398).
+    // DuckDB's package declaration is the donor, LibreDB's package declaration the subject (backlog PP398).
     const donor = DUCKDB;
-    const replaced = ADMITTED.map(
+    const replaced = SUBJECTS.map(
       (d): BundledDeclaration => ({
         ...donor,
         id: d.id,
@@ -655,10 +575,10 @@ describe("the engine catalog, projected from the admitted declarations", () => {
       }),
     );
 
-    expect(projectConnectionTables(replaced)).toEqual(projectConnectionTables(ADMITTED));
+    expect(projectConnectionTables(replaced)).toEqual(projectConnectionTables(SUBJECTS));
     // Vacuity: the replacement changed connection members the tables would read if they read them.
     const differs = (read: (d: BundledDeclaration) => unknown) =>
-      replaced.filter((d, index) => JSON.stringify(read(d)) !== JSON.stringify(read(ADMITTED[index]))).length;
+      replaced.filter((d, index) => JSON.stringify(read(d)) !== JSON.stringify(read(SUBJECTS[index]))).length;
     // Every legacy declaration states the same TLS modes since Snowflake's move, so TLS changes nothing here (PP392), and
     // the two left since PostgreSQL's move into its provider package (#3177) differ in their tunnel among these members.
     expect(differs((d) => d.connection.sshTunnel)).toBeGreaterThan(0);
@@ -713,9 +633,9 @@ describe("the engine catalog, projected from the admitted declarations", () => {
   test("the connection forms read only the members a declaration authors", () => {
     // Every member but the authored ones replaced with the embedded store's: the forms the generator writes first, before the
     // declaration generator rewrites those members, are therefore already the final ones.
-    // DuckDB's package declaration is the donor: LibreDB's is the one admitted declaration left (#3177; backlog PP398).
+    // DuckDB's package declaration is the donor, LibreDB's package declaration the subject (backlog PP398).
     const donor = DUCKDB;
-    const replaced = ADMITTED.map(
+    const replaced = SUBJECTS.map(
       (d): BundledDeclaration => ({
         ...donor,
         id: d.id,
@@ -734,10 +654,10 @@ describe("the engine catalog, projected from the admitted declarations", () => {
       }),
     );
 
-    expect(projectConnectionForms(replaced)).toEqual(projectConnectionForms(ADMITTED));
+    expect(projectConnectionForms(replaced)).toEqual(projectConnectionForms(SUBJECTS));
     // Vacuity: the replacement changed members the forms would read if they read them.
     const differs = (read: (d: BundledDeclaration) => unknown) =>
-      replaced.filter((d, index) => JSON.stringify(read(d)) !== JSON.stringify(read(ADMITTED[index]))).length;
+      replaced.filter((d, index) => JSON.stringify(read(d)) !== JSON.stringify(read(SUBJECTS[index]))).length;
     // The two legacy declarations left since PostgreSQL's move into its provider package (#3177) state one scheme, none,
     // and the replacement keeps each one's fields, so the tunnel and the location are the members read here.
     expect(differs((d) => d.connection.sshTunnel)).toBeGreaterThan(0);
@@ -857,9 +777,9 @@ describe("the engine catalog, projected from the admitted declarations", () => {
   test("the execution UI and the fence aliases read only the members a declaration authors", () => {
     // Every member but the authored ones replaced with the embedded store's: the editor facts the generator writes first, before
     // the declaration generator rewrites those members, are therefore already the final ones.
-    // DuckDB's package declaration is the donor: LibreDB's is the one admitted declaration left (#3177; backlog PP398).
+    // DuckDB's package declaration is the donor, LibreDB's package declaration the subject (backlog PP398).
     const donor = DUCKDB;
-    const replaced = ADMITTED.map(
+    const replaced = SUBJECTS.map(
       (d): BundledDeclaration => ({
         ...donor,
         id: d.id,
@@ -872,13 +792,13 @@ describe("the engine catalog, projected from the admitted declarations", () => {
       }),
     );
 
-    expect(projectEditorFacts(replaced)).toEqual(projectEditorFacts(ADMITTED));
+    expect(projectEditorFacts(replaced)).toEqual(projectEditorFacts(SUBJECTS));
     // Vacuity: the replacement changed members the editor facts would read if they read them.
     const differs = (read: (d: BundledDeclaration) => unknown) =>
-      replaced.filter((d, index) => JSON.stringify(read(d)) !== JSON.stringify(read(ADMITTED[index]))).length;
+      replaced.filter((d, index) => JSON.stringify(read(d)) !== JSON.stringify(read(SUBJECTS[index]))).length;
     expect(differs((d) => d.editor.explainFormat)).toBeGreaterThan(0);
-    expect(differs((d) => d.editor.dialect)).toBeGreaterThan(0);
-    expect(differs((d) => d.editor.language)).toBeGreaterThan(0);
+    // No legacy declaration states a dialect or a language other than SQL's since LibreDB's moved into its package
+    // (#3182).
     expect(differs((d) => d.displayName)).toBeGreaterThan(0);
     expect(differs((d) => d.sqlText)).toBeGreaterThan(0);
   });
@@ -888,8 +808,8 @@ describe("the engine catalog, projected from the admitted declarations", () => {
       const declaration = id === DUCKDB.id ? DUCKDB : admitted(id);
       return { ...declaration, editor: { ...declaration.editor, fenceAliases } };
     };
-    // DuckDB's package declaration stating the alias Oracle stated before its move into its provider package: LibreDB's
-    // is the one admitted declaration left since PostgreSQL's and DuckDB's moves (#3177), so DuckDB's stands beside it.
+    // DuckDB's package declaration stating the alias Oracle stated before its move into its provider package, beside
+    // LibreDB's package declaration.
     const standIn = withAliases("duckdb", ["plsql"]);
 
     // Two declarations state one alias: both engines are named, in id order, whatever order they come in.
@@ -1029,10 +949,10 @@ describe("the engine catalog, projected from the admitted declarations", () => {
   test("the query editor facts read only the members a declaration authors", () => {
     // Every member but the authored ones replaced with the embedded store's: the query editor facts the generator writes first,
     // before the declaration generator rewrites those members, are therefore already the final ones.
-    // DuckDB's package declaration is the donor: LibreDB's is the one admitted declaration left (#3177; backlog PP398).
+    // DuckDB's package declaration is the donor, LibreDB's package declaration the subject (backlog PP398).
     const donor = DUCKDB;
     // The fixture engine joins the admitted ones: its commit keyword is one the embedded store's replacement changes.
-    const given = [...ADMITTED, fixtureEngineDeclaration(donor)];
+    const given = [...SUBJECTS, fixtureEngineDeclaration(donor)];
     const replaced = given.map(
       (d): BundledDeclaration => ({
         ...donor,
@@ -1171,9 +1091,9 @@ describe("the engine catalog, projected from the admitted declarations", () => {
   test("the SQL text reads only the members a declaration authors", () => {
     // Every member but the authored ones replaced with the embedded store's, its redaction included: the SQL text the generator
     // writes first, before the declaration generator rewrites those members, is therefore already the final one.
-    // DuckDB's package declaration is the donor: LibreDB's is the one admitted declaration left (#3177; backlog PP398).
+    // DuckDB's package declaration is the donor, LibreDB's package declaration the subject (backlog PP398).
     const donor = DUCKDB;
-    const replaced = ADMITTED.map(
+    const replaced = SUBJECTS.map(
       (d): BundledDeclaration => ({
         ...donor,
         id: d.id,
@@ -1187,10 +1107,10 @@ describe("the engine catalog, projected from the admitted declarations", () => {
       }),
     );
 
-    expect(projectSqlText(replaced)).toEqual(projectSqlText(ADMITTED));
+    expect(projectSqlText(replaced)).toEqual(projectSqlText(SUBJECTS));
     // Vacuity: the replacement changed members the SQL text would read if it read them.
     const differs = (read: (d: BundledDeclaration) => unknown) =>
-      replaced.filter((d, index) => JSON.stringify(read(d)) !== JSON.stringify(read(ADMITTED[index]))).length;
+      replaced.filter((d, index) => JSON.stringify(read(d)) !== JSON.stringify(read(SUBJECTS[index]))).length;
     expect(differs((d) => d.sqlText.redaction)).toBeGreaterThan(0);
     expect(differs((d) => d.sqlWriting)).toBeGreaterThan(0);
     expect(differs((d) => d.editor)).toBeGreaterThan(0);
@@ -1232,14 +1152,14 @@ describe("the engine catalog, projected from the admitted declarations", () => {
   test("the SQL writing reads only the members a declaration authors", () => {
     // Every member but the authored SQL writing replaced with the embedded store's: the SQL writing the generator writes first,
     // before the declaration generator rewrites those members, is therefore already the final one.
-    // DuckDB's package declaration is the donor: LibreDB's is the one admitted declaration left (#3177; backlog PP398).
+    // DuckDB's package declaration is the donor, LibreDB's package declaration the subject (backlog PP398).
     const donor = DUCKDB;
-    const replaced = ADMITTED.map((d): BundledDeclaration => ({ ...donor, id: d.id, sqlWriting: d.sqlWriting }));
+    const replaced = SUBJECTS.map((d): BundledDeclaration => ({ ...donor, id: d.id, sqlWriting: d.sqlWriting }));
 
-    expect(projectSqlWriting(replaced)).toEqual(projectSqlWriting(ADMITTED));
+    expect(projectSqlWriting(replaced)).toEqual(projectSqlWriting(SUBJECTS));
     // Vacuity: the replacement changed members the SQL writing would read if it read them.
     const differs = (read: (d: BundledDeclaration) => unknown) =>
-      replaced.filter((d, index) => JSON.stringify(read(d)) !== JSON.stringify(read(ADMITTED[index]))).length;
+      replaced.filter((d, index) => JSON.stringify(read(d)) !== JSON.stringify(read(SUBJECTS[index]))).length;
     expect(differs((d) => d.sqlText)).toBeGreaterThan(0);
     expect(differs((d) => d.migrationDdl)).toBeGreaterThan(0);
     expect(differs((d) => d.editor)).toBeGreaterThan(0);
@@ -1283,14 +1203,14 @@ describe("the engine catalog, projected from the admitted declarations", () => {
   test("the migration DDL reads only the members a declaration authors", () => {
     // Every member but the authored migration DDL replaced with the embedded store's: the migration DDL the generator writes
     // first, before the declaration generator rewrites those members, is therefore already the final one.
-    // DuckDB's package declaration is the donor: LibreDB's is the one admitted declaration left (#3177; backlog PP398).
+    // DuckDB's package declaration is the donor, LibreDB's package declaration the subject (backlog PP398).
     const donor = DUCKDB;
-    const replaced = ADMITTED.map((d): BundledDeclaration => ({ ...donor, id: d.id, migrationDdl: d.migrationDdl }));
+    const replaced = SUBJECTS.map((d): BundledDeclaration => ({ ...donor, id: d.id, migrationDdl: d.migrationDdl }));
 
-    expect(projectMigrationDdl(replaced)).toEqual(projectMigrationDdl(ADMITTED));
+    expect(projectMigrationDdl(replaced)).toEqual(projectMigrationDdl(SUBJECTS));
     // Vacuity: the replacement changed members the migration DDL would read if it read them.
     const differs = (read: (d: BundledDeclaration) => unknown) =>
-      replaced.filter((d, index) => JSON.stringify(read(d)) !== JSON.stringify(read(ADMITTED[index]))).length;
+      replaced.filter((d, index) => JSON.stringify(read(d)) !== JSON.stringify(read(SUBJECTS[index]))).length;
     expect(differs((d) => d.sqlWriting)).toBeGreaterThan(0);
     expect(differs((d) => d.editor)).toBeGreaterThan(0);
     expect(differs((d) => d.policy)).toBeGreaterThan(0);
@@ -1300,12 +1220,12 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     // Every member but the authored SQL generator forms replaced with duckdb's: the forms the generator writes first,
     // before the declaration generator rewrites those members, are therefore already the final ones.
     const duckdb = DUCKDB;
-    const replaced = ADMITTED.map((d): BundledDeclaration => ({ ...duckdb, id: d.id, sqlGenerators: d.sqlGenerators }));
+    const replaced = SUBJECTS.map((d): BundledDeclaration => ({ ...duckdb, id: d.id, sqlGenerators: d.sqlGenerators }));
 
-    expect(projectSqlGenerators(replaced)).toEqual(projectSqlGenerators(ADMITTED));
+    expect(projectSqlGenerators(replaced)).toEqual(projectSqlGenerators(SUBJECTS));
     // Vacuity: the replacement changed members the SQL generator forms would read if they read them.
     const differs = (read: (d: BundledDeclaration) => unknown) =>
-      replaced.filter((d, index) => JSON.stringify(read(d)) !== JSON.stringify(read(ADMITTED[index]))).length;
+      replaced.filter((d, index) => JSON.stringify(read(d)) !== JSON.stringify(read(SUBJECTS[index]))).length;
     expect(differs((d) => d.sqlWriting)).toBeGreaterThan(0);
     expect(differs((d) => d.migrationDdl)).toBeGreaterThan(0);
     expect(differs((d) => d.editor)).toBeGreaterThan(0);
@@ -1430,9 +1350,9 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     // agent overlay, whose one claim the requests read, replaced with the embedded store's, the rest of the facets included: the
     // requests the generator writes first, before the declaration generator rewrites the other members, are therefore
     // already the final ones, and the authored safeguards, which no gate reads, are not read either.
-    // DuckDB's package declaration is the donor: LibreDB's is the one admitted declaration left (#3177; backlog PP398).
+    // DuckDB's package declaration is the donor, LibreDB's package declaration the subject (backlog PP398).
     const donor = DUCKDB;
-    const replaced = ADMITTED.map(
+    const replaced = SUBJECTS.map(
       (d): BundledDeclaration => ({
         ...donor,
         id: d.id,
@@ -1451,10 +1371,10 @@ describe("the engine catalog, projected from the admitted declarations", () => {
       }),
     );
 
-    expect(projectClaimRequests(replaced)).toEqual(projectClaimRequests(ADMITTED));
+    expect(projectClaimRequests(replaced)).toEqual(projectClaimRequests(SUBJECTS));
     // Vacuity: the replacement changed members the claim requests would read if they read them.
     const differs = (read: (d: BundledDeclaration) => unknown) =>
-      replaced.filter((d, index) => JSON.stringify(read(d)) !== JSON.stringify(read(ADMITTED[index]))).length;
+      replaced.filter((d, index) => JSON.stringify(read(d)) !== JSON.stringify(read(SUBJECTS[index]))).length;
     // No legacy declaration's safeguards differ from another's since Db2's, which refused its LOB columns inline, moved
     // into its provider package, so the safeguards are compared above without one that differs; the two legacy
     // declarations left since PostgreSQL's move (#3177) differ in their connection only in its tunnel, a member read.
@@ -1626,7 +1546,7 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     const scratch = scratchDirectory();
     try {
       const { directory } = scratch;
-      // LibreDB's declaration, the one admitted declaration left since PostgreSQL's and DuckDB's moves (#3177).
+      // LibreDB's package declaration, written as a declaration file: no admitted declaration is left since its move.
       const standIn = admitted("libredb");
       const fields: string[] = [...standIn.connection.fields, "authSource"];
       writeFileSync(
@@ -1640,14 +1560,15 @@ describe("the engine catalog, projected from the admitted declarations", () => {
         /^libredb\.json is refused by the provider manifest schema: .*has no placement in the engine's connection dialog\.$/,
       );
       const authored = authoredDeclarations(directory);
-      expect(authored.map((d) => d.id)).toEqual(ADMITTED.map((d) => d.id));
+      expect(authored.map((d) => d.id)).toEqual(["libredb"]);
       expect(projectConnectionTables(authored).fields.libredb).toEqual(fields);
       // The authored members of an unedited file are the admitted declaration's, so both modes project one set alike.
       writeFileSync(path.join(directory, "libredb.json"), JSON.stringify(standIn));
-      expect(projectConnectionTables(authoredDeclarations(directory))).toEqual(projectConnectionTables(ADMITTED));
-      expect(projectCatalog(authoredDeclarations(directory))).toEqual(projectCatalog(ADMITTED));
-      expect(projectConnectionForms(authoredDeclarations(directory))).toEqual(projectConnectionForms(ADMITTED));
-      expect(projectConnectionStrings(authoredDeclarations(directory))).toEqual(projectConnectionStrings(ADMITTED));
+      const admittedSet = admittedDeclarations(directory);
+      expect(projectConnectionTables(authoredDeclarations(directory))).toEqual(projectConnectionTables(admittedSet));
+      expect(projectCatalog(authoredDeclarations(directory))).toEqual(projectCatalog(admittedSet));
+      expect(projectConnectionForms(authoredDeclarations(directory))).toEqual(projectConnectionForms(admittedSet));
+      expect(projectConnectionStrings(authoredDeclarations(directory))).toEqual(projectConnectionStrings(admittedSet));
     } finally {
       scratch.remove();
     }
@@ -1778,8 +1699,8 @@ describe("the engine catalog, projected from the admitted declarations", () => {
       .filter(({ layout }) => layout === "legacy")
       .map(({ declaration }) => declaration.editor);
     const distinct = (values: readonly string[]): number => new Set(values).size;
+    // None states a dialect since LibreDB's, the last, moved into its provider package (#3182).
     const dialects = distinct(editors.flatMap(({ dialect }) => (dialect === null ? [] : [dialect.name])));
-    expect(dialects).toBeGreaterThan(0);
     expect(Object.keys(BUNDLED_QUERY_DIALECTS)).toHaveLength(dialects);
     expect<unknown>(BUNDLED_DIALECT_EDITORS).toEqual(facts.dialectEditors);
     expect(Object.keys(BUNDLED_DIALECT_EDITORS)).toEqual(Object.keys(facts.dialectEditors));
@@ -1806,9 +1727,10 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     // record over Studio's own key set.
     expect([...committed.matchAll(/^import .*$/gm)]).toEqual([]);
     expect([...committed.matchAll(/^export const .*$/gm)].map((match) => match[0])).toEqual([
-      "export const BUNDLED_QUERY_DIALECTS = Object.freeze({",
-      "export const BUNDLED_DIALECT_EDITORS = Object.freeze({",
-      "export const BUNDLED_EDITOR_LANGUAGES = Object.freeze({",
+      // No declaration is admitted since LibreDB's moved into its provider package: three empty records.
+      "export const BUNDLED_QUERY_DIALECTS = Object.freeze({});",
+      "export const BUNDLED_DIALECT_EDITORS = Object.freeze({});",
+      "export const BUNDLED_EDITOR_LANGUAGES = Object.freeze({});",
     ]);
     // Frozen at every level, as the projection answers it.
     const frozen = (value: unknown): boolean =>
@@ -1818,20 +1740,9 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     expect(frozen(BUNDLED_EDITOR_LANGUAGES)).toBe(true);
   });
 
-  test("the query editor records keep each value's literal type, so a reader's annotation refuses a name Studio holds no code for", () => {
-    type Value<T> = T[keyof T];
-    type MonacoIds = Value<typeof BUNDLED_DIALECT_EDITORS>["monacoId"];
-    type TabTypes = Value<typeof BUNDLED_QUERY_DIALECTS>["tabType"];
-    // Neither is widened to string, which every name would satisfy.
-    const literal: [string extends MonacoIds ? false : true, string extends TabTypes ? false : true] = [true, true];
-    const stray = Object.freeze({ ...BUNDLED_DIALECT_EDITORS, libredb: Object.freeze({ monacoId: "exampleeditor" }) });
-    // @ts-expect-error A Monaco id Studio holds no code for fails the typecheck at the reader's annotation.
-    const typed: Readonly<Record<BundledTabType, DialectEditor>> = stray;
-
-    expect(literal).toEqual([true, true]);
-    expect<string>(typed.libredb.monacoId).toBe("exampleeditor");
-    expect(DIALECT_EDITORS.libredb.monacoId).toBe("libredb");
-  });
+  // "the query editor records keep each value's literal type, so a reader's annotation refuses a name Studio holds no
+  // code for" left with LibreDB's move: the generated query editor records hold no value, so no literal type is left
+  // to read (backlog PP398).
 
   test("the committed SQL text module is what the generator renders from the admitted declarations", () => {
     const committed = readFileSync(path.join(ROOT, ENGINE_SQL_TEXT_MODULE), "utf8");
@@ -1872,10 +1783,13 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     expect(Object.keys(BUNDLED_SQL_WRITING)).toEqual([...SHIPPED_DATABASE_TYPES]);
     expect(committed).toContain("bun run engines:generate");
     expect([...committed.matchAll(/^export const (\w+)/gm)].map((match) => match[1])).toEqual(["BUNDLED_SQL_WRITING"]);
-    // A pattern's source is written in the formatter's quotes, its backslashes doubled. No committed declaration states
-    // a CREATE TABLE key's note since Apache Cassandra's move into its provider package; the renderer's escape of a
-    // note's line feed is held below.
-    expect(committed).toContain(String.raw`source: "^\\s*(?:Nullable|LowCardinality)\\((.*)\\)\\s*$"`);
+    // A pattern's source is written in the formatter's quotes, its backslashes doubled, read on LibreDB's package
+    // declaration rendered, since no declaration is admitted after its move. No declaration states a CREATE TABLE key's
+    // note since Apache Cassandra's move into its provider package; the renderer's escape of a note's line feed is held
+    // below.
+    expect(renderSqlWriting(projectSqlWriting(SUBJECTS))).toContain(
+      String.raw`source: "^\\s*(?:Nullable|LowCardinality)\\((.*)\\)\\s*$"`,
+    );
     // Type imports only, so a reader of the module loads no other module through it.
     const imports = [...committed.matchAll(/^import .*$/gm)].map((match) => match[0]);
     expect(imports.length).toBeGreaterThan(0);
@@ -1943,9 +1857,10 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     expect([...committed.matchAll(/^export const (\w+)/gm)].map((match) => match[1])).toEqual([
       "BUNDLED_SQL_GENERATORS",
     ]);
-    // An engine that writes the shared forms as null; no legacy declaration states forms of its own since MySQL's and
-    // Oracle's moves into their provider packages (backlog PP395).
-    expect(committed).toContain("  libredb: null,");
+    // An engine that writes the shared forms as null, read on LibreDB's package declaration rendered, since no
+    // declaration is admitted after its move; no declaration states forms of its own since MySQL's and Oracle's moves
+    // into their provider packages (backlog PP395).
+    expect(renderSqlGenerators(projectSqlGenerators(SUBJECTS))).toContain("  libredb: null,");
     // Type imports only, so a reader of the module loads no other module through it.
     const imports = [...committed.matchAll(/^import .*$/gm)].map((match) => match[0]);
     expect(imports.length).toBeGreaterThan(0);
@@ -1979,9 +1894,11 @@ describe("the engine catalog, projected from the admitted declarations", () => {
       ]),
     );
     expect(paired).toContain('agentCredentialForm: "pair"');
-    const reaches = [...new Set(ADMITTED.map((declaration) => declaration.policy.writeReach))];
+    // LibreDB's package declaration rendered, since no declaration is admitted after its move.
+    const subjects = renderClaimRequests(projectClaimRequests(SUBJECTS));
+    const reaches = [...new Set(SUBJECTS.map((declaration) => declaration.policy.writeReach))];
     expect(reaches.length).toBeGreaterThan(0);
-    for (const reach of reaches) expect(committed).toContain(`writeReach: "${reach}",`);
+    for (const reach of reaches) expect(subjects).toContain(`writeReach: "${reach}",`);
     const guarded = renderClaimRequests(projectClaimRequests([planted("acmeguarded", withGuardedWriteReach)]));
     expect(guarded).toContain('writeReach: "guarded",');
     // Type imports only, so a reader of the module loads no other module through it.
@@ -2046,7 +1963,9 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     // The same answer for the declarations in any order.
     expect(JSON.stringify(projectStatementLanguageData([...ADMITTED].reverse()))).toBe(JSON.stringify(data));
     expect(committed).toContain("bun run engines:generate");
-    expect(committed).toContain("  libredb: null,");
+    // An engine stating none is written null, read on DuckDB's package declaration rendered, since no declaration is
+    // admitted after LibreDB's move.
+    expect(renderStatementLanguageData(projectStatementLanguageData([DUCKDB]))).toContain("  duckdb: null,");
     expect([...committed.matchAll(/^export const (\w+)/gm)].map((match) => match[1])).toEqual([
       "BUNDLED_STATEMENT_LANGUAGE_DATA",
     ]);
@@ -2073,7 +1992,8 @@ describe("the engine catalog, projected from the admitted declarations", () => {
   });
 
   test("the claim requests module checks its record against the entry type with satisfies, so each request keeps its literal type", () => {
-    const rendered = renderClaimRequests(projectClaimRequests(ADMITTED));
+    // LibreDB's package declaration rendered, since no declaration is admitted after its move.
+    const rendered = renderClaimRequests(projectClaimRequests(SUBJECTS));
 
     expect(rendered).toContain("export const BUNDLED_CLAIM_REQUESTS = Object.freeze({\n");
     expect(rendered.endsWith("\n}) satisfies Readonly<Record<BundledEngineId, ClaimRequestEntry>>;\n")).toBe(true);
@@ -2082,9 +2002,11 @@ describe("the engine catalog, projected from the admitted declarations", () => {
   });
 
   test("the generated tables are keyed by the bundled ids, so a declaration that leaves takes its rows with it", () => {
-    // The last admitted declaration leaves, chosen at run time so the test names no engine id.
-    const left = ADMITTED[ADMITTED.length - 1].id;
-    const rest = ADMITTED.slice(0, -1);
+    // The last declaration leaves, chosen at run time so the test names no engine id: DuckDB's and LibreDB's package
+    // declarations, since no declaration is admitted after LibreDB's move.
+    const set = [DUCKDB, ...SUBJECTS];
+    const left = set[set.length - 1].id;
+    const rest = set.slice(0, -1);
     const catalog = renderCatalog(projectCatalog(rest));
     // Each module beside the catalog, with the number of engine-keyed records it types over the bundled ids.
     const keyed: readonly (readonly [string, string, number])[] = [
@@ -2122,7 +2044,8 @@ describe("the engine catalog, projected from the admitted declarations", () => {
   });
 
   test("the renderer writes a line feed and every other control character as an escape, and refuses a character it does not quote", () => {
-    const writings = projectSqlWriting(ADMITTED);
+    // LibreDB's package declaration, since no declaration is admitted after its move.
+    const writings = projectSqlWriting(SUBJECTS);
     const libredb = writings.libredb as NonNullable<(typeof writings)["libredb"]>;
     const note = (text: string) => ({
       ...writings,
@@ -2354,7 +2277,8 @@ describe("the engine catalog, projected from the admitted declarations", () => {
       );
 
       writeFileSync(connection, text);
-      writeFileSync(flags, readFileSync(flags, "utf8").replace("libredb: false", "libredb: true"));
+      // A line no projection writes: no admitted declaration is left to flip a row of since LibreDB's move.
+      writeFileSync(flags, `${readFileSync(flags, "utf8")}// stale\n`);
       const staleFlags = run("--check", "--out", dir);
       expect(staleFlags.exitCode).toBe(1);
       expect(staleFlags.stderr.toString()).toBe(
@@ -2380,7 +2304,9 @@ describe("the engine catalog, projected from the admitted declarations", () => {
 
     expect<string[]>([...EXTERNAL_DATABASE_TYPES]).toEqual(external);
     expect<readonly string[]>(SHIPPED_DATABASE_TYPES.filter((type) => isExternalDatabaseType(type))).toEqual(external);
-    expect(ADMITTED.filter((d) => d.location === "embedded").map((d) => d.id)).toEqual(["libredb"]);
+    // No admitted declaration is embedded since LibreDB's, the last, moved into its provider package (#3182); an id the
+    // catalog does not hold, as LibreDB's now is, is no external engine.
+    expect(ADMITTED.filter((d) => d.location === "embedded").map((d) => d.id)).toEqual([]);
     expect(isExternalDatabaseType("libredb")).toBe(false);
     // A value the catalog does not hold is no external engine, prototype keys included.
     for (const value of ["acmefoo", "constructor", "toString", "__proto__"]) {
@@ -2601,7 +2527,7 @@ describe("the legacy module index, projected from the declarations and the provi
         expect(text).toBe(readFileSync(path.join(ROOT, generated), "utf8"));
 
         // A row edited by hand in the generated module is named, and only that module.
-        writeFileSync(file, text.replace("Object.freeze({", "Object.freeze({\n  // edited by hand"));
+        writeFileSync(file, text.replace("Object.freeze(", "Object.freeze(\n  // edited by hand\n"));
         const stale = run("--check", "--out", dir);
         expect(stale.exitCode).toBe(1);
         expect(stale.stderr.toString()).toBe(
@@ -2625,131 +2551,9 @@ describe("the legacy module index, projected from the declarations and the provi
     // The generator's runs: see the 120 s note beside USAGE.
   }, 120_000);
 
-  test("deleting a legacy engine's declaration and its modules and rerunning the catalog generator leaves the engine facets and migration DDL tables loading over the remaining engines, and the legacy adapter's open loading unedited, with no hand-written file changed", () => {
-    // The subject is chosen by shape among the stand-ins that stay legacy until the last moves: the first of them naming
-    // a migration DDL function of its own. An engine still moving into its provider package may yet be named by a
-    // hand-written core module its move deletes, so it is never the subject. Once no stand-in names one, the first
-    // engine of the facets index stands in, and the case then holds the facets table alone; it leaves with the index
-    // when the last legacy engine moves. The paste order hand-written in src/lib/db/connection-string/index.ts names
-    // postgres, mysql, oracle and db2, so none of them is the subject either.
-    const index = projectLegacyModules(ADMITTED, FILES);
-    const ownIds = new Set(Object.values(index.migrationDdl).flatMap((entries) => entries.map(({ id }) => id)));
-    const subject =
-      ["libredb"].find((id) => ownIds.has(id)) ?? index.engineFacets.find(({ id }) => id === "libredb")?.id;
-    if (subject === undefined) throw new Error("the legacy module index holds no engine");
-    const modules = [...index.engineFacets, ...Object.values(index.migrationDdl).flat()]
-      .filter(({ id }) => id === subject)
-      .map(({ path: file }) => file);
-    // The subject's provider entry module leaves with it, unless another engine's entry is the same file: a directory
-    // serving two engines is deleted by the move of its last engine.
-    const providers = projectLegacyProviders(ADMITTED, FILES);
-    const entry = providers.find(({ id }) => id === subject);
-    if (entry === undefined) throw new Error(`the legacy provider index holds no row of ${subject}`);
-    const sharedEntry = providers.some(({ id, path: file }) => id !== subject && file === entry.path);
-    const copy = generatingCopy();
-    try {
-      rmSync(path.join(copy.root, ENGINE_DECLARATIONS_DIRECTORY, `${subject}.json`));
-      for (const file of new Set([...modules, ...(sharedEntry ? [] : [entry.path])]))
-        rmSync(path.join(copy.root, file));
-      // A switch deletes the modules of a statement language only its engine requests too, as MongoDB's did.
-      const language = admitted(subject).agent.statementLanguage;
-      const shared = ADMITTED.some(({ id, agent }) => id !== subject && agent.statementLanguage === language);
-      const languageDirectory = path.join(copy.root, "src/lib/agent/languages", language ?? "");
-      if (language !== null && !shared && existsSync(languageDirectory)) {
-        rmSync(languageDirectory, { recursive: true });
-      }
-      // A switch also deletes the engine's legacy row from the grant register. The copy's node_modules junction resolves
-      // `@libredb/grant-register` to the repository's own package, whose register still holds the row and refuses it
-      // once the engine has left, so the copy's tsconfig maps the package to the copy's own source, which bun reads
-      // before node_modules.
-      const register = path.join(copy.root, "packages/grant-register/src/register.json");
-      const rows = JSON.parse(readFileSync(register, "utf8")) as { legacy?: string; engine: string }[];
-      writeFileSync(
-        register,
-        `${JSON.stringify(
-          rows.filter((row) => !(row.legacy !== undefined && row.engine === subject)),
-          null,
-          2,
-        )}\n`,
-      );
-      const tsconfigFile = path.join(copy.root, "tsconfig.json");
-      const tsconfig = JSON.parse(readFileSync(tsconfigFile, "utf8"));
-      tsconfig.compilerOptions.paths["@libredb/grant-register"] = ["./packages/grant-register/src/index.ts"];
-      writeFileSync(tsconfigFile, JSON.stringify(tsconfig, null, 2));
-      const generated = Bun.spawnSync([process.execPath, "scripts/generate-engine-catalog.ts", "--write"], {
-        cwd: copy.root,
-        env: { ...process.env, SEED_CONFIG_PATH: "" },
-        stdout: "pipe",
-        stderr: "pipe",
-      });
-      expect(generated.stderr.toString()).toBe("");
-      expect(generated.exitCode).toBe(0);
-
-      // A child process loads both tables from the copy; its output is parsed as JSON, so a CRLF line end on Windows
-      // changes nothing, and the case relies on no file mode or link target but the copy's node_modules junction.
-      writeFileSync(
-        path.join(copy.root, "probe.ts"),
-        [
-          'import { ENGINE_FACETS } from "@/lib/db/engine-facets";',
-          'import { MIGRATION_DDL, MIGRATION_DDL_FUNCTIONS } from "@/lib/db/migration-ddl";',
-          'import { LEGACY_PROVIDERS } from "@/lib/db/engine-catalog/legacy-providers.generated";',
-          'import { openLegacyEngine } from "@/lib/provider-host/legacy-adapter/open";',
-          'const own = Object.entries(MIGRATION_DDL_FUNCTIONS).filter(([kind]) => kind !== "shared");',
-          "const providers = Object.keys(LEGACY_PROVIDERS) as (keyof typeof LEGACY_PROVIDERS)[];",
-          "const [first] = providers;",
-          "console.log(JSON.stringify({",
-          "  facets: Object.keys(ENGINE_FACETS),",
-          "  ddl: Object.keys(MIGRATION_DDL),",
-          "  own: [...new Set(own.flatMap(([, table]) => Object.keys(table)))],",
-          "  open: typeof openLegacyEngine,",
-          "  providers,",
-          "  build: first === undefined ? null : typeof (await LEGACY_PROVIDERS[first]()),",
-          "}));",
-          "",
-        ].join("\n"),
-      );
-      const probe = Bun.spawnSync([process.execPath, "probe.ts"], {
-        cwd: copy.root,
-        env: { ...process.env, SEED_CONFIG_PATH: "" },
-        stdout: "pipe",
-        stderr: "pipe",
-      });
-      expect(probe.stderr.toString()).toBe("");
-      expect(probe.exitCode).toBe(0);
-      const loaded = JSON.parse(probe.stdout.toString()) as {
-        facets: string[];
-        ddl: string[];
-        own: string[];
-        open: string;
-        providers: string[];
-        build: string | null;
-      };
-      const remaining = ADMITTED.map(({ id }) => id)
-        .filter((id) => id !== subject)
-        .sort();
-      expect(loaded.facets).toEqual(remaining);
-      expect(loaded.ddl).toEqual(remaining);
-      expect(loaded.own).not.toContain(subject);
-      expect(loaded.open).toBe("function");
-      expect(loaded.providers).toEqual(remaining);
-      // The subject is LibreDB, the last legacy engine left since PostgreSQL's and DuckDB's moves into their provider
-      // packages (#3177), so the index loads with no provider to build (backlog PP398).
-      expect(remaining).toEqual([]);
-      expect(loaded.build).toBeNull();
-      const regenerated = readFileSync(path.join(copy.root, LEGACY_PROVIDERS_MODULE), "utf8");
-      expect(regenerated.includes(`"${entry.specifier}"`)).toBe(sharedEntry);
-      for (const file of [
-        "src/lib/db/engine-facets/index.ts",
-        "src/lib/db/migration-ddl/index.ts",
-        "src/lib/provider-host/legacy-adapter/open.ts",
-      ]) {
-        expect(readFileSync(path.join(copy.root, file), "utf8")).toBe(readFileSync(path.join(ROOT, file), "utf8"));
-      }
-    } finally {
-      copy.remove();
-    }
-    // Copying the sources, one generator run and one child load take a few seconds; well inside ten times that.
-  }, 60000);
+  // "deleting a legacy engine's declaration and its modules and rerunning the catalog generator leaves the engine
+  // facets and migration DDL tables loading over the remaining engines" left with LibreDB's move, the last legacy
+  // engine's, as its subject note said it would: no legacy engine is left to delete (backlog PP398).
 });
 
 describe("the legacy provider index, projected from the declarations and the provider directory's file paths", () => {
@@ -2983,7 +2787,7 @@ describe("the legacy agent overlay index, projected from the declarations and th
       .filter(({ agent }) => agent !== null)
       .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 
-    expect(legs.length).toBeGreaterThan(0);
+    // No legacy engine is left since LibreDB's move, so both lists are empty; the package half below still reads.
     expect(index.server.map(({ id }) => id)).toEqual(legs.map(({ id }) => id));
     expect(index.client.map(({ id }) => id)).toEqual(legs.map(({ id }) => id));
     for (const [position, entry] of index.server.entries()) {
@@ -3014,79 +2818,9 @@ describe("the legacy agent overlay index, projected from the declarations and th
     expect([...client.matchAll(/^export const (\w+)/gm)].map((match) => match[1])).toEqual(["LEGACY_CLIENT_OVERLAYS"]);
   });
 
-  test("deleting a legacy engine's declaration, its modules and its agent leg and rerunning the catalog generator leaves the agent registries unedited, their generated modules loading over the remaining engines", () => {
-    // The subject is chosen by shape, never by name: the first engine whose client row states a dialect. Once none
-    // states one, the first engine of the server index stands in; the case leaves with the index when the last legacy
-    // engine moves.
-    const index = projectLegacyAgentOverlays(ADMITTED, FILES);
-    const subject = index.client.find(({ dialect }) => dialect !== null)?.id ?? index.server[0]?.id;
-    if (subject === undefined) throw new Error("the legacy agent overlay index holds no engine");
-    const leg = index.server.find(({ id }) => id === subject)?.path as string;
-    const modules = projectLegacyModules(ADMITTED, providerFiles(ROOT));
-    const providerModules = [...modules.engineFacets, ...Object.values(modules.migrationDdl).flat()]
-      .filter(({ id }) => id === subject)
-      .map(({ path: file }) => file);
-    const registries = ["src/lib/agent/languages/engines/server.ts", "src/lib/agent/languages/engines/client.ts"];
-    const copy = generatingCopy();
-    try {
-      rmSync(path.join(copy.root, ENGINE_DECLARATIONS_DIRECTORY, `${subject}.json`));
-      for (const file of new Set([...providerModules, leg])) rmSync(path.join(copy.root, file));
-      // A switch deletes the modules of a statement language only its engine requests too, as MongoDB's did: LibreDB's
-      // language is its own, and it is the subject since PostgreSQL's and DuckDB's moves (#3177).
-      const language = admitted(subject).agent.statementLanguage;
-      const shared = ADMITTED.some(({ id, agent }) => id !== subject && agent.statementLanguage === language);
-      const languageDirectory = path.join(copy.root, "src/lib/agent/languages", language ?? "");
-      if (language !== null && !shared && existsSync(languageDirectory)) {
-        rmSync(languageDirectory, { recursive: true });
-      }
-      const generated = Bun.spawnSync([process.execPath, "scripts/generate-engine-catalog.ts", "--write"], {
-        cwd: copy.root,
-        env: { ...process.env, SEED_CONFIG_PATH: "" },
-        stdout: "pipe",
-        stderr: "pipe",
-      });
-      expect(generated.stderr.toString()).toBe("");
-      expect(generated.exitCode).toBe(0);
-      for (const file of registries) {
-        expect(readFileSync(path.join(copy.root, file), "utf8")).toBe(readFileSync(path.join(ROOT, file), "utf8"));
-      }
-
-      // A child process loads both generated modules from the copy; they import legs and types only. Its output is
-      // parsed as JSON, so a CRLF line end on Windows changes nothing, and the case relies on no file mode or link
-      // target but the copy's node_modules junction.
-      writeFileSync(
-        path.join(copy.root, "probe.ts"),
-        [
-          'import { LEGACY_CLIENT_OVERLAYS } from "@/lib/agent/languages/engines/legacy-client-overlays.generated";',
-          'import { LEGACY_SERVER_OVERLAYS } from "@/lib/agent/languages/engines/legacy-server-overlays.generated";',
-          "console.log(JSON.stringify({",
-          "  server: Object.keys(LEGACY_SERVER_OVERLAYS),",
-          "  client: Object.keys(LEGACY_CLIENT_OVERLAYS),",
-          "}));",
-          "",
-        ].join("\n"),
-      );
-      const probe = Bun.spawnSync([process.execPath, "probe.ts"], {
-        cwd: copy.root,
-        env: { ...process.env, SEED_CONFIG_PATH: "" },
-        stdout: "pipe",
-        stderr: "pipe",
-      });
-      expect(probe.stderr.toString()).toBe("");
-      expect(probe.exitCode).toBe(0);
-      const loaded = JSON.parse(probe.stdout.toString()) as { server: string[]; client: string[] };
-      const remaining = index.server.map(({ id }) => id).filter((id) => id !== subject);
-      expect(loaded.server).toEqual(remaining);
-      expect(loaded.client).toEqual(remaining);
-      const specifier = index.server.find(({ id }) => id === subject)?.specifier as string;
-      for (const generatedModule of [LEGACY_SERVER_OVERLAYS_MODULE, LEGACY_CLIENT_OVERLAYS_MODULE]) {
-        expect(readFileSync(path.join(copy.root, generatedModule), "utf8")).not.toContain(specifier);
-      }
-    } finally {
-      copy.remove();
-    }
-    // Copying the sources, one generator run and one child load take a few seconds; well inside ten times that.
-  }, 60000);
+  // "deleting a legacy engine's declaration, its modules and its agent leg and rerunning the catalog generator leaves
+  // the agent registries unedited" left with LibreDB's move, the last legacy engine's: no legacy engine is left to
+  // delete (backlog PP398).
 });
 
 /** A declaration as the language index reads it: engine `id` requesting `statementLanguage`, data stated or not. */
@@ -3198,9 +2932,26 @@ describe("the legacy language index, projected from the declarations and the age
     );
   });
 
+  test("with no module language besides the reference one, each record is empty and the families type has no key, laid out as the formatter lays them out", () => {
+    const index = projectLegacyLanguages([languageRequest("acmesqlengine", "sql")], []);
+    expect(index.languages).toEqual([]);
+    const families = renderLegacyLanguageFamilies(index);
+    expect(families).toContain("\nexport type LegacyLanguageFamilies = Record<never, never>;\n");
+    expect(families).not.toContain("import type");
+    for (const [, render, exported] of LANGUAGE_MODULES) {
+      if (exported === null) continue;
+      const text = render(index);
+      expect(text).toContain(
+        `\nexport const ${exported} = Object.freeze(\n  {} satisfies Readonly<Record<LegacyModuleLanguageId, `,
+      );
+      expect(text).toMatch(/>>,\n\);\n$/);
+      for (const line of text.split("\n").filter((row) => !row.startsWith("// ")))
+        expect(line.length).toBeLessThanOrEqual(120);
+    }
+  });
+
   test("the committed legacy language registry modules are what the generator renders from the admitted declarations and the agent languages' files", () => {
     const index = projectLegacyLanguages(ADMITTED, FILES);
-    expect(index.languages.length).toBeGreaterThan(0);
     for (const [generated, render, exported] of LANGUAGE_MODULES) {
       const text = readFileSync(path.join(ROOT, generated), "utf8");
       expect({ generated, text }).toEqual({ generated, text: render(index) });
@@ -3230,7 +2981,7 @@ describe("the legacy language index, projected from the declarations and the age
       // A row edited by hand in one generated module is named, and only that module.
       const file = path.join(dir, path.basename(LEGACY_LANGUAGE_CLIENT_PACKS_MODULE));
       const text = readFileSync(file, "utf8");
-      writeFileSync(file, text.replace("Object.freeze({", "Object.freeze({\n  // edited by hand"));
+      writeFileSync(file, text.replace("Object.freeze(", "Object.freeze(\n  // edited by hand\n"));
       const stale = run("--check", "--out", dir);
       expect(stale.exitCode).toBe(1);
       expect(stale.stderr.toString()).toBe(
@@ -3242,87 +2993,6 @@ describe("the legacy language index, projected from the declarations and the age
     // The generator's runs: see the 120 s note beside USAGE.
   }, 120_000);
 
-  test("deleting a module language's modules and its declaration's statement language and rerunning the catalog generator leaves the language registries unedited, their generated modules loading over the remaining languages", () => {
-    // The subject is chosen by shape, never by name: the first language of the index whose modules only the generated
-    // modules import. A language a hand-written module also imports (kubectl's and mongo's refusal rows, verifiers and
-    // destructive vocabularies) is not one, since deleting it would break that module; Firestore's move took the
-    // first language that was. Its directory goes, with its engines' agent legs, and each declaration requesting it
-    // states no statement language and no overlay.
-    const index = projectLegacyLanguages(ADMITTED, FILES);
-    const subject = index.languages.map(({ id }) => id).find((id) => handWrittenImporters(id).length === 0);
-    if (subject === undefined) throw new Error("every legacy language's modules are imported by a hand-written module");
-    const requesting = ADMITTED.filter(({ agent }) => agent.statementLanguage === subject).map(({ id }) => id);
-    expect(requesting.length).toBeGreaterThan(0);
-    const registries = [
-      "src/lib/agent/languages/client.ts",
-      "src/lib/agent/languages/index.ts",
-      "src/lib/agent/languages/mcp.ts",
-      "src/lib/agent/languages/pack.ts",
-      "src/lib/agent/languages/server.ts",
-      "src/lib/agent/agent-manifest.ts",
-      "src/components/agent/ConsentCard.tsx",
-    ];
-    const copy = generatingCopy();
-    try {
-      rmSync(path.join(copy.root, AGENT_LANGUAGES_DIRECTORY, subject), { recursive: true });
-      for (const id of requesting) {
-        const file = path.join(copy.root, ENGINE_DECLARATIONS_DIRECTORY, `${id}.json`);
-        const declaration = JSON.parse(readFileSync(file, "utf8"));
-        declaration.agent = { ...declaration.agent, statementLanguage: null, overlay: null };
-        writeFileSync(file, `${JSON.stringify(declaration, null, 2)}\n`);
-      }
-      const generated = Bun.spawnSync([process.execPath, "scripts/generate-engine-catalog.ts", "--write"], {
-        cwd: copy.root,
-        env: { ...process.env, SEED_CONFIG_PATH: "" },
-        stdout: "pipe",
-        stderr: "pipe",
-      });
-      expect(generated.stderr.toString()).toBe("");
-      expect(generated.exitCode).toBe(0);
-      for (const file of registries) {
-        expect(readFileSync(path.join(copy.root, file), "utf8")).toBe(readFileSync(path.join(ROOT, file), "utf8"));
-      }
-
-      // A child process loads the four value modules from the copy. Its output is parsed as JSON, so a CRLF line end
-      // on Windows changes nothing, and the case relies on no file mode or link target but the copy's node_modules
-      // junction.
-      writeFileSync(
-        path.join(copy.root, "probe.ts"),
-        [
-          'import { LEGACY_LANGUAGE_CLIENT_PACKS } from "@/lib/agent/languages/engines/legacy-language-client-packs.generated";',
-          'import { LEGACY_LANGUAGE_EXECUTIONS } from "@/lib/agent/languages/engines/legacy-language-executions.generated";',
-          'import { LEGACY_LANGUAGE_MCP_FACETS } from "@/lib/agent/languages/engines/legacy-language-mcp-facets.generated";',
-          'import { LEGACY_LANGUAGE_SERVER_PACKS } from "@/lib/agent/languages/engines/legacy-language-server-packs.generated";',
-          "console.log(JSON.stringify({",
-          "  client: Object.keys(LEGACY_LANGUAGE_CLIENT_PACKS),",
-          "  server: Object.keys(LEGACY_LANGUAGE_SERVER_PACKS),",
-          "  mcp: Object.keys(LEGACY_LANGUAGE_MCP_FACETS),",
-          "  execution: Object.keys(LEGACY_LANGUAGE_EXECUTIONS),",
-          "}));",
-          "",
-        ].join("\n"),
-      );
-      const probe = Bun.spawnSync([process.execPath, "probe.ts"], {
-        cwd: copy.root,
-        env: { ...process.env, SEED_CONFIG_PATH: "" },
-        stdout: "pipe",
-        stderr: "pipe",
-      });
-      expect(probe.stderr.toString()).toBe("");
-      expect(probe.exitCode).toBe(0);
-      const remaining = index.languages.map(({ id }) => id).filter((id) => id !== subject);
-      expect(JSON.parse(probe.stdout.toString())).toEqual({
-        client: remaining,
-        server: remaining,
-        mcp: remaining,
-        execution: remaining,
-      });
-      for (const [generatedModule] of LANGUAGE_MODULES) {
-        expect(readFileSync(path.join(copy.root, generatedModule), "utf8")).not.toContain(`/${subject}/`);
-      }
-    } finally {
-      copy.remove();
-    }
-    // Copying the sources, one generator run and one child load take a few seconds; well inside ten times that.
-  }, 60000);
+  // Deleting a module language's modules and rerunning the generator had LibreDB's libredbkv as its last subject: that
+  // move is this branch's own (#3182), and no module language but SQL, the reference one, is left to delete.
 });

@@ -285,6 +285,12 @@ mock.module("@/workspace/library-package-engines", () => ({
 const { QueryEditor: PublishedQueryEditor } = await import("@/exports/components");
 
 /** The SDK's tokenizer fixture: a command language's tokenizer stated as data. */
+/**
+ * A Monaco language Studio holds no formatter for, as a package engine's tokenizer language is. The prop's type names
+ * Studio's own languages, so the id is cast as this file's other planted languages are.
+ */
+const OTHER_LANGUAGE = "acme-commands" as "sql";
+
 const TOKENIZER_FIXTURE_FILE = path.join(
   import.meta.dir,
   "../../packages/provider-sdk/tests/fixtures/tokenizer/command-words.json",
@@ -1996,12 +2002,12 @@ describe("QueryEditor", () => {
     render(React.createElement(QueryEditor, createDefaultProps({ language: "sql", value: "SELECT 1" })), { catalog });
 
     // The registry's languages, each once, as the case above reads them from the census, and the package's console
-    // after every one of them.
+    // after every one of them. The census states none since LibreDB's language, the last, moved into its provider
+    // package (#3182), so the console is the only registration.
     const stated = legacyEngineIds().flatMap((id) => {
       const language = censusOf(id).editorLanguage;
       return language === null ? [] : [language.id];
     });
-    expect(stated.length).toBeGreaterThan(0);
     expect(capturedLanguageRegistrations.slice(0, -1).sort()).toEqual([...stated].sort());
     expect(capturedLanguageRegistrations.at(-1)).toBe("acme-console");
   });
@@ -2080,7 +2086,7 @@ describe("QueryEditor", () => {
     const { queryByText } = render(
       React.createElement(
         QueryEditor,
-        createDefaultProps({ value: buffer, language: "libredb", databaseType: "postgres" }),
+        createDefaultProps({ value: buffer, language: OTHER_LANGUAGE, databaseType: "postgres" }),
       ),
     );
     act(() => {
@@ -2165,13 +2171,32 @@ describe("QueryEditor", () => {
     return queries;
   }
 
+  /**
+   * A served package engine whose tabs render in a Monaco language of its own (`OTHER_LANGUAGE`), which Studio holds no
+   * formatter for and which splits no statements, with a catalog that serves it beside the published catalog's engines,
+   * PostgreSQL's among them, which a tab is retyped from. LibreDB's language was this subject until its move into its
+   * provider package (#3182).
+   */
+  function plantedOtherLanguageEngine() {
+    const tokenizerData = JSON.parse(readFileSync(TOKENIZER_FIXTURE_FILE, "utf8"));
+    const { engine, catalog } = plantedEditorEngine({
+      tokenizer: { monacoId: OTHER_LANGUAGE, accent: "border-hue-teal/40", tokenizerData },
+    });
+    const published = defaultClientCatalog();
+    return {
+      catalog: { engines: [...published.engines, ...catalog.engines], unavailable: published.unavailable },
+      type: engine.id as DatabaseType,
+    };
+  }
+
   test("the format shortcut and Format SQL leave a tab retyped from SQL to another language as written", () => {
     // The SQL formatter rewrites `up == 0` as `up = = 0`, and Monaco's setValue clears the undo history, so on a tab in
     // a language other than SQL the rewrite would damage the text and could not be taken back.
     mockSqlFormat.mockClear();
+    const other = plantedOtherLanguageEngine();
     const props = createDefaultProps({ value: "up == 0", language: "sql", databaseType: "postgres" });
-    const { rerender, queryByTestId } = render(React.createElement(QueryEditor, props));
-    rerender(React.createElement(QueryEditor, { ...props, language: "libredb", databaseType: "libredb" }));
+    const { rerender, queryByTestId } = render(React.createElement(QueryEditor, props), { catalog: other.catalog });
+    rerender(React.createElement(QueryEditor, { ...props, language: OTHER_LANGUAGE, databaseType: other.type }));
     capturedSetValues = [];
 
     act(() => {
@@ -2215,7 +2240,7 @@ describe("QueryEditor", () => {
 
     const steps = [
       ["json", false],
-      ["libredb", false],
+      [OTHER_LANGUAGE, false],
       ["sql", true],
     ] as const;
     for (const [language, offered] of steps) {
@@ -2225,7 +2250,7 @@ describe("QueryEditor", () => {
   });
 
   test("a tab that mounts in another language is never offered Format SQL", () => {
-    render(React.createElement(QueryEditor, createDefaultProps({ language: "libredb", value: "up" })));
+    render(React.createElement(QueryEditor, createDefaultProps({ language: OTHER_LANGUAGE, value: "up" })));
     expect(capturedContextKeys["libredbCanFormatSql"]).toBe(false);
   });
 
@@ -2237,7 +2262,7 @@ describe("QueryEditor", () => {
     mockSqlFormat.mockClear();
     const props = createDefaultProps({ value: "# alert when a target is down\nup == 0", language: "sql" });
     const { rerender, queryByTestId } = render(React.createElement(QueryEditor, props));
-    rerender(React.createElement(QueryEditor, { ...props, language: "libredb" }));
+    rerender(React.createElement(QueryEditor, { ...props, language: OTHER_LANGUAGE }));
     act(() => {
       mountDeferredEditor!();
     });
@@ -2300,17 +2325,18 @@ describe("QueryEditor", () => {
 
   test("Cmd+Enter and Run Query send a tab retyped from SQL to another language whole", () => {
     // Under the PostgreSQL grammar the `;` ends a statement, which is what the first dispatch shows while the tab is
-    // still SQL. In LibreDB's language, which splits no statements, the text is sent whole.
+    // still SQL. In a language of a package engine's own, which splits no statements, the text is sent whole.
     mockUseMonacoReturn = { Range: MonacoRange };
+    const other = plantedOtherLanguageEngine();
     const buffer = "# first note; second note\nlist everything";
     const props = createDefaultProps({ value: buffer, language: "sql", databaseType: "postgres" });
-    const { rerender } = render(React.createElement(QueryEditor, props));
+    const { rerender } = render(React.createElement(QueryEditor, props), { catalog: other.catalog });
 
     const sent = dispatchedQueries(() => {
       act(() => {
         capturedCommands[0].handler();
       });
-      rerender(React.createElement(QueryEditor, { ...props, language: "libredb", databaseType: "libredb" }));
+      rerender(React.createElement(QueryEditor, { ...props, language: OTHER_LANGUAGE, databaseType: other.type }));
       act(() => {
         capturedCommands[0].handler();
       });
@@ -2838,26 +2864,26 @@ describe("QueryEditor", () => {
   // Branch coverage: handleFormat else branch for unsupported language
   // -----------------------------------------------------------------------
 
-  test("Format button is hidden for languages without a formatter (e.g. libredb)", () => {
+  test("Format button is hidden for languages without a formatter (a package engine's own)", () => {
     const onChange = mock(() => {});
     const props = createDefaultProps({
       onChange,
       value: "some content",
-      language: "libredb",
+      language: OTHER_LANGUAGE,
     });
     const { queryByText } = render(React.createElement(QueryEditor, props));
-    // No SQL/JSON formatter for libredb, so no Format affordance is shown
+    // No SQL/JSON formatter for the language, so no Format affordance is shown
     // (rather than a button that does nothing when clicked).
     expect(queryByText("Format")).toBeNull();
     expect(onChange).not.toHaveBeenCalled();
   });
 
-  test("ref format is a no-op for languages without a formatter (e.g. libredb)", () => {
+  test("ref format is a no-op for languages without a formatter (a package engine's own)", () => {
     const onChange = mock(() => {});
     const editorRef = React.createRef<import("@/components/QueryEditor").QueryEditorRef>();
     const { queryByTestId } = render(
       React.createElement(QueryEditor, {
-        ...createDefaultProps({ onChange, value: "USE db1", language: "libredb" }),
+        ...createDefaultProps({ onChange, value: "USE db1", language: OTHER_LANGUAGE }),
         ref: editorRef,
       }),
     );

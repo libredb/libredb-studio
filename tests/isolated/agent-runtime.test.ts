@@ -10,7 +10,7 @@
  * record, and a fake store would let that pass while the record said something else.
  */
 
-import { describe, test, expect, mock, beforeEach, afterEach, afterAll } from "bun:test";
+import { describe, test, expect, mock, beforeAll, beforeEach, afterEach, afterAll } from "bun:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -23,7 +23,6 @@ import { AgentRunServiceError } from "@/lib/agent/run-service";
 import { LLMAuthError, LLMConfigError, LLMRateLimitError } from "@/lib/llm/types";
 import {
   ConnectionError,
-  DatabaseConfigError,
   type ExecutionProfileDenyCode,
   ExecutionProfileError,
   ProviderTextWithheldError,
@@ -33,20 +32,20 @@ import { assertDatabaseType } from "@/lib/db/type-id";
 import { withheldErrorMessage, withheldProviderError } from "@/lib/db/operations/provider-text";
 import { secretForms } from "@/lib/db/utils/server-text";
 import * as realResolveConnection from "@/lib/seed/resolve-connection";
-import { filterByRoles } from "@/lib/seed/connection-filter";
-import { seedRolesOf } from "@/lib/seed/roles";
-import type { SeedConnection } from "@/lib/seed/types";
-import * as realDb from "@/lib/db";
-import * as realFactory from "@/lib/db/factory";
+import { executionContextFor } from "@/lib/db/factory";
 import { editorExecutionContext } from "@/lib/api/execution-context";
+import { agentEngineDeclarations } from "@/lib/agent/engine-view";
 import type { AgentToolResources } from "@/lib/agent/investigation";
-import { TABLE_LABELS } from "../fixtures/provider-labels";
+import { forgetServerCatalog, installServerCatalog, servedEngineRecord } from "@/lib/db/server-catalog";
+import { servingCommittedPackagesWithFunctions } from "../helpers/committed-package-catalog";
 import { servedResolveOver } from "../helpers/served-resolve";
-import type { ProviderCapabilities } from "@/lib/db/types";
 import type { AgentRunFailureReason, AgentRunWorkflowType } from "@/lib/agent/types";
 import type { DatabaseConnection } from "@/lib/types";
 
-const { executionContextFor } = realFactory;
+// PostgreSQL is served from its provider package (#3177) with its function table, as boot admits it: the run reads its
+// record, and its package's declarations stand for the engine's capabilities and labels.
+beforeAll(async () => installServerCatalog(await servingCommittedPackagesWithFunctions("provider-postgres")));
+afterAll(forgetServerCatalog);
 
 const dataDirs: string[] = [];
 
@@ -60,18 +59,15 @@ function freshDataDir(): string {
 // the run it reads has to be the one the previous call wrote.
 const world = createLocalWorld({ dataDir: freshDataDir(), recoverActiveRuns: false });
 
-// Only the fields the composition root reads; the run loop is mocked away here. The acquisition seam is a legacy
-// engine's, so the connection is LibreDB's, the legacy engine left that grants agent execution since PostgreSQL moved
-// into its provider package (#3177).
-const CONNECTION = { id: "seed:sales", name: "Sales", type: "libredb" } as unknown as DatabaseConnection;
-const CAPABILITIES = { supportsTransactions: true } as unknown as ProviderCapabilities;
+// Only the fields the composition root reads; the run loop is mocked away here. A provider package engine that grants
+// agent execution in SQL, the language a run opened with no other records: no legacy engine is left since LibreDB moved
+// into its provider package (#3182), so the legacy acquisition seam (`acquireExecutionProfileProvider`) and the legacy
+// declaration read (`readProviderDeclarations`) serve no engine, and their cases left with it (M18a deletes the
+// machinery, PP398).
+const CONNECTION = { id: "seed:sales", name: "Sales", type: "postgres" } as unknown as DatabaseConnection;
 
 const { SeedConnectionError } = realResolveConnection;
 const mockResolveConnection = mock(async () => CONNECTION);
-const mockGetCapabilities = mock(() => CAPABILITIES);
-// Read from the same provider as the capabilities (#414): the run's declared behaviour
-// and its declared vocabulary must not be able to come from two different readings.
-const mockGetLabels = mock(() => TABLE_LABELS);
 const mockCreateAgentModel = mock(async () => ({ provider: "gemini", modelId: "gemini-3-pro" }));
 
 let investigationCalls: { runId: string; resources: AgentToolResources }[] = [];
@@ -85,21 +81,6 @@ mock.module("@/lib/agent/run-store", () => ({ ...realRunStore, resolveAgentLedge
 mock.module("@/lib/seed/resolve-connection", () => ({
   ...realResolveConnection,
   resolveServedConnection: servedResolveOver(mockResolveConnection),
-}));
-// What the run's declarations were read with, so the context they come from can be read back.
-const mockReadProviderDeclarations = mock(async (...args: unknown[]) => {
-  void args;
-  return { capabilities: mockGetCapabilities(), labels: mockGetLabels(), supportsQueryCancel: false };
-});
-mock.module("@/lib/db", () => ({ ...realDb, readProviderDeclarations: mockReadProviderDeclarations }));
-// The profiled seam itself, so what the run's acquirer hands it can be read back.
-const mockAcquireExecutionProfileProvider = mock(async (...args: unknown[]) => {
-  void args;
-  return {} as never;
-});
-mock.module("@/lib/db/factory", () => ({
-  ...realFactory,
-  acquireExecutionProfileProvider: mockAcquireExecutionProfileProvider,
 }));
 mock.module("@/lib/agent/model-adapter", () => ({ createAgentModel: mockCreateAgentModel }));
 mock.module("@/lib/agent/investigation", () => ({ runInvestigation: mockRunInvestigation }));
@@ -186,24 +167,9 @@ describe("driveAgentRun", () => {
     expect(await (await getAgentRunService()).status("arun_neverwas")).toBeNull();
   });
 
-  test("a run on a server-level connection reads the one database it opened on (#1530)", async () => {
-    const service = await getAgentRunService();
-    await service.start({
-      mode: "agent",
-      actor: ACTOR,
-      connectionId: "seed:sales",
-      catalog: "shop",
-      objective: "why is checkout slow",
-      runId: "arun_catalog",
-    });
-    expect((await service.status("arun_catalog"))?.record.catalog).toBe("shop");
-
-    await driveAgentRun("arun_catalog");
-
-    // That database's session IS the connection naming it, so the run is a single-database run.
-    const { resources } = investigationCalls[investigationCalls.length - 1];
-    expect(resources.connection).toEqual({ ...CONNECTION, database: "shop" });
-  });
+  // A run on a server-level connection reading the one database it opened on (#1530) is a legacy catalog session, which
+  // no provider package engine's record offers (`EngineOffers.catalog`): it left with LibreDB, the last legacy engine
+  // (#3182), and M18a deletes the legacy catalog session (PP398).
 
   test("resolves the connection as the run's persisted actor, not as the caller", async () => {
     await openRun("arun_actor");
@@ -226,101 +192,26 @@ describe("driveAgentRun", () => {
     const { resources } = investigationCalls[0];
     expect(resources.scope.connectionId).toBe("seed:sales");
     expect(resources.connection).toEqual(CONNECTION);
-    expect(resources.capabilities).toEqual(CAPABILITIES);
-    // And the provider's own vocabulary beside them (#414), which is what lets the
-    // prompt layer name a Redis inventory's rows without asking the connection's type.
-    expect(resources.labels).toEqual(TABLE_LABELS);
-    // Never the shared writable cache: a provider is acquired for the run's
-    // execution profile, which is the only seam the tool layer is allowed to use.
-    mockAcquireExecutionProfileProvider.mockClear();
-    await resources.acquireProvider(CONNECTION, "agent-operations");
-    // With the editor posture the run's persisted actor gets on this connection (non-admin DuckDB file access): it decides
-    // only which open single-writer handle an operations acquisition may borrow. A user is denied.
-    expect(mockAcquireExecutionProfileProvider).toHaveBeenCalledWith(
-      CONNECTION,
-      "agent-operations",
-      {},
-      { allowExternalFileAccess: false },
-    );
-  });
-
-  test("the drive's acquisitions pass no wait of their own: the open's own deadline bounds them", async () => {
-    await openRun("arun_no_wait");
-    await driveAgentRun("arun_no_wait");
-    const { resources } = investigationCalls[investigationCalls.length - 1];
-    mockAcquireExecutionProfileProvider.mockClear();
-
-    await resources.acquireProvider(CONNECTION, "agent-operations");
-    await resources.acquireProvider(CONNECTION, "agent-read-only");
-
-    // Four arguments each, and no fifth: the drive has no signal of its own, so a wait would end only where the open's
-    // own deadline, its engine's connect budget, already ends it.
-    expect(mockAcquireExecutionProfileProvider.mock.calls.map((call) => call.length)).toEqual([4, 4]);
-  });
-
-  test("an admin's run on a seed offered to admin and user acquires under the posture a user's run gets", async () => {
-    // The drive resolves the run actor's own copy of the seed, which names only the roles that actor holds, so an
-    // admin's copy of a seed offered to ["admin", "user"] reads ["admin"]. The acquirer's posture is still the one the
-    // operator's roles decide (docs/providers/duckdb.md 3.16), so every run on that seed acquires one handle.
-    const warehouse = (roles: string[]): SeedConnection => ({
-      id: "warehouse",
-      name: "Warehouse",
-      type: "libredb",
-      database: "/srv/data/warehouse.libredb",
-      roles,
-    });
-    async function acquirerPosture(role: "admin" | "user", roles: string[], runId: string): Promise<unknown> {
-      const [copy] = filterByRoles([warehouse(roles)], seedRolesOf({ role }));
-      if (copy === undefined) throw new Error(`a ${role} run cannot resolve a seed offered to ${roles.join(", ")}`);
-      mockResolveConnection.mockImplementation(async () => copy);
-      const service = await getAgentRunService();
-      await service.start({
-        mode: "agent",
-        actor: { sessionId: role, role },
-        connectionId: "seed:warehouse",
-        objective: "which region sells most",
-        runId,
-      });
-      await driveAgentRun(runId);
-      const { resources } = investigationCalls[investigationCalls.length - 1];
-      mockAcquireExecutionProfileProvider.mockClear();
-      await resources.acquireProvider(resources.connection, "agent-read-only");
-      return mockAcquireExecutionProfileProvider.mock.calls[0]?.[3];
-    }
-
-    try {
-      expect(await acquirerPosture("admin", ["admin", "user"], "arun_posture_admin_pair")).toEqual({
-        allowExternalFileAccess: false,
-      });
-      expect(await acquirerPosture("user", ["admin", "user"], "arun_posture_user_pair")).toEqual({
-        allowExternalFileAccess: false,
-      });
-      expect(await acquirerPosture("admin", ["admin"], "arun_posture_admin_only")).toEqual({
-        allowExternalFileAccess: true,
-      });
-    } finally {
-      mockResolveConnection.mockImplementation(async () => CONNECTION);
-    }
-  });
-
-  test("reads the run's declarations from a provider built as an agent-mode handle, never as an editor one", async () => {
-    await openRun("arun_declared");
-    mockReadProviderDeclarations.mockClear();
-
-    await driveAgentRun("arun_declared");
-
-    // A provider that declares less on an agent-mode handle than on an editor one (a tree whose every level is a
-    // withheld value) is grounded on what the handle the run acquires declares, so the walk never lists a level the
-    // handle refuses. Every agent profile opens readOnly; the operations context sends no statement. It carries the run
-    // actor's editor posture, the one its acquirer gets (tests/isolated/agent-runtime-file-posture.test.ts drives it
-    // through the real factory).
-    expect(mockReadProviderDeclarations).toHaveBeenCalledTimes(1);
-    expect(mockReadProviderDeclarations.mock.calls[0]).toEqual([
+    // The engine's declarations, read from its record without connecting, under the agent-mode context and the run
+    // actor's editor posture.
+    const declared = await agentEngineDeclarations(
+      servedEngineRecord(CONNECTION.type),
       CONNECTION,
       executionContextFor("agent-operations", editorExecutionContext(ACTOR, CONNECTION)),
-    ]);
-    expect(executionContextFor("agent-operations")).toMatchObject({ readOnly: true, sendsStatements: false });
+    );
+    expect(resources.capabilities).toEqual(declared.capabilities);
+    // And the engine's own vocabulary beside them (#414), which is what lets the
+    // prompt layer name a Redis inventory's rows without asking the connection's type.
+    expect(resources.labels).toEqual(declared.labels);
+    // The half that read the profiled seam (`acquireProvider` handing `acquireExecutionProfileProvider` the run actor's
+    // editor posture) left with LibreDB, the last legacy engine (#3182): a package engine's run reaches its database
+    // through its read-only sessions, opened under the run actor's role (M18a deletes the seam, PP398).
   });
+
+  // Three cases read the legacy acquisition seam or the legacy declaration read, which serve no engine since LibreDB, the
+  // last legacy engine, moved into its provider package (#3182), and left with it (M18a deletes the machinery, PP398):
+  // the drive's acquisitions passing no wait, an admin's run acquiring under a user's posture, and the declarations read
+  // from an agent-mode provider handle. A package engine's declarations are read from its record, which opens nothing.
 
   test("reads a tunnelled connection's declarations without opening its tunnel (FND-2 slice 5)", async () => {
     await openRun("arun_tunnelled");
@@ -331,7 +222,7 @@ describe("driveAgentRun", () => {
       sshTunnel: { enabled: true, host: "bastion", port: 22, username: "jump", authMethod: "password" },
     } as DatabaseConnection;
     mockResolveConnection.mockImplementation(async () => tunnelled);
-    mockReadProviderDeclarations.mockImplementationOnce(realFactory.readProviderDeclarations as never);
+    // A package engine's declarations are read from its record (`agentEngineDeclarations`), which opens nothing.
     try {
       await driveAgentRun("arun_tunnelled");
 
@@ -656,7 +547,9 @@ describe("a drive that fails before the loop", () => {
 
   test("does not dress an unrecognised failure up as a specific one", async () => {
     await openRun("arun_odd");
-    mockGetCapabilities.mockImplementationOnce(() => {
+    // The model's build, the last step before the loop: the capability read that threw here was the legacy
+    // declaration read, which serves no engine since LibreDB moved into its provider package (#3182).
+    mockCreateAgentModel.mockImplementationOnce(async () => {
       throw new TypeError("capabilities blew up");
     });
 
@@ -789,44 +682,10 @@ describe("driveAgentRun, a failure whose text carries the connection's credentia
     }
   });
 
-  test("a provider constructor error in the drive's capability read is withheld too", async () => {
-    await openRun("arun_constructor");
-    mockResolveConnection.mockImplementation(async () => credentialed);
-    try {
-      mockReadProviderDeclarations.mockImplementationOnce(async () => {
-        throw new DatabaseConfigError(`bad configuration ${password}`, "postgres");
-      });
-      const error = await driveAgentRun("arun_constructor").then(
-        () => null,
-        (thrown: unknown) => thrown,
-      );
-      expect(error).toBeInstanceOf(ProviderTextWithheldError);
-    } finally {
-      mockResolveConnection.mockImplementation(async () => CONNECTION);
-    }
-  });
-
-  test("under an agent credential, the capability read's echo of the connection's own password is withheld, since that read is built from it", async () => {
-    await openRun("arun_ownpassword");
-    mockResolveConnection.mockImplementation(
-      async () =>
-        ({ ...credentialed, agentUser: "agent_reader", agentPassword: crypto.randomUUID() }) as DatabaseConnection,
-    );
-    try {
-      mockReadProviderDeclarations.mockImplementationOnce(async () => {
-        throw new ConnectionError(`could not connect with ${password}`, "postgres");
-      });
-      const error = await driveAgentRun("arun_ownpassword").then(
-        () => null,
-        (thrown: unknown) => thrown,
-      );
-      expect(error).toBeInstanceOf(ProviderTextWithheldError);
-      expect((error as Error).message).toBe(withheldErrorMessage("ConnectionError"));
-      for (const each of secretForms([password])) expect(String((error as Error).stack)).not.toContain(each);
-    } finally {
-      mockResolveConnection.mockImplementation(async () => CONNECTION);
-    }
-  });
+  // Two cases read the legacy declaration read, a provider built from the connection before the loop: its constructor
+  // error withheld, and its echo of the connection's own password withheld under an agent credential. A package engine's
+  // declarations are read from its record, which builds no provider; the read serves no engine since LibreDB, the last
+  // legacy engine, moved into its provider package (#3182), and the cases left with it (PP398).
 
   test("the drive's outcome answers the original failure with the run's scrub, and records the reason driveAgentRun records", async () => {
     await openRun("arun_outcome_wrapped");
@@ -857,26 +716,8 @@ describe("driveAgentRun, a failure whose text carries the connection's credentia
     }
   });
 
-  test("under an agent credential, the outcome's scrub covers the capability read's echo of the connection's own password", async () => {
-    await openRun("arun_outcome_ownpassword");
-    mockResolveConnection.mockImplementation(
-      async () =>
-        ({ ...credentialed, agentUser: "agent_reader", agentPassword: crypto.randomUUID() }) as DatabaseConnection,
-    );
-    try {
-      mockReadProviderDeclarations.mockImplementationOnce(async () => {
-        throw new ConnectionError(`could not connect with ${password}`, "postgres");
-      });
-
-      const outcome = await driveAgentRunOutcome("arun_outcome_ownpassword");
-
-      expect(outcome.kind).toBe("failed");
-      if (outcome.kind !== "failed") return;
-      expect(withheldProviderError(outcome.scrub, outcome.error)).not.toBeNull();
-    } finally {
-      mockResolveConnection.mockImplementation(async () => CONNECTION);
-    }
-  });
+  // The outcome's scrub over the legacy declaration read's echo under an agent credential left with that read (#3182,
+  // PP398), as the two cases above did.
 
   test("a drive that finishes answers its result", async () => {
     await openRun("arun_outcome_finished");

@@ -26,6 +26,8 @@ import {
   packageRow,
   withCatalog,
 } from "../../helpers/package-catalog";
+import { servingCommittedPackages } from "../../helpers/committed-package-catalog";
+import { publishedServerCatalog } from "../../helpers/planted-client-catalog";
 import { namedLabels } from "../../helpers/repo-text-scope";
 
 const ADMIN: McpCaller = { username: "alice", role: "admin" };
@@ -73,9 +75,12 @@ afterEach(() => {
 });
 
 describe("mcpConnectionUnavailable", () => {
-  test("answers null on an engine whose row is null, under a denied posture too", () => {
-    expect(mcpConnectionUnavailable(ADMIN, copyFor(ADMIN, "libredb", ["*"]))).toBeNull();
-    expect(mcpConnectionUnavailable(USER, copyFor(USER, "libredb", ["*"]))).toBeNull();
+  test("answers null on an engine whose row is null, under a denied posture too", async () => {
+    // LibreDB's record, as its provider package serves it since #3182.
+    await withCatalog(servingCommittedPackages("provider-libredb"), () => {
+      expect(mcpConnectionUnavailable(ADMIN, copyFor(ADMIN, "libredb", ["*"]))).toBeNull();
+      expect(mcpConnectionUnavailable(USER, copyFor(USER, "libredb", ["*"]))).toBeNull();
+    });
   });
 
   test("answers null wherever the record it is given holds the engine null", async () => {
@@ -157,13 +162,12 @@ describe("mcpConnectionUnavailable", () => {
     expect(mcpConnectionUnavailable(USER, everyRole("acmeavailfiles"))).toBe(MCP_CONNECTION_UNAVAILABLE_TEXT);
   });
 
-  test("a legacy engine whose record grants no exposure is refused by the exposure sentence before any posture", async () => {
-    // Read from the record, never a type branch: an exposed legacy engine's record, made to refuse a denied handle,
-    // answers null on an admin-only seed; with its exposure withdrawn too it answers the exposure sentence for every seed.
-    const legacy = [...servedEngines().values()].find(
-      (engine) => engine.offers.legacyProvider && engine.grants.exposable,
-    );
-    if (legacy === undefined) throw new Error("no legacy engine is offered to MCP");
+  test("an engine whose record grants no exposure is refused by the exposure sentence before any posture", async () => {
+    // Read from the record, never a type branch: an exposed engine's record, made to refuse a denied handle, answers null
+    // on an admin-only seed; with its exposure withdrawn too it answers the exposure sentence for every seed. It was a
+    // legacy engine's until LibreDB, the last, moved into its provider package (#3182); a package's record reads alike.
+    const legacy = [...publishedServerCatalog().engines.values()].find((engine) => engine.grants.exposable);
+    if (legacy === undefined) throw new Error("no published engine is offered to MCP");
     const refusing = { deniedFileAccessRefusal: `A refusal ${randomUUID()}.` };
     await withCatalog(craftedCatalog({ [legacy.id]: refusing }), () => {
       expect(mcpConnectionUnavailable(ADMIN, copyFor(ADMIN, legacy.id, ["admin"]))).toBeNull();
@@ -174,30 +178,9 @@ describe("mcpConnectionUnavailable", () => {
     });
   });
 
-  test("every served engine the exposure gate refuses is one the seed loader refuses mcp: true on", async () => {
-    // Read from the record: an exposed engine's record, its exposure withdrawn, joins whatever Studio's own grants
-    // leave unexposed, so the population is never empty and the gate and the loader are held to the same grant.
-    const exposed = [...servedEngines().values()].find((engine) => engine.grants.exposable);
-    if (exposed === undefined) throw new Error("no served engine is offered to MCP");
-    await withCatalog(craftedCatalog({ [exposed.id]: { exposable: false } }), () => {
-      const unexposed = [...servedEngines().values()].filter((engine) => !engine.grants.exposable);
-      expect(unexposed.map((engine) => engine.id)).toContain(exposed.id);
-      for (const engine of unexposed) {
-        const parsed = SeedConnectionSchema.safeParse({
-          id: "unexposed",
-          name: "Unexposed",
-          type: engine.id,
-          host: "unexposed.internal",
-          roles: ["*"],
-          mcp: true,
-        });
-        expect(parsed.success).toBe(false);
-        expect(parsed.error?.issues.map((issue) => issue.message)).toContain(
-          `mcp is not offered for ${engine.id}: the product does not expose this engine to MCP clients. Remove mcp from this connection.`,
-        );
-      }
-    });
-  });
+  // The seed loader's refusal of mcp: true on an engine the exposure gate refuses held over the served engines with
+  // nothing installed, the legacy ones, and LibreDB was the last (#3182); the bundled seed schema goes with the legacy
+  // machinery (backlog PP398).
 
   // A connection whose type names no provider (FND-1) has no row in any table, so its refusal is the one sentence every
   // surface gives it, before any posture is asked; an inherited key such as `constructor` reads no row either.

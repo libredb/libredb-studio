@@ -4,10 +4,11 @@
  *
  * The session reader is replaced; the rest is the product's own code. The connection is resolved by the real
  * `resolveServedConnection`, under governance from a granted snapshot and without it from an inline record or the
- * operator's seed file. PostgreSQL is served by its committed provider package (#3177), whose record the route answers
- * from (`recordCapabilities`) without opening a session; the stand-in's legacy record and DuckDB's read their
- * provider's declarations through the real factory, which builds the provider without connecting it. The declarations
- * read, the record's capabilities read and `resolveServedConnection` are wrapped rather than replaced: each wrapper
+ * operator's seed file. Every engine is a package engine's: PostgreSQL is served by its committed provider package
+ * (#3177), and the stand-in is a planted one (#3182), and the route answers from the record (`recordCapabilities`)
+ * without opening a session; the factory's declarations read, a legacy provider's, is wrapped to show that no case
+ * reaches it. The declarations read, the record's capabilities read and `resolveServedConnection` are wrapped rather
+ * than replaced: each wrapper
  * records what the route handed it. The query event sink and the admission gate are wrapped the same way, so a test can
  * see that the route reaches neither. Two tests make the record's capabilities read fail.
  *
@@ -25,26 +26,35 @@ import { withheldErrorMessage } from "@/lib/db/operations/provider-text";
 import type { DatabaseType } from "@/lib/types";
 import { admittedConnection, grantedSnapshot } from "../../helpers/governance/granted-snapshot";
 import { standInRecord } from "../../helpers/stand-in-record";
-import { STAND_IN_TYPE, type StandInFields } from "../../helpers/stand-in-vocabulary";
-import { servingCommittedPackages } from "../../helpers/committed-package-catalog";
+import { STAND_IN_TYPE, type StandInFields, standInCatalog } from "../../helpers/stand-in-vocabulary";
 import { withEngineRecord } from "../../helpers/package-catalog";
 import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
 
 /**
- * The catalog every case reads: PostgreSQL served by its committed provider package (#3177), whose record the route
- * answers from without opening a session, beside Studio's legacy records.
+ * The catalog every case reads: the published one with the planted stand-in engine (`standInCatalog`), so PostgreSQL
+ * is served by its committed provider package (#3177), whose record the route answers from without opening a session,
+ * beside the stand-in, a planted package engine since LibreDB moved into its provider package
+ * (#3182).
  */
-const fileCatalog = servingCommittedPackages("provider-postgres");
+const fileCatalog = standInCatalog().server;
 beforeAll(() => installServerCatalog(fileCatalog));
 afterAll(forgetServerCatalog);
 
 /**
  * Installs the file's catalog with the stand-in's record replaced by `standInRecord(fields)`, and answers the function
- * that installs the file's own catalog again.
+ * that installs the file's own catalog again. The record grants a caller whose file access is denied its connections
+ * (`grants.deniedFileAccessRefusal` null), as the legacy LibreDB record that stood in here before #3182 did, so a
+ * governed caller's analysis reaches the row rather than the open check's administrator refusal, which no case here
+ * is about.
  */
 function installStandInRecord(fields: StandInFields): () => void {
   forgetServerCatalog();
-  installServerCatalog(withEngineRecord(fileCatalog, STAND_IN_TYPE, () => standInRecord(fields)));
+  installServerCatalog(
+    withEngineRecord(fileCatalog, STAND_IN_TYPE, () => {
+      const record = standInRecord(fields);
+      return Object.freeze({ ...record, grants: Object.freeze({ ...record.grants, deniedFileAccessRefusal: null }) });
+    }),
+  );
   return () => {
     forgetServerCatalog();
     installServerCatalog(fileCatalog);
@@ -119,9 +129,6 @@ const SNAPSHOT_GRANTS = [ORDERS_PG, ORDERS_STAND_IN].map((connection) => ({
   connection,
   level: "read" as const,
 }));
-
-/** What `editorExecutionContext` answers for Alice under governance: her own provider, file access denied. */
-const ALICE_EXECUTION = { allowExternalFileAccess: false, owner: "alice-subject", ownerPoolMax: 3 };
 
 const NOT_FOUND_BODY = {
   error: "Connection not found: it does not exist or is not granted to you",
@@ -291,13 +298,12 @@ describe("POST /api/db/statement/analyze under governance, on the connections gr
     ],
   ])("%s answers 200 with exactly its decision, from a provider it never connects", async (_label, body, expected) => {
     expect(await analyze(body)).toEqual({ status: 200, body: expected, retryAfter: null });
-    // PostgreSQL's record answers its capabilities with no declarations read and no session; the stand-in's legacy
-    // record reads its provider's declarations once, built for Alice and never connected.
-    const legacy = body.connectionId === "seed:orders-stand-in";
-    expect(built.map(({ args }) => [(args[0] as { id: string }).id, ...args.slice(1)])).toEqual(
-      legacy ? [[body.connectionId, ALICE_EXECUTION]] : [],
-    );
-    expect(recordCapabilities).toHaveBeenCalledTimes(legacy ? 0 : 1);
+    // Every record answers its capabilities with no declarations read and no session: PostgreSQL's and the stand-in's
+    // alike, each a package engine's. The stand-in's legacy record that read its provider's declarations once, built for
+    // Alice and never connected, left with LibreDB's move into its provider package (#3182); that read is the legacy
+    // factory's, deleted in M18a (backlog PP398).
+    expect(built).toEqual([]);
+    expect(recordCapabilities).toHaveBeenCalledTimes(1);
   });
 
   test("RT17, a selection sent without its ; on an engine whose statements take no terminator answers 200 with exactly its decision", async () => {
@@ -319,7 +325,7 @@ describe("POST /api/db/statement/analyze under governance, on the connections gr
   });
 
   // PostgreSQL's provider built once with editorExecutionContext's answer was its legacy factory's declarations read,
-  // deleted in M18a (backlog PP398); the stand-in's rows above hold that read for a legacy record.
+  // deleted in M18a (backlog PP398), as is the stand-in's, which left with LibreDB's move into its package (#3182).
 
   // The text is never trimmed: the range indexes into the text as it was sent, its leading blanks counted.
   test("a text with leading blank lines answers a range that counts them", async () => {
@@ -525,8 +531,9 @@ describe("POST /api/db/statement/analyze under governance, on the connections gr
       const said = [...consoleSpies, ...loggerSpies].flatMap((spy) =>
         (spy.mock.calls as unknown[][]).map((args) => args.map(printed).join(" ")),
       );
-      // Not vacuous: the factory announced the stand-in's legacy provider, and the 404 and the 401 left audit lines.
-      expect(said.some((line) => line.startsWith(`[DB] Creating ${STAND_IN_TYPE} provider`))).toBe(true);
+      // Not vacuous: the 404 and the 401 left audit lines. The factory's announcement of the stand-in's legacy provider,
+      // read here before LibreDB's move into its provider package (#3182), is the legacy factory's, deleted in M18a
+      // (backlog PP398): a package engine's record answers with no provider built.
       expect(said.filter((line) => line.includes(CANARY))).toEqual([]);
       const audited = getServerAuditBuffer().getAll().slice(auditBefore);
       expect(audited.length).toBeGreaterThan(0);
@@ -723,7 +730,11 @@ describe("POST /api/db/statement/analyze without governance", () => {
     } finally {
       forgetStandIn();
     }
-    expect(built.map(({ args }) => args.slice(1))).toEqual([[{ allowExternalFileAccess: false }]]);
+    // The stand-in's record answers with no declarations read, a package engine's: the legacy record's one read, built
+    // with file access denied, left with LibreDB's move into its provider package (#3182; the legacy factory's read,
+    // backlog PP398).
+    expect(built).toEqual([]);
+    expect(recordCapabilities).toHaveBeenCalledTimes(1);
   });
 });
 

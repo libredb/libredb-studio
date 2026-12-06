@@ -46,6 +46,8 @@ const AGENT_EXECUTION = legacyRegisterEngines("agentExecution");
 
 const ROOT = path.resolve(import.meta.dir, "../../../..");
 const MODULE = path.join(ROOT, "src/lib/db/operations/read-only-statement.ts");
+const SERVER_CATALOG_MODULE = path.join(ROOT, "src/lib/db/server-catalog.ts");
+const COMMITTED_CATALOG_HELPER = path.join(ROOT, "tests/helpers/committed-package-catalog.ts");
 
 const budget: ReadOnlyStatementBudget = { statementTimeoutMs: 5_000, maxResultRows: 10, maxResultBytes: 10_000 };
 
@@ -424,8 +426,12 @@ describe("a statement read through runReadOnlyReading", () => {
   });
 
   test("clears its timer once the provider answers, so a hand-over's 24-day timeout keeps no process alive", async () => {
-    // In a child process: a timer left armed keeps that process alive, so the child exits only if it was cleared.
+    // In a child process: a timer left armed keeps that process alive, so the child exits only if it was cleared. The
+    // child serves LibreDB's committed package, since the reading reviews the statement under the engine's record.
     const script = `
+      const { installServerCatalog } = await import(${JSON.stringify(SERVER_CATALOG_MODULE)});
+      const { servingCommittedPackages } = await import(${JSON.stringify(COMMITTED_CATALOG_HELPER)});
+      installServerCatalog(servingCommittedPackages("provider-libredb"));
       const { runReadOnlyReading } = await import(${JSON.stringify(MODULE)});
       await runReadOnlyReading({
         type: "libredb", scrub: { type: "libredb", forms: [] },
@@ -498,8 +504,8 @@ describe("runReadOnlyReading", () => {
   });
 
   const call = (read: () => Promise<Reading>, overrides: Record<string, unknown> = {}) => ({
-    type: "libredb" as const,
-    scrub: noForms("libredb"),
+    type: "postgres" as const,
+    scrub: noForms("postgres"),
     statement: '{"object":"orders"}',
     budget,
     read,
@@ -519,7 +525,7 @@ describe("runReadOnlyReading", () => {
     const error = await settled(runReadOnlyReading(call(async () => reading(4), { maxRows: 3 })));
     expect(error).toBeInstanceOf(QueryError);
     expect((error as QueryError).message).toBe(rowBudgetSentence(4, 3));
-    expect((error as QueryError).provider).toBe("libredb");
+    expect((error as QueryError).provider).toBe("postgres");
   });
 
   test("holds the served rows to a row bound of the read's own above the budget's, where the caller names one", async () => {
@@ -680,11 +686,11 @@ describe("Studio's own class for core's refusals of an answer", () => {
   });
 
   test("a reading's caller-named refusals are the caller's, not Studio's core class", async () => {
-    const refuseRows = (rows: number, allowed: number) => new QueryError(`rows ${rows} of ${allowed}`, "libredb");
+    const refuseRows = (rows: number, allowed: number) => new QueryError(`rows ${rows} of ${allowed}`, "postgres");
     const error = await settled(
       runReadOnlyReading({
-        type: "libredb",
-        scrub: noForms("libredb"),
+        type: "postgres",
+        scrub: noForms("postgres"),
         statement: '{"object":"orders"}',
         budget,
         read: async () => [{ a: 1 }, { a: 2 }],

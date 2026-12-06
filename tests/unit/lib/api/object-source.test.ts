@@ -1,7 +1,7 @@
 /**
  * The object source's caller facade (src/lib/api/object-source.ts; docs/providers/CONTRACT.md, clauses C-115 and
- * C-111): each source read is one host core source call on the session of the target its caller hands it, a legacy
- * provider's bridged session (`providerSourceTarget` in src/lib/api/session-target.ts) or any other session offering
+ * C-111): each source read is one host core source call on the session of the target its caller hands it, a
+ * provider package's session (`entrySourceTarget` in src/lib/api/session-target.ts) or any other session offering
  * `objects.source`, under a deadline of its own, the statement timeout plus ten seconds from that read's start, and the
  * caller's signal, and answers the document the core checked and cut.
  *
@@ -16,13 +16,12 @@ import {
   envReader,
   type ObjectSourceDocument,
   type SocketEgress,
-  SOURCE_CHARACTER_LIMIT,
   type SourceRequest,
 } from "@libredb/provider-sdk/calls";
 import type { Calls, ObjectModel } from "@libredb/provider-sdk/manifest";
 import { EXECUTE_SLACK_MS } from "@/lib/api/editor-query";
 import { objectSource, sourceModel } from "@/lib/api/object-source";
-import { type CallEnd, providerSourceTarget, type SessionTarget } from "@/lib/api/session-target";
+import type { CallEnd, SessionTarget } from "@/lib/api/session-target";
 import { errorCode, errorKind, errorOutcome } from "@/lib/db/error-record";
 import {
   QueryCancelledError,
@@ -38,9 +37,15 @@ import { createHostCore, type HostCore } from "@/lib/provider-host/core/host-cor
 import type { ObjectsSession } from "@/lib/provider-host/core/objects";
 import { forgetHostCore, HostCoreBootOrderError, hostCore, installHostCore } from "@/lib/provider-host/instance";
 import type { DatabaseConnection } from "@/lib/types";
-import { createMockProvider } from "../../../helpers/mock-provider";
+import { createMockProvider, mockProviderSessions } from "../../../helpers/mock-provider";
+import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
 
 beforeAll(() => installHostCore(createHostCore(), "test"));
+
+/** PostgreSQL's committed package over the double a case opens (tests/helpers/mock-provider.ts `mockProviderSessions`). */
+const sessions = await mockProviderSessions();
+beforeAll(() => installServerCatalog(sessions.catalog));
+afterAll(forgetServerCatalog);
 afterAll(forgetHostCore);
 
 const ROUTE = "object-source-test";
@@ -228,32 +233,22 @@ describe("objectSource", () => {
     );
     expect(deadlines).toEqual([now + 4_000 + EXECUTE_SLACK_MS]);
 
-    // A legacy provider's target: one bridged session, its statement timeout, the bound the source route passes.
+    // A package session opened over a double: its connection's statement timeout, the read sent to the session. The
+    // case read a legacy provider's bridged session, which passed the source route's bound, before LibreDB, the last
+    // legacy engine, moved into its provider package (#3182); the bridge goes with the legacy machinery in M18a
+    // (backlog PP398).
     const { provider, readObjectSource } = readingProvider(7_000);
-    const target = providerSourceTarget(provider);
+    const target = await sessions.source(provider);
     expect(target.timeout()).toBe(7_000);
-    expect(() => target.env.get("PATH")).toThrow();
-    target.started();
-    target.ended(undefined);
-    const bridged = await objectSource(target, new AbortController().signal, ROUTE).read(["app", "f"], "routine");
-    expect(bridged.path).toEqual(["app", "f"]);
-    expect(readObjectSource.mock.calls as unknown[]).toEqual([[["app", "f"], "routine", SOURCE_CHARACTER_LIMIT]]);
+    const opened = await objectSource(target, new AbortController().signal, ROUTE).read(["app", "f"], "function");
+    expect(opened.path).toEqual(["app", "f"]);
+    expect(readObjectSource.mock.calls as unknown[]).toEqual([[["app", "f"], "function"]]);
     expect(sourceModel(target.session)).toBe(target.session.objectModel as ObjectModel);
   });
 
-  test("providerSourceTarget builds one bridged session of the provider with no environment and no marks, its timeout the provider's", () => {
-    const { provider } = readingProvider();
-    const target = providerSourceTarget(provider);
-
-    expect(target.session.calls.objects.source).toBe("offered");
-    expect(typeof target.session.source).toBe("function");
-    expect(target.session.objectModel?.objectKinds.map((kind) => kind.id)).toEqual(["routine"]);
-    expect(target.timeout()).toBe(60_000);
-    expect(target.started()).toBeUndefined();
-    expect(target.ended({ kind: "answered" })).toBeUndefined();
-    // A provider without the method is bridged too, its session offering no source.
-    expect(providerSourceTarget(createMockProvider()).session.calls.objects.source).toBe("not-offered");
-  });
+  // The case "providerSourceTarget builds one bridged session of the provider with no environment and no marks, its
+  // timeout the provider's" read the legacy bridge's own target, which no engine reaches since LibreDB, the last legacy
+  // engine, moved into its provider package (#3182); it goes with the legacy machinery in M18a (backlog PP398).
 
   test("a source read past its deadline, left by its caller, refused by the model or answered malformed answers Studio's errors, and a later failure is logged by route, kind and code, never its text", async () => {
     // A deadline already passed at the read's start: the source sentence, not-sent, the session never called.

@@ -7,7 +7,7 @@
  * templates with member names generated at run time, beside PromQL or Cypher capabilities, which no real declaration
  * pairs with a dialect. So a generator that still looked a dialect up by the capabilities' name could not write the
  * row's request, and one that asked its language arm first would write PromQL or Cypher. The shipped rows' text is
- * pinned in `dialect-generators-inputs.test.ts` and by the golden file of `tests/isolated/dialect-golden.test.ts`.
+ * pinned in `dialect-generators-inputs.test.ts`.
  */
 import { randomUUID } from "node:crypto";
 import { describe, expect, test } from "bun:test";

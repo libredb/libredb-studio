@@ -13,8 +13,8 @@ import type { DatabaseConnection } from "@/lib/types";
 import { TEST_CREATE_TABLE_SPEC } from "../../helpers/mock-provider";
 import { SQL_GENERATORS_REFUSED_SENTENCE } from "@/lib/db/query-generators";
 import type { ClientCatalog } from "@/lib/catalog/client-catalog";
-import { bundledClientCatalog, renderWithEngineCatalog as render } from "../../helpers/engine-catalog";
-import { craftedCatalog, engineIn } from "../../helpers/planted-editor-engine";
+import { renderWithEngineCatalog as render } from "../../helpers/engine-catalog";
+import { craftedCatalog, engineIn, plantedEditorEngine } from "../../helpers/planted-editor-engine";
 
 /**
  * The object tree's row menu (U22, #789).
@@ -260,13 +260,13 @@ describe("the row menu is driven by the declaration", () => {
 
 describe("the row menu reads the engine's catalog entry", () => {
   test("the row menu offers what the engine's catalog entry states for its dialect row", async () => {
-    // A bundled engine whose entry states a dialect row, found by what its entry states, and a crafted copy of the
-    // catalog whose row for it says the opposite about Generate Code: the menu answers the catalog it renders in, beside
-    // JSON capabilities that name no dialect. Kubernetes' move took the last bundled row withholding it, so the row
-    // states whichever offer it holds.
-    const bundled = bundledClientCatalog();
-    const engine = bundled.engines.find(({ client }) => client.editor.dialect !== null);
-    if (engine === undefined) throw new Error("no bundled engine states a dialect row");
+    // A planted package engine whose entry states a dialect row, and a crafted copy of the catalog whose row for it says
+    // the opposite about Generate Code: the menu answers the catalog it renders in, beside JSON capabilities that name
+    // no dialect. No bundled engine states a dialect row since LibreDB's moved into its provider package (#3182), so the
+    // row states whichever offer the planted one holds.
+    const planted = plantedEditorEngine();
+    const bundled = planted.catalog;
+    const engine = planted.engine;
     const offers = engine.client.editor.dialect?.offersCodeGeneration === true;
     const crafted = craftedCatalog(bundled, (copy) => {
       const dialect = engineIn(copy, engine.id).client.editor.dialect;

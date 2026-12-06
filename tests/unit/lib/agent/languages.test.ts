@@ -47,6 +47,7 @@ import {
   languageClientPack,
   projectClientPacks,
 } from "../../../helpers/bundled-agent-registry";
+import { legacyRows } from "../../../helpers/legacy-rows";
 
 /**
  * The language packs (#1821): the shared tables the core and the packs build together.
@@ -129,7 +130,6 @@ describe("the refusal tables", () => {
 */
 const MODULE_LANGUAGE_IDS: Readonly<Record<AgentModuleLanguageId, true>> = {
   sql: true,
-  libredbkv: true,
 };
 
 describe("the module language ids", () => {
@@ -172,13 +172,10 @@ describe("the server packs", () => {
 });
 
 describe("the definitions the packs register", () => {
-  test("a workflow's offer is its pack's override where one exists, and the core definition otherwise", () => {
-    const libredbkvRead = languageServerPack("libredbkv").toolOverrides.investigation?.run_read_query;
-    expect(libredbkvRead).toBeDefined();
-    expect(agentToolDefinition("libredbkv", "investigation", "run_read_query")).toBe(
-      libredbkvRead as NonNullable<typeof libredbkvRead>,
-    );
-    expect(agentToolDefinition("libredbkv", "operations", "inspect_operations")).toBe(
+  // A module language's own override of a workflow's offer had LibreDB's libredbkv as its last subject: SQL is the one
+  // module language since that language became its provider package's data (#3182), and it overrides none of these.
+  test("a workflow's offer is the core definition where its pack holds no override", () => {
+    expect(agentToolDefinition("sql", "operations", "inspect_operations")).toBe(
       AGENT_TOOL_DEFINITIONS.inspect_operations,
     );
     expect(agentToolDefinition(undefined, "investigation", "run_read_query")).toBe(
@@ -192,9 +189,8 @@ describe("the definitions the packs register", () => {
     );
   });
 
-  test("SQL and libredbkv refuse a plan as the answer in the shared words", () => {
+  test("SQL refuses a plan as the answer in the shared words", () => {
     expect(languageServerPack("sql").answerNotADataRead).toBe(UNAVAILABLE_TEXT.ANSWER_NOT_A_DATA_READ);
-    expect(languageServerPack("libredbkv").answerNotADataRead).toBe(UNAVAILABLE_TEXT.ANSWER_NOT_A_DATA_READ);
   });
 
   test("only SQL advises on a foreign catalog, and only when the message names one", () => {
@@ -204,7 +200,6 @@ describe("the definitions the packs register", () => {
     );
     expect(advice?.("no such table: main.orders", "sqlite")).toStartWith("That catalog belongs to another engine");
     expect(advice?.('relation "orders" does not exist', "postgres")).toBeUndefined();
-    expect(languageServerPack("libredbkv").catalogAdvice).toBeUndefined();
   });
 
   test("a language's recommendation card is the schema its recommend_change offer parses with", () => {
@@ -264,9 +259,7 @@ describe("the prompt tables the packs hold", () => {
   test("each pack grounds a run in its own tools' words, and none adds planning rules", () => {
     for (const id of ids) expect(Object.isFrozen(languageServerPack(id).grounding)).toBe(true);
     expect(languageServerPack("sql").grounding.relations).toBe(true);
-    expect(languageServerPack("libredbkv").grounding.relations).toBe(false);
     expect(languageServerPack("sql").grounding.planningRules).toBeUndefined();
-    expect(languageServerPack("libredbkv").grounding.planningRules).toBeUndefined();
   });
 });
 
@@ -331,13 +324,10 @@ describe("the client packs", () => {
     }
   });
 
-  test("a language with no plan keeps its key in the plan projection, with null as its value", () => {
-    expect(Object.hasOwn(AGENT_PLAN_ESTIMATE_OPERATION, "libredbkv")).toBe(true);
-    expect(AGENT_PLAN_ESTIMATE_OPERATION.libredbkv).toBeNull();
-    expect<Readonly<Record<string, null>>>(projectClientPacks(() => null)).toEqual({
-      sql: null,
-      libredbkv: null,
-    });
+  // A module language with no plan, keeping its key with null as its value, had LibreDB's libredbkv as its last subject
+  // (#3182): the projection keys every module language whatever it answers.
+  test("the plan projection keeps a key for every language, whatever its value", () => {
+    expect<Readonly<Record<string, null>>>(projectClientPacks(() => null)).toEqual({ sql: null });
   });
 
   test("a granted statement language is read as the agent's language where agent mode holds its pack, and refused by name, naming the engine and the language, where it holds none", () => {
@@ -354,10 +344,12 @@ describe("the client packs", () => {
   });
 
   test("a type's granted agent statement language is its grant read as the agent's language, null for a type granted none, and a name that is no type id is refused before any grant is read", () => {
-    expect(grantedAgentStatementLanguage(legacyAgentEngine("libredb"), BUNDLED_CLIENT_PACKS)).toBe("libredbkv");
+    // A legacy engine's grant read as its agent language had LibreDB's libredbkv as its last subject: no engine is served
+    // by the legacy path since LibreDB's move into its provider package (#3182), so the census below walks no legacy
+    // engine and the legacy reader goes with the legacy machinery (backlog PP398).
     // Each shipped engine whose declaration states agent data for its language is granted that language.
     const declaring = SHIPPED_DATABASE_TYPES.flatMap((type) => {
-      const data = BUNDLED_STATEMENT_LANGUAGE_DATA[type];
+      const data = legacyRows(BUNDLED_STATEMENT_LANGUAGE_DATA)[type];
       return data?.agent ? [{ type, name: data.name }] : [];
     });
     // The engines whose declaration or manifest states agent data for its language, over every shipped engine: the
@@ -405,7 +397,8 @@ describe("the module languages' registries, against their own modules", () => {
     .sort();
 
   test("every module language's facets are the objects its own modules export, and the merged tables keep their keys, order and values", async () => {
-    expect(moduleLanguages.length).toBeGreaterThan(0);
+    // No module language but the reference one is left since LibreDB's libredbkv became its provider package's data
+    // (#3182), so the walk reads none until a later module language lands.
     const facets = agentLanguageMcpFacets();
     const tools: string[] = [];
     for (const language of moduleLanguages) {
@@ -458,8 +451,9 @@ describe("the module languages' registries, against their own modules", () => {
       "src/lib/agent/agent-manifest.ts",
       "src/components/agent/ConsentCard.tsx",
     ];
-    const ids = Object.keys(MODULE_CLIENT_PACKS).filter((id) => id !== "sql");
-    expect(ids.length).toBeGreaterThan(0);
+    // No module language but SQL is left since LibreDB's libredbkv became its provider package's data (#3182), so the
+    // registries are read for a planted id as well.
+    const ids = [...Object.keys(MODULE_CLIENT_PACKS).filter((id) => id !== "sql"), "acmekv"];
     // The isolation ratchet's naming rule: an id as a whole quoted literal or as an object key.
     const named = (file: string, text: string) =>
       text
@@ -469,7 +463,7 @@ describe("the module languages' registries, against their own modules", () => {
 
     expect(registries.flatMap((file) => named(file, readFileSync(path.join(root, file), "utf8")))).toEqual([]);
     // A row planted by hand is found, so the empty answer is no blind spot.
-    const [id] = ids as [string];
+    const id = "acmekv";
     const planted = `  ${id}: ${id.toUpperCase()}_CLIENT_PACK,`;
     expect(named(registries[0] as string, planted)).toEqual([`${registries[0]}: ${planted.trim()}`]);
   });

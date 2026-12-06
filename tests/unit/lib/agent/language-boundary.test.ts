@@ -12,7 +12,7 @@
  * - R1a: a string literal, no-substitution template or literal type whose whole text is a pack id.
  * - R1b: a property named by a pack id: an assignment, a shorthand, a signature, a `.x` access or an `["x"]` access.
  * - R1c: any other identifier that contains a pack id, in any case, except an engine's own name (an id of
- *   `SHIPPED_DATABASE_TYPES`): engine names are the `DatabaseType` rule's, which is PR 3's.
+ *   `shippedEngineIds`, of either layout): engine names are the `DatabaseType` rule's, which is PR 3's.
  * - R1d: a string or template part that names a MongoDB plan stage (`COLLSCAN`, `IXSCAN`).
  * - R1e: a string literal or literal type that starts with a pack id and a separator, or ends in `-<id>.<n>`: an
  *   operation id, a verifier id or a fingerprint prefix.
@@ -36,7 +36,7 @@
  *   `sql` branch.
  * - R5e: a string literal or literal type that starts with `sql` and a `.`, `:` or `-`: an operation, requirement or
  *   verifier id.
- * - R8a: a string literal or literal type whose whole text is an engine id, an id of `SHIPPED_DATABASE_TYPES`.
+ * - R8a: a string literal or literal type whose whole text is an engine id, an id of `shippedEngineIds`.
  * - R8b: a property named by an engine id, with no exception: a total map keyed by every engine id belongs outside the
  *   boundary.
  * - R8c: any other identifier with a whole segment, or a run of adjacent segments, (split at `_` and at case changes,
@@ -86,8 +86,8 @@ import * as languageClients from "@/lib/agent/languages/client";
 import * as languageMcpFacets from "@/lib/agent/languages/mcp";
 import { ENGINE_OVERRIDABLE_SERVER_MEMBERS } from "@/lib/agent/languages/overlay";
 import * as languageServers from "@/lib/agent/languages/server";
-import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { AGENT_LANGUAGE_COPY } from "../../../helpers/bundled-agent-registry";
+import { shippedEngineIds } from "../../../helpers/shipped-engines";
 
 const ROOT = join(import.meta.dir, "..", "..", "..", "..");
 const AGENT = "src/lib/agent";
@@ -95,18 +95,42 @@ const LANGUAGES = `${AGENT}/languages`;
 /** The MCP module, held to the same boundary as the agent core: it reads each language through the shared registry. */
 const MCP = "src/lib/mcp";
 
-const PACK_IDS = Object.keys(AGENT_LANGUAGE_COPY).filter((id) => id !== "sql");
-const IDS = PACK_IDS.join("|");
-const WHOLE_ID = new RegExp(`^(${IDS})$`);
-const ANY_ID = new RegExp(IDS, "i");
-/** The engine names: every engine Studio ships. */
-const ENGINE_IDS = new Set<string>(SHIPPED_DATABASE_TYPES);
+const PACK_IDS: readonly string[] = Object.keys(AGENT_LANGUAGE_COPY).filter((id) => id !== "sql");
+
+/** The patterns R1a, R1b, R1c and R1e read a text with, for the pack ids `ids`. */
+interface PackPatterns {
+  readonly whole: RegExp;
+  readonly any: RegExp;
+  readonly compound: readonly RegExp[];
+}
+
+/**
+ * The R1 patterns of `ids`, each matching nothing where `ids` is empty: an empty alternation would match every text,
+ * so a scan of a registry holding no pack but `sql`'s would flag every node. The registry holds none since LibreDB's
+ * libredbkv, the last module language besides SQL, became its provider package's data (#3182), so the planted cases
+ * plant a pack id of their own (`boundaryFindings`).
+ */
+function packPatterns(ids: readonly string[]): PackPatterns {
+  if (ids.length === 0) return { whole: /(?!)/, any: /(?!)/, compound: [/(?!)/] };
+  const alternation = ids.join("|");
+  return {
+    whole: new RegExp(`^(${alternation})$`),
+    any: new RegExp(alternation, "i"),
+    compound: [new RegExp(`^(${alternation})[.:-]`), new RegExp(`-(${alternation})\\.\\d+$`)],
+  };
+}
+
+const PACK_PATTERNS = packPatterns(PACK_IDS);
+/**
+ * The engine names: every engine Studio ships, of either layout (`shippedEngineIds`), so an engine that moves into its
+ * provider package stays an engine name here.
+ */
+const ENGINE_IDS = new Set<string>(shippedEngineIds());
 const PLAN_STAGE = /COLLSCAN|IXSCAN/;
 /** A literal that starts with an engine id and a `-`: a format, mode or variant id that names its engine (R8d). */
 const ENGINE_PREFIXED = new RegExp(`^(${[...ENGINE_IDS].join("|")})-`);
 /** The segments that name an engine without being its id, as `PG_INDEX_NODE` names PostgreSQL (R8d). */
 const ENGINE_ALIASES: ReadonlySet<string> = new Set(["pg"]);
-const COMPOUND_ID = [new RegExp(`^(${IDS})[.:-]`), new RegExp(`-(${IDS})\\.\\d+$`)];
 /** The tools the languages' MCP facets declare: each is a language's, so a core file reads it off the registry. */
 const FACET_TOOLS: ReadonlySet<string> = new Set(
   Object.values(languageMcpFacets.agentLanguageMcpFacets()).flatMap((facet) => (facet === null ? [] : [facet.tool])),
@@ -212,6 +236,7 @@ const SHARED_ENTRIES = new Set(
  *   temporary: it marks B127, and the B127 fix removes it;
  * - the execution gate, whose review record is each engine record's `agentExecution` grant
  *   (`src/lib/db/claim-grants.ts`), outside the agent core, so it holds no entry here;
+ * - `postgres` as the `@workflow` durable world, which is no engine of Studio's but is spelled as PostgreSQL's id;
  * - `libredb` as the MCP server's name in each client's configuration snippet, and as the first word of the MCP server's
  *   name, its token type and its VS Code input id, each of which names the product, not the engine.
  *
@@ -250,6 +275,9 @@ const ALLOWLIST: Readonly<Record<string, number>> = Object.freeze({
   [`${AGENT}/tools.ts#outcome: R5e "sql.table.profile"`]: 1,
   [`${AGENT}/tools.ts#profileTableTool: R5e "sql.table.profile"`]: 2,
   [`${AGENT}/investigation.ts#describePriorProgress: R5e "sql.table.profile"`]: 1,
+  [`${AGENT}/config.ts#AgentDurableBackend: R8a "postgres"`]: 1,
+  [`${AGENT}/config.ts#SANCTIONED_WORLD_TARGETS: R8a "postgres"`]: 1,
+  [`${AGENT}/config.ts#resolveAgentAvailability: R8a "postgres"`]: 1,
   [`${MCP}/client-config.ts#mcpClientConfigs: R8b libredb`]: 5,
   [`${MCP}/client-config.ts#MCP_VSCODE_INPUT_ID: R8d "libredb-mcp-token"`]: 1,
   [`${MCP}/server.ts#MCP_SERVER_NAME: R8d "libredb-studio-mcp"`]: 1,
@@ -455,7 +483,12 @@ const isSpecifierName = (node: ts.Node): boolean =>
   ts.isImportSpecifier(node.parent) || ts.isExportSpecifier(node.parent);
 
 /** R1, R2, R5, R8 and R9 over one core file: every finding, once per occurrence. */
-function coreFileFindings(file: string, text: string, packNames: ReadonlySet<string> = PACK_NAMES): string[] {
+function coreFileFindings(
+  file: string,
+  text: string,
+  packNames: ReadonlySet<string> = PACK_NAMES,
+  pack: PackPatterns = PACK_PATTERNS,
+): string[] {
   const inMcp = file.startsWith(`${MCP}/`);
   const source = parse(file, text);
   const findings: string[] = [];
@@ -536,8 +569,8 @@ function coreFileFindings(file: string, text: string, packNames: ReadonlySet<str
     if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) {
       const literal = JSON.stringify(node.text);
       const isSpecifier = ts.isImportDeclaration(node.parent) || ts.isExportDeclaration(node.parent);
-      if (!isSpecifier && WHOLE_ID.test(node.text)) add(node, isPropertyName(node) ? "R1b" : "R1a", literal);
-      if (!isSpecifier && COMPOUND_ID.some((pattern) => pattern.test(node.text))) add(node, "R1e", literal);
+      if (!isSpecifier && pack.whole.test(node.text)) add(node, isPropertyName(node) ? "R1b" : "R1a", literal);
+      if (!isSpecifier && pack.compound.some((pattern) => pattern.test(node.text))) add(node, "R1e", literal);
       if (!isSpecifier && inMcp && FACET_TOOLS.has(node.text)) add(node, "R1f", literal);
       if (!isSpecifier && packNames.has(node.text)) add(node, "R1g", literal);
       if (!isSpecifier && node.text === SQL) {
@@ -558,8 +591,8 @@ function coreFileFindings(file: string, text: string, packNames: ReadonlySet<str
       if (PLAN_STAGE.test(node.text)) add(node, "R1d", JSON.stringify(node.text));
     }
     if (ts.isIdentifier(node)) {
-      if (WHOLE_ID.test(node.text) && isPropertyName(node)) add(node, "R1b", node.text);
-      else if (ANY_ID.test(node.text) && !ENGINE_IDS.has(node.text)) add(node, "R1c", node.text);
+      if (pack.whole.test(node.text) && isPropertyName(node)) add(node, "R1b", node.text);
+      else if (pack.any.test(node.text) && !ENGINE_IDS.has(node.text)) add(node, "R1c", node.text);
       const parent = node.parent;
       if (
         node.text === SQL &&
@@ -645,15 +678,21 @@ function committedFindings(file: string): readonly string[] {
 
 /**
  * The findings of the boundary files with `planted` in place of the committed text of each file it names. A planted
- * file is also read for `plantedNames`, names a pack is planted to own beside `PACK_NAMES` (R1g): names generated at run
- * time, which no committed file holds, so the committed files' findings stand for them.
+ * file is also read for `plantedNames`, names a pack is planted to own beside `PACK_NAMES` (R1g), and for
+ * `plantedIds`, pack ids planted beside `PACK_IDS` (R1a, R1b, R1c and R1e): names no committed file holds, so the
+ * committed files' findings stand for them.
  */
-function boundaryFindings(planted: Planted = {}, plantedNames: readonly string[] = []): string[] {
+function boundaryFindings(
+  planted: Planted = {},
+  plantedNames: readonly string[] = [],
+  plantedIds: readonly string[] = [],
+): string[] {
   const packNames = new Set([...PACK_NAMES, ...plantedNames]);
+  const pack = packPatterns([...PACK_IDS, ...plantedIds]);
   const counts = new Map<string, number>();
   for (const file of boundaryFiles()) {
     const fileFindings = Object.hasOwn(planted, file)
-      ? coreFileFindings(file, planted[file], packNames)
+      ? coreFileFindings(file, planted[file], packNames, pack)
       : committedFindings(file);
     for (const finding of fileFindings) {
       counts.set(finding, (counts.get(finding) ?? 0) + 1);
@@ -862,13 +901,15 @@ const OVERLAY_TYPE = /^AgentEngine(Server|Client)Overlay<[\s\S]+>$/;
 const OVERLAY_NAME = /_(SERVER|CLIENT)_OVERLAY$/;
 
 /**
- * R6 over every engine module: each overlay declaration, exported or not, that is not declared `satisfies` its overlay
+ * R6 over every engine module, the tree's and any planted one: each overlay declaration, exported or not, that is not declared `satisfies` its overlay
  * type; each name an export list gives an overlay's name whose local is not such a declaration of the same file, a
  * re-export from another module and a rename included; each `export *`; and each overlay name a binding pattern binds.
  */
 function overlayShapeFindings(planted: Planted = {}): string[] {
   const findings: string[] = [];
-  const modules = sourcesUnder(LANGUAGES).filter((file) => new RegExp(`^${LANGUAGES}/[^/]+/engines/`).test(file));
+  const isEngineModule = (file: string): boolean => new RegExp(`^${LANGUAGES}/[^/]+/engines/`).test(file);
+  // A planted engine module is read too, so a case can plant one where the tree holds none.
+  const modules = [...new Set([...sourcesUnder(LANGUAGES), ...Object.keys(planted)])].filter(isEngineModule).sort();
   for (const file of modules) {
     const source = parse(file, textOf(file, planted));
     const shapedNames = new Set<string>();
@@ -971,7 +1012,8 @@ describe("the agent core names no language a pack owns", () => {
     const modules = readdirSync(join(ROOT, LANGUAGES), { withFileTypes: true })
       .filter((entry) => entry.isDirectory() && entry.name !== "engines" && entry.name !== "sql")
       .map(({ name }) => name);
-    expect(modules.length).toBeGreaterThan(0);
+    // Both are empty since LibreDB's libredbkv, the last module language besides SQL, became its provider package's
+    // data (#3182); the planted cases below plant a pack id of their own.
     expect([...PACK_IDS].sort()).toEqual(modules.sort());
   });
 
@@ -984,7 +1026,9 @@ describe("the agent core names no language a pack owns", () => {
     const expanded = Object.entries(ALLOWLIST).flatMap(([finding, count]) => Array<string>(count).fill(finding));
     expect(core.sort()).toEqual(expanded.sort());
     const packs = sourcesUnder(LANGUAGES).flatMap((file) => coreFileFindings(file, read(file)));
-    expect(packs.length).toBeGreaterThan(100);
+    // Fewer than before LibreDB's libredbkv, the last module language besides SQL, became its provider package's data
+    // (#3182), and still many.
+    expect(packs.length).toBeGreaterThan(50);
   });
 
   test("no allowlist entry is keyed on a declaration too wide to excuse one finding", () => {
@@ -1007,7 +1051,7 @@ describe("the language modules load in tiers", () => {
     const graph = agentGraph({});
     expect([...graph.keys()].some((file) => new RegExp(`^${LANGUAGES}/[^/]+/`).test(file))).toBe(true);
     expect(reach(`${LANGUAGES}/index.ts`, {}).has(`${AGENT}/tools.ts`)).toBe(true);
-    expect(reach(`${AGENT}/agent-manifest.ts`, {}).has(`${LANGUAGES}/libredbkv/client.ts`)).toBe(true);
+    expect(reach(`${AGENT}/agent-manifest.ts`, {}).has(`${LANGUAGES}/sql/client.ts`)).toBe(true);
     // The pre-existing `tools.ts` <-> `context-snapshot.ts` cycle passes through no pack, so R3 does not report it.
     expect(cycleText(shortestCycle(graph, `${AGENT}/tools.ts`) as string[])).toBe(
       `${AGENT}/context-snapshot.ts -> ${AGENT}/tools.ts -> ${AGENT}/context-snapshot.ts`,
@@ -1015,89 +1059,97 @@ describe("the language modules load in tiers", () => {
   }, 60_000);
 });
 
+/** A planted engine module of the SQL family, shaped as an engine's overlay module is: the R6 cases' subject. */
+const ACME_ENGINE_MODULE = `${LANGUAGES}/sql/engines/acme.ts`;
+const ACME_ENGINE_TEXT = [
+  'import type { AgentEngineServerOverlay } from "../../overlay";',
+  "",
+  "export const ACME_SERVER_OVERLAY = {",
+  '  id: "acme",',
+  '} as const satisfies AgentEngineServerOverlay<"sql">;',
+  "",
+].join("\n");
+
 describe("every engine overlay is declared satisfies its overlay type", () => {
   test("the real engine modules hold R6, and the scan reads every overlay they export", () => {
     expect(overlayShapeFindings()).toEqual([]);
     const exported = sourcesUnder(LANGUAGES)
       .filter((file) => new RegExp(`^${LANGUAGES}/[^/]+/engines/`).test(file))
       .flatMap((file) => Array.from(read(file).matchAll(/^export const (\w+_(SERVER|CLIENT)_OVERLAY)\b/gm)));
-    // Each engine's module exports its server overlay alone: its client row is generated from its declaration.
+    // Each engine's engineModule exports its server overlay alone: its client row is generated from its declaration.
     const engineModules = sourcesUnder(LANGUAGES).filter(
       (file) =>
         new RegExp(`^${LANGUAGES}/[^/]+/engines/`).test(file) && /^export const \w+_SERVER_OVERLAY\b/m.test(read(file)),
     );
-    expect(engineModules.length).toBeGreaterThan(0);
+    // No engine engineModule is left since LibreDB's, the last, moved into its provider package (#3182): an engine's agent leg
+    // lives only in the legacy layout, which goes with PP398, so the cases below plant one (`ACME_ENGINE_MODULE`).
+    expect(engineModules).toEqual([]);
     expect(exported).toHaveLength(engineModules.length);
   });
 
-  // The cases below plant in LibreDB's overlay module, the one engine module left since PostgreSQL's and DuckDB's
-  // moves into their provider packages (#3177).
   test("an overlay that drops its satisfies fails R6", () => {
-    const libredb = `${LANGUAGES}/libredbkv/engines/libredb.ts`;
-    const text = read(libredb);
-    const planted = { [libredb]: text.replace(' as const satisfies AgentEngineServerOverlay<"libredbkv">', "") };
-    expect(planted[libredb]).not.toBe(text);
-    expect(overlayShapeFindings(planted)).toEqual([`${libredb}#LIBREDB_SERVER_OVERLAY: R6`]);
+    const engineModule = ACME_ENGINE_MODULE;
+    const text = ACME_ENGINE_TEXT;
+    const planted = { [engineModule]: text.replace(' as const satisfies AgentEngineServerOverlay<"sql">', "") };
+    expect(planted[engineModule]).not.toBe(text);
+    expect(overlayShapeFindings(planted)).toEqual([`${engineModule}#ACME_SERVER_OVERLAY: R6`]);
   });
 
   test("an overlay declared satisfies another type fails R6", () => {
-    const kubernetes = `${LANGUAGES}/libredbkv/engines/libredb.ts`;
-    const text = read(kubernetes);
+    const engineModule = ACME_ENGINE_MODULE;
+    const text = ACME_ENGINE_TEXT;
     const planted = {
-      [kubernetes]: text.replace('satisfies AgentEngineServerOverlay<"libredbkv">', "satisfies object"),
+      [engineModule]: text.replace('satisfies AgentEngineServerOverlay<"sql">', "satisfies object"),
     };
-    expect(planted[kubernetes]).not.toBe(text);
-    expect(overlayShapeFindings(planted)).toEqual([`${kubernetes}#LIBREDB_SERVER_OVERLAY: R6`]);
+    expect(planted[engineModule]).not.toBe(text);
+    expect(overlayShapeFindings(planted)).toEqual([`${engineModule}#ACME_SERVER_OVERLAY: R6`]);
   });
 
   test("an overlay declared without export and exported by name still fails R6", () => {
-    const libredb = `${LANGUAGES}/libredbkv/engines/libredb.ts`;
-    const text = read(libredb);
+    const engineModule = ACME_ENGINE_MODULE;
+    const text = ACME_ENGINE_TEXT;
     const planted = {
-      [libredb]: `${text
-        .replace("export const LIBREDB_SERVER_OVERLAY", "const LIBREDB_SERVER_OVERLAY")
-        .replace(
-          ' as const satisfies AgentEngineServerOverlay<"libredbkv">',
-          "",
-        )}\nexport { LIBREDB_SERVER_OVERLAY };\n`,
+      [engineModule]: `${text
+        .replace("export const ACME_SERVER_OVERLAY", "const ACME_SERVER_OVERLAY")
+        .replace(' as const satisfies AgentEngineServerOverlay<"sql">', "")}\nexport { ACME_SERVER_OVERLAY };\n`,
     };
-    expect(overlayShapeFindings(planted)).toEqual([`${libredb}#LIBREDB_SERVER_OVERLAY: R6`]);
+    expect(overlayShapeFindings(planted)).toEqual([`${engineModule}#ACME_SERVER_OVERLAY: R6`]);
   });
 
-  test("an overlay name an export list gives to another module's overlay, a rename, or a pattern fails R6", () => {
-    const libredb = `${LANGUAGES}/libredbkv/engines/libredb.ts`;
-    const text = read(libredb);
-    const plant = (code: string): Planted => ({ [libredb]: `${text}\n${code}\n` });
-    expect(overlayShapeFindings(plant("export { OTHER_SERVER_OVERLAY as ACME_SERVER_OVERLAY };"))).toEqual([
-      `${libredb}#ACME_SERVER_OVERLAY: R6`,
+  test("an overlay name an export list gives to another engineModule's overlay, a rename, or a pattern fails R6", () => {
+    const engineModule = ACME_ENGINE_MODULE;
+    const text = ACME_ENGINE_TEXT;
+    const plant = (code: string): Planted => ({ [engineModule]: `${text}\n${code}\n` });
+    expect(overlayShapeFindings(plant("export { OTHER_SERVER_OVERLAY as RENAMED_SERVER_OVERLAY };"))).toEqual([
+      `${engineModule}#RENAMED_SERVER_OVERLAY: R6`,
     ]);
     expect(overlayShapeFindings(plant('export { ORACLE_SERVER_OVERLAY } from "./oracle";'))).toEqual([
-      `${libredb}#ORACLE_SERVER_OVERLAY: R6`,
+      `${engineModule}#ORACLE_SERVER_OVERLAY: R6`,
     ]);
     expect(overlayShapeFindings(plant("const { X_SERVER_OVERLAY } = {};"))).toEqual([
-      `${libredb}#X_SERVER_OVERLAY: R6`,
+      `${engineModule}#X_SERVER_OVERLAY: R6`,
     ]);
     // A shaped overlay of the same file exported by a second name is still that declaration.
-    expect(overlayShapeFindings(plant("export { LIBREDB_SERVER_OVERLAY as COPY_SERVER_OVERLAY };"))).toEqual([]);
+    expect(overlayShapeFindings(plant("export { ACME_SERVER_OVERLAY as COPY_SERVER_OVERLAY };"))).toEqual([]);
   });
 
-  test("an engine module that re-exports everything from another fails R6", () => {
-    const libredb = `${LANGUAGES}/libredbkv/engines/libredb.ts`;
-    const text = read(libredb);
-    expect(overlayShapeFindings({ [libredb]: `${text}\nexport * from "./oracle";\n` })).toEqual([
-      `${libredb}#<export *>: R6`,
+  test("an engine engineModule that re-exports everything from another fails R6", () => {
+    const engineModule = ACME_ENGINE_MODULE;
+    const text = ACME_ENGINE_TEXT;
+    expect(overlayShapeFindings({ [engineModule]: `${text}\nexport * from "./oracle";\n` })).toEqual([
+      `${engineModule}#<export *>: R6`,
     ]);
-    expect(overlayShapeFindings({ [libredb]: `${text}\nexport * as oracle from "./oracle";\n` })).toEqual([
-      `${libredb}#<export *>: R6`,
+    expect(overlayShapeFindings({ [engineModule]: `${text}\nexport * as oracle from "./oracle";\n` })).toEqual([
+      `${engineModule}#<export *>: R6`,
     ]);
   });
 
   test("a name exported as an overlay that is no shaped overlay declaration fails R6", () => {
-    const kubernetes = `${LANGUAGES}/libredbkv/engines/libredb.ts`;
+    const engineModule = ACME_ENGINE_MODULE;
     const planted = {
-      [kubernetes]: `${read(kubernetes)}\nconst loose = {};\nexport { loose as LOOSE_SERVER_OVERLAY };\n`,
+      [engineModule]: `${ACME_ENGINE_TEXT}\nconst loose = {};\nexport { loose as LOOSE_SERVER_OVERLAY };\n`,
     };
-    expect(overlayShapeFindings(planted)).toEqual([`${kubernetes}#LOOSE_SERVER_OVERLAY: R6`]);
+    expect(overlayShapeFindings(planted)).toEqual([`${engineModule}#LOOSE_SERVER_OVERLAY: R6`]);
   });
 });
 
@@ -1141,67 +1193,59 @@ describe("planted violations yield exactly their findings", () => {
   const TOOLS = `${AGENT}/tools.ts`;
   const INVESTIGATION = `${AGENT}/investigation.ts`;
   const GOAL_VERIFIER = `${AGENT}/goal-verifier.ts`;
+  /** A pack id planted beside the registry's, which holds none but `sql`'s (`packPatterns`). */
+  const PLANTED = ["acmekv"];
 
   test("a pack id compared as a string fails R1a", () => {
-    expect(boundaryFindings(plantInFunction(TOOLS, "agentToolDefinition", 'if (language === "libredbkv") {}'))).toEqual(
-      [`${TOOLS}#agentToolDefinition: R1a "libredbkv"`],
-    );
+    expect(
+      boundaryFindings(plantInFunction(TOOLS, "agentToolDefinition", 'if (language === "acmekv") {}'), [], PLANTED),
+    ).toEqual([`${TOOLS}#agentToolDefinition: R1a "acmekv"`]);
   });
 
   test("a pack id as a property name fails R1b", () => {
     expect(
-      boundaryFindings(plantInFunction(INVESTIGATION, "workflowToolRules", "const x = { libredbkv: 1 };")),
-    ).toEqual([`${INVESTIGATION}#x: R1b libredbkv`]);
+      boundaryFindings(plantInFunction(INVESTIGATION, "workflowToolRules", "const x = { acmekv: 1 };"), [], PLANTED),
+    ).toEqual([`${INVESTIGATION}#x: R1b acmekv`]);
   });
 
   test("a pack's tool imported by a named binding fails R1c and R2", () => {
     const planted = prepend(
       INVESTIGATION,
-      'import { LIBREDBKV_TOOL_OVERRIDES as kvTools } from "./languages/libredbkv/definitions";',
+      'import { ACMEKV_TOOL_OVERRIDES as kvTools } from "./languages/sql/definitions";',
     );
-    expect(boundaryFindings(planted)).toEqual([
-      `${INVESTIGATION}#<module>: R1c LIBREDBKV_TOOL_OVERRIDES`,
-      `${INVESTIGATION}#<module>: R2 ${LANGUAGES}/libredbkv/definitions.ts`,
+    expect(boundaryFindings(planted, [], PLANTED)).toEqual([
+      `${INVESTIGATION}#<module>: R1c ACMEKV_TOOL_OVERRIDES`,
+      `${INVESTIGATION}#<module>: R2 ${LANGUAGES}/sql/definitions.ts`,
     ]);
   });
 
   test("a pack's server module imported under a neutral name fails R2 alone", () => {
-    const planted = prepend(INVESTIGATION, 'import * as pack from "./languages/libredbkv/server";');
-    expect(boundaryFindings(planted)).toEqual([`${INVESTIGATION}#<module>: R2 ${LANGUAGES}/libredbkv/server.ts`]);
+    const planted = prepend(INVESTIGATION, 'import * as pack from "./languages/sql/server";');
+    expect(boundaryFindings(planted)).toEqual([`${INVESTIGATION}#<module>: R2 ${LANGUAGES}/sql/server.ts`]);
   });
 
   test("a pack module loaded by a dynamic import or a require fails R2", () => {
-    const dynamic = plantInFunction(
-      INVESTIGATION,
-      "workflowToolRules",
-      'void import("./languages/libredbkv/definitions");',
-    );
-    expect(boundaryFindings(dynamic)).toEqual([`${INVESTIGATION}#<module>: R2 ${LANGUAGES}/libredbkv/definitions.ts`]);
-    const required = plantInFunction(
-      INVESTIGATION,
-      "workflowToolRules",
-      'void require("./languages/libredbkv/adapter");',
-    );
-    expect(boundaryFindings(required)).toEqual([`${INVESTIGATION}#<module>: R2 ${LANGUAGES}/libredbkv/adapter.ts`]);
+    const dynamic = plantInFunction(INVESTIGATION, "workflowToolRules", 'void import("./languages/sql/definitions");');
+    expect(boundaryFindings(dynamic)).toEqual([`${INVESTIGATION}#<module>: R2 ${LANGUAGES}/sql/definitions.ts`]);
+    const required = plantInFunction(INVESTIGATION, "workflowToolRules", 'void require("./languages/sql/server");');
+    expect(boundaryFindings(required)).toEqual([`${INVESTIGATION}#<module>: R2 ${LANGUAGES}/sql/server.ts`]);
   });
 
   test("a pack id compared as a string in the MCP module fails R1a, and its facet imported there fails R2", () => {
     const arms = `${MCP}/tools/statement-arms.ts`;
     expect(
-      boundaryFindings(plantInFunction(arms, "servingStatementArms", 'if (String(arms) === "libredbkv") {}')),
-    ).toEqual([`${arms}#servingStatementArms: R1a "libredbkv"`]);
-    const facet = prepend(arms, 'import * as facet from "@/lib/agent/languages/libredbkv/mcp";');
-    expect(boundaryFindings(facet)).toEqual([`${arms}#<module>: R2 ${LANGUAGES}/libredbkv/mcp.ts`]);
+      boundaryFindings(plantInFunction(arms, "servingStatementArms", 'if (String(arms) === "acmekv") {}'), [], PLANTED),
+    ).toEqual([`${arms}#servingStatementArms: R1a "acmekv"`]);
+    const facet = prepend(arms, 'import * as facet from "@/lib/agent/languages/sql/mcp";');
+    expect(boundaryFindings(facet)).toEqual([`${arms}#<module>: R2 ${LANGUAGES}/sql/mcp.ts`]);
   });
 
-  test("a statement tool written out by name in the MCP module fails R1f, whichever language declares it", () => {
+  test("a statement tool written out by name in the MCP module fails R1f", () => {
+    // A module language's tool besides SQL's had LibreDB's run_libredb_read as its last subject (#3182).
     const arms = `${MCP}/tools/statement-arms.ts`;
     expect(
       boundaryFindings(plantInFunction(arms, "servingStatementArms", 'void mcpStatementArm("run_read_query");')),
     ).toEqual([`${arms}#servingStatementArms: R1f "run_read_query"`]);
-    expect(
-      boundaryFindings(plantInFunction(arms, "servingStatementArms", 'const tools: "run_libredb_read"[] = [];')),
-    ).toEqual([`${arms}#tools: R1f "run_libredb_read"`]);
   });
 
   test("a name a pack owns, written in a core module or the MCP module, fails R1g", () => {
@@ -1254,13 +1298,13 @@ describe("planted violations yield exactly their findings", () => {
   });
 
   test("an operation id outside its union fails R1e", () => {
-    const planted = plantInFunction(TOOLS, "runReadQueryTool", 'if (operation === "libredbkv.query.read") {}');
-    expect(boundaryFindings(planted)).toEqual([`${TOOLS}#runReadQueryTool: R1e "libredbkv.query.read"`]);
+    const planted = plantInFunction(TOOLS, "runReadQueryTool", 'if (operation === "acmekv.query.read") {}');
+    expect(boundaryFindings(planted, [], PLANTED)).toEqual([`${TOOLS}#runReadQueryTool: R1e "acmekv.query.read"`]);
   });
 
   test("a family's verifier id written back into the core union fails R1e", () => {
-    const id = '"agent-query-optimization-libredbkv.1"';
-    expect(boundaryFindings(plantInTypeAlias(GOAL_VERIFIER, "AgentGoalVerifierId", id))).toEqual([
+    const id = '"agent-query-optimization-acmekv.1"';
+    expect(boundaryFindings(plantInTypeAlias(GOAL_VERIFIER, "AgentGoalVerifierId", id), [], PLANTED)).toEqual([
       `${GOAL_VERIFIER}#AgentGoalVerifierId: R1e ${id}`,
     ]);
   });
@@ -1331,11 +1375,11 @@ describe("planted violations yield exactly their findings", () => {
       `${posture}#T: R8b libredb`,
     ]);
     // A total map keyed by every engine id has no exemption either: the manifest declaring one fails once per key.
-    const map = `const ENGINE_MAP = { ${SHIPPED_DATABASE_TYPES.map((type) => `${type}: null`).join(", ")} };`;
+    const map = `const ENGINE_MAP = { ${[...ENGINE_IDS].map((type) => `${type}: null`).join(", ")} };`;
     const planted = coreFileFindings(MANIFEST, `${read(MANIFEST)}\n${map}`).filter((finding) =>
       finding.includes(": R8b "),
     );
-    expect(planted).toEqual(SHIPPED_DATABASE_TYPES.map((type) => `${MANIFEST}#ENGINE_MAP: R8b ${type}`));
+    expect(planted).toEqual([...ENGINE_IDS].map((type) => `${MANIFEST}#ENGINE_MAP: R8b ${type}`));
   });
 
   test("an identifier with an engine id as a whole segment fails R8c, and one that only contains it does not", () => {
@@ -1347,9 +1391,6 @@ describe("planted violations yield exactly their findings", () => {
     // An engine id written in camel case across its own words is still that id: `libreDb` is `libredb`.
     expect(boundaryFindings(prepend(posture, "function libreDbPlan() {}"))).toEqual([
       `${posture}#libreDbPlan: R8c libreDbPlan`,
-    ]);
-    expect(boundaryFindings(prepend(posture, "const LibreDbCap = 2;"))).toEqual([
-      `${posture}#LibreDbCap: R8c LibreDbCap`,
     ]);
   });
 
@@ -1429,8 +1470,7 @@ describe("planted violations yield exactly their findings", () => {
   });
 
   test("an engine id allowlisted once and written twice in its declaration fails R4 as a surplus", () => {
-    // The MCP token type, whose first word names the product: the durable world's "postgres", allowlisted once before,
-    // is no engine id the rule reads since PostgreSQL moved into its provider package (#3177).
+    // The MCP token type, whose first word names the product.
     const token = `${MCP}/token.ts`;
     const planted = {
       [token]: read(token).replace(
@@ -1479,14 +1519,13 @@ describe("planted violations yield exactly their findings", () => {
   }, 60_000);
 
   test("tools.ts imported by a client pack fails the client tier", () => {
-    const client = `${LANGUAGES}/libredbkv/client.ts`;
+    const client = `${LANGUAGES}/sql/client.ts`;
     const planted = prepend(client, 'import { executeAgentOperation } from "../../tools";');
     const clients = `${LANGUAGES}/client.ts`;
     const engines = `${LANGUAGES}/engines/client.ts`;
-    const packs = `${LANGUAGES}/engines/legacy-language-client-packs.generated.ts`;
     const manifest = `${AGENT}/agent-manifest.ts`;
     const claims = `${AGENT}/goal-claims.ts`;
-    const toTools = `${manifest} -> ${clients} -> ${packs} -> ${client} -> ${TOOLS}`;
+    const toTools = `${manifest} -> ${clients} -> ${client} -> ${TOOLS}`;
     // The manifest loads the client packs, and the verifiers load the manifest, so the verifier closure fails too.
     // `tools.ts` reads the engine server dialects, whose run resolver reads `statementFamilyOf`: a cycle closes there.
     // `tools.ts` reads the server registry, which composes its client facets with the module languages' through
@@ -1496,22 +1535,21 @@ describe("planted violations yield exactly their findings", () => {
     // reaches them directly.
     // `tools.ts` reads `statementFamilyOf` itself too, so the shortest cycle through the client packs closes on it.
     // The SQL statement card reads the manifest's plan operations, so a cycle closes there from both of its importers.
-    const toCard = `${manifest} -> ${clients} -> ${packs} -> ${client} -> ${TOOLS} -> ${LANGUAGES}/server.ts`;
+    const toCard = `${manifest} -> ${clients} -> ${client} -> ${TOOLS} -> ${LANGUAGES}/server.ts`;
     expect(layeringFindings(planted)).toEqual([
-      `R3 client: ${clients} reaches ${TOOLS} through ${clients} -> ${packs} -> ${client} -> ${TOOLS}`,
-      `R3 client: ${engines} reaches ${TOOLS} through ${engines} -> ${clients} -> ${packs} -> ${client} -> ${TOOLS}`,
-      `R3 client: ${packs} reaches ${TOOLS} through ${packs} -> ${client} -> ${TOOLS}`,
+      `R3 client: ${clients} reaches ${TOOLS} through ${clients} -> ${client} -> ${TOOLS}`,
+      `R3 client: ${engines} reaches ${TOOLS} through ${engines} -> ${clients} -> ${client} -> ${TOOLS}`,
       `R3 client: ${client} reaches ${TOOLS} through ${client} -> ${TOOLS}`,
       `R3 cycle: ${toCard} -> ${manifest}`,
       `R3 cycle: ${toCard} -> ${LANGUAGES}/sql/recommendation.ts -> ${manifest}`,
       `R3 cycle: ${toCard} -> ${LANGUAGES}/sql/server.ts -> ${LANGUAGES}/sql/recommendation.ts -> ${manifest}`,
-      `R3 cycle: ${manifest} -> ${engines} -> ${clients} -> ${packs} -> ${client} -> ${TOOLS} -> ${manifest}`,
-      `R3 cycle: ${clients} -> ${packs} -> ${client} -> ${TOOLS} -> ${clients}`,
-      `R3 cycle: ${clients} -> ${packs} -> ${client} -> ${TOOLS} -> ${LANGUAGES}/engines/server.ts -> ${clients}`,
-      `R3 cycle: ${clients} -> ${packs} -> ${client} -> ${TOOLS} -> ${LANGUAGES}/server.ts -> ${LANGUAGES}/declared-readings.ts -> ${LANGUAGES}/declared-registry.ts -> ${clients}`,
-      `R3 cycle: ${clients} -> ${packs} -> ${client} -> ${TOOLS} -> ${LANGUAGES}/server.ts -> ${LANGUAGES}/declared-registry.ts -> ${clients}`,
+      `R3 cycle: ${manifest} -> ${engines} -> ${clients} -> ${client} -> ${TOOLS} -> ${manifest}`,
+      `R3 cycle: ${clients} -> ${client} -> ${TOOLS} -> ${clients}`,
+      `R3 cycle: ${clients} -> ${client} -> ${TOOLS} -> ${LANGUAGES}/engines/server.ts -> ${clients}`,
+      `R3 cycle: ${clients} -> ${client} -> ${TOOLS} -> ${LANGUAGES}/server.ts -> ${LANGUAGES}/declared-readings.ts -> ${LANGUAGES}/declared-registry.ts -> ${clients}`,
+      `R3 cycle: ${clients} -> ${client} -> ${TOOLS} -> ${LANGUAGES}/server.ts -> ${LANGUAGES}/declared-registry.ts -> ${clients}`,
       `R3 verifier: ${claims} reaches ${TOOLS} through ${claims} -> ${toTools}`,
-      `R3 verifier: ${GOAL_VERIFIER} reaches ${TOOLS} through ${GOAL_VERIFIER} -> ${clients} -> ${packs} -> ${client} -> ${TOOLS}`,
+      `R3 verifier: ${GOAL_VERIFIER} reaches ${TOOLS} through ${GOAL_VERIFIER} -> ${clients} -> ${client} -> ${TOOLS}`,
       `R3 verifier: ${LANGUAGES}/verifiers.ts reaches ${TOOLS} through ${LANGUAGES}/verifiers.ts -> ${LANGUAGES}/declared-verifiers.ts -> ${claims} -> ${toTools}`,
     ]);
   }, 60_000);
@@ -1530,12 +1568,11 @@ describe("planted violations yield exactly their findings", () => {
   // The language verifier tier's plants left: no module language keeps a verifiers module since MongoDB's move took
   // the last (kubectl's left with Kubernetes').
 
-  test("an engine module imported by the core fails R2", () => {
-    const posture = `${AGENT}/posture.ts`;
-    const planted = prepend(posture, 'import { LIBREDB_SERVER_OVERLAY } from "./languages/libredbkv/engines/libredb";');
-    // An import specifier is no reference, so R8c leaves the overlay's name to the reads of it.
-    expect(boundaryFindings(planted)).toEqual([`${posture}#<module>: R2 ${LANGUAGES}/libredbkv/engines/libredb.ts`]);
-  });
+  // The cases "an engine module imported by the core fails R2", "the execution tier imported by an engine server
+  // overlay fails the server tier and closes a cycle" and the four "... imported at run time by an engine overlay
+  // closes a cycle" planted in an engine's overlay module, which the generated legacy overlay index imports: no engine
+  // module is left since LibreDB's, the last, moved into its provider package (#3182), and the legacy agent leg goes
+  // with PP398. A package engine's overlay is its declaration's data, which imports nothing.
 
   test("the engine server resolver imported by a client overlay fails the client tier", () => {
     const client = `${LANGUAGES}/engines/legacy-client-overlays.generated.ts`;
@@ -1562,78 +1599,13 @@ describe("planted violations yield exactly their findings", () => {
     ]);
   }, 60_000);
 
-  test("the execution tier imported by an engine server overlay fails the server tier and closes a cycle", () => {
-    const overlay = `${LANGUAGES}/libredbkv/engines/libredb.ts`;
-    const server = `${LANGUAGES}/engines/server.ts`;
-    const generated = `${LANGUAGES}/engines/legacy-server-overlays.generated.ts`;
-    const index = `${LANGUAGES}/sql/index.ts`;
-    const profile = `${AGENT}/table-profile.ts`;
-    const composed = `${AGENT}/composed-sql.ts`;
-    const toIndex = `${server} -> ${generated} -> ${overlay} -> ${index}`;
-    // The embedded store's overlay, the one engine overlay of the legacy registry free to stand in since PostgreSQL's
-    // moved into its provider package (#3177), importing the SQL family's execution tier.
-    expect(layeringFindings(prepend(overlay, 'import "../../sql/index";'))).toEqual([
-      `R3 cycle: ${generated} -> ${overlay} -> ${index} -> ${TOOLS} -> ${server} -> ${generated}`,
-      `R3 server: ${composed} reaches ${index} through ${composed} -> ${toIndex}`,
-      `R3 server: ${AGENT}/context-snapshot.ts reaches ${index} through ${AGENT}/context-snapshot.ts -> ${toIndex}`,
-      `R3 server: ${server} reaches ${index} through ${toIndex}`,
-      `R3 server: ${overlay} reaches ${index} through ${overlay} -> ${index}`,
-      `R3 server: ${AGENT}/schema-stats.ts reaches ${index} through ${AGENT}/schema-stats.ts -> ${toIndex}`,
-      `R3 server: ${profile} reaches ${index} through ${profile} -> ${toIndex}`,
-      `R3 server: ${TOOLS} reaches ${index} through ${TOOLS} -> ${toIndex}`,
-    ]);
-  }, 60_000);
-
-  test("a core reader of the resolver imported at run time by an engine overlay closes a cycle", () => {
-    const overlay = `${LANGUAGES}/libredbkv/engines/libredb.ts`;
-    const server = `${LANGUAGES}/engines/server.ts`;
-    const generated = `${LANGUAGES}/engines/legacy-server-overlays.generated.ts`;
-    const profile = `${AGENT}/table-profile.ts`;
-    expect(layeringFindings(prepend(overlay, 'import "../../../table-profile";'))).toEqual([
-      `R3 cycle: ${generated} -> ${overlay} -> ${profile} -> ${server} -> ${generated}`,
-    ]);
-    // The overlays read the core through type-only imports, which load nothing; the embedded store's reads none.
-  }, 60_000);
-
-  test("the plan dispatcher imported at run time by an engine overlay closes a cycle", () => {
-    const overlay = `${LANGUAGES}/libredbkv/engines/libredb.ts`;
-    const server = `${LANGUAGES}/engines/server.ts`;
-    const generated = `${LANGUAGES}/engines/legacy-server-overlays.generated.ts`;
-    const composed = `${AGENT}/composed-sql.ts`;
-    expect(layeringFindings(prepend(overlay, 'import "../../../composed-sql";'))).toEqual([
-      `R3 cycle: ${composed} -> ${server} -> ${generated} -> ${overlay} -> ${composed}`,
-    ]);
-  }, 60_000);
-
-  test("the statistics reader imported at run time by an engine overlay closes a cycle", () => {
-    const overlay = `${LANGUAGES}/libredbkv/engines/libredb.ts`;
-    const server = `${LANGUAGES}/engines/server.ts`;
-    const generated = `${LANGUAGES}/engines/legacy-server-overlays.generated.ts`;
-    const stats = `${AGENT}/schema-stats.ts`;
-    expect(layeringFindings(prepend(overlay, 'import "../../../schema-stats";'))).toEqual([
-      `R3 cycle: ${generated} -> ${overlay} -> ${stats} -> ${server} -> ${generated}`,
-    ]);
-    // The overlays read the reader's types through a type-only import, which loads nothing.
-  }, 60_000);
-
-  test("the grounding capture imported at run time by an engine overlay closes a cycle", () => {
-    const overlay = `${LANGUAGES}/libredbkv/engines/libredb.ts`;
-    const server = `${LANGUAGES}/engines/server.ts`;
-    const generated = `${LANGUAGES}/engines/legacy-server-overlays.generated.ts`;
-    const snapshot = `${AGENT}/context-snapshot.ts`;
-    expect(layeringFindings(prepend(overlay, 'import "../../../context-snapshot";'))).toEqual([
-      `R3 cycle: ${snapshot} -> ${server} -> ${generated} -> ${overlay} -> ${snapshot}`,
-    ]);
-  }, 60_000);
-
   test("the MCP module or the execution tier imported by an MCP facet fails the mcp tier", () => {
-    const facet = `${LANGUAGES}/libredbkv/mcp.ts`;
+    const facet = `${LANGUAGES}/sql/mcp.ts`;
     const registry = `${LANGUAGES}/mcp.ts`;
-    const facets = `${LANGUAGES}/engines/legacy-language-mcp-facets.generated.ts`;
     const output = `${MCP}/output.ts`;
     expect(layeringFindings(prepend(facet, 'import "@/lib/mcp/output";'))).toEqual([
+      `R3 mcp: ${registry} reaches ${output} through ${registry} -> ${facet} -> ${output}`,
       `R3 mcp: ${facet} reaches ${output} through ${facet} -> ${output}`,
-      `R3 mcp: ${registry} reaches ${output} through ${registry} -> ${facets} -> ${facet} -> ${output}`,
     ]);
     const index = `${LANGUAGES}/index.ts`;
     expect(layeringFindings(prepend(registry, 'import "./index";'))).toEqual([

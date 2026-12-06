@@ -14,13 +14,25 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { quoteLiteral } from "@/lib/sql/values";
 import type { AgentRunWorkflowType } from "@/lib/agent/types";
+import type { DatabaseType } from "@/lib/types";
 import { legacyStatementLanguageTable } from "../../../helpers/legacy-register";
 import { AGENT_WORKFLOW_VARIANTS, workflowAvailability } from "../../../helpers/bundled-agent-registry";
 import { censusOf } from "../../../helpers/engine-census";
 import { withCatalog } from "../../../helpers/package-catalog";
+import { plantedSqlEngine } from "../../../helpers/planted-sql-engine";
 import { plantedSqlOverlay } from "../../../helpers/planted-sql-overlay";
 import { PLANTED_ESTIMATE_PREFIX } from "../../../helpers/planted-sql-agent";
 import { legacyEngineIds } from "../../../helpers/shipped-engines";
+
+/**
+ * `read` handed a served engine whose dialect Studio composes no catalog read for: a planted SQL package engine, its
+ * catalog installed while `read` runs. LibreDB's legacy engine was this subject until its move into its provider
+ * package (#3182).
+ */
+async function withUnservedDialect(read: (engine: DatabaseType) => void): Promise<void> {
+  const planted = plantedSqlEngine();
+  await withCatalog(planted.server, () => read(planted.record.id as DatabaseType));
+}
 
 const statementLanguage = legacyStatementLanguageTable();
 
@@ -61,10 +73,12 @@ describe("composeCatalogRead — the relation and index inventories (#329 T8)", 
       }
     }));
 
-  test("an unserved dialect is refused for every kind, never composed on a guess", () => {
-    for (const kind of ["columns", "relations", "indexes", "statistics"] as const) {
-      expect(() => composeCatalogRead("libredb", { kind }), kind).toThrow(AgentComposedSqlError);
-    }
+  test("an unserved dialect is refused for every kind, never composed on a guess", async () => {
+    await withUnservedDialect((engine) => {
+      for (const kind of ["columns", "relations", "indexes", "statistics"] as const) {
+        expect(() => composeCatalogRead(engine, { kind }), kind).toThrow(AgentComposedSqlError);
+      }
+    });
   });
 
   test("a hostile selector is quoted on the relation and index reads too", () =>
@@ -98,8 +112,8 @@ describe("composeCatalogRead — the statistics inventory", () => {
       expect(sql).toContain("''");
     }));
 
-  test("an unserved dialect is refused with UNSUPPORTED_DIALECT rather than composed on a guess", () => {
-    for (const dialect of ["libredb"] as const) {
+  test("an unserved dialect is refused with UNSUPPORTED_DIALECT rather than composed on a guess", async () => {
+    await withUnservedDialect((dialect) => {
       try {
         composeCatalogRead(dialect, { kind: "statistics" });
         throw new Error(`expected a refusal for ${dialect}`);
@@ -107,21 +121,13 @@ describe("composeCatalogRead — the statistics inventory", () => {
         expect(error, dialect).toBeInstanceOf(AgentComposedSqlError);
         expect((error as AgentComposedSqlError).reasonCode, dialect).toBe("UNSUPPORTED_DIALECT");
       }
-    }
+    });
   });
 });
 
-describe("composeStatisticsAvailabilityProbe", () => {
-  test("an unserved dialect is refused rather than answered with null", () => {
-    try {
-      composeStatisticsAvailabilityProbe("libredb");
-      throw new Error("expected a refusal");
-    } catch (error) {
-      expect(error).toBeInstanceOf(AgentComposedSqlError);
-      expect((error as AgentComposedSqlError).reasonCode).toBe("UNSUPPORTED_DIALECT");
-    }
-  });
-});
+// An unserved dialect named by its bundled type had LibreDB's legacy engine as its last subject, refused as one this
+// composer serves no probe for; no engine Studio bundles is left since its move into its provider package (#3182), so a
+// by-type name is refused as no type id at all, and the by-type composer goes with the legacy machinery (PP398).
 
 describe("composeCatalogRead — a hostile selector becomes a literal, never statement text", () => {
   test("a quote in a selector cannot close the literal", () =>
@@ -187,19 +193,21 @@ describe("composeCatalogRead — a hostile selector becomes a literal, never sta
 });
 
 describe("composeCatalogRead — dialects this milestone does not serve", () => {
-  test("refuses rather than composing SQL it has not verified", () => {
-    for (const dialect of ["libredb"] as const) {
+  test("refuses rather than composing SQL it has not verified", async () => {
+    await withUnservedDialect((dialect) => {
       expect(() => composeCatalogRead(dialect, {}), dialect).toThrow(AgentComposedSqlError);
-    }
+    });
   });
 
-  test("the refusal carries the UNSUPPORTED_DIALECT code", () => {
-    try {
-      composeCatalogRead("libredb", {});
-      throw new Error("expected a refusal");
-    } catch (error) {
-      expect((error as AgentComposedSqlError).reasonCode).toBe("UNSUPPORTED_DIALECT");
-    }
+  test("the refusal carries the UNSUPPORTED_DIALECT code", async () => {
+    await withUnservedDialect((engine) => {
+      try {
+        composeCatalogRead(engine, {});
+        throw new Error("expected a refusal");
+      } catch (error) {
+        expect((error as AgentComposedSqlError).reasonCode).toBe("UNSUPPORTED_DIALECT");
+      }
+    });
   });
 });
 

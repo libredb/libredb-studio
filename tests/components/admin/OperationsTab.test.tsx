@@ -130,10 +130,9 @@ import { renderWithEngineCatalog as render } from "../../helpers/engine-catalog"
 import React from "react";
 
 import { OperationsTab } from "@/components/admin/tabs/OperationsTab";
-import { ENGINE_FACETS } from "@/lib/db/engine-facets";
 import { randomUUID } from "node:crypto";
 import { packageEngineCapabilities } from "../../helpers/package-engine-capabilities";
-import { plantedClientCatalog } from "../../helpers/planted-client-catalog";
+import { plantedClientCatalog, publishedClientCatalog, publishedEngine } from "../../helpers/planted-client-catalog";
 import {
   SYNTHETIC_ENTITY_CAPABILITIES,
   SYNTHETIC_PREVIEW,
@@ -3407,8 +3406,8 @@ describe("OperationsTab", () => {
   });
 
   test("draws no Sessions card where the engine does not offer sessions", async () => {
-    expect(ENGINE_FACETS.libredb.monitoring.activeSessions).toBe("not-offered");
-    expect(ENGINE_FACETS.libredb.monitoring.tables).toBe("offered");
+    expect(publishedEngine("libredb").record.client.monitoring.activeSessions).toBe("not-offered");
+    expect(publishedEngine("libredb").record.client.monitoring.tables).toBe("offered");
     mockConnectionsList = [connectionOfType("libredb")];
     mockActiveConnectionId = "c-facets";
     let view: ReturnType<typeof render>;
@@ -3450,8 +3449,11 @@ describe("OperationsTab", () => {
   });
 
   test("never says an engine whose rows are derived groupings offers no table statistics", async () => {
-    expect(ENGINE_FACETS.libredb.monitoring.tables).toBe("offered");
-    expect(ENGINE_FACETS.libredb.monitoring.activeSessions).toBe("not-offered");
+    // LibreDB's entry in the published catalog, served from its provider package since #3182: it offers the tables
+    // panel and no session list, and its rows are derived groupings.
+    const published = publishedClientCatalog();
+    const panels = published.engines.find((engine) => engine.id === "libredb")?.client.monitoring;
+    expect(panels).toMatchObject({ tables: "offered", activeSessions: "not-offered" });
     mockConnectionsList = [connectionOfType("libredb")];
     mockActiveConnectionId = "c-facets";
     mockMetadata = {
@@ -3459,7 +3461,7 @@ describe("OperationsTab", () => {
     };
     let view: ReturnType<typeof render>;
     await act(async () => {
-      view = render(<OperationsTab />);
+      view = render(<OperationsTab />, { catalog: published });
     });
     expect(view!.queryByTestId("operations-nothing-offered")).toBeNull();
     expect(view!.queryByText(/no table statistics/)).toBeNull();
@@ -3482,8 +3484,8 @@ describe("OperationsTab", () => {
   });
 
   test("draws the Tables card and no sentence for an engine that offers table statistics on addressable rows", async () => {
-    expect(ENGINE_FACETS.libredb.monitoring.tables).toBe("offered");
-    expect(ENGINE_FACETS.libredb.monitoring.activeSessions).toBe("not-offered");
+    expect(publishedEngine("libredb").record.client.monitoring.tables).toBe("offered");
+    expect(publishedEngine("libredb").record.client.monitoring.activeSessions).toBe("not-offered");
     mockConnectionsList = [connectionOfType("libredb")];
     mockActiveConnectionId = "c-facets";
     mockMetadata = {

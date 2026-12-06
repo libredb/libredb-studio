@@ -62,13 +62,9 @@ function censusPath(capabilities: ProviderCapabilities): string[] {
 }
 
 describe("editable count queries (#702)", () => {
-  test("no legacy engine is written a count, and the written arm is read on a served package's entry below", () => {
-    // LibreDB, the one legacy engine left since PostgreSQL's and DuckDB's moves (#3177), is written none; the written
-    // arm is held by "a count is written only where the engine's entry offers it" on PostgreSQL's entry (backlog PP398).
-    const counted = TYPES.filter((type) => censusOf(type).tableCount !== null);
-    expect(counted).toEqual([]);
-    expect(TYPES.length).toBeGreaterThan(0);
-  });
+  // The legacy engines' count queries had LibreDB as their last subject: no engine is served by the legacy path since
+  // LibreDB's move into its provider package (#3182), and the legacy rows go with the legacy machinery (backlog
+  // PP398).
 
   test.each([...TYPES])("%s writes the count its own capabilities call for, with no result limit", async (type) => {
     const capabilities = await censusCapabilities(type);

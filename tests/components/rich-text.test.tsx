@@ -8,7 +8,8 @@ import { cleanup, fireEvent, render as renderOutsideCatalog } from "@testing-lib
 import { renderProse } from "@/components/rich-text";
 import { EngineCatalogOutsideProviderError } from "@/hooks/use-client-catalog";
 import { renderWithEngineCatalog as render } from "../helpers/engine-catalog";
-import { BUNDLED_FENCE_TAGS } from "../helpers/bundled-fence-tags";
+import { clientFenceTags } from "@/lib/catalog/client-fence-tags";
+import { publishedClientCatalog } from "../helpers/planted-client-catalog";
 import { PLANTED_FENCE_ALIAS, PLANTED_FENCE_ENGINE, plantedFenceCatalog } from "../helpers/planted-fence-alias";
 
 /**
@@ -135,24 +136,18 @@ describe("renderProse code hand-off to the editor", () => {
     expect(onApplySql).toHaveBeenCalledWith("SELECT 1;");
   });
 
-  test("offers a fence tagged with the embedded engine, which the first allowlist omitted", () => {
-    // `libredb` is a `DatabaseType` and its provider declares `queryDialect: "libredb"`,
-    // so a plan for one is as applicable as a plan for PostgreSQL. The hand-written set
-    // this replaced claimed every engine was in it and left this one out (#389 review).
-    const onApplySql = mock((_sql: string) => {});
-    const { getByTestId } = render(<div>{renderProse(`${FENCE}libredb\nSELECT 1;\n${FENCE}`, { onApplySql })}</div>);
-
-    fireEvent.click(getByTestId("prose-code-apply"));
-    expect(onApplySql).toHaveBeenCalledWith("SELECT 1;");
-  });
+  // The embedded engine's tag, which the first allowlist omitted (#389 review), was LibreDB's: its provider package
+  // serves it since #3182, and a served engine's tags are read from the catalog in the case below.
 
   test("offers a fence tagged with any engine the product speaks", () => {
-    // Every tag the bundled catalog serves, read at run time: each engine's own id and each alias its entry names, so a
-    // NEW engine cannot ship without its tag reaching the editor. An alias rather than a type-id, the first one the
-    // catalog serves, read at run time, is named as the control that the aliases are read too.
-    const tags = [...BUNDLED_FENCE_TAGS.keys()];
-    const alias = [...BUNDLED_FENCE_TAGS].find(([tag, engine]) => tag !== engine)?.[0];
-    if (alias === undefined) throw new Error("the bundled catalog serves no fence alias that is not its engine's id");
+    // Every tag the page's published catalog serves, read at run time: each engine's own id and each alias its entry
+    // names, so a NEW engine cannot ship without its tag reaching the editor. An alias rather than a type-id, the first
+    // one the catalog serves, read at run time, is named as the control that the aliases are read too. The bundled
+    // catalog's tags stood here before LibreDB, the last bundled engine, moved into its provider package (#3182).
+    const served = clientFenceTags(publishedClientCatalog());
+    const tags = [...served.keys()];
+    const alias = [...served].find(([tag, engine]) => tag !== engine)?.[0];
+    if (alias === undefined) throw new Error("the published catalog serves no fence alias that is not its engine's id");
     expect(tags).toContain(alias);
     for (const engine of tags) {
       const onApplySql = mock((_sql: string) => {});

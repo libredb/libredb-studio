@@ -1,7 +1,7 @@
 /**
  * A sample a bundled provider package declares, as the managed connections listing offers it: the planted sample of
  * tests/helpers/planted-declared-sample.ts, offered to administrators only, handed to the sample service as the boot
- * hook hands a declared sample, beside the sample table's LibreDB row where a case turns that row on. A bundled
+ * hook hands a declared sample, beside a second planted one, offered to every role, where a case hands both. A bundled
  * package's sample admitted from its manifest is held end to end by tests/integration/seed/package-sample.test.ts.
  */
 import { describe, test, expect, beforeEach, afterEach, spyOn } from "bun:test";
@@ -11,7 +11,13 @@ import * as path from "path";
 import { forgetStorageLocation } from "@/lib/data-dir";
 import { logger } from "@/lib/logger";
 import { getManagedConnections, getPendingSeeds, getUnavailableSamples } from "@/lib/seed";
-import { resetSampleSeedStates, setSampleSeedState, startSampleSeeding, unavailableSentence } from "@/lib/seed/samples";
+import {
+  type PackageSamples,
+  resetSampleSeedStates,
+  setSampleSeedState,
+  startSampleSeeding,
+  unavailableSentence,
+} from "@/lib/seed/samples";
 import {
   PLANTED_FIRST_ORDER,
   PLANTED_SAMPLE_ENGINE,
@@ -21,11 +27,13 @@ import {
   PLANTED_SAMPLE_SEED_ID,
   PLANTED_SAMPLE_SWITCH,
   plantDeclaredSample,
+  plantSecondDeclaredSample,
   type PlantedDeclaredSample,
+  SECOND_SAMPLE_FILE,
+  SECOND_SAMPLE_PATH,
+  SECOND_SAMPLE_SEED_ID,
 } from "../../helpers/planted-declared-sample";
 import { seedSamples } from "../../helpers/sample-seeding";
-
-const LIBREDB_SAMPLE_SEED_ID = "libredb-embedded-sample";
 
 /*
   A sample path that runs through a regular file is a path the admission cannot check on POSIX, which reports it as
@@ -59,9 +67,15 @@ function useTempSamplePath(): string {
 /** The planted sample of the case, its asset written into an artifact directory of its own before each case. */
 let planted: PlantedDeclaredSample;
 
-/** Seeds the planted sample and the table's row, as boot does, the planted one first. */
+/** Seeds the planted sample, as boot does. */
 function seedPlanted(): Promise<void> {
   return seedSamples(planted.packages, PLANTED_FIRST_ORDER);
+}
+
+/** The planted sample and a second one, offered to every role, as the boot hook hands them, the planted one first. */
+function withSecond(): PackageSamples {
+  const second = plantSecondDeclaredSample(temporaryDirectory());
+  return { declared: [planted.declared, second.declared], refused: new Map() };
 }
 
 beforeEach(() => {
@@ -69,8 +83,6 @@ beforeEach(() => {
   // The storage location is taken once per process; a test that sets STORAGE_SQLITE_PATH has it taken again from that.
   forgetStorageLocation();
   planted = plantDeclaredSample(temporaryDirectory());
-  // This file is about the declared sample: the LibreDB row is off unless a test sets its path and turns it back on.
-  process.env.LIBREDB_EMBEDDED_SAMPLE = "false";
 });
 
 afterEach(() => {
@@ -86,8 +98,7 @@ afterEach(() => {
   delete process.env[PLANTED_SAMPLE_SWITCH];
   delete process.env[PLANTED_SAMPLE_PATH];
   delete process.env.LIBREDB_ENABLED_PROVIDERS;
-  delete process.env.LIBREDB_EMBEDDED_SAMPLE;
-  delete process.env.LIBREDB_EMBEDDED_SAMPLE_PATH;
+  delete process.env[SECOND_SAMPLE_PATH];
   resetSampleSeedStates();
 });
 
@@ -119,10 +130,9 @@ describe("getManagedConnections: a declared sample", () => {
     expect(getPendingSeeds()).toEqual([]);
   });
 
-  test("with LIBREDB_ENABLED_PROVIDERS=libredb the declared sample is not seeded, listed, pending or unavailable", async () => {
+  test("with LIBREDB_ENABLED_PROVIDERS naming another engine the declared sample is not seeded, listed, pending or unavailable", async () => {
     const file = useTempSamplePath();
-    process.env.LIBREDB_EMBEDDED_SAMPLE = "false";
-    process.env.LIBREDB_ENABLED_PROVIDERS = "libredb";
+    process.env.LIBREDB_ENABLED_PROVIDERS = "postgres";
     // Its asset is in its artifact, so only the sample's being off can keep its file from being copied.
     await startSampleSeeding(planted.packages, PLANTED_FIRST_ORDER);
     expect(fs.existsSync(file)).toBe(false);
@@ -143,7 +153,6 @@ describe("getManagedConnections: a declared sample", () => {
     writeSampleFile(storage);
     const savedStorage = process.env.STORAGE_SQLITE_PATH;
     process.env.STORAGE_SQLITE_PATH = storage;
-    process.env.LIBREDB_EMBEDDED_SAMPLE = "false";
     try {
       await startSampleSeeding(planted.packages, PLANTED_FIRST_ORDER);
       expect((await getManagedConnections(["admin"])).find((c) => c.seedId === PLANTED_SAMPLE_SEED_ID)).toBeUndefined();
@@ -167,30 +176,22 @@ describe("getManagedConnections: a declared sample", () => {
     const blocker = path.join(dir, "a-regular-file");
     writeSampleFile(blocker);
     process.env[PLANTED_SAMPLE_PATH] = path.join(blocker, PLANTED_SAMPLE_FILE);
-    const libredbFile = path.join(dir, "sample.libredb");
-    process.env.LIBREDB_EMBEDDED_SAMPLE_PATH = libredbFile;
-    delete process.env.LIBREDB_EMBEDDED_SAMPLE;
-    const savedAssets = process.env.SEED_ASSETS_DIR;
-    process.env.SEED_ASSETS_DIR = path.resolve(import.meta.dir, "../../../seed-assets");
-    try {
-      await startSampleSeeding(planted.packages, PLANTED_FIRST_ORDER);
-      expect(fs.existsSync(libredbFile)).toBe(true);
-      expect((await getManagedConnections(["admin"])).map((c) => c.seedId)).toEqual([LIBREDB_SAMPLE_SEED_ID]);
-      expect((await getManagedConnections(["user"])).map((c) => c.seedId)).toEqual([LIBREDB_SAMPLE_SEED_ID]);
-      expect(getPendingSeeds()).toEqual([]);
-      expect(getUnavailableSamples(["admin"])).toEqual([
-        {
-          seedId: PLANTED_SAMPLE_SEED_ID,
-          name: PLANTED_SAMPLE_NAME,
-          reason: UNCHECKABLE_PATH.reason,
-          sentence: unavailableSentence(UNCHECKABLE_PATH.reason, UNCHECKABLE_PATH.code, "package"),
-        },
-      ]);
-      expect(getUnavailableSamples(["user"])).toEqual([]);
-    } finally {
-      if (savedAssets === undefined) delete process.env.SEED_ASSETS_DIR;
-      else process.env.SEED_ASSETS_DIR = savedAssets;
-    }
+    const secondFile = path.join(dir, SECOND_SAMPLE_FILE);
+    process.env[SECOND_SAMPLE_PATH] = secondFile;
+    await startSampleSeeding(withSecond(), PLANTED_FIRST_ORDER);
+    expect(fs.existsSync(secondFile)).toBe(true);
+    expect((await getManagedConnections(["admin"])).map((c) => c.seedId)).toEqual([SECOND_SAMPLE_SEED_ID]);
+    expect((await getManagedConnections(["user"])).map((c) => c.seedId)).toEqual([SECOND_SAMPLE_SEED_ID]);
+    expect(getPendingSeeds()).toEqual([]);
+    expect(getUnavailableSamples(["admin"])).toEqual([
+      {
+        seedId: PLANTED_SAMPLE_SEED_ID,
+        name: PLANTED_SAMPLE_NAME,
+        reason: UNCHECKABLE_PATH.reason,
+        sentence: unavailableSentence(UNCHECKABLE_PATH.reason, UNCHECKABLE_PATH.code, "package"),
+      },
+    ]);
+    expect(getUnavailableSamples(["user"])).toEqual([]);
   });
 
   /*
@@ -199,7 +200,7 @@ describe("getManagedConnections: a declared sample", () => {
     distribution's sample order (distribution/sample-order.json), which puts the sample of an engine whose grants hold
     agent execution before the LibreDB one, whose provider implements no read-only statement path: leading with
     LibreDB put every zero-config user on the one connection the agent can never run against, and it took a real run to
-    notice. A declared sample and a row of the table are listed by the same order.
+    notice. Every declared sample is listed by that order.
 
     An operator's own seed config still leads: those are appended before either sample, so this only decides which of
     the built-ins comes first.
@@ -208,15 +209,14 @@ describe("getManagedConnections: a declared sample", () => {
     const plantedFile = useTempSamplePath();
     writeSampleFile(plantedFile);
 
-    const libredbFile = path.join(temporaryDirectory(), "sample.libredb");
-    process.env.LIBREDB_EMBEDDED_SAMPLE_PATH = libredbFile;
-    delete process.env.LIBREDB_EMBEDDED_SAMPLE;
-    fs.writeFileSync(libredbFile, "");
-    await seedPlanted();
+    const secondFile = path.join(temporaryDirectory(), SECOND_SAMPLE_FILE);
+    process.env[SECOND_SAMPLE_PATH] = secondFile;
+    fs.writeFileSync(secondFile, "");
+    await seedSamples(withSecond(), PLANTED_FIRST_ORDER);
 
     const seedIds = (await getManagedConnections(["admin"])).map((c) => c.seedId);
-    expect(seedIds).toContain(LIBREDB_SAMPLE_SEED_ID);
-    expect(seedIds.indexOf(PLANTED_SAMPLE_SEED_ID)).toBeLessThan(seedIds.indexOf(LIBREDB_SAMPLE_SEED_ID));
+    expect(seedIds).toContain(SECOND_SAMPLE_SEED_ID);
+    expect(seedIds.indexOf(PLANTED_SAMPLE_SEED_ID)).toBeLessThan(seedIds.indexOf(SECOND_SAMPLE_SEED_ID));
   });
 
   test("omits the sample while the file does not exist, and lists it unavailable", async () => {

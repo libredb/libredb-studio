@@ -64,7 +64,9 @@ describe("sandboxRefusal", () => {
     expect(onPostgres("INSERT INTO t VALUES (1); COMMIT")).toBe(
       "SANDBOX cannot run COMMIT: it would make the changes permanent, and the rollback that follows would undo nothing. Turn SANDBOX off to commit.",
     );
-    expect(sandboxRefusal("COMMIT", resolveSqlGrammar("libredb"), undefined, undefined)).toContain("cannot run COMMIT");
+    // Read under no dialect's grammar: LibreDB's legacy row, the other engine here, left with its move into its provider
+    // package (#3182), and a bundled engine's by-type grammar goes with the legacy machinery (backlog PP398).
+    expect(sandboxRefusal("COMMIT", resolveSqlGrammar(undefined), undefined, undefined)).toContain("cannot run COMMIT");
   });
 
   test("refuses ROLLBACK and ABORT, which would end the transaction early", () => {

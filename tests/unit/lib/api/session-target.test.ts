@@ -8,7 +8,6 @@ import { describe, expect, mock, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import {
   BATCH_MAX_BYTES,
-  CallRefusalError,
   type Column,
   envReader,
   type ExecuteAnswer,
@@ -25,12 +24,6 @@ import {
   entryMonitoringTarget,
   markedCall,
   packageMaintenanceOpening,
-  providerConsoleTarget,
-  providerMaintenanceTarget,
-  providerComposedRead,
-  providerMonitoringTarget,
-  providerSampleRead,
-  providerTreeTarget,
   readOnlyPageResult,
   recordingRaised,
   type ObjectRead,
@@ -55,10 +48,8 @@ import { rowsWithNonFiniteWords } from "@/lib/non-finite";
 import type { ConsoleSession, PageRecord } from "@/lib/provider-host/core/console";
 import type { ObjectsSession } from "@/lib/provider-host/core/objects";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
-import { bridgedConsole, bridgedMaintenance } from "@/lib/provider-host/legacy-bridge";
 import type { OpenedPackageSession } from "@/lib/provider-host/open-engine";
 import { splitExecutionUnits } from "@/lib/sql/statement-splitter";
-import { resolveSqlGrammar } from "@/lib/sql/grammar";
 import type { DatabaseConnection, QueryResult } from "@/lib/types";
 import { createMockProvider } from "../../../helpers/mock-provider";
 import { legacyRow, TAGGED_COLUMNS, taggedRow } from "../../../helpers/package-cells";
@@ -69,6 +60,13 @@ import {
 } from "../../../helpers/package-vector-result";
 import { ownLanguagePlanFormat, withHostPaging, withPlan } from "../../../helpers/package-catalog";
 import { plantedSqlEngine } from "../../../helpers/planted-sql-engine";
+import { committedPackageGrammar } from "../../../helpers/committed-package-catalog";
+
+/**
+ * The grammar a script here is split by: PostgreSQL's package grammar, any SQL engine's, since the units are plain
+ * SELECT statements. The cases split by LibreDB's legacy grammar row before it moved into its provider package (#3182).
+ */
+const POSTGRES_GRAMMAR = committedPackageGrammar("provider-postgres", "postgres");
 
 /** A declaration with vacuum on a row and whole, and analyze on a row. */
 const DECLARED: Required<MaintenanceDeclaration> = {
@@ -102,62 +100,12 @@ function recordedMarks(marks: string[]): Pick<SessionTarget<unknown>, "started" 
   };
 }
 
-describe("the session targets of a legacy provider", () => {
-  test("a provider's monitoring target is one bridged session with no environment and no marks under the provider's statement timeout, and its maintenance target reads the provider's narrowed maintenance when a call reads it, never when it is built", async () => {
-    const provider = providerOf(4_000);
-    const monitoring = providerMonitoringTarget(provider);
-    expect(monitoring.session.calls.monitoring.panel).toBe("offered");
-    expect(monitoring.session.panels).toBe(bridgedConsole(provider, {}).session.panels);
-    expect(typeof monitoring.session.health).toBe("function");
-    // No environment: the reader a legacy provider's tree target holds, which declares no variable.
-    expect(monitoring.env).toBe(providerTreeTarget(provider).env);
-    expect(() => monitoring.env.get(randomUUID())).toThrow();
-    // The statement timeout is read when asked, so a later change of the connection's timeout is the one read.
-    expect(monitoring.timeout()).toBe(4_000);
-    provider.config.queryTimeout = 7_000;
-    expect(monitoring.timeout()).toBe(7_000);
-    expect(monitoring.started()).toBeUndefined();
-    expect(monitoring.ended({ kind: "answered" })).toBeUndefined();
-
-    // The maintenance target's session is the bridged one without its maintenance, which no builder reads.
-    const capabilities = mockOf(provider.getCapabilities);
-    capabilities.mockClear();
-    const maintenance = providerMaintenanceTarget(provider, DECLARED);
-    const builtReads = capabilities.mock.calls.length;
-    expect(Object.hasOwn(maintenance.session, "maintenance")).toBe(false);
-    expect(maintenance.session.calls.maintenance.run).toBe("offered");
-    expect(maintenance.env).toBe(monitoring.env);
-    expect(maintenance.timeout()).toBe(7_000);
-    expect(maintenance.started()).toBeUndefined();
-    expect(maintenance.ended(undefined)).toBeUndefined();
-    // Read on each call: the declaration narrowed by what the connected provider accepts at that call.
-    const first = maintenance.maintenance();
-    expect(capabilities.mock.calls.length).toBe(builtReads + 1);
-    expect(first).toEqual(bridgedMaintenance(provider, DECLARED));
-    capabilities.mockImplementation(() => ({ supportsMaintenance: true, maintenanceOperations: ["vacuum"] }));
-    const second = maintenance.maintenance();
-    expect(second).not.toBe(first);
-    expect(second).toEqual(bridgedMaintenance(provider, DECLARED));
-    expect(second).not.toEqual(first);
-
-    // A declaration the SDK refuses to narrow is refused by `maintenance()`, never by the builder.
-    const refused = { ...DECLARED, maintenanceOperations: ["vacuum", "analyze", "shrink"] };
-    const unreadable = {
-      ...refused,
-      maintenanceOperationSpecs: { ...DECLARED.maintenanceOperationSpecs, shrink: { label: "Shrink" } },
-    } as unknown as MaintenanceDeclaration;
-    const built = providerMaintenanceTarget(provider, unreadable);
-    expect(() => built.maintenance()).toThrow(CallRefusalError);
-
-    // The engine user is the provider's, read when asked: none for a provider that names none.
-    expect(maintenance.engineUser()).toBeUndefined();
-    const engineUser = `user-${randomUUID()}`;
-    const named = providerMaintenanceTarget(
-      { ...provider, engineUser: () => engineUser } as DatabaseProvider,
-      DECLARED,
-    );
-    expect(named.engineUser()).toBe(engineUser);
-  });
+describe("the session targets", () => {
+  // The case "a provider's monitoring target is one bridged session with no environment and no marks under the
+  // provider's statement timeout, and its maintenance target reads the provider's narrowed maintenance when a call
+  // reads it, never when it is built" read the legacy bridge's own targets, which no engine reaches since LibreDB,
+  // the last legacy engine, moved into its provider package (#3182); it goes with the legacy machinery in M18a
+  // (backlog PP398).
 
   test("markedCall marks a call started before it runs and ended as its record once it answered, and ended undefined for a call that threw, passing the error as the same object", async () => {
     const marks: string[] = [];
@@ -316,55 +264,18 @@ describe("the monitoring target of a cache entry", () => {
     });
   });
 
-  test("a provider entry's monitoring target is the provider's, whose accepted maintenance is the provider's capabilities read when asked", () => {
-    const provider = providerOf(4_000);
-    const entry = { opened: { form: "provider", provider }, running: 0 } as unknown as CachedSession;
-    const capabilities = mockOf(provider.getCapabilities);
-    capabilities.mockClear();
-    // A legacy provider's target reads the provider's own statement timeout, never the connection's.
-    const target = entryMonitoringTarget(entry, connection);
-    expect(target.session.calls.monitoring.panel).toBe("offered");
-    expect(target.timeout()).toBe(4_000);
-    expect(target.env).toBe(providerMonitoringTarget(provider).env);
-    expect("socketEgress" in target).toBe(false);
-    target.started();
-    target.ended({ kind: "answered" });
-    expect(entry.running).toBe(0);
-
-    const fresh = { supportsMaintenance: true, maintenanceOperations: ["analyze"] };
-    capabilities.mockImplementation(() => fresh);
-    const before = capabilities.mock.calls.length;
-    expect(target.accepted()).toBe(fresh as never);
-    expect(capabilities.mock.calls.length).toBe(before + 1);
-    expect(providerMonitoringTarget(provider).accepted()).toBe(fresh as never);
-  });
+  // The case "a provider entry's monitoring target is the provider's, whose accepted maintenance is the provider's
+  // capabilities read when asked" read the legacy bridge's own targets, which no engine reaches since LibreDB, the
+  // last legacy engine, moved into its provider package (#3182); it goes with the legacy machinery in M18a (backlog
+  // PP398).
 });
 
 describe("the console target", () => {
-  test("a provider's console target is one bridged session with no environment and no marks, and an entry's is its session by form, the package's counting each call on the entry", async () => {
-    // A provider's: one bridged session, which offers the cancel exactly where the provider can cancel.
-    const provider = providerOf(4_000);
-    Object.assign(provider, { cancelQuery: mock(async () => true) });
-    const target = providerConsoleTarget(provider);
-    expect(target.session.calls.console.cancel).toBe("offered");
-    expect(target.session.calls).toEqual(bridgedConsole(provider, {}).session.calls);
-    expect(target.env).toBe(providerTreeTarget(provider).env);
-    expect("socketEgress" in target).toBe(false);
-    expect(target.timeout()).toBe(4_000);
-    expect(target.started()).toBeUndefined();
-    expect(target.ended({ kind: "answered" })).toBeUndefined();
-    expect(providerConsoleTarget(providerOf()).session.calls.console.cancel).toBe("not-offered");
-
-    // A provider entry's: the provider's console target, its statement timeout the provider's own.
-    const providerEntry = { opened: { form: "provider", provider }, running: 0 } as unknown as CachedSession;
+  test("a package entry's console target is its session, the package's counting each call on the entry", async () => {
+    // The case read a provider's console target and a provider entry's, both the legacy bridge's, before LibreDB, the
+    // last legacy engine, moved into its provider package (#3182); the bridge goes with the legacy machinery in M18a
+    // (backlog PP398).
     const connection = { id: "p", name: "p", type: "acmecon", queryTimeout: 1234 } as unknown as EngineConnection;
-    const fromProvider = entryConsoleTarget(providerEntry, connection);
-    expect(fromProvider.session.calls).toEqual(target.session.calls);
-    expect(fromProvider.env).toBe(target.env);
-    expect(fromProvider.timeout()).toBe(4_000);
-    fromProvider.started();
-    fromProvider.ended({ kind: "answered" });
-    expect(providerEntry.running).toBe(0);
 
     // A package entry's: its session, its declared environment, the connection's timeout or Studio's default, and
     // each call counted on the entry until it answered, or until the call a stop answered has settled.
@@ -475,13 +386,6 @@ describe("the console target's run forms", () => {
     env: envReader([], () => undefined),
   });
 
-  /** The limiter's rule as a SQL provider applies it: a bound of ours on every statement. */
-  function limited(sql: string, options: QueryPrepareOptions = {}): PreparedQuery {
-    const limit = options.limit ?? 500;
-    const offset = options.offset ?? 0;
-    return { query: `${sql} LIMIT ${limit} OFFSET ${offset}`, wasLimited: true, limit, offset };
-  }
-
   const resultOf = (rows: Record<string, unknown>[]): QueryResult => ({
     rows,
     fields: ["n"],
@@ -530,40 +434,10 @@ describe("the console target's run forms", () => {
   const connection = { id: "p", name: "p", type: "acmerun", queryTimeout: 1234 } as unknown as EngineConnection;
   const COLUMNS: readonly Column[] = [{ name: "n", type: "int8" }, { name: "label" }];
 
-  test("a provider's console target runs each statement on a bridged session of its own built with the run's page options, and answers the body the editor builds from the legacy result", async () => {
-    const query = mock(async (_sql: string) => resultOf([{ n: 1 }, { n: 2 }, { n: 3 }]));
-    const provider = Object.assign(providerOf(), { prepareQuery: mock(limited), query });
-    const target = providerConsoleTarget(provider);
-    const run = { statement: "SELECT n FROM t", options: { limit: 2, offset: 4 }, scrub, route: ROUTE };
-
-    const form = target.statement(run);
-    // A session of its own per statement, so one run's legacy result is never another's.
-    expect(target.statement(run).session).not.toBe(form.session);
-    expect(form.page).toEqual({ limit: 2, offset: 4 });
-    // The bridge writes its own bound, so the statement sent is the run's own.
-    expect(form.statement).toBe("SELECT n FROM t");
-    expect(target.statement({ ...run, options: { unlimited: true } }).page).toEqual({ unlimited: true });
-    // A statement Studio composed runs as any statement does: the bridge prepares it as its provider always has.
-    const composed = target.statement({ ...run, composed: true });
-    expect([composed.statement, composed.page]).toEqual([form.statement, form.page]);
-    expect(form.cancelSent()).toBe(false);
-
-    const record = await core.executeCall(
-      form.session,
-      { statement: "SELECT n FROM t", page: form.page },
-      contextOf(),
-      form.pumpLimits,
-      hostPorts(ROUTE, form.cancelSent),
-    );
-    expect(record.kind).toBe("page");
-    const { body, resultSetCount } = form.body(record as PageRecord);
-
-    // The bridge adds the probe row in its prepare, and the body cuts it back off (#1440).
-    expect(query.mock.calls.map((call) => call[0])).toEqual(["SELECT n FROM t LIMIT 3 OFFSET 4"]);
-    expect(body.rows).toEqual([{ n: 1 }, { n: 2 }]);
-    expect(body.pagination).toEqual({ limit: 2, offset: 4, hasMore: true, totalReturned: 2, wasLimited: true });
-    expect(resultSetCount).toBe(1);
-  });
+  // The case "a provider's console target runs each statement on a bridged session of its own built with the run's
+  // page options, and answers the body the editor builds from the legacy result" read the legacy bridge's own
+  // targets, which no engine reaches since LibreDB, the last legacy engine, moved into its provider package (#3182);
+  // it goes with the legacy machinery in M18a (backlog PP398).
 
   test("a package entry's console target runs each statement on its session, asking one row past the page, and answers its page under the record's grant of its own words", async () => {
     const said = `notice ${randomUUID()}`;
@@ -654,52 +528,13 @@ describe("the console target's run forms", () => {
     }
   });
 
-  test("a provider's transaction script unit is the bridge's where the provider holds a transaction session, and its bridged console, which offers no transaction, where it does not", async () => {
-    const [unit] = splitExecutionUnits("SELECT n FROM t", resolveSqlGrammar("libredb"));
-    if (unit === undefined) throw new Error("the splitter answered no unit");
-    const result = resultOf([{ n: 1 }]);
-    const queryInTransaction = mock(async (_sql: string) => result);
-    const transactional = Object.assign(providerOf(), {
-      prepareQuery: mock(limited),
-      beginTransaction: mock(async () => undefined),
-      commitTransaction: mock(async () => undefined),
-      rollbackTransaction: mock(async () => undefined),
-      isInTransaction: mock(() => true),
-      queryInTransaction,
-    });
-
-    const form = providerConsoleTarget(transactional).transactionScriptUnit({ unit, lastUnitOptions: { limit: 5 } });
-    expect(form.session.calls.console.transaction).toBe("offered");
-    const record = await core.executeCall(
-      form.session,
-      { statement: unit.sql, page: { limit: 5, offset: 0 }, transaction: true },
-      contextOf(),
-      form.pumpLimits,
-      hostPorts(ROUTE),
-    );
-    expect(record.kind).toBe("page");
-    // The legacy result by reference, the unit's text bounded by the provider's prepare and never probed.
-    expect(form.answered(record as PageRecord)).toBe(result);
-    expect(queryInTransaction.mock.calls.map((call) => call[0])).toEqual(["SELECT n FROM t LIMIT 5 OFFSET 0"]);
-    (record as PageRecord).release();
-
-    // A provider without a transaction session: its bridged console, which the host core refuses a unit before the call.
-    const plain = Object.assign(providerOf(), { prepareQuery: mock(limited), query: mock(async () => result) });
-    const bare = providerConsoleTarget(plain).transactionScriptUnit({ unit });
-    expect(bare.session.calls.console.transaction).toBe("not-offered");
-    const refused = await core.executeCall(
-      bare.session,
-      { statement: unit.sql, page: { unlimited: true }, transaction: true },
-      contextOf(),
-      bare.pumpLimits,
-      hostPorts(ROUTE),
-    );
-    expect(refused).toMatchObject({ kind: "refused", called: false });
-    expect(plain.query).not.toHaveBeenCalled();
-  });
+  // The case "a provider's transaction script unit is the bridge's where the provider holds a transaction session,
+  // and its bridged console, which offers no transaction, where it does not" read the legacy bridge's own targets,
+  // which no engine reaches since LibreDB, the last legacy engine, moved into its provider package (#3182); it goes
+  // with the legacy machinery in M18a (backlog PP398).
 
   test("a package entry's transaction script unit is its session, every row for a unit but the last and the request's limit for the last, its result the page's rows keyed by column name in a legacy provider's row form", async () => {
-    const [unit] = splitExecutionUnits("SELECT n, label FROM t", resolveSqlGrammar("libredb"));
+    const [unit] = splitExecutionUnits("SELECT n, label FROM t", POSTGRES_GRAMMAR);
     if (unit === undefined) throw new Error("the splitter answered no unit");
     const { target, session, requests } = packageEntryOf(() => ({
       results: [
@@ -767,7 +602,7 @@ describe("the console target's run forms", () => {
 
   test("a package transaction script unit whose page the host cut by bytes is the unit's StudioByteBudgetRefusal, never a shorter result", () => {
     const value = randomUUID();
-    const [unit] = splitExecutionUnits("SELECT n FROM t", resolveSqlGrammar("libredb"));
+    const [unit] = splitExecutionUnits("SELECT n FROM t", POSTGRES_GRAMMAR);
     if (unit === undefined) throw new Error("the splitter answered no unit");
     const { target } = packageEntryOf(() => {
       throw new Error("the form's answer reads the page record alone");
@@ -845,7 +680,7 @@ describe("the console target's run forms", () => {
       warnings: [],
       release: () => undefined,
     } as PageRecord;
-    const [unit] = splitExecutionUnits("find", resolveSqlGrammar("libredb"));
+    const [unit] = splitExecutionUnits("find", POSTGRES_GRAMMAR);
     if (unit === undefined) throw new Error("the splitter answered no unit");
     const unitForm = target.transactionScriptUnit({ unit });
     unitForm.pumpLimits({ results: [rowsSource(columns, [])], warnings: [], executionTimeMs: 0, pageApplied: false });
@@ -860,7 +695,7 @@ describe("the console target's run forms", () => {
   });
 
   test("a package entry's script unit and read-only page answer each cell as a legacy provider's row holds it", () => {
-    const [unit] = splitExecutionUnits("SELECT * FROM t", resolveSqlGrammar("libredb"));
+    const [unit] = splitExecutionUnits("SELECT * FROM t", POSTGRES_GRAMMAR);
     if (unit === undefined) throw new Error("the splitter answered no unit");
     const { target } = packageEntryOf(() => {
       throw new Error("the form's answer reads the page record alone");
@@ -898,7 +733,7 @@ describe("the console target's run forms", () => {
   });
 
   test("a package entry's script unit, transaction unit, sample read and composed read answer its vector columns", () => {
-    const [unit] = splitExecutionUnits("SELECT * FROM t", resolveSqlGrammar("libredb"));
+    const [unit] = splitExecutionUnits("SELECT * FROM t", POSTGRES_GRAMMAR);
     if (unit === undefined) throw new Error("the splitter answered no unit");
     const { target } = packageEntryOf(() => {
       throw new Error("the form's answer reads the page record alone");
@@ -930,16 +765,10 @@ describe("the console target's run forms", () => {
     }
   });
 
-  test("a console target answers the plan its session supports, a provider's read from its capabilities when asked and a provider package's composed from its record", () => {
-    const provider = providerOf();
-    const capabilities = mockOf(provider.getCapabilities);
-    capabilities.mockImplementation(() => ({ supportsExplain: true, explainFormat: "postgres-json" }));
-    const target = providerConsoleTarget(provider);
-    const built = capabilities.mock.calls.length;
-    const support = target.explainSupport();
-    expect(capabilities.mock.calls.length).toBe(built + 1);
-    expect([support.supportsExplain, support.explainFormat]).toEqual([true, "postgres-json"]);
-
+  test("a console target answers the plan its session supports, a provider package's composed from its record", () => {
+    // The case also read a provider's plan from its capabilities on the legacy bridge's target before LibreDB, the last
+    // legacy engine, moved into its provider package (#3182); the bridge goes with the legacy machinery in M18a
+    // (backlog PP398).
     const untouched = {
       calls: callsOf(false),
       readOnlyStatements: false,
@@ -966,50 +795,13 @@ describe("the console target's run forms", () => {
   });
 
   describe("the console target's script forms", () => {
-    test("a provider's console target runs each unit of a script on the bridge's script unit session, its last unit bounded under the provider's type with the request's page options", async () => {
-      const [unit] = splitExecutionUnits("SELECT n FROM t", resolveSqlGrammar("libredb"));
-      if (unit === undefined) throw new Error("the splitter answered no unit");
-      const result = resultOf([{ n: 1 }]);
-      const query = mock(async (_sql: string) => result);
-      const prepareQuery = mock(limited);
-      const provider = Object.assign(providerOf(), { prepareQuery, query });
-      const target = providerConsoleTarget(provider);
-
-      // A unit but the last: a session of its own per unit, sent as written, the legacy result by reference.
-      const middle = target.scriptUnit({ unit, scrub, route: ROUTE });
-      expect(target.scriptUnit({ unit, scrub, route: ROUTE }).session).not.toBe(middle.session);
-      expect(middle.session).not.toBe(target.session);
-      expect(middle.session.calls.console.execute.honours).toEqual(["offset"]);
-      expect(middle.cancelSent()).toBe(false);
-      const whole = await core.executeCall(
-        middle.session,
-        { statement: unit.sql, page: { unlimited: true } },
-        contextOf(),
-        middle.pumpLimits,
-        hostPorts(ROUTE, middle.cancelSent),
-      );
-      expect(whole.kind).toBe("page");
-      expect(middle.answered(whole as PageRecord)).toBe(result);
-      (whole as PageRecord).release();
-      expect(prepareQuery).not.toHaveBeenCalled();
-
-      // The last unit: its read bounded by the provider's prepare with the request's page options, never probed.
-      const last = target.scriptUnit({ unit, lastUnitOptions: { limit: 5 }, scrub, route: ROUTE });
-      const paged = await core.executeCall(
-        last.session,
-        { statement: unit.sql, page: { limit: 5, offset: 0 } },
-        contextOf(),
-        last.pumpLimits,
-        hostPorts(ROUTE, last.cancelSent),
-      );
-      expect(last.answered(paged as PageRecord)).toBe(result);
-      (paged as PageRecord).release();
-      expect(prepareQuery.mock.calls).toEqual([["SELECT n FROM t", { limit: 5 }]]);
-      expect(query.mock.calls.map((call) => call[0])).toEqual(["SELECT n FROM t", "SELECT n FROM t LIMIT 5 OFFSET 0"]);
-    });
+    // The case "a provider's console target runs each unit of a script on the bridge's script unit session, its last
+    // unit bounded under the provider's type with the request's page options" read the legacy bridge's own targets,
+    // which no engine reaches since LibreDB, the last legacy engine, moved into its provider package (#3182); it goes
+    // with the legacy machinery in M18a (backlog PP398).
 
     test("a package entry's console target runs each unit of a script on its session, every row for a unit but the last and the request's limit for the last, its warnings answered by the record's grant of its own words", async () => {
-      const [unit] = splitExecutionUnits("SELECT n, label FROM t", resolveSqlGrammar("libredb"));
+      const [unit] = splitExecutionUnits("SELECT n, label FROM t", POSTGRES_GRAMMAR);
       if (unit === undefined) throw new Error("the splitter answered no unit");
       const said = `notice ${randomUUID()}`;
       let warned = true;
@@ -1115,94 +907,16 @@ describe("the console target's run forms", () => {
   });
 
   describe("the reads built for the data profile and a composed statement", () => {
-    test("the profile's sample and a composed read are each one bridged session of the provider, the sample built with its page of rows and the composed one sending the statement alone", async () => {
-      const result = resultOf([{ n: 1 }, { n: 2 }, { n: 3 }]);
-      const query = mock(async (..._args: unknown[]) => result);
-      const prepareQuery = mock(limited);
-      const provider = Object.assign(providerOf(), { prepareQuery, query });
+    // The case "the profile's sample and a composed read are each one bridged session of the provider, the sample
+    // built with its page of rows and the composed one sending the statement alone" read the legacy bridge's own
+    // targets, which no engine reaches since LibreDB, the last legacy engine, moved into its provider package
+    // (#3182); it goes with the legacy machinery in M18a (backlog PP398).
 
-      // The sample: a bridged console session of its own, bounded by the provider's prepare with the page of rows.
-      const sample = providerSampleRead(provider, 2);
-      expect(providerSampleRead(provider, 2).session).not.toBe(sample.session);
-      const sampled = await core.executeCall(
-        sample.session,
-        { statement: "SELECT n FROM t", page: { limit: 2, offset: 0 } },
-        contextOf(),
-        sample.pumpLimits,
-        hostPorts(ROUTE),
-      );
-      expect(sampled.kind).toBe("page");
-      expect(sample.answered()).toBe(result);
-      (sampled as PageRecord).release();
-      // The bridge adds the probe row past the page in its prepare (#1440).
-      expect(prepareQuery.mock.calls.map((call) => call[1])).toEqual([{ limit: 2 }, { limit: 3, unlimited: false }]);
-      expect(query.mock.calls.map((call) => call[0])).toEqual(["SELECT n FROM t LIMIT 3 OFFSET 0"]);
-
-      // The composed read: execute alone, honouring no field, the statement sent alone to the plain query.
-      query.mockClear();
-      const composed = providerComposedRead(provider);
-      expect(providerComposedRead(provider).session).not.toBe(composed.session);
-      expect(composed.session.calls.console.execute.honours).toEqual([]);
-      const read = await core.executeCall(
-        composed.session,
-        { statement: "SELECT count(*) FROM t", page: { unlimited: true } },
-        contextOf(),
-        composed.pumpLimits,
-        hostPorts(ROUTE),
-      );
-      expect(composed.answered()).toBe(result);
-      (read as PageRecord).release();
-      expect(query.mock.calls).toEqual([["SELECT count(*) FROM t"]]);
-      expect(prepareQuery).toHaveBeenCalledTimes(2);
-    });
-
-    test("a provider's console target states the data profile's composed read as its bridge's composed statement session and its sample as a bridged console session asked its page, each answering the provider's result by reference", async () => {
-      const result = resultOf([{ n: 1 }, { n: 2 }, { n: 3 }]);
-      const query = mock(async (..._args: unknown[]) => result);
-      const prepareQuery = mock(limited);
-      const provider = Object.assign(providerOf(), { prepareQuery, query });
-      const target = providerConsoleTarget(provider);
-      const run = { statement: "SELECT count(*) FROM t", scrub, route: ROUTE };
-
-      // The composed read: the bridge's composed statement session, a session of its own per read, which honours no
-      // field and sends the provider's plain query the statement alone.
-      const composed = target.composedRead(run);
-      expect(target.composedRead(run).session).not.toBe(composed.session);
-      expect(composed.session.calls.console.execute.honours).toEqual([]);
-      expect([composed.statement, composed.page]).toEqual([run.statement, { unlimited: true }]);
-      const read = await core.executeCall(
-        composed.session,
-        { statement: composed.statement, page: composed.page },
-        contextOf(),
-        composed.pumpLimits,
-        hostPorts(ROUTE),
-      );
-      expect(read.kind).toBe("page");
-      expect(composed.answered(read as PageRecord)).toBe(result);
-      (read as PageRecord).release();
-      expect(query.mock.calls).toEqual([["SELECT count(*) FROM t"]]);
-      expect(prepareQuery).not.toHaveBeenCalled();
-
-      // The sample: a bridged console session of its own, asked its page, the provider's prepare writing its bound one
-      // row past it (#1440).
-      query.mockClear();
-      const sampleRun = { ...run, statement: "SELECT n FROM t" };
-      const sample = target.sampleRead(sampleRun, 2);
-      expect(target.sampleRead(sampleRun, 2).session).not.toBe(sample.session);
-      expect([sample.statement, sample.page]).toEqual(["SELECT n FROM t", { limit: 2, offset: 0 }]);
-      const sampled = await core.executeCall(
-        sample.session,
-        { statement: sample.statement, page: sample.page },
-        contextOf(),
-        sample.pumpLimits,
-        hostPorts(ROUTE),
-      );
-      expect(sampled.kind).toBe("page");
-      expect(sample.answered(sampled as PageRecord)).toBe(result);
-      (sampled as PageRecord).release();
-      expect(prepareQuery.mock.calls.map((call) => call[1])).toEqual([{ limit: 2 }, { limit: 3, unlimited: false }]);
-      expect(query.mock.calls.map((call) => call[0])).toEqual(["SELECT n FROM t LIMIT 3 OFFSET 0"]);
-    });
+    // The case "a provider's console target states the data profile's composed read as its bridge's composed
+    // statement session and its sample as a bridged console session asked its page, each answering the provider's
+    // result by reference" read the legacy bridge's own targets, which no engine reaches since LibreDB, the last
+    // legacy engine, moved into its provider package (#3182); it goes with the legacy machinery in M18a (backlog
+    // PP398).
 
     /** A planted package engine's cache entry over a fake session whose execute records each request. */
     function plantedEntryOf(record: EngineRecord, answer: (request: ExecuteRequest) => ExecuteAnswer) {
@@ -1338,16 +1052,10 @@ describe("the console target's run forms", () => {
       }
     });
 
-    test("a console target answers its capabilities when asked: a provider's own, and a provider package's as its record composes them", () => {
-      const provider = providerOf();
-      const own = { queryLanguage: "sql", marker: randomUUID() };
-      const capabilities = mockOf(provider.getCapabilities);
-      capabilities.mockImplementation(() => own);
-      const target = providerConsoleTarget(provider);
-      const built = capabilities.mock.calls.length;
-      expect(target.capabilities()).toBe(own as never);
-      expect(capabilities.mock.calls.length).toBe(built + 1);
-
+    test("a console target answers its capabilities when asked: a provider package's as its record composes them", () => {
+      // The case also read a provider's own capabilities on the legacy bridge's target before LibreDB, the last legacy
+      // engine, moved into its provider package (#3182); the bridge goes with the legacy machinery in M18a (backlog
+      // PP398).
       for (const record of [plantedSqlEngine().record, plantedSqlEngine({ edit: withPlan() }).record]) {
         const untouched = plantedEntryOf(record, () => {
           throw new Error("a capabilities read called the session");

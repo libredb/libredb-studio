@@ -45,7 +45,7 @@ import { agentCredentialStandIn } from "@/lib/db/connection-field-rules";
 import { IDLE_TIMEOUT_MS } from "@/lib/db/idle-sweep";
 import { ConnectionError, DatabaseConfigError, StudioProfileRefusal } from "@/lib/db/errors";
 import { errorOutcome } from "@/lib/db/error-record";
-import { type EngineConnection, type EngineRecord, servedEngineRecord, servedPackage } from "@/lib/db/server-catalog";
+import { type EngineConnection, type EngineRecord, servedPackage } from "@/lib/db/server-catalog";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { installHostCore } from "@/lib/provider-host/instance";
 import { packageConnectBudget } from "@/lib/provider-host/open-context";
@@ -481,11 +481,13 @@ describe("a provider package's read-only statement session", () => {
     };
     const label = (id: string) => engineOf(id).displayName;
 
-    // A legacy record's statements go through the execution-profile acquisition: a host defect here.
-    const legacy = servedEngineRecord("libredb");
+    // A legacy record's statements go through the execution-profile acquisition: a host defect here. No legacy engine is
+    // left since LibreDB moved into its provider package (#3182), so the record is a package record crafted to offer a
+    // legacy provider.
+    const legacy = { ...engineOf(MAIN), offers: { ...engineOf(MAIN).offers, legacyProvider: true } } as EngineRecord;
     const defect = await rejection(
       getOrCreateReadOnlyStatementSession(
-        { id: "conn-legacy", name: "L", type: "libredb", host: "h" } as EngineConnection,
+        { id: "conn-legacy", name: "L", type: MAIN, host: "h" } as EngineConnection,
         legacy,
         ADMIN,
       ),
@@ -864,11 +866,12 @@ describe("a provider package's read-only metadata session", () => {
     expect(getExecutionProfileCacheStats().size).toBe(0);
     expect(getProviderCacheStats().size).toBe(0);
 
-    // A legacy record's agent and MCP reads go through the execution-profile acquisition: a host defect here.
+    // A legacy record's agent and MCP reads go through the execution-profile acquisition: a host defect here, read on a
+    // package record crafted to offer a legacy provider, since no legacy engine is left (#3182).
     const defect = await rejection(
       getOrCreateReadOnlyMetadataSession(
-        { id: "conn-legacy", name: "L", type: "libredb", host: "h" } as EngineConnection,
-        servedEngineRecord("libredb"),
+        { id: "conn-legacy", name: "L", type: MAIN, host: "h" } as EngineConnection,
+        { ...engineOf(MAIN), offers: { ...engineOf(MAIN).offers, legacyProvider: true } } as EngineRecord,
         ADMIN,
       ),
     );

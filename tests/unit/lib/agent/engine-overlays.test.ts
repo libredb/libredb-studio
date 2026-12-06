@@ -32,6 +32,7 @@ import {
   withCatalog,
   withLoosestClaims,
 } from "../../../helpers/package-catalog";
+import { plantedSqlEngine } from "../../../helpers/planted-sql-engine";
 import { plantedSqlOverlay } from "../../../helpers/planted-sql-overlay";
 import { shippedDeclaredLanguage } from "../../../helpers/shipped-declared-language";
 import { type AgentDialectCensus, censusOf } from "../../../helpers/engine-census";
@@ -166,25 +167,8 @@ describe("the engine registry", () => {
     expect(() => agentEnginePack("toString")).toThrow(UnknownProviderError);
   });
 
-  test("every engine module's server overlay holds a dialect and overridable members (ruling 2)", () => {
-    const exported = exportedOverlays();
-    // Each engine's module exports its server overlay; its client row is generated from its declaration.
-    const engineModules = Object.keys(ENGINE_MODULES);
-    expect(engineModules.length).toBeGreaterThan(0);
-    expect(exported).toHaveLength(engineModules.length);
-    // No other export: the one there was, PostgreSQL's catalog read retry rewrite, left with its agent leg for its
-    // provider package (#3177).
-    expect(
-      Object.entries(ENGINE_MODULES)
-        .flatMap(([module, exports]) => Object.keys(exports).map((name) => `${module}#${name}`))
-        .filter((name) => !/_SERVER_OVERLAY$/.test(name)),
-    ).toEqual([]);
-    const overridable: readonly string[] = ENGINE_OVERRIDABLE_SERVER_MEMBERS;
-    for (const [name, overlay] of exported) {
-      const others = Object.keys(overlay).filter((key) => key !== "dialect");
-      expect({ name, others: others.filter((key) => !overridable.includes(key)) }).toEqual({ name, others: [] });
-    }
-  });
+  // Every engine module's server overlay had LibreDB's as its last subject: no engine module is left since its move
+  // into its provider package (#3182), and the registry goes with the legacy machinery (backlog PP398).
 
   test("no bundled engine's overlay overrides a Shared member, since the last that did, Apache Cassandra's grounding, moved into its provider package", () => {
     for (const [name, overlay] of exportedOverlays()) {
@@ -232,9 +216,8 @@ describe("the engine packs", () => {
     // installed subject here (backlog PP392).
   });
 
-  test("an engine whose overlays are empty is its family's pack itself", () => {
-    expect(agentEnginePack("libredb")).toBe(agentLanguagePack("libredbkv"));
-  });
+  // A legacy engine whose overlays are empty, its family's pack itself, had LibreDB as its last subject: every legacy
+  // engine states an overlay since its move into its provider package (#3182).
 
   test.each(SQL_ENGINES)("%s is the SQL pack member for member, with its own dialect on the server facet", (type) => {
     const pack = agentEnginePack(type);
@@ -338,11 +321,8 @@ describe("engineServerDialect", () => {
     }
   });
 
-  test("a type with no overlay holds an empty one, so its server facet is its family's own", () => {
-    for (const type of ["libredb"] as DatabaseType[]) {
-      expect(Object.keys(engineServerOverlay(type))).toEqual([]);
-    }
-  });
+  // A bundled type with no overlay had LibreDB's legacy engine as its last subject (#3182); the by-type overlays go
+  // with the legacy machinery (backlog PP398).
 
   test("a legacy engine's census states an agent dialect exactly when the engine speaks SQL", () => {
     expect(legacyEngineIds().filter((type) => censusOf(type).agentDialect !== null)).toEqual([...SQL_ENGINES]);
@@ -550,9 +530,6 @@ describe("the client dialect", () => {
       ),
     );
     for (const type of SQL_ENGINES) expect(Object.isFrozen(clientDialect(type))).toBe(true);
-    for (const type of ["libredb"] as const) {
-      expect(engineClientPack(legacyAgentEngine(type), BUNDLED_CLIENT_PACKS).dialect).toBeUndefined();
-    }
   });
 
   test.each(ENGINES)("%s holds each client member exactly when its server dialect supplies it", (type) => {

@@ -10,6 +10,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import { BUNDLED_SQL_WRITING } from "@/lib/db/engine-catalog/sql-writing.generated";
+import { committedPackageEngineDeclaration } from "../../../helpers/committed-package-catalog";
 import type { SqlWritingEntry } from "@/lib/db/engine-catalog/projection";
 import { randomUUID } from "node:crypto";
 import { SHARED_SQL_WRITING_FUNCTIONS, type SqlWritingSlot } from "@libredb/provider-sdk/sql";
@@ -25,8 +26,22 @@ import * as exportShared from "@/lib/db/sql-writing/export-shared";
 import * as shared from "@/lib/db/sql-writing/shared";
 import type { SqlWritingSpec } from "@/lib/db/sql-writing/types";
 import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
+import { type LegacyRowOf, legacyRows } from "../../../helpers/legacy-rows";
 
 const IDS = Object.keys(BUNDLED_SQL_WRITING) as BundledEngineId[];
+/**
+ * LibreDB's SQL writing as its provider package's committed manifest declares it, and its row composed by Studio's
+ * composer: the subject of the cases below that read one engine's row. Its generated row stood here before LibreDB, the
+ * last bundled engine, moved into its provider package (#3182).
+ */
+const LIBREDB_WRITING = committedPackageEngineDeclaration("provider-libredb", "libredb")
+  .sqlWriting as unknown as LegacyRowOf<typeof BUNDLED_SQL_WRITING>;
+const LIBREDB_ROW = composeSqlWriting("libredb", LIBREDB_WRITING, SQL_WRITING_FUNCTIONS);
+/** Each committed declaration's id, entry and composed row, and LibreDB's package declaration's after them. */
+const SUBJECTS: readonly (readonly [string, typeof LIBREDB_WRITING, typeof LIBREDB_ROW])[] = [
+  ...IDS.map((id) => [id, legacyRows(BUNDLED_SQL_WRITING)[id], legacyRows(SQL_WRITING)[id]] as const),
+  ["libredb", LIBREDB_WRITING, LIBREDB_ROW],
+];
 
 /**
  * Whether `value` is frozen with every object under it, a RegExp left as it is. A Set counts as its own object being
@@ -142,7 +157,7 @@ const PACKAGE_ENGINE = `acme${randomUUID().replaceAll("-", "").slice(0, 12)}`;
 /** The committed entries that name only shared functions, found at run time. */
 const SHARED_ONLY = IDS.filter((id) =>
   (Object.keys(SLOT_NAMES) as OwnKind[]).every((kind) => {
-    const name = SLOT_NAMES[kind](BUNDLED_SQL_WRITING[id]);
+    const name = SLOT_NAMES[kind](legacyRows(BUNDLED_SQL_WRITING)[id]);
     return name === null || isShared(kind, name);
   }),
 );
@@ -151,8 +166,8 @@ describe("Studio's SQL writing, composed from the declarations", () => {
   test("each row is its declaration's SQL writing composed with Studio's SQL writing function table", () => {
     expect(Object.keys(SQL_WRITING)).toEqual(IDS);
     for (const id of IDS) {
-      const entry = BUNDLED_SQL_WRITING[id];
-      const row = SQL_WRITING[id];
+      const entry = legacyRows(BUNDLED_SQL_WRITING)[id];
+      const row = legacyRows(SQL_WRITING)[id];
       expect({ id, row }).toEqual({ id, row: composeSqlWriting(id, entry, SQL_WRITING_FUNCTIONS) });
       expect(sqlWritingFor(id)).toBe(row);
       // Each type name list a set in the declared order, `all` kept as itself.
@@ -177,8 +192,8 @@ describe("Studio's SQL writing, composed from the declarations", () => {
   });
 
   test("a hook the declaration states as null is left out, and a placeholder or temporal literal stated as null is null", () => {
-    const libredb = SQL_WRITING.libredb;
-    expect(BUNDLED_SQL_WRITING.libredb.insertDocuments).toBeNull();
+    const libredb = LIBREDB_ROW;
+    expect(LIBREDB_WRITING.insertDocuments).toBeNull();
     expect(Object.keys(libredb)).toEqual([
       "escapeLiteral",
       "unescapeLiteral",
@@ -198,19 +213,19 @@ describe("Studio's SQL writing, composed from the declarations", () => {
       "nonFinite",
       "insertForm",
     ]);
-    // Every row whose declaration states no placeholder composes to a null placeholder, and some declarations do.
-    const unbound = IDS.filter((id) => BUNDLED_SQL_WRITING[id].placeholder === null);
-    expect(unbound.length).toBeGreaterThan(0);
+    // Every row whose declaration states no placeholder composes to a null placeholder. No committed declaration states
+    // none since LibreDB's moved into its provider package (#3182), so DuckDB's entry states none here too.
+    const unbound = IDS.filter((id) => legacyRows(BUNDLED_SQL_WRITING)[id].placeholder === null);
     for (const id of unbound) {
-      expect({ id, placeholder: SQL_WRITING[id].placeholder }).toEqual({ id, placeholder: null });
+      expect({ id, placeholder: legacyRows(SQL_WRITING)[id].placeholder }).toEqual({ id, placeholder: null });
     }
-    expect(SQL_WRITING.libredb.temporalLiteral).toBeNull();
+    expect(LIBREDB_ROW.temporalLiteral).toBeNull();
     // Every hook stated by name is there, bound. No committed declaration states the declared type rewrite or the
     // CREATE TABLE key, so LibreDB's entry states both, each bound from a function table holding LibreDB's own: the one
     // legacy declaration left since PostgreSQL's and DuckDB's moves into their provider packages (#3177).
     const rewriteDeclared = (declared: string) => `frozen<${declared}>`;
     const createTableKeyClause = (quotedColumns: readonly string[]) => `PRIMARY KEY (${quotedColumns[0]})`;
-    const libredbEntry = BUNDLED_SQL_WRITING.libredb;
+    const libredbEntry = LIBREDB_WRITING;
     const hooked = composeSqlWriting(
       "libredb",
       {
@@ -247,10 +262,10 @@ describe("Studio's SQL writing, composed from the declarations", () => {
     const bare = composeSqlWriting(
       "libredb",
       {
-        ...BUNDLED_SQL_WRITING.libredb,
+        ...LIBREDB_WRITING,
         temporalLiteral: null,
-        inlineEdit: { ...BUNDLED_SQL_WRITING.libredb.inlineEdit, boundEdit: null },
-        export: { ...BUNDLED_SQL_WRITING.libredb.export, columnWriters: null, typedLiteral: null },
+        inlineEdit: { ...LIBREDB_WRITING.inlineEdit, boundEdit: null },
+        export: { ...LIBREDB_WRITING.export, columnWriters: null, typedLiteral: null },
       },
       SQL_WRITING_FUNCTIONS,
     );
@@ -261,12 +276,12 @@ describe("Studio's SQL writing, composed from the declarations", () => {
   });
 
   test("each type pattern is compiled once, when its row is composed", () => {
-    expect(IDS.length).toBeGreaterThan(0);
-    for (const id of IDS) {
-      const declared = BUNDLED_SQL_WRITING[id].export.typeVocabulary;
-      const vocabulary = SQL_WRITING[id].export.typeVocabulary;
+    expect(SUBJECTS.length).toBeGreaterThan(0);
+    for (const [id, entry, row] of SUBJECTS) {
+      const declared = entry.export.typeVocabulary;
+      const vocabulary = row.export.typeVocabulary;
       // A composition of the same declaration compiles its own.
-      const again = composeSqlWriting(id, BUNDLED_SQL_WRITING[id], SQL_WRITING_FUNCTIONS).export.typeVocabulary;
+      const again = composeSqlWriting(id, entry, SQL_WRITING_FUNCTIONS).export.typeVocabulary;
       for (const member of ["floatType", "exactNumericType", "numericWrapper"] as const) {
         expect(vocabulary[member]).toBeInstanceOf(RegExp);
         expect({ id, member, source: vocabulary[member].source, flags: vocabulary[member].flags }).toEqual({
@@ -274,8 +289,11 @@ describe("Studio's SQL writing, composed from the declarations", () => {
           member,
           ...declared[member],
         });
-        // The same objects on every read.
-        expect(sqlWritingFor(id).export.typeVocabulary[member]).toBe(vocabulary[member]);
+        // The same objects on every read of a committed row; a package record holds its own composed row, so the
+        // registry reads no row of LibreDB's since its move into its provider package (#3182; backlog PP398).
+        if (IDS.some((committed) => committed === id)) {
+          expect(sqlWritingFor(id as BundledEngineId).export.typeVocabulary[member]).toBe(vocabulary[member]);
+        }
         expect(again[member]).not.toBe(vocabulary[member]);
         expect(again[member]).toEqual(vocabulary[member]);
       }
@@ -283,7 +301,7 @@ describe("Studio's SQL writing, composed from the declarations", () => {
   });
 
   test("every declared bare type name is its own entry of the bare type families, `__proto__` included", () => {
-    const declared = BUNDLED_SQL_WRITING.libredb;
+    const declared = LIBREDB_WRITING;
     const vocabulary = declared.export.typeVocabulary;
     const composed = composeSqlWriting(
       "libredb",
@@ -308,14 +326,14 @@ describe("Studio's SQL writing, composed from the declarations", () => {
   test("the rows and their records are frozen", () => {
     expect(Object.isFrozen(SQL_WRITING)).toBe(true);
     for (const id of IDS) {
-      expect({ id, frozen: frozenThrough(SQL_WRITING[id]) }).toEqual({ id, frozen: true });
+      expect({ id, frozen: frozenThrough(legacyRows(SQL_WRITING)[id]) }).toEqual({ id, frozen: true });
     }
     // A type pattern is a RegExp, left unfrozen: its lastIndex is the engine's to write.
-    expect(Object.isFrozen(SQL_WRITING.libredb.export.typeVocabulary.floatType)).toBe(false);
+    expect(Object.isFrozen(LIBREDB_ROW.export.typeVocabulary.floatType)).toBe(false);
   });
 
   test("a function name Studio holds none for is refused by name at its slot, a name it holds only at another slot included", () => {
-    const libredb = BUNDLED_SQL_WRITING.libredb;
+    const libredb = LIBREDB_WRITING;
     expect(() =>
       composeSqlWriting(
         "libredb",
@@ -363,12 +381,20 @@ describe("Studio's SQL writing, composed from the declarations", () => {
     expect(Object.keys(sharedTable).filter((slot) => IDS.some((id) => id === slot))).toEqual([]);
     expect(frozenThrough(SQL_WRITING_FUNCTIONS.shared)).toBe(true);
 
-    // An engine Studio does not ship gets every shared function by its vocabulary name, at every slot.
-    const [base] = SHARED_ONLY;
-    if (base === undefined) throw new Error("no committed declaration names only shared functions");
-    const entry = BUNDLED_SQL_WRITING[base];
+    // An engine Studio does not ship gets every shared function by its vocabulary name, at every slot. The base is
+    // LibreDB's package declaration, which names only shared functions: a committed declaration that did stood here
+    // until LibreDB, the last, moved into its provider package (#3182).
+    const base = "libredb";
+    const entry = LIBREDB_WRITING;
+    expect(SHARED_ONLY).toEqual([]);
+    expect(
+      (Object.keys(SLOT_NAMES) as OwnKind[]).every((kind) => {
+        const name = SLOT_NAMES[kind](entry);
+        return name === null || isShared(kind, name);
+      }),
+    ).toBe(true);
     const composed = composeSharedSqlWriting(PACKAGE_ENGINE, entry);
-    expect(composed).toEqual(SQL_WRITING[base]);
+    expect(composed).toEqual(LIBREDB_ROW);
     expect(frozenThrough(composed)).toBe(true);
     let bound = 0;
     for (const kind of Object.keys(KIND_SLOTS) as OwnKind[]) {
@@ -393,7 +419,7 @@ describe("Studio's SQL writing, composed from the declarations", () => {
     // A legacy engine binds a vocabulary name too.
     const legacy = composeSqlWriting(
       "libredb",
-      { ...BUNDLED_SQL_WRITING.libredb, escapeLiteral: "literalUnicode" },
+      { ...LIBREDB_WRITING, escapeLiteral: "literalUnicode" },
       SQL_WRITING_FUNCTIONS,
     );
     expect(legacy.escapeLiteral).toBe(shared.literalUnicode);
@@ -421,12 +447,15 @@ describe("Studio's SQL writing, composed from the declarations", () => {
   test("every committed declaration names a shared block or one of the engine-own functions", () => {
     const named: string[] = [];
     const unbound: string[] = [];
-    for (const id of IDS) {
+    // LibreDB's package declaration is read beside the committed ones, which hold none since its move (#3182).
+    for (const [id, entry, row] of SUBJECTS) {
       for (const kind of Object.keys(SLOT_NAMES) as OwnKind[]) {
-        const name = SLOT_NAMES[kind](BUNDLED_SQL_WRITING[id]);
+        const name = SLOT_NAMES[kind](entry);
         if (name === null) continue;
-        const held = ROW_FUNCTIONS[kind](SQL_WRITING[id]);
-        const own = SQL_WRITING_FUNCTIONS[kind][id] as Readonly<Record<string, unknown>> | undefined;
+        const held = ROW_FUNCTIONS[kind](row);
+        const own = (SQL_WRITING_FUNCTIONS[kind] as Readonly<Record<string, unknown>>)[id] as
+          | Readonly<Record<string, unknown>>
+          | undefined;
         // A shared block by its vocabulary name, or an engine's own function by its slot's own name under its engine.
         if (isShared(kind, name) && held === BUILDING_BLOCKS[name]) named.push(`shared ${id}:${kind}`);
         else if (
@@ -454,14 +483,18 @@ describe("Studio's SQL writing, composed from the declarations", () => {
       // The engine-own table of a kind holds the names a declaration gives there that are no vocabulary name.
       const named = Object.fromEntries(
         IDS.flatMap((id) => {
-          const name = SLOT_NAMES[kind](BUNDLED_SQL_WRITING[id]);
+          const name = SLOT_NAMES[kind](legacyRows(BUNDLED_SQL_WRITING)[id]);
           return name === null || isShared(kind, name) ? [] : [[id, [name]]];
         }),
       );
       expect({ kind, names: tableNames(SQL_WRITING_FUNCTIONS[kind]) }).toEqual({ kind, names: named });
       // Each row runs, at the slot, the very function the table binds there.
       for (const [id, slots] of Object.entries(SQL_WRITING_FUNCTIONS[kind]) as [BundledEngineId, object][]) {
-        expect({ kind, id, bound: ROW_FUNCTIONS[kind](SQL_WRITING[id]) === Object.values(slots)[0] }).toEqual({
+        expect({
+          kind,
+          id,
+          bound: ROW_FUNCTIONS[kind](legacyRows(SQL_WRITING)[id]) === Object.values(slots)[0],
+        }).toEqual({
           kind,
           id,
           bound: true,

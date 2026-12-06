@@ -22,12 +22,20 @@ import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
 import { forgetServerCatalog, installServerCatalog, servedEngineRecord } from "@/lib/db/server-catalog";
 import type { DatabaseProvider } from "@/lib/db/types";
-import { editorEntryOf } from "../../helpers/editor-session-entry";
-import { servingCommittedPackages } from "../../helpers/committed-package-catalog";
+import { MockProviderSlot, packageEntryOf } from "../../helpers/mock-provider-session";
+import { servingCommittedPackageOver } from "../../helpers/committed-package-catalog";
 
-// PostgreSQL, the connection type the cases here name, is served by its provider package (#3177), so the file installs
-// the catalog serving it.
-beforeAll(() => installServerCatalog(servingCommittedPackages("provider-postgres")));
+// PostgreSQL, the connection type the cases here name, is served by its committed provider package (#3177), its
+// implementation the provider double's (`MockProviderSlot` in tests/helpers/mock-provider-session.ts): the record and
+// grants are the package's own, and each session the double the route's open is handed. The cases ran a legacy double
+// through the legacy bridge before LibreDB, the last legacy engine, moved into its provider package (#3182); the bridge
+// goes with the legacy machinery in M18a (backlog PP398).
+const slot = new MockProviderSlot(createMockProvider());
+const fileCatalogValue = await servingCommittedPackageOver("provider-postgres", slot.impl as never);
+/** The factory cache's entry of a session over `provider`, opened for `connection` as the record `engine`. */
+const sessionEntry = (connection: unknown, engine: unknown, provider: unknown) =>
+  packageEntryOf(slot, provider as DatabaseProvider, connection as never, engine as never);
+beforeAll(() => installServerCatalog(fileCatalogValue));
 afterAll(forgetServerCatalog);
 
 // The editor query reads the process's host core (src/lib/provider-host/instance.ts), so this file composes its own.
@@ -95,8 +103,12 @@ mock.module("@/lib/seed/resolve-connection", () => {
 const realFactory = { ...(await import("@/lib/db/factory")) };
 mock.module("@/lib/db/factory", () => ({
   ...realFactory,
-  getOrCreateEditorSession: async (connection: unknown, _engine: unknown, execution: unknown, wait: unknown) =>
-    editorEntryOf((await mockGetOrCreateProvider(connection, {}, execution, wait)) as DatabaseProvider),
+  getOrCreateEditorSession: async (connection: unknown, engine: unknown, execution: unknown, wait: unknown) =>
+    sessionEntry(
+      connection,
+      engine,
+      (await mockGetOrCreateProvider(connection, {}, execution, wait)) as DatabaseProvider,
+    ),
 }));
 
 // ─── Mock dependencies BEFORE importing route ───────────────────────────────

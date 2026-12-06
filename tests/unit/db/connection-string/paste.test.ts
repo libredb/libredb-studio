@@ -29,6 +29,9 @@ import { admittedManifest, withUrlForm } from "../../../helpers/package-catalog"
 import { plantedClientCatalog } from "../../../helpers/planted-client-catalog";
 import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 
+import { shippedEngineIds } from "../../../helpers/shipped-engines";
+import { legacyRows } from "../../../helpers/legacy-rows";
+
 const ROOT = join(import.meta.dir, "..", "..", "..", "..");
 const PARSER = "src/lib/connection-string-parser.ts";
 const IDS = Object.keys(CONNECTION_STRING) as BundledEngineId[];
@@ -125,14 +128,14 @@ describe("the paste order", () => {
   test("lists every row that reads a paste exactly once, and no other row", () => {
     expect(new Set(CONNECTION_STRING_PASTE_ORDER).size).toBe(CONNECTION_STRING_PASTE_ORDER.length);
     expect([...CONNECTION_STRING_PASTE_ORDER].sort()).toEqual(
-      IDS.filter((id) => CONNECTION_STRING[id].paste !== null).sort(),
+      IDS.filter((id) => legacyRows(CONNECTION_STRING)[id].paste !== null).sort(),
     );
   });
 
   test("the rows the parser walks are the rows' own pastes, in that order", () => {
     expect(CONNECTION_STRING_PASTES.map(({ type }) => type)).toEqual([...CONNECTION_STRING_PASTE_ORDER]);
     for (const { type, paste } of CONNECTION_STRING_PASTES)
-      expect(paste).toBe(CONNECTION_STRING[type].paste as ConnectionStringPaste);
+      expect(paste).toBe(legacyRows(CONNECTION_STRING)[type].paste as ConnectionStringPaste);
   });
 
   test("a listed row that reads no paste is refused by name", () => {
@@ -140,7 +143,7 @@ describe("the paste order", () => {
     const planted = "acmenopaste" as BundledEngineId;
     const rows = {
       ...CONNECTION_STRING,
-      [planted]: { ...CONNECTION_STRING[CONNECTION_STRING_PASTE_ORDER[0]], paste: null },
+      [planted]: { ...legacyRows(CONNECTION_STRING)[CONNECTION_STRING_PASTE_ORDER[0]], paste: null },
     };
     expect(() => pasteRows([planted], rows)).toThrow("the paste order lists acmenopaste, whose row reads no paste");
   });
@@ -298,7 +301,9 @@ describe("the Paste URL box's declared formats", () => {
  * id it spells as a name, such as a registry row read as `CONNECTION_STRING.libredb`.
  */
 function engineLiterals(path: string, text: string): string[] {
-  const ids = new Set<string>(IDS);
+  // Every shipped engine's id, a provider package's included: the registry's rows held them all until LibreDB, the last
+  // bundled engine, moved into its provider package (#3182), and the registry holds none since.
+  const ids = new Set<string>(shippedEngineIds());
   const file = sourceOf(path, text);
   const found: string[] = [];
   const visit = (node: ts.Node): void => {

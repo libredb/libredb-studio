@@ -32,8 +32,9 @@ function hostDeclaring(dialect: string): ProviderCapabilities {
 
 describe("QUERY_DIALECTS", () => {
   test("holds one record per dialect a legacy declaration states, and nothing else", () => {
+    // No legacy declaration states a dialect since LibreDB's, the last, moved into its provider package (#3182), so
+    // the registry holds none, as the empty statement does.
     const stated = legacyDialects().map(({ name }) => name);
-    expect(stated.length).toBeGreaterThan(0);
     expect(Object.keys(QUERY_DIALECTS).sort()).toEqual([...new Set(stated)].sort());
   });
 
@@ -42,7 +43,6 @@ describe("QUERY_DIALECTS", () => {
     const declared = Object.fromEntries(
       legacyDialects().map(({ name, ...answers }) => [name, { tabType: name, ...answers }]),
     );
-    expect(Object.keys(declared).length).toBeGreaterThan(0);
     expect(QUERY_DIALECTS as Readonly<Record<string, unknown>>).toEqual(declared);
   });
 
@@ -71,9 +71,9 @@ describe("QUERY_DIALECTS", () => {
     };
     void declining;
     const declined = new Set(legacyDialects().flatMap(({ name, offersSqlExport }) => (offersSqlExport ? [] : [name])));
-    // Kubernetes' move took the last bundled engine whose record declined them, so the declining answer may be absent; every other record keeps both.
-    expect(declined.size).toBeLessThan(Object.keys(QUERY_DIALECTS).length);
-    for (const [dialect, spec] of Object.entries(QUERY_DIALECTS)) {
+    // Kubernetes' move took the last bundled engine whose record declined them, and LibreDB's the last record at all
+    // (#3182), so the loop holds whatever records a later declaration states.
+    for (const [dialect, spec] of Object.entries(QUERY_DIALECTS as Readonly<Record<string, DialectSpec>>)) {
       expect([dialect, spec.offersSqlExport]).toEqual([dialect, !declined.has(dialect)]);
     }
   });

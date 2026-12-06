@@ -129,7 +129,7 @@ function servedGrants(type: string): EngineGrants {
  * opt-in would load a file that asks for something the product will not do. A factory over the reader, the way
  * `readOnlyControl` takes its engine's answer, so the refusal is tested before any shipped engine answers false.
  */
-export function refuseMcpWhereNotOffered<T extends string = DatabaseType>(grantsOf: GrantReader<"exposable", T>) {
+function refuseMcpWhereNotOffered<T extends string = DatabaseType>(grantsOf: GrantReader<"exposable", T>) {
   return (conn: { type: T; mcp?: boolean }, ctx: z.RefinementCtx): void => {
     if (conn.mcp !== true || grantsOf(conn.type).exposable) return;
     ctx.addIssue({
@@ -149,7 +149,7 @@ export function refuseMcpWhereNotOffered<T extends string = DatabaseType>(grants
  * reason `refuseMcpWhereNotOffered` gives. The credential refusal and the `managed` refusal below apply on every engine
  * this admits, `none` included, because a read-only seed promises a boundary on the host as well as in Studio's code.
  */
-export function refuseReadOnlyWhereOpen<T extends string = DatabaseType>(grantsOf: GrantReader<"writeReach", T>) {
+function refuseReadOnlyWhereOpen<T extends string = DatabaseType>(grantsOf: GrantReader<"writeReach", T>) {
   return (conn: { type: T; readOnly?: boolean }, ctx: z.RefinementCtx): void => {
     if (conn.readOnly !== true || grantsOf(conn.type).writeReach !== "open") return;
     ctx.addIssue({
@@ -408,8 +408,14 @@ const atLoad = (sentence: string): string => sentence.replace(/ Nothing was sent
 
 // The type ids are SHIPPED_DATABASE_TYPES, the one list: the engine catalog's ids, `BundledEngineId`, read from the
 // generated catalog (src/lib/db/compatibility.ts), so a type id the product ships is never refused here for want of a
-// hand edit.
-const SeedDatabaseType = z.enum(SHIPPED_DATABASE_TYPES);
+// hand edit. Text of a type id's shape that names no bundled engine never reaches this enum (a provider package's
+// engine or an unavailable entry, `seedEntrySchema`), so what it refuses is a type that is not text of that shape, and
+// its refusal says what a type id is rather than listing ids: zod's own message lists the enum's values, and a build
+// that bundles no engine has none to list.
+const SeedDatabaseType = z.enum(SHIPPED_DATABASE_TYPES, {
+  error:
+    'type is not the type id of an installed engine and cannot name one: a type id is text of 1 to 64 ASCII letters, digits, ".", "_", "-" and spaces.',
+});
 
 const AGENT_CREDENTIAL_IN_DEFAULTS =
   "agentUser and agentPassword are set per connection and never in defaults: add the agent credential to each seed connection whose agent and MCP calls should run under it";

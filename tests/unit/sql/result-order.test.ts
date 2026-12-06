@@ -4,6 +4,7 @@ import { resolveSqlGrammar } from "@/lib/sql/grammar";
 import { hasResultOrder } from "@/lib/sql/result-order";
 import { spanGrammarOf } from "@/lib/sql/spans";
 import { plantedSqlGrammar } from "../../helpers/planted-sql-grammar";
+import { legacyRows } from "../../helpers/legacy-rows";
 
 /** Statements whose own result is ordered. */
 const ORDERED: [string, string][] = [
@@ -103,7 +104,7 @@ describe("hasResultOrder", () => {
       ["a hash run", "SELECT * FROM t # ORDER BY id"],
       ["a bracketed run", "SELECT * FROM [ORDER BY id]"],
     ].map(([, sql]) => sql);
-    for (const row of Object.values(SQL_GRAMMAR)) {
+    for (const row of Object.values(legacyRows(SQL_GRAMMAR))) {
       const span = spanGrammarOf(row.grammar);
       for (const sql of statements) expect(hasResultOrder(sql, span)).toBe(hasResultOrder(sql, row.grammar));
     }

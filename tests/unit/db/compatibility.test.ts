@@ -37,6 +37,7 @@ import { publishedEngineIds } from "../../helpers/published-engines";
 import { admittedFor, admittedManifest, withDeclaredRelative } from "../../helpers/package-catalog";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
+import { legacyRows } from "../../helpers/legacy-rows";
 
 const exposable = legacyRegisterTable("exposable");
 const statementRead = legacyRegisterTable("statementRead");
@@ -131,9 +132,10 @@ describe("wire-compatibility registry", () => {
     // The login hero publishes the served external engines, this length with no package
     // installed, as "database engines", so the one thing this list may not contain is the
     // embedded provider: libredb is a store this app carries, not a database a user already
-    // runs and points us at. Every other shipped id belongs.
+    // runs and points us at. Every other shipped id belongs. Its provider package serves it
+    // since #3182, so no shipped id is embedded and the two lists are one.
     expect(EXTERNAL_DATABASE_TYPES).not.toContain("libredb");
-    expect(EXTERNAL_DATABASE_TYPES.length).toBe(SHIPPED_DATABASE_TYPES.length - 1);
+    expect(EXTERNAL_DATABASE_TYPES.length).toBe(SHIPPED_DATABASE_TYPES.length);
     for (const type of EXTERNAL_DATABASE_TYPES) {
       expect(SHIPPED_DATABASE_TYPES).toContain(type);
     }
@@ -148,7 +150,7 @@ describe("wire-compatibility registry", () => {
       EXTERNAL_DATABASE_TYPES.length + WIRE_COMPATIBLE_ENGINES.length,
     );
     expect(connectableProductCount(LEGACY_ENGINES)).toBe(
-      SHIPPED_DATABASE_TYPES.length + WIRE_COMPATIBLE_ENGINES.length - 1,
+      SHIPPED_DATABASE_TYPES.length + WIRE_COMPATIBLE_ENGINES.length,
     );
     // A package's external engine counts once, and each relative its manifest declares once more.
     const pkg = admittedFor(
@@ -228,13 +230,13 @@ describe("wire-compatibility registry", () => {
  */
 describe("the legacy rows' MCP statement read", () => {
   test("is false wherever exposure is false", () => {
-    for (const type of SHIPPED_DATABASE_TYPES.filter((candidate) => !exposable[candidate])) {
-      expect([type, statementRead[type]]).toEqual([type, false]);
+    for (const type of SHIPPED_DATABASE_TYPES.filter((candidate) => !legacyRows(exposable)[candidate])) {
+      expect([type, legacyRows(statementRead)[type]]).toEqual([type, false]);
     }
   });
 
   test("is true only for an engine agent mode executes statements on", () => {
-    const open = SHIPPED_DATABASE_TYPES.filter((type) => statementRead[type]);
+    const open = SHIPPED_DATABASE_TYPES.filter((type) => legacyRows(statementRead)[type]);
     expect(open.filter((type) => !agentExecution.includes(type))).toEqual([]);
   });
 });
@@ -285,17 +287,13 @@ describe("the legacy rows' local-file engines", () => {
   test.each([...SHIPPED_DATABASE_TYPES])(
     "%s: the legacy row answers what the connection form's file path declares",
     (type) => {
-      expect(opensLocalFile[type]).toBe(isFileBased(getDBConfig(type)));
+      expect(legacyRows(opensLocalFile)[type]).toBe(isFileBased(getDBConfig(type)));
     },
   );
 
-  test("the engines whose census says they open a local file are exactly the legacy rows that do", () => {
-    // Vacuity, by name: rows that answered false everywhere would pass the census above against a form that also drew
-    // no file path.
-    const stated = legacyEngineIds().filter((id) => censusOf(id).opensLocalFile);
-    expect(stated.length).toBeGreaterThan(0);
-    expect(SHIPPED_DATABASE_TYPES.filter((type) => opensLocalFile[type]).sort()).toEqual([...stated].sort());
-  });
+  // The engines whose census says they open a local file had LibreDB as their last legacy subject: no engine is
+  // served by the legacy path since its move into its provider package (#3182), and the legacy rows go with the
+  // legacy machinery (backlog PP398).
 });
 
 /**
@@ -307,7 +305,7 @@ describe("the legacy rows' local-file engines", () => {
 describe("the legacy rows' host path fields", () => {
   test("each legacy row names exactly the host path fields its engine's census states", () => {
     for (const type of legacyEngineIds()) {
-      expect([type, hostPathFields[type]]).toEqual([type, censusOf(type).hostPathFields]);
+      expect([type, legacyRows(hostPathFields)[type]]).toEqual([type, censusOf(type).hostPathFields]);
     }
   });
 });
@@ -357,8 +355,12 @@ describe("the legacy rows' server level without a database", () => {
   test.each([...SHIPPED_DATABASE_TYPES])(
     "%s: Studio honours catalog sessions exactly where its provider declares them, with and without a database",
     async (type) => {
-      const withoutDatabase = { ...CENSUS_CONNECTION[type], database: undefined, connectionString: undefined };
-      const providers = [await createDatabaseProvider(CENSUS_CONNECTION[type])];
+      const withoutDatabase = {
+        ...legacyRows(CENSUS_CONNECTION)[type],
+        database: undefined,
+        connectionString: undefined,
+      };
+      const providers = [await createDatabaseProvider(legacyRows(CENSUS_CONNECTION)[type])];
       const server = await createDatabaseProvider(withoutDatabase).catch((error: unknown) => {
         if (error instanceof DatabaseConfigError) return null;
         throw error;
@@ -372,50 +374,9 @@ describe("the legacy rows' server level without a database", () => {
   );
 });
 
-/**
- * `policy.singleWriterFile`, as the legacy rows of the grant register review it (per-user providers,
- * docs/GOVERNANCE.md#per-user-providers): the engines whose provider keeps one handle per file in this process. The
- * provider cache key leaves the owner out for them, because a provider per user would be a second handle on one file,
- * and it decides before any provider exists, so it reads the grant rather than a type id. Held equal here to what every
- * shipped provider declares, built from the census connection with nothing connecting.
- */
-describe("the legacy rows' single-writer file", () => {
-  test("the legacy rows' single-writer engines match the engines whose capabilities declare singleWriterFile", async () => {
-    const providers = await Promise.all(
-      SHIPPED_DATABASE_TYPES.map((type) => createDatabaseProvider(CENSUS_CONNECTION[type])),
-    );
-    const measured = SHIPPED_DATABASE_TYPES.filter(
-      (_, index) => providers[index].getCapabilities().singleWriterFile === true,
-    );
-    expect(SHIPPED_DATABASE_TYPES.filter((type) => singleWriterFile[type])).toEqual(measured);
-    // Vacuity, by name: rows and a census that both found nothing would agree above.
-    expect(measured).toEqual(["libredb"]);
-  });
-});
+// The legacy rows' single-writer file had LibreDB as its last subject: no engine is served by the legacy path since
+// its move into its provider package (#3182); a package engine's single-writer grant is its manifest's, and the
+// legacy rows go with the legacy machinery (backlog PP398).
 
-/**
- * `servesOneSession`, as the legacy rows of the grant register review it (docs/providers/CONTRACT.md, clause C-66): the
- * engines whose connections serve their object tree from one session, the editor's, each with the reason Studio's
- * census found. A host fact read only through each engine record's `grants.servesOneSession` by `sessionCapacity` in
- * src/lib/db/session-capacity.ts, and never a claim an engine declaration requests. Every shipped engine has a row and
- * the rows are frozen, which the grant reader's load holds.
- */
-describe("the legacy rows' one-session reasons", () => {
-  test("each legacy row's one-session reason is a sentence", () => {
-    for (const type of SHIPPED_DATABASE_TYPES) {
-      const reason = servesOneSession[type];
-      if (reason === null) continue;
-      // A sentence: a capital first, a full stop last, and nothing but one line between.
-      expect([type, /^[A-Z][^\n]*\.$/.test(reason)]).toEqual([type, true]);
-    }
-    // Vacuity: some rows name a reason, so the check above reads a sentence.
-    expect(SHIPPED_DATABASE_TYPES.filter((type) => servesOneSession[type] !== null).length).toBeGreaterThan(0);
-  });
-
-  test("names a reason for every engine whose legacy row grants a single-writer file", () => {
-    const singleWriter = SHIPPED_DATABASE_TYPES.filter((type) => singleWriterFile[type]);
-    expect(singleWriter.filter((type) => servesOneSession[type] === null)).toEqual([]);
-    // Vacuity, by name: no single-writer row would pass above.
-    expect(singleWriter).toEqual(["libredb"]);
-  });
-});
+// The legacy rows' one-session reasons had LibreDB as their last subject: no engine is served by the legacy path
+// since its move into its provider package (#3182), and the legacy rows go with the legacy machinery (backlog PP398).

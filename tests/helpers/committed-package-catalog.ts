@@ -201,6 +201,16 @@ export async function servingCommittedPackageOver(
 }
 
 /**
+ * The committed package under packages/<directory> with its function table, its implementation replaced by `impl`,
+ * admitted for a catalog a fixture composes beside packages of its own (tests/helpers/package-session-fixture.ts
+ * `admitSessionPackages`), as {@link servingCommittedPackageOver} serves it alone.
+ */
+export async function committedPackageOver(directory: string, impl: ProviderImpl<unknown>): Promise<CommittedPackages> {
+  const code = await packageCode([directory]);
+  return committedPackages([directory], {}, { [directory]: { functions: code[directory].functions, impl } });
+}
+
+/**
  * An implementation whose open fails with the error `stop` answers for its context, and whose every other call fails
  * naming it: an open that never reaches a database, for a case that reads only whether, as whom and with what Studio
  * opened the package, and how Studio answers the package's failure.

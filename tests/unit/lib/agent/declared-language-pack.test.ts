@@ -47,6 +47,7 @@ import { AGENT_LANGUAGE_COPY, DECLARED_AGENT_LANGUAGES } from "../../../helpers/
 import { mcpPackageLanguageCatalog } from "../../../helpers/agent-package-catalog";
 import { withCatalog } from "../../../helpers/package-catalog";
 import { shippedEngines } from "../../../helpers/shipped-engines";
+import { legacyRows } from "../../../helpers/legacy-rows";
 
 const BOUNDS = Object.freeze({ maxResultRows: 7, statementTimeoutMs: 2500 });
 const NOUN = Object.freeze({ singular: "topic", plural: "topics" });
@@ -226,7 +227,8 @@ describe("the composer of a data-declared language", () => {
         moduleFacet.statementInput.safeParse("x").success &&
         !["leastTimeout", "answersWarnings", "withholdsDatabase"].some((member) => member in moduleFacet),
     );
-    expect(plainModuleFacets.length).toBeGreaterThan(0);
+    // SQL's facet states optional members, so no module language's facet is plain since LibreDB's libredbkv became its
+    // provider package's data (#3182): the out-of-tree fixture's listget holds the comparison.
     for (const moduleFacet of [listget, ...plainModuleFacets] as readonly AgentLanguageMcpFacet[]) {
       for (const member of ["takesDatabase", "strictInput", "paging", "fence"] as const) {
         expect<{ member: string; value: unknown }>({ member, value: facet[member] }).toEqual({
@@ -600,10 +602,8 @@ describe("the composer of a data-declared language", () => {
     const moduleTools = Object.values(agentLanguageMcpFacets()).flatMap((facet) =>
       facet === null ? [] : [facet.tool],
     );
-    // A module language's own tool, the first one that is not the SQL statement tool.
-    const moduleTool = MODULE_MCP_TOOLS.find((tool) => tool !== "run_read_query");
-    expect(moduleTool).toBeString();
-    expect<readonly string[]>(moduleTools).toContain(moduleTool as string);
+    // SQL's statement tool, the one module language's tool since LibreDB's libredbkv became its provider package's data
+    // (#3182).
     expect(moduleTools).toContain("run_read_query");
     const declaring = (id: string, tool: string | null): DeclaredAgentLanguage => {
       const agent = acmereadData().agent as NonNullable<ReturnType<typeof acmereadData>["agent"]>;
@@ -627,7 +627,7 @@ describe("the composer of a data-declared language", () => {
       acmetwo: null,
     });
 
-    for (const tool of [moduleTool as string, "run_read_query"]) {
+    for (const tool of ["run_read_query"]) {
       expect(() => declaredMcpFacets([declaring("acmeread", tool)], moduleTools)).toThrow(
         `The MCP statement tool "${tool}" is declared as data and is also a module language's tool of this build.`,
       );
@@ -714,7 +714,7 @@ describe("the composer of a data-declared language", () => {
   });
 
   test("the declared statement languages are the projection's data, equal to the committed declarations'", () => {
-    const projected = Object.values(BUNDLED_STATEMENT_LANGUAGE_DATA).filter((data) => data !== null);
+    const projected = Object.values(legacyRows(BUNDLED_STATEMENT_LANGUAGE_DATA)).filter((data) => data !== null);
     // The projection is built from the committed declarations alone, so a provider package's language is not in it.
     expect(projected).toEqual(
       shippedStatementLanguages()

@@ -8,7 +8,7 @@ import { randomUUID } from "node:crypto";
 import { defaultClientCatalog, renderHookWithEngineCatalog as renderHook } from "../helpers/engine-catalog";
 import { craftedCatalog, engineIn, plantedEditorEngine } from "../helpers/planted-editor-engine";
 import { mockGlobalFetch, restoreGlobalFetch, type MockFetchResponse } from "../helpers/mock-fetch";
-import { installStandInVocabulary, STAND_IN_TYPE } from "../helpers/stand-in-vocabulary";
+import { installStandInVocabulary, STAND_IN_TYPE, standInCatalog } from "../helpers/stand-in-vocabulary";
 import { storage } from "@/lib/storage";
 import { logger } from "@/lib/logger";
 
@@ -2477,9 +2477,15 @@ describe("useQueryExecution", () => {
     const value = randomUUID();
     const catalog = craftedCatalog(defaultClientCatalog(), (copy) => {
       const editor = engineIn(copy, mockConnection.type).client.editor;
-      const row = copy.engines.find((engine) => engine.client.editor.dialect !== null)?.client.editor.dialect;
-      if (row === undefined || row === null) throw new Error("the bundled catalog states no dialect row");
-      editor.dialect = { ...row, historyMask: { credentialFlags: [flag] } };
+      editor.dialect = {
+        tabType: "sql",
+        offersColumnProfiling: false,
+        offersCodeGeneration: false,
+        offersCountQuery: false,
+        offersSqlExport: false,
+        historyMask: { credentialFlags: [flag] },
+        generators: null,
+      };
     });
     const statement = `SELECT 1 ${flag} ${value}`;
     mockGlobalFetch({ "/api/db/query": { ok: false, status: 400, json: { error: `refused: ${statement}` } } });
@@ -5746,7 +5752,8 @@ describe("useQueryExecution", () => {
 // =============================================================================
 //
 // Each engine's row declares `refuse` and `maxTextBytes` in its own unit tests, and the stand-in row drives every case
-// here, so each rule is pinned apart from any shipped vocabulary row, and the texts are read under PostgreSQL's grammar. The refusal runs before
+// here, rendered in the stand-in's catalog, so each rule is pinned apart from any engine's own language, and the texts
+// are read under the stand-in's grammar. The refusal runs before
 // the confirmation gate, which is why `isDangerousQueryMock` is never consulted, and before every condition that
 // Proceed, an explain run, a page and playground mode skip.
 describe("a statement the connection type's editor refuses", () => {
@@ -5801,7 +5808,7 @@ describe("a statement the connection type's editor refuses", () => {
       setTabs,
       ...overrides,
     });
-    const { result } = renderHook(() => useQueryExecution(params));
+    const { result } = renderHook(() => useQueryExecution(params), { catalog: standInCatalog().client });
     return { result, tabs, fetchMock };
   }
 
@@ -5914,7 +5921,7 @@ describe("a statement the connection type's editor refuses", () => {
       currentTab: tabs[0],
       setTabs,
     });
-    const { result } = renderHook(() => useQueryExecution(params));
+    const { result } = renderHook(() => useQueryExecution(params), { catalog: standInCatalog().client });
 
     let first: Promise<boolean> | undefined;
     act(() => {
@@ -5942,7 +5949,7 @@ describe("a statement the connection type's editor refuses", () => {
     });
     const fetchMock = mockGlobalFetch({ "/api/db/": { json: mockQueryResult } });
     const params = createDefaultParams({ activeConnection: standInConnection, tabs, currentTab: tabs[0], setTabs });
-    const { result } = renderHook(() => useQueryExecution(params));
+    const { result } = renderHook(() => useQueryExecution(params), { catalog: standInCatalog().client });
 
     await act(async () => {
       expect(await result.current.executeQuery(REFUSED)).toBe(false);

@@ -33,6 +33,11 @@ import {
   PLANTED_SAMPLE_PATH,
   PLANTED_SAMPLE_SEED_ID,
   plantDeclaredSample,
+  plantSecondDeclaredSample,
+  SECOND_SAMPLE_FILE,
+  SECOND_SAMPLE_NAME,
+  SECOND_SAMPLE_PATH,
+  SECOND_SAMPLE_SEED_ID,
 } from "../../helpers/planted-declared-sample";
 import { seedSamples } from "../../helpers/sample-seeding";
 import { SEED_CONFIG_UNREADABLE_REASON } from "@/hooks/use-connection-payload";
@@ -41,7 +46,7 @@ import { recordGovernanceSnapshot, resetGovernanceState } from "@/lib/governance
 import { admittedConnection, grantedSnapshot, WRITE_CREDENTIAL } from "../../helpers/governance/granted-snapshot";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
-import { LEGACY_STAND_IN } from "../../helpers/fake-legacy-provider";
+import { PACKAGE_STAND_IN } from "../../helpers/fake-package-provider";
 import {
   servingCommittedPackages,
   servingCommittedPackagesBeside,
@@ -110,14 +115,14 @@ describe("GET /api/connections/managed", () => {
 
   // Read roots bind what agent mode and MCP read, and a run resolves them from the file on the server, so the browser's
   // copy of a seed never holds them and a Duplicate never copies them into a connection of the user's own.
-  // Held on the stand-in's record, crafted so its grant reads the roots, the only engine a seed may declare them on.
+  // Held on LibreDB's package record, crafted so its grant reads the roots, the only engine a seed may declare them on.
   it("never lists a seed's read roots, managed or unmanaged", async () => {
     const origPath = process.env.SEED_CONFIG_PATH;
     const dir = mkdtempSync(path.join(tmpdir(), "libredb-seed-roots-"));
     const file = path.join(dir, "seed-connections.json");
     const plant = {
-      type: LEGACY_STAND_IN.type,
-      host: "db.ornek.net",
+      type: PACKAGE_STAND_IN.type,
+      database: "plant.libredb",
       roles: ["*"],
       agentReadRoots: [`root-${randomUUID()}`, `root-${randomUUID()}`],
     };
@@ -136,7 +141,7 @@ describe("GET /api/connections/managed", () => {
     try {
       const res = await withCatalogInPlaceOf(
         fileCatalog,
-        withEngineRecord(composeServerCatalog([], [], STUDIO_GRANT_REGISTER), LEGACY_STAND_IN.type, (engine) => ({
+        withEngineRecord(servingCommittedPackages("provider-libredb"), PACKAGE_STAND_IN.type, (engine) => ({
           ...engine,
           grants: Object.freeze({ ...engine.grants, readRootsRequired: true }),
         })),
@@ -522,96 +527,61 @@ describe("GET /api/connections/managed", () => {
 
   it("pendingSeeds lists both samples while they copy", async () => {
     const dir = mkdtempSync(path.join(tmpdir(), "libredb-pending-samples-"));
-    // A bundled package's declared sample, listed first, beside the sample table's LibreDB row.
+    // Two bundled packages' declared samples, in the planted order.
     const planted = plantDeclaredSample(path.join(dir, "artifact"));
+    const second = plantSecondDeclaredSample(path.join(dir, "second-artifact"));
     process.env[PLANTED_SAMPLE_PATH] = path.join(dir, PLANTED_SAMPLE_FILE);
-    process.env.LIBREDB_EMBEDDED_SAMPLE_PATH = path.join(dir, "sample.libredb");
+    process.env[SECOND_SAMPLE_PATH] = path.join(dir, SECOND_SAMPLE_FILE);
     try {
-      await seedSamples(planted.packages, PLANTED_FIRST_ORDER);
+      await seedSamples({ declared: [planted.declared, second.declared], refused: new Map() }, PLANTED_FIRST_ORDER);
       setSampleSeedState(PLANTED_SAMPLE_SEED_ID, { phase: "seeding" });
-      setSampleSeedState("libredb-embedded-sample", { phase: "seeding" });
+      setSampleSeedState(SECOND_SAMPLE_SEED_ID, { phase: "seeding" });
       const res = await GET();
       const data = await res.json();
-      expect(data.pendingSeeds).toEqual([PLANTED_SAMPLE_SEED_ID, "libredb-embedded-sample"]);
+      expect(data.pendingSeeds).toEqual([PLANTED_SAMPLE_SEED_ID, SECOND_SAMPLE_SEED_ID]);
       expect(data.unavailableSamples).toEqual([]);
     } finally {
       resetSampleSeedStates();
       delete process.env[PLANTED_SAMPLE_PATH];
-      delete process.env.LIBREDB_EMBEDDED_SAMPLE_PATH;
+      delete process.env[SECOND_SAMPLE_PATH];
       rmSync(dir, { recursive: true, force: true });
     }
   });
 
   it("answers unavailableSamples for the session's roles", async () => {
     const dir = mkdtempSync(path.join(tmpdir(), "libredb-unavailable-samples-"));
-    // A bundled package's declared sample, offered to administrators only and listed first, beside the LibreDB row.
+    // Two bundled packages' declared samples: the first offered to administrators only, the second to every role.
     const planted = plantDeclaredSample(path.join(dir, "artifact"));
+    const second = plantSecondDeclaredSample(path.join(dir, "second-artifact"));
     process.env[PLANTED_SAMPLE_PATH] = path.join(dir, PLANTED_SAMPLE_FILE);
-    process.env.LIBREDB_EMBEDDED_SAMPLE_PATH = path.join(dir, "sample.libredb");
-    // An empty assets directory and an artifact without its asset: both copies fail as asset-missing.
-    const assets = mkdtempSync(path.join(tmpdir(), "libredb-no-assets-"));
-    process.env.SEED_ASSETS_DIR = assets;
+    process.env[SECOND_SAMPLE_PATH] = path.join(dir, SECOND_SAMPLE_FILE);
+    // Artifacts without their asset: both copies fail as asset-missing.
     rmSync(path.join(planted.declared.artifact, "sample", "data.db"));
-    const sentence = unavailableSentence("asset-missing");
+    rmSync(path.join(second.declared.artifact, "sample", "data.db"));
+    const sentence = unavailableSentence("asset-missing", undefined, "package");
     try {
-      await seedSamples(planted.packages, PLANTED_FIRST_ORDER);
+      await seedSamples({ declared: [planted.declared, second.declared], refused: new Map() }, PLANTED_FIRST_ORDER);
       const admin = await (await GET()).json();
       expect(admin.unavailableSamples).toEqual([
-        {
-          seedId: PLANTED_SAMPLE_SEED_ID,
-          name: PLANTED_SAMPLE_NAME,
-          reason: "asset-missing",
-          sentence: unavailableSentence("asset-missing", undefined, "package"),
-        },
-        {
-          seedId: "libredb-embedded-sample",
-          name: "Sample (LibreDB)",
-          reason: "asset-missing",
-          sentence,
-        },
+        { seedId: PLANTED_SAMPLE_SEED_ID, name: PLANTED_SAMPLE_NAME, reason: "asset-missing", sentence },
+        { seedId: SECOND_SAMPLE_SEED_ID, name: SECOND_SAMPLE_NAME, reason: "asset-missing", sentence },
       ]);
       expect(admin.connections.map((c: { seedId: string }) => c.seedId)).not.toContain(PLANTED_SAMPLE_SEED_ID);
 
       (getSession as ReturnType<typeof mock>).mockImplementation(() => ({ role: "user", username: "user@test.com" }));
       const user = await (await GET()).json();
-      expect(user.unavailableSamples.map((s: { seedId: string }) => s.seedId)).toEqual(["libredb-embedded-sample"]);
+      expect(user.unavailableSamples.map((s: { seedId: string }) => s.seedId)).toEqual([SECOND_SAMPLE_SEED_ID]);
     } finally {
       resetSampleSeedStates();
       delete process.env[PLANTED_SAMPLE_PATH];
-      delete process.env.LIBREDB_EMBEDDED_SAMPLE_PATH;
-      delete process.env.SEED_ASSETS_DIR;
-      rmSync(dir, { recursive: true, force: true });
-      rmSync(assets, { recursive: true, force: true });
-    }
-  });
-
-  it("answers asset-directory-unset in unavailableSamples for the roles each sample is offered to when SEED_ASSETS_DIR is unset", async () => {
-    const dir = mkdtempSync(path.join(tmpdir(), "libredb-unset-assets-"));
-    // The sample table's row alone: a package's declared sample is read from its artifact, never the seed assets.
-    process.env.LIBREDB_EMBEDDED_SAMPLE_PATH = path.join(dir, "sample.libredb");
-    const savedAssets = process.env.SEED_ASSETS_DIR;
-    delete process.env.SEED_ASSETS_DIR;
-    const sentence = unavailableSentence("asset-directory-unset");
-    try {
-      await seedSamples();
-      const admin = await (await GET()).json();
-      expect(admin.unavailableSamples).toEqual([
-        { seedId: "libredb-embedded-sample", name: "Sample (LibreDB)", reason: "asset-directory-unset", sentence },
-      ]);
-
-      (getSession as ReturnType<typeof mock>).mockImplementation(() => ({ role: "user", username: "user@test.com" }));
-      const user = await (await GET()).json();
-      expect(user.unavailableSamples).toEqual([
-        { seedId: "libredb-embedded-sample", name: "Sample (LibreDB)", reason: "asset-directory-unset", sentence },
-      ]);
-    } finally {
-      resetSampleSeedStates();
-      delete process.env.LIBREDB_EMBEDDED_SAMPLE_PATH;
-      if (savedAssets === undefined) delete process.env.SEED_ASSETS_DIR;
-      else process.env.SEED_ASSETS_DIR = savedAssets;
+      delete process.env[SECOND_SAMPLE_PATH];
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  // asset-directory-unset, for a row of the sample table copied from SEED_ASSETS_DIR, had LibreDB's row as its last
+  // subject: the table holds no row since LibreDB's sample moved into its provider package (#3182), whose declared
+  // sample is read from its artifact.
 
   it("a sample whose path cannot be checked never fails the listing: the operator's connections still answer for every role", async () => {
     const dir = mkdtempSync(path.join(tmpdir(), "libredb-unreadable-sample-"));
@@ -619,7 +589,6 @@ describe("GET /api/connections/managed", () => {
     writeFileSync(blocker, "");
     const planted = plantDeclaredSample(path.join(dir, "artifact"));
     process.env[PLANTED_SAMPLE_PATH] = path.join(blocker, PLANTED_SAMPLE_FILE);
-    process.env.LIBREDB_EMBEDDED_SAMPLE = "false";
     process.env.SEED_ASSETS_DIR = path.resolve(__dirname, "../../../seed-assets");
     try {
       await seedSamples(planted.packages, PLANTED_FIRST_ORDER);
@@ -638,7 +607,6 @@ describe("GET /api/connections/managed", () => {
     } finally {
       resetSampleSeedStates();
       delete process.env[PLANTED_SAMPLE_PATH];
-      delete process.env.LIBREDB_EMBEDDED_SAMPLE;
       delete process.env.SEED_ASSETS_DIR;
       rmSync(dir, { recursive: true, force: true });
     }

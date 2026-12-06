@@ -297,13 +297,8 @@ describe("ConsentCard", () => {
       expect(getByTestId("agent-auto-execute-terms").textContent).toBe(autoExecuteTerms("data-analysis", language));
     });
 
-    test("a LibreDB card states no SQL session, because the language's own terms are read", () => {
-      const { getByTestId } = renderCard({ engine: "libredb", language: "libredbkv" });
-
-      const terms = getByTestId("agent-auto-execute-terms").textContent ?? "";
-      expect(terms).toBe(autoExecuteTerms("data-analysis", "libredbkv"));
-      expect(terms).not.toContain("read-only session");
-    });
+    // A module language's own terms besides SQL's had LibreDB's libredbkv as their last subject: it is its provider
+    // package's data since #3182, and a declared language's words are its engine's catalog entry's.
   });
 
   describe("the sentence that is true of one engine", () => {

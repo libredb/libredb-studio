@@ -13,10 +13,11 @@ import { readStatisticsForGrounding } from "@/lib/agent/tools";
 import type { AgentInventory, AgentInventoryObject } from "@/lib/agent/types";
 import { UNTRUSTED_CONTENT_BEGIN, UNTRUSTED_CONTENT_END } from "@/lib/agent/untrusted-content";
 import { QueryError } from "@/lib/db/errors";
-import type { QueryResult } from "@/lib/types";
+import type { DatabaseType, QueryResult } from "@/lib/types";
 import { createHostCore, type HostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, hostCore, installHostCore } from "@/lib/provider-host/instance";
 import { withCatalog } from "../../../helpers/package-catalog";
+import { plantedSqlEngine } from "../../../helpers/planted-sql-engine";
 import {
   packageEngineRun,
   plantedAnswer,
@@ -26,6 +27,7 @@ import {
 } from "../../../helpers/planted-sql-overlay";
 import { frozenClock, type Harness, harness, result } from "../../../helpers/schema-stats-harness";
 import {
+  servingCommittedPackages,
   servingCommittedPackagesWithFunctions,
   withCatalogInPlaceOf,
 } from "../../../helpers/committed-package-catalog";
@@ -657,19 +659,25 @@ describe("the statistics read's own time limit", () => {
 
 describe("readSchemaStatistics — what it will not do", () => {
   test("an engine with no verified statistics composition is refused, and no statement is sent", async () => {
-    const h = harness("libredb", async () => result([]));
+    // A planted SQL package engine with no dialect: LibreDB's legacy engine was this subject until its move (#3182).
+    const planted = plantedSqlEngine();
+    await withCatalog(planted.server, async () => {
+      const h = harness(planted.record.id as DatabaseType, async () => result([]));
 
-    expect(await readOf(h)).toEqual({ kind: "unavailable", reasonCode: "DIALECT_HAS_NO_STATISTICS" });
-    expect(h.statements()).toHaveLength(0);
+      expect(await readOf(h)).toEqual({ kind: "unavailable", reasonCode: "DIALECT_HAS_NO_STATISTICS" });
+      expect(h.statements()).toHaveLength(0);
+    });
   });
 
-  // LibreDB is not composed for at all, and arrives at the same answer before a statement is sent. Db2 and DuckDB are
-  // served by their provider packages now.
+  // LibreDB is not composed for at all, and arrives at the same answer before a statement is sent, on the record its
+  // provider package serves since #3182. Db2 and DuckDB are served by their provider packages now.
   test.each(["libredb"] as const)("%s has no statistics this run reads, and no statement is sent", async (type) => {
-    const h = harness(type, async () => result([]));
+    await withCatalog(servingCommittedPackages("provider-libredb"), async () => {
+      const h = harness(type, async () => result([]));
 
-    expect(await readOf(h)).toEqual({ kind: "unavailable", reasonCode: "DIALECT_HAS_NO_STATISTICS" });
-    expect(h.statements()).toHaveLength(0);
+      expect(await readOf(h)).toEqual({ kind: "unavailable", reasonCode: "DIALECT_HAS_NO_STATISTICS" });
+      expect(h.statements()).toHaveLength(0);
+    });
   });
 
   test("it is the SERVER's grounding read, so it works in planning mode — where the MODEL still has no tools", async () => {
@@ -956,7 +964,13 @@ describe("packSchemaStatistics", () => {
   test("with no statistics at all, a prose reader is not told what not to rest a STATEMENT on", async () => {
     // The same #350 shape: a rule about an artifact the run cannot produce is a rule it
     // has to guess at. This workflow writes no statement.
-    const statistics = await statisticsOf(harness("libredb", async () => result([])));
+    // A planted SQL package engine with no dialect: LibreDB's legacy engine was this subject until its move (#3182).
+    const planted = plantedSqlEngine();
+    const statistics = await withCatalogInPlaceOf(
+      () => SERVED_POSTGRES,
+      planted.server,
+      () => statisticsOf(harness(planted.record.id as DatabaseType, async () => result([]))),
+    );
 
     expect(packSchemaStatistics(TABLES, statistics, { detail: "rows" })).toContain(
       "rest nothing on how large a table is",

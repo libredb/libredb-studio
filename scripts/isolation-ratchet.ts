@@ -711,6 +711,8 @@ export const EXCEPTIONS: readonly Exception[] = [
   { file: "src/lib/types.ts", ids: ["db2"], line: '| "db2"', reason: PUBLISHED_UNION },
   { file: "src/lib/types.ts", ids: ["duckdb"], line: '| "duckdb"', reason: PUBLISHED_UNION },
   { file: "src/lib/types.ts", ids: ["postgres"], line: '| "postgres"', reason: PUBLISHED_UNION },
+  { file: "src/lib/types.ts", ids: ["libredb"], line: '| "libredb"', reason: PUBLISHED_UNION },
+  { file: "src/lib/db/types.ts", ids: ["libredb"], line: '| "libredb"', reason: PUBLISHED_UNION },
 ];
 
 const GOVERNANCE_STORE =
@@ -726,14 +728,7 @@ export const PATH_EXCEPTIONS: readonly PathException[] = [
 ];
 
 /** The reviewed claims that a single-consumer contract member gains its second consumer with a legacy engine's move. */
-export const SECOND_CONSUMER_PENDING: readonly SecondConsumerPending[] = [
-  {
-    member: "engines[].sample",
-    engines: ["libredb"],
-    reason:
-      "the built-in sample of an engine that has not moved into its provider package is a row of SAMPLES in src/lib/seed/samples.ts, which states the same label, file name, asset, digest and size this member carries: LibreDB's sample.libredb",
-  },
-];
+export const SECOND_CONSUMER_PENDING: readonly SecondConsumerPending[] = [];
 
 /** The code extensions of core source: `.ts`, `.tsx`, `.js`, `.jsx`, `.mjs`, `.cjs`, `.mts` and `.cts`. */
 export const CODE_FILE = /\.(c|m)?(t|j)sx?$/;

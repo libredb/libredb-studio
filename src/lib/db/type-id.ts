@@ -95,5 +95,7 @@ export function typeIdRow<T extends Readonly<Partial<Record<BundledEngineId, unk
   value: unknown,
 ): T[BundledEngineId] {
   assertDatabaseType(value);
-  return Object.hasOwn(table, value) ? table[value] : undefined;
+  // A partial table's missing row is `undefined`, which `T[BundledEngineId]` holds for a partial table; the type is
+  // stated because it is `never` while Studio bundles no engine of its own.
+  return (Object.hasOwn(table, value) ? table[value] : undefined) as T[BundledEngineId];
 }

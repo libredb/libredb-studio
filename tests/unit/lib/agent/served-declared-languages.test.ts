@@ -57,7 +57,6 @@ import {
   admittedManifest,
   declaredLanguageSha256,
   packageRow,
-  withEngineRecord,
   withStatementLanguageData,
 } from "../../../helpers/package-catalog";
 import {
@@ -66,11 +65,12 @@ import {
   languageClientPack,
 } from "../../../helpers/bundled-agent-registry";
 import { shippedEngines } from "../../../helpers/shipped-engines";
+import { legacyRows } from "../../../helpers/legacy-rows";
 
 const ROOT = path.resolve(import.meta.dir, "../../../..");
 const ACME = "acmeread" as AgentDeclaredLanguageId;
 /** The names of the statement languages the bundled declarations state, which the server serves with no package. */
-const BUNDLED_NAMES: string[] = Object.values(BUNDLED_STATEMENT_LANGUAGE_DATA).flatMap((data) =>
+const BUNDLED_NAMES: string[] = Object.values(legacyRows(BUNDLED_STATEMENT_LANGUAGE_DATA)).flatMap((data) =>
   data === null ? [] : [data.name],
 );
 
@@ -210,7 +210,7 @@ describe("the server's declared language registries", () => {
       expect(served.map(({ id }) => id)).toEqual(DECLARED_AGENT_LANGUAGES.map(({ id }) => id));
       served.forEach((language, index) => expect(language.agent).toBe(DECLARED_AGENT_LANGUAGES[index]?.agent));
       // No legacy engine states data its record does not grant: every stated agent part is served.
-      const stated = Object.values(BUNDLED_STATEMENT_LANGUAGE_DATA).filter((data) => data !== null);
+      const stated = Object.values(legacyRows(BUNDLED_STATEMENT_LANGUAGE_DATA)).filter((data) => data !== null);
       expect(servedLanguageData()).toEqual(stated);
       servedLanguageData().forEach((data, index) => expect(data).toBe(stated[index]));
       for (const { id } of served) {
@@ -315,7 +315,7 @@ describe("the server's declared language registries", () => {
     expect(languageToolArms()).not.toBe(first.arms);
   });
 
-  test("a granted language two served engines declare, or one a module language holds, fails the registries' first read by name", () => {
+  test("a granted language two served engines declare fails the registries' first read by name", () => {
     // The catalog's set rules refuse both compositions at boot (`statement-language`). The registries' named error
     // remains the host defect for a catalog composed past the rule, crafted here, and for bundled declarations.
     // One name, each its own MCP tool (generated), so only the language rule reads the pair.
@@ -336,29 +336,9 @@ describe("the server's declared language registries", () => {
     }
     forgetServerCatalog();
 
-    // The module language's name is read from the registry, never written here; the first id is the default family,
-    // whose name no declaration may state.
-    const moduleLanguage = Object.keys(languageToolArms())[1] as string;
-    const named = languagePackage("acme-module", "acmemodule", acmereadData(moduleLanguage));
-    expect(() => catalogOf([named], [grantingRow(named)])).toThrow(
-      "the admitted packages still conflict (acme-module 1.0.0 statement-language)",
-    );
-    // Composed with no row, its record then given the grant the rule refuses.
-    installServerCatalog(
-      withEngineRecord(catalogOf([named], []), named.engine, (engine) => ({
-        ...engine,
-        grants: Object.freeze({ ...engine.grants, statementLanguage: moduleLanguage }),
-      })),
-    );
-    for (const read of [
-      () => languageServerPack(moduleLanguage as AgentDeclaredLanguageId),
-      () => agentLanguageMcpFacets(),
-      () => languageToolArms(),
-    ]) {
-      expect(read).toThrow(
-        `The statement language ${JSON.stringify(moduleLanguage)} is declared as data and is also a module language of this build.`,
-      );
-    }
+    // A language a module language holds had LibreDB's libredbkv as its last subject: the default family, SQL, is the
+    // one module language since that language became its provider package's data (#3182), and no declaration may state
+    // its name.
   });
 
   test("no server registry composes a declared language when its module loads", () => {

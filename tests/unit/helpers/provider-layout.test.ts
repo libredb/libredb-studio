@@ -118,42 +118,22 @@ const LIBREDB_DIRECTORY_CODE = "src/lib/db/providers/embedded/libredb/index.ts";
 const LIBREDB_LEGACY_CODE = "src/lib/db/providers/embedded/libredb.ts";
 
 describe("the legacy layout", () => {
-  test("a flat provider file", () => {
-    expect(providerTriad(REPOSITORY_ROOT, "libredb").code).toBe(
-      path.join(REPOSITORY_ROOT, ...PROVIDERS, "embedded", "libredb.ts"),
-    );
-  });
-
-  // No legacy provider in the repository keeps a directory with index.ts since DuckDB's move into its provider
-  // package; the planted cases below hold that layout (backlog PP398).
-
-  test("the integration test and the agent leg", () => {
-    // LibreDB's, since PostgreSQL, whose legs these were, moved into its provider package (#3177).
-    const engines = path.join(REPOSITORY_ROOT, "src", "lib", "agent", "languages", "libredbkv", "engines");
-    expect(providerTriad(REPOSITORY_ROOT, "libredb")).toEqual({
-      type: "libredb",
-      layout: "legacy",
-      code: path.join(REPOSITORY_ROOT, ...PROVIDERS, "embedded", "libredb.ts"),
-      integrationTest: path.join(REPOSITORY_ROOT, "tests", "integration", "db", "libredb-provider.test.ts"),
-      agent: { overlay: path.join(engines, "libredb.ts") },
-    });
-    // Every legacy engine keeps an agent leg since Snowflake, the last that kept none, moved into its provider package
-    // (backlog PP392).
-  });
+  // "a flat provider file" and "the integration test and the agent leg" read LibreDB's legacy triad in the repository,
+  // the last legacy one: LibreDB lives in the package layout since its move into its provider package (#3182), which
+  // tests/unit/db/provider-triad.test.ts holds, and no legacy provider is left in the repository; the planted cases
+  // below hold the legacy layout until M18a deletes it (backlog PP398).
 
   test("a legacy provider with no doc resolves, its document leg paused until M18b", () => {
-    const made = root({
-      ...legacyTriad("libredb", LIBREDB_DIRECTORY_CODE),
-      ...declaration("libredb", null),
-      ...agentLeg("libredb", "libredbkv"),
-    });
+    // No legacy register row grants LibreDB a statement language since its move into its provider package (#3182), so
+    // the planted legacy triad reads no agent leg.
+    const made = root(legacyTriad("libredb", LIBREDB_DIRECTORY_CODE));
 
     expect(providerTriad(made, "libredb")).toEqual({
       type: "libredb",
       layout: "legacy",
       code: path.join(made, ...PROVIDERS, "embedded", "libredb"),
       integrationTest: path.join(made, "tests", "integration", "db", "libredb-provider.test.ts"),
-      agent: { overlay: path.join(made, "src", "lib", "agent", "languages", "libredbkv", "engines", "libredb.ts") },
+      agent: null,
     });
   });
 
@@ -401,75 +381,19 @@ describe("a package serves each type-id its manifest declares", () => {
   });
 });
 
-/**
- * The engine the agent leg's cases plant: the first legacy register row whose engine speaks a statement language,
- * read at run time so the rule is held by whichever engine speaks one, and throwing by name when none is left.
- */
-function speakingEngine(): { readonly type: DatabaseType; readonly language: string } {
-  const entry = Object.entries(legacyStatementLanguageTable()).find(([, language]) => language !== null);
-  if (entry === undefined || entry[1] === null) {
-    throw new Error("no legacy register row speaks a statement language, so the agent leg's cases have no engine");
-  }
-  return { type: entry[0] as DatabaseType, language: entry[1] };
-}
+// The agent leg's cases of a legacy provider ("refuses a legacy provider without its overlay module", "resolves a legacy
+// provider with its overlay module", "refuses a legacy provider that speaks a statement language with no declaration to
+// read it from", "refuses a provider package whose type-id speaks a statement language", and, of a language declared as
+// data, "resolves with no agent leg, its overlay being its declaration's" and "refuses, by name, an overlay module left
+// for the declared language") planted the first legacy register row that speaks a statement language: none is left since
+// LibreDB's, the last, left with its move into its provider package (#3182), and the legacy agent leg goes with the
+// legacy machinery in M18a (backlog PP398).
 
-describe("the agent leg", () => {
-  const { type, language } = speakingEngine();
-  const code = `src/lib/db/providers/family/${type}.ts`;
-  const planted = {
-    ...legacyTriad(type, code),
-    ...declaration(type, null),
-  };
-  const overlay = `src/lib/agent/languages/${language}/engines/${type}.ts`;
-
-  test("refuses a legacy provider without its overlay module", () => {
-    expect(refusal(root(planted), type)).toContain(overlay);
-  });
-
-  test("resolves a legacy provider with its overlay module", () => {
-    const made = root({ ...planted, ...agentLeg(type, language) });
-    const engines = path.join(made, "src", "lib", "agent", "languages", language, "engines");
-
-    expect(providerTriad(made, type).agent).toEqual({ overlay: path.join(engines, `${type}.ts`) });
-  });
-
-  test("refuses a legacy provider that speaks a statement language with no declaration to read it from", () => {
-    const message = refusal(root({ ...legacyTriad(type, code) }), type);
-
-    expect(message).toContain(`src/lib/db/engine-declarations/${type}.json is missing`);
-  });
-
-  test("refuses a provider package whose type-id speaks a statement language", () => {
-    const message = refusal(root({ ...providerPackage(type), ...agentLeg(type, language) }), type);
-
-    expect(message).toContain(`${type} speaks ${language}, and a provider package has no place for its agent leg yet`);
-  });
-});
-
-describe("the agent leg of a statement language declared as data", () => {
-  // The picked engine's legacy row grants its language, a module of Studio's; each case plants a declaration or a
-  // manifest that states it as data instead, so the rule is read apart from any engine that states its language as
-  // data today.
-  const { type, language } = speakingEngine();
+describe("the agent leg of a statement language a provider package declares as data", () => {
+  // A planted type-id and language: the rule is the manifest's, read apart from any register row.
+  const type = typeId("acmelegdata");
+  const language = "acmelegdatalang";
   const legs = [`src/lib/agent/languages/${language}/engines/${type}.ts`];
-  const planted = {
-    ...legacyTriad(type, `src/lib/db/providers/family/${type}.ts`),
-    ...declaration(type, { name: language }),
-  };
-
-  test("resolves with no agent leg, its overlay being its declaration's", () => {
-    expect(providerTriad(root(planted), type).agent).toBeNull();
-  });
-
-  test("refuses, by name, an overlay module left for the declared language", () => {
-    for (const leg of legs) {
-      const message = refusal(root({ ...planted, [leg]: CODE }), type);
-
-      expect(message).toBe(
-        `${type} declares ${language} as data, so ${leg} has no place: the change that writes a language as data deletes its agent leg.`,
-      );
-    }
-  });
 
   test("a provider package whose manifest states its language as data resolves with no agent leg, its overlay being its manifest's", () => {
     const made = root(providerPackage(type, { name: language }));
@@ -490,11 +414,10 @@ describe("the agent leg of a statement language declared as data", () => {
 
 describe("providerTriadViolations", () => {
   test("lists each type-id's problems", () => {
+    // A planted legacy triad of LibreDB's type-id, and a package's: no legacy register row grants LibreDB a language
+    // since its move into its provider package (#3182), so its triad reads no agent leg.
     const made = root({
       ...without(legacyTriad("libredb", LIBREDB_LEGACY_CODE), LIBREDB_LEGACY_CODE),
-      ...declaration("libredb", null),
-      ...agentLeg("libredb", "libredbkv"),
-      // The second type-id is a package's, since LibreDB is the one legacy engine left (#3177).
       ...without(providerPackage("postgres"), "packages/provider-postgres/tests/integration/postgres-provider.test.ts"),
     });
     const violations = providerTriadViolations(made, ["libredb", "postgres"]);
@@ -508,8 +431,6 @@ describe("providerTriadViolations", () => {
   test("is empty when every type-id resolves", () => {
     const made = root({
       ...legacyTriad("libredb", LIBREDB_LEGACY_CODE),
-      ...declaration("libredb", null),
-      ...agentLeg("libredb", "libredbkv"),
       ...providerPackage("postgres"),
     });
 

@@ -3,9 +3,7 @@ import { legacyAgentEngine } from "../../../helpers/legacy-agent-engine";
 import { DEFAULT_STATEMENT_LANGUAGE, statementFamilyOf } from "@/lib/agent/languages/client";
 import { engineFamily } from "@/lib/agent/languages/engines/client";
 import { engineServerOverlay, runServerPack } from "@/lib/agent/languages/engines/server";
-import { LIBREDBKV_SERVER_PACK } from "@/lib/agent/languages/libredbkv/server";
 import { CURATED_CALL_LANGUAGE, languageServerPack } from "@/lib/agent/languages/server";
-import { SQL_SERVER_PACK } from "@/lib/agent/languages/sql/server";
 import { AGENT_WORKFLOW_PRESENTS_ANSWER } from "@/lib/agent/types";
 import { UnknownProviderError } from "@/lib/db/errors";
 import { typeIdRefusal } from "@/lib/db/type-id";
@@ -30,13 +28,13 @@ const statementLanguage = legacyStatementLanguageTable();
  */
 
 const ALL_TYPES = SHIPPED_DATABASE_TYPES;
-const LANGUAGES = [undefined, "sql", "libredbkv"] as const;
+const LANGUAGES = [undefined, "sql"] as const;
 
 describe("statementFamilyOf", () => {
   test("an absent language reads as the default, and a present one as itself", () => {
     expect(DEFAULT_STATEMENT_LANGUAGE).toBe("sql");
     expect(statementFamilyOf(undefined)).toBe(DEFAULT_STATEMENT_LANGUAGE);
-    expect(statementFamilyOf("libredbkv")).toBe("libredbkv");
+    expect(statementFamilyOf("sql")).toBe("sql");
   });
 
   test("the default language's variant record is total over the workflows", () => {
@@ -88,9 +86,8 @@ describe("runServerPack", () => {
   // Every shipped legacy engine has an agent family since Snowflake, the last that had none, moved into its provider
   // package, so an engine with no family has no legacy subject (backlog PP392).
 
-  test("an engine whose family is not the run's reads the run's family pack itself", () => {
-    expect(runServerPack("libredbkv", "postgres")).toBe(LIBREDBKV_SERVER_PACK);
-  });
+  // An engine whose family is not the run's had LibreDB's libredbkv as its last subject: since LibreDB's move (#3182) SQL
+  // is the one module language, so no shipped engine and run can differ in family.
 
   // An engine of the run's family carried its own overlay's dialect on PostgreSQL's legacy overlay: PostgreSQL moved
   // into its provider package (#3177), and no legacy engine free to stand in has an overlay with a dialect.
@@ -99,7 +96,7 @@ describe("runServerPack", () => {
   // that names no provider (FND-1).
   test("runServerPack refuses a connection type that is no type id before it reads the run's language", () => {
     for (const type of ["acmefoo", "constructor", undefined, 5] as unknown[]) {
-      for (const language of [undefined, "libredbkv", "cobol"] as const) {
+      for (const language of [undefined, "sql", "cobol"] as const) {
         let thrown: unknown;
         try {
           runServerPack(language as never, type as DatabaseType);

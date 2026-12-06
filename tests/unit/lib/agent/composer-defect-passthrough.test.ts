@@ -1,10 +1,12 @@
-import { describe, expect, mock, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
 import * as COMPOSED_SQL from "@/lib/agent/composed-sql";
 import type { AgentToolContext } from "@/lib/agent/tools";
 import type { DatabaseProvider, ProviderCapabilities } from "@/lib/db/types";
 import type { DatabaseConnection, DatabaseType } from "@/lib/types";
 import { TABLE_LABELS } from "../../../fixtures/provider-labels";
 import { LEGACY_RUN_SESSIONS } from "../../../helpers/agent-engine-sessions";
+import { servingCommittedPackages } from "../../../helpers/committed-package-catalog";
+import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
 
 /**
  * A composer defect leaves as itself, never as a refusal.
@@ -57,6 +59,11 @@ const capabilities: ProviderCapabilities = {
 };
 
 const frozenClock = () => 1_000;
+
+// LibreDB, the connection type of the cases, is served by its provider package (#3182), so the file installs the catalog
+// serving it: the statistics reader reads the served engine's dialect.
+beforeAll(() => installServerCatalog(servingCommittedPackages("provider-libredb")));
+afterAll(forgetServerCatalog);
 
 function contextFor(type: DatabaseType): { context: AgentToolContext; queryReadOnly: ReturnType<typeof mock> } {
   const queryReadOnly = mock(async () => ({ rows: [], fields: [], rowCount: 0, executionTime: 1 }));

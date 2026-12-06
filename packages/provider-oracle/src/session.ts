@@ -159,7 +159,7 @@ const ORACLE_CONTAINER_PATH_ENGINE: ContainerPathShapeEngine = {
 // ============================================================================
 // SQL Statements
 // ============================================================================
-// Multi-line SQL is hoisted to module scope so per-line coverage attribution stays stable 
+// Multi-line SQL is hoisted to module scope so per-line coverage attribution stays stable
 
 // Shared by getHealth() and getPerformanceMetrics().
 const CACHE_HIT_RATIO_SQL = `SELECT ROUND(

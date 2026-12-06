@@ -13,7 +13,7 @@ import { composeHostPaging, type HostPaging, prepareHostPage } from "@/lib/db/ho
 import { grammarFromFacts } from "@/lib/db/sql-grammar";
 import type { SqlTextEntry } from "@/lib/db/engine-catalog/projection";
 import type { QueryPrepareOptions } from "@/lib/db/types";
-import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
+import { publishedServerCatalog } from "../../helpers/planted-client-catalog";
 import { rawManifest } from "../../helpers/package-catalog";
 
 /** The planted unpaged ending: a statement that ends in `KEEP <word>` is sent as written. */
@@ -278,8 +278,10 @@ describe("the host's page writer against the bundled providers", () => {
   // The session-backed provider's query prepares again the statement its prepareQuery answered, so the writer handed
   // its own output must send that statement unchanged, never a second bound.
   test("the host's page writer leaves a statement it bounded unchanged when handed it again, under every grammar the tests resolve", () => {
+    // The planted grammar and every grammar a record of the published catalog holds: the legacy records' grammars stood
+    // here until LibreDB, the last legacy engine, moved into its provider package (#3182).
     const grammars = new Set([PLANTED_GRAMMAR]);
-    for (const record of LEGACY_ENGINES.values()) {
+    for (const record of publishedServerCatalog().engines.values()) {
       if (record.statementGrammar !== null) grammars.add(record.statementGrammar);
     }
     const again: QueryPrepareOptions[] = [{}, { unlimited: true }];

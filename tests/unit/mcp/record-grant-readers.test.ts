@@ -116,18 +116,18 @@ afterEach(() => {
 
 describe("the MCP readers of a grant", () => {
   test("each MCP reader answers the engine record's installed grant, not Studio's table", async () => {
-    // Studio's grants, read with nothing installed, and PostgreSQL's, served from its provider package since #3177:
-    // what each crafted grant below differs from.
-    const servingPostgres = servingCommittedPackages("provider-postgres");
-    expect(mcpConnectionUnavailable(USER, userCopy("libredb"))).toBeNull();
+    // PostgreSQL's grants and LibreDB's, each served from its provider package (#3177, #3182): what each crafted grant
+    // below differs from.
+    const servingPostgres = servingCommittedPackages("provider-postgres", "provider-libredb");
     await withCatalog(servingPostgres, () => {
+      expect(mcpConnectionUnavailable(USER, userCopy("libredb" as BundledEngineId))).toBeNull();
       expect(thrownBy(() => assertAgentCredentialWhereRequired(listed("postgres")))).toBeNull();
       expect(thrownBy(() => assertReadRootsWhereRequired(listed("postgres")))).toBeNull();
       expect(metadataReadAnnotations(new Set<DatabaseType>(["postgres"]))).toBe(MCP_READ_ONLY_ANNOTATIONS);
       expect(mcpStatementEngines("sql").map((engine): string => engine.id)).toContain("postgres");
+      expect<string | null>(mcpStatementToolFor("libredb" as BundledEngineId)).toBe("run_libredb_read");
+      expect(mcpWithholdsDatabase("libredb")).toBe(false);
     });
-    expect(mcpStatementToolFor("libredb")).toBe("run_libredb_read");
-    expect(mcpWithholdsDatabase("libredb")).toBe(false);
 
     const catalog = craftedCatalog(
       {
@@ -138,14 +138,16 @@ describe("the MCP readers of a grant", () => {
       servingPostgres,
     );
     await withCatalog(catalog, () => {
-      expect(mcpConnectionUnavailable(USER, userCopy("libredb"))).toBe(MCP_CONNECTION_UNAVAILABLE_TEXT);
+      expect(mcpConnectionUnavailable(USER, userCopy("libredb" as BundledEngineId))).toBe(
+        MCP_CONNECTION_UNAVAILABLE_TEXT,
+      );
       expect(denyCode(() => assertAgentCredentialWhereRequired(listed("postgres")))).toBe("AGENT_CREDENTIAL_REQUIRED");
       expect(denyCode(() => assertReadRootsWhereRequired(listed("postgres")))).toBe("READ_ROOTS_REQUIRED");
       expect(metadataReadAnnotations(new Set<DatabaseType>(["postgres"]))).toEqual(STATE_CHANGING);
       const served: readonly string[] = mcpStatementEngines("sql").map((engine) => engine.id);
       // The statement read row's own reader is held in tests/unit/mcp/served-engines.test.ts: no legacy SQL engine but
       // PostgreSQL, which stays as it is for the vacuity check below, is left to craft it on.
-      expect(mcpStatementToolFor("libredb")).toBeNull();
+      expect(mcpStatementToolFor("libredb" as BundledEngineId)).toBeNull();
       // An engine granted no statement language has its database withheld, whatever its language's facet said.
       expect(mcpWithholdsDatabase("libredb")).toBe(true);
       // Vacuity: an engine the crafted catalog leaves as it is reads its own grant.

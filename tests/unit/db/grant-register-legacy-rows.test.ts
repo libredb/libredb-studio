@@ -38,7 +38,7 @@ import { LEGACY_ENGINE_IDS, LEGACY_SOURCE_NAME } from "@/lib/provider-host/legac
 import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import { namingPattern } from "../../../scripts/isolation-ratchet";
 import { censusOf } from "../../helpers/engine-census";
-import { legacyEngineIds, shippedEngines } from "../../helpers/shipped-engines";
+import { legacyEngineIds, shippedEngineIds, shippedEngines } from "../../helpers/shipped-engines";
 
 const ROOT = path.resolve(import.meta.dir, "../../..");
 const REGISTER_PACKAGE = "packages/grant-register";
@@ -137,35 +137,10 @@ function confirmationClaimProblems(row: RegisterRow): string[] {
 }
 
 describe("the legacy rows' SQL text members", () => {
-  test("each legacy row's confirmation claims are the ones its engine's shipped rows make: text-not-SQL exactly where its declaration states readsSqlText false, its declaration's exempt forms, and decides-alone exactly where its statement vocabulary row decides alone, each with a one-sentence review note", () => {
-    const rows = legacyRows();
-
-    expect(rows.flatMap(confirmationClaimProblems)).toEqual([]);
-    // Vacuity over every shipped engine's grants: some read no SQL text and some do, and some rows decide alone and
-    // some do not. No legacy row exempts a form since Snowflake's move (backlog PP392).
-    const granted = shippedEngines().map(({ grants }) => grants);
-    for (const claims of [granted.map((g) => !g.readsSqlText), granted.map((g) => g.decidesAlone)]) {
-      expect(claims.filter(Boolean).length).toBeGreaterThan(0);
-      expect(claims.filter(Boolean).length).toBeLessThan(granted.length);
-    }
-    // Vacuity: a planted row whose exempt form its declaration does not state, or whose claim no shipped row makes,
-    // fails by name. No legacy row makes a claim that needs a review note since Snowflake's move, so the unnoted plant
-    // has no subject (backlog PP392).
-    const libredb = rows.find((row) => row.engine === "libredb") as RegisterRow;
-    const undeclared = {
-      ...libredb,
-      grants: { ...libredb.grants, confirmExemptForms: [["ALTER", "SESSION", "SET"]] },
-    };
-    expect(confirmationClaimProblems(undeclared)).toEqual([
-      "libredb: confirmExemptForms is not the claim its shipped rows make",
-      "libredb: confirmExemptForms has no one-sentence review note",
-    ]);
-    const unmade = { ...libredb, grants: { ...libredb.grants, decidesAlone: true } };
-    expect(confirmationClaimProblems(unmade)).toEqual([
-      "libredb: decidesAlone is not the claim its shipped rows make",
-      "libredb: decidesAlone has no one-sentence review note",
-    ]);
-  });
+  // "each legacy row's confirmation claims are the ones its engine's shipped rows make: ..." crafted its vacuity plants
+  // from LibreDB's legacy row, the last one, which left the register with LibreDB's move into its provider package
+  // (#3182); no legacy row is left to hold the claims or to craft a plant from, and the legacy rows go with the legacy
+  // machinery in M18a (backlog PP398).
 
   test("each legacy row's redaction carries a review note where it keeps a name quote or reads a command, and its grammar digest is the SHA-256 of its declaration's grammar", () => {
     const rows = legacyRows();
@@ -242,25 +217,9 @@ function catalogReadCommandProblems(row: RegisterRow): string[] {
 }
 
 describe("the legacy rows' agent overlay claim", () => {
-  test("a legacy row grants the command-shaped catalog read only with a review note", () => {
-    const rows = legacyRows();
-
-    expect(rows.flatMap(catalogReadCommandProblems)).toEqual([]);
-    // No legacy row grants it since Elasticsearch and OpenSearch, the two that did, moved into their provider package,
-    // whose manifest requests it and whose register row reviews it.
-    expect(rows.filter((row) => row.grants.catalogReadCommandShaped).map((row) => row.engine)).toEqual([]);
-    // Vacuity: a planted row granting the claim with no note, and one with a note but no grant, fail by name, each
-    // crafted from the first legacy row.
-    const [first] = rows;
-    const granted = { ...first, grants: { ...first.grants, catalogReadCommandShaped: true }, reasons: {} };
-    expect(catalogReadCommandProblems(granted)).toEqual([
-      `${first.engine}: catalogReadCommandShaped has no one-sentence review note`,
-    ]);
-    const noted = { ...first, reasons: { ...first.reasons, catalogReadCommandShaped: "Reviewed: planted." } };
-    expect(catalogReadCommandProblems(noted)).toEqual([
-      `${first.engine}: catalogReadCommandShaped has a note but no grant`,
-    ]);
-  });
+  // "a legacy row grants the command-shaped catalog read only with a review note" crafted its vacuity plants from the
+  // first legacy row: none is left since LibreDB's move into its provider package (#3182), and a package's grant of the
+  // command-shaped catalog read is held by its register row's admission (backlog PP398).
 });
 
 describe("the legacy rows' connection field classes", () => {
@@ -330,10 +289,9 @@ describe("the register's forms", () => {
   });
 
   test("the register package names an engine only on a legacy row's engine line or in a row's review note", () => {
-    const declared = readdirSync(path.join(ROOT, "src/lib/db/engine-declarations"))
-      .filter((file) => file.endsWith(".json"))
-      .map((file) => file.slice(0, -".json".length));
-    const pattern = namingPattern(declared);
+    // Every shipped engine's id, a provider package's included: the engine declarations Studio committed named them
+    // until LibreDB, the last, moved into its provider package (#3182), and none is committed since.
+    const pattern = namingPattern([...shippedEngineIds()]);
     const directory = path.join(ROOT, REGISTER_PACKAGE);
     const files = readdirSync(directory, { recursive: true, withFileTypes: true })
       .filter((entry) => entry.isFile())

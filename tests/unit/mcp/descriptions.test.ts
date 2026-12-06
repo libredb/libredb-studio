@@ -4,7 +4,7 @@
  * at most 512 characters, which carry only server-wide facts; and the engine sentence, derived
  * from the one engine list rather than written out.
  */
-import { afterAll, afterEach, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -29,21 +29,16 @@ import { RUN_READ_QUERY_DESCRIPTION, RUN_READ_QUERY_ENGINES, RUN_READ_QUERY_TYPE
 import { pinMcpTestEnvironment, resetMcpTestState, writeSeedFile } from "../../helpers/mcp-fixtures";
 import { handlerServe, legacyPost, readJsonRpc } from "../../helpers/mcp-harness";
 import { servedEngineSeeds } from "../../helpers/mcp-served-seeds";
-import {
-  legacyRegisterEngines,
-  legacyRegisterTable,
-  legacyStatementLanguageTable,
-} from "../../helpers/legacy-register";
 import { shippedEngines } from "../../helpers/shipped-engines";
+import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
+import { servingCommittedPackages } from "../../helpers/committed-package-catalog";
 
-const agentExecution = legacyRegisterEngines("agentExecution");
-const exposable = legacyRegisterTable("exposable");
-const statementRead = legacyRegisterTable("statementRead");
-const statementLanguage = legacyStatementLanguageTable();
+// LibreDB is served from its provider package (#3182), as boot admits it, so a token reaches an engine a statement tool
+// serves and lists every tool the catalog registers: with nothing installed no engine is served since its move.
+beforeAll(() => installServerCatalog(servingCommittedPackages("provider-libredb")));
+afterAll(forgetServerCatalog);
 
 pinMcpTestEnvironment();
-
-const RUN_LIBREDB_READ_ARM = mcpStatementArm("run_libredb_read");
 
 afterEach(async () => {
   await resetMcpTestState();
@@ -164,25 +159,8 @@ describe("the tool descriptions", () => {
     expect(RUN_READ_QUERY_DESCRIPTION).not.toContain("use inspect_schema there");
   });
 
-  // The engines left out are derived from the records rather than listed, so an engine that later opens MCP read, or
-  // joins agent mode with its MCP read row false, moves between these sets without editing this file.
-  test("an execution engine the records keep out of this tool is neither served nor named", () => {
-    const withheld = agentExecution.filter(
-      (candidate) => !exposable[candidate] || !statementRead[candidate] || statementLanguage[candidate] !== "sql",
-    );
-    // Not vacuous while any execution engine is kept out; today every one whose statement language is not SQL is.
-    expect(withheld.length).toBeGreaterThan(0);
-    for (const type of withheld) {
-      expect(RUN_READ_QUERY_TYPES).not.toContain(type);
-      expect(RUN_READ_QUERY_ENGINES).not.toContain(getDBConfig(type).label);
-    }
-  });
-
-  test("run_libredb_read names LibreDB, the one engine its handler gates on, and says what it never answers", () => {
-    expect(RUN_LIBREDB_READ_ARM.description).toContain("Runs on LibreDB; other engines refuse it.");
-    expect(RUN_LIBREDB_READ_ARM.description).toContain("The file's own internal catalog keys are never answered.");
-    expect(RUN_LIBREDB_READ_ARM.description).toContain("this tool takes no offset");
-  });
+  // A legacy execution engine the records keep out of this tool, and run_libredb_read's description, had LibreDB as
+  // their last subject: its provider package serves it since #3182, its statement tool's words its package's data.
 
   test("inspect_schema says an engine with no tables refuses it, and where to read it instead", () => {
     expect(INSPECT_SCHEMA_DESCRIPTION).toContain(

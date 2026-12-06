@@ -6,7 +6,6 @@ import React from "react";
 import { describe, test, expect, afterEach } from "bun:test";
 import { cleanup, render } from "@testing-library/react";
 import { StorageTab } from "@/components/monitoring/tabs/StorageTab";
-import { ENGINE_FACETS } from "@/lib/db/engine-facets";
 import type { MonitoringPanel, MonitoringPanelOffer } from "@/lib/db/engine-facets/types";
 import { publishedEngine } from "../../helpers/planted-client-catalog";
 import type { MonitoringData } from "@/lib/db/types";
@@ -752,8 +751,9 @@ describe("StorageTab draws only the panels the engine offers (FND-4)", () => {
   });
 
   test("keeps every table-derived figure where the engine offers table statistics but not indexes", () => {
-    expect(ENGINE_FACETS.libredb.monitoring.tables).toBe("offered");
-    expect(ENGINE_FACETS.libredb.monitoring.indexes).toBe("not-offered");
+    // LibreDB's offer, as its provider package declares it in the published catalog (#3182).
+    expect(publishedEngine("libredb").record.client.monitoring.tables).toBe("offered");
+    expect(publishedEngine("libredb").record.client.monitoring.indexes).toBe("not-offered");
     const data = { ...makeMonitoringData(), indexes: undefined } as MonitoringData;
     const view = render(<StorageTab offer={withheld("indexes")} data={data} loading={false} />);
 

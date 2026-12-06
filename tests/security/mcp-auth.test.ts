@@ -8,6 +8,7 @@
  * explicit Host and HOSTNAME is fixed, as csrf-origin.test.ts builds requests.
  */
 import { afterAll, afterEach, beforeEach, describe, expect, mock, spyOn, test, beforeAll } from "bun:test";
+import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -34,23 +35,24 @@ import { mcpRequest, permissionDeniedLines } from "./helpers/mcp-requests";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
 import {
-  builtLegacyStandIn,
-  FakeLegacyProvider,
-  fakeLegacyModule,
-  LEGACY_STAND_IN,
-  resetFakeLegacy,
-} from "../helpers/fake-legacy-provider";
+  openedPackageStandIn,
+  FakePackageProvider,
+  fakePackageCatalog,
+  PACKAGE_STAND_IN,
+  resetFakePackage,
+} from "../helpers/fake-package-provider";
 
-mock.module(LEGACY_STAND_IN.module, fakeLegacyModule);
+beforeAll(async () => installServerCatalog(await fakePackageCatalog()));
+afterAll(forgetServerCatalog);
 
 /** The fake's read answers one row; a case that reads rows reads these. */
 beforeEach(() => {
-  FakeLegacyProvider.answer = () => ({ rows: [{ id: 1 }], fields: ["id"], rowCount: 1, executionTime: 1 });
+  FakePackageProvider.answer = () => ({ rows: [{ id: 1 }], fields: ["id"], rowCount: 1, executionTime: 1 });
 });
-afterEach(resetFakeLegacy);
+afterEach(resetFakePackage);
 
 test("the provider the factory built is the fake", async () => {
-  expect(await builtLegacyStandIn()).toBeInstanceOf(FakeLegacyProvider);
+  expect(await openedPackageStandIn()).toBeInstanceOf(FakePackageProvider);
 });
 
 beforeAll(() => installHostCore(createHostCore(), "test"));
@@ -323,8 +325,8 @@ function runQueryRequest(headers: Record<string, string> = {}): NextRequest {
         jsonrpc: "2.0",
         id: 1,
         method: "tools/call",
-        // LibreDB's statement tool: the legacy stand-in's engine, whose provider the fake is mounted on; run_read_query
-        // serves no legacy engine left on the legacy path after PostgreSQL's move into its provider package (#3177).
+        // LibreDB's statement tool, which its package declares: the package stand-in's engine, served with the fake
+        // package session.
         params: { name: "run_libredb_read", arguments: { connection_id: "seed:shop", statement: "get users:1" } },
       },
       { headers },
@@ -549,7 +551,7 @@ describe("no identity, no work", () => {
   const dir = mkdtempSync(join(tmpdir(), "libredb-mcp-auth-"));
 
   beforeEach(() => {
-    writeSeedFile(dir, [{ id: "shop", type: LEGACY_STAND_IN.type, host: "db.example.test", database: "shop" }]);
+    writeSeedFile(dir, [{ id: "shop", type: PACKAGE_STAND_IN.type, database: "shop" }]);
   });
 
   afterEach(async () => {
@@ -567,7 +569,7 @@ describe("no identity, no work", () => {
     restoreChannel();
     restoreChannel = useMcpChannel({ enabled });
     const cookie = await signJWT({ username: "alice", role: "admin" });
-    const connects = countMethod(FakeLegacyProvider.prototype, "connect");
+    const connects = countMethod(FakePackageProvider.prototype, "connect");
     try {
       const refused: Record<string, string>[] = [
         {},
@@ -585,7 +587,7 @@ describe("no identity, no work", () => {
   });
 
   test("the control: with MCP on, a valid token constructs one, so the count above can fail", async () => {
-    const connects = countMethod(FakeLegacyProvider.prototype, "connect");
+    const connects = countMethod(FakePackageProvider.prototype, "connect");
     try {
       await readJsonRpc(await route.POST(runQueryRequest({ authorization: `Bearer ${await mintTestToken()}` })));
       expect(connects.calls).toBe(1);

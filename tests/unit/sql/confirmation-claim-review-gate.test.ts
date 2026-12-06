@@ -5,31 +5,22 @@
  * of an engine whose grammar its register row did not review.
  *
  * The ungranted requests are planted, since no shipped declaration makes one: a decides-alone row is the stand-in
- * vocabulary row under LibreDB, and the two grammar claims are planted as a declaration states them, in the generated
- * SQL text the grammar is composed from: an exempt form is LibreDB's real entry with `DELETE FROM` added to its
- * `confirmExemptForms`. The register is planted through its reader (tests/helpers/planted-legacy-register.ts):
+ * vocabulary row under the planted stand-in engine (tests/helpers/stand-in-vocabulary.ts), and an exempt form is a
+ * planted package engine's grammar requesting `DELETE FROM` that its register row reviews and does not grant
+ * (`plantedRowEngine`): LibreDB's generated SQL text, which held it, left with its move into its provider package
+ * (#3182). The register is planted through its reader (tests/helpers/planted-legacy-register.ts):
  * SQL Server's row reviews no grammar, and PostgreSQL's row grants `DELETE FROM`. A row that lists the form though the
  * engine's grammar does not request it is a planted package engine's, composed beside the bundled ones with its own
  * register row (`rowListedEngine`). A text-not-SQL claim is a planted package engine's declared SQL text with
  * `readsSqlText: false`, which its register row reviews and does not grant (`textNotSqlEngine`). A row its register row
  * grants decides alone is a planted package engine whose
  * statement language data names a confirmation reader (`confirmationCatalog` in
- * tests/helpers/planted-confirmation-readers.ts). Both modules are mocked before anything that reaches the grammar
- * registry or the grant reader is imported, because `SQL_GRAMMAR` and the legacy grants are composed from them when
- * they load. So this file imports only `bun:test` statically.
+ * tests/helpers/planted-confirmation-readers.ts). The register reader is mocked before anything that reaches the grant
+ * reader is imported, because the legacy grants are composed from it when they load. So this file imports only
+ * `bun:test` statically.
  */
 import { afterEach, describe, expect, mock, test } from "bun:test";
 
-const { BUNDLED_SQL_TEXT } = await import("@/lib/db/engine-catalog/sql-text.generated");
-mock.module("@/lib/db/engine-catalog/sql-text.generated", () => ({
-  BUNDLED_SQL_TEXT: {
-    ...BUNDLED_SQL_TEXT,
-    libredb: {
-      ...BUNDLED_SQL_TEXT.libredb,
-      grammar: { ...BUNDLED_SQL_TEXT.libredb.grammar, confirmExemptForms: [["DELETE", "FROM"]] },
-    },
-  },
-}));
 const { plantedRegisterReader } = await import("../../helpers/planted-legacy-register");
 const realRegister = { ...(await import("@libredb/grant-register")) };
 mock.module("@libredb/grant-register", () => ({
@@ -59,7 +50,8 @@ type ClientCatalog = import("@/lib/catalog/client-catalog").ClientCatalog;
 
 /**
  * A planted SQL package engine whose grammar requests the exempt forms `requested` and whose register row lists the
- * forms `listed`: its record in the composed server catalog, and its entry in the browser's copy of that catalog.
+ * forms `listed`, and reviews its grammar unless `reviewed` is false: its record in the composed server catalog, and
+ * its entry in the browser's copy of that catalog.
  */
 function rowListedEngine(requested: string[][], listed: string[][]) {
   return plantedRowEngine(requested, { confirmExemptForms: listed });
@@ -144,8 +136,9 @@ describe("a grammar its register row did not review", () => {
       unreadable: false,
       typedConfirmation: null,
     });
-    // Every other engine's reads still run.
-    expect(isDangerousQuery("SELECT 1", "libredb")).toBe(false);
+    // Every other engine's reads still run: a planted engine whose row reviews its grammar, where LibreDB, read here
+    // before its move into its provider package (#3182), was a bundled one.
+    expect(gate.isDangerousQuery("SELECT 1", rowListedEngine([], []).engine)).toBe(false);
   });
 });
 
@@ -184,13 +177,23 @@ describe("a decides-alone claim its register row does not grant", () => {
 });
 
 describe("an exempt form its register row does not grant", () => {
+  /** A planted engine whose grammar requests `DELETE FROM` exempt, and whose row reviews that grammar and grants none. */
+  const ungranted = () => {
+    const planted = rowListedEngine([["DELETE", "FROM"]], []);
+    // The vacuity check: the grammar requests the form, and the row grants it no exemption.
+    expect(planted.record.statementGrammar?.confirmExemptForms).toEqual([["DELETE", "FROM"]]);
+    expect(planted.record.grants.confirmExemptForms).toEqual([]);
+    return planted.engine;
+  };
+
   test("asks at the operative keyword", () => {
-    expect(isDangerousQuery("DELETE FROM t", "libredb")).toBe(true);
-    expect(isDangerousQuery("SELECT 1; DELETE FROM t", "libredb")).toBe(true);
+    const engine = ungranted();
+    expect(gate.isDangerousQuery("DELETE FROM t", engine)).toBe(true);
+    expect(gate.isDangerousQuery("SELECT 1; DELETE FROM t", engine)).toBe(true);
   });
 
   test("asks inside a block", () => {
-    expect(isDangerousQuery("BEGIN DELETE FROM t; END", "libredb")).toBe(true);
+    expect(gate.isDangerousQuery("BEGIN DELETE FROM t; END", ungranted())).toBe(true);
   });
 });
 

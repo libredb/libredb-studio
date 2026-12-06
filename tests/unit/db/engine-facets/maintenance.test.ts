@@ -9,7 +9,7 @@ import {
 import { errorOutcome } from "@/lib/db/error-record";
 import { FacetNotOfferedError } from "@/lib/db/errors";
 import { ApiErrorCode } from "@/lib/api/error-codes";
-import { type EngineRecord, servedEngineRecord } from "@/lib/db/server-catalog";
+import type { EngineRecord } from "@/lib/db/server-catalog";
 import { quoteTypeId } from "@/lib/db/type-id";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
@@ -173,9 +173,10 @@ describe("both checks read a package engine's record", () => {
 });
 
 describe("both refusals are raised before any call", () => {
-  test("both refusals are not-sent, for a legacy record and a package's alike, since neither is raised after a call", () => {
-    // LibreDB is the legacy record since PostgreSQL, which stood for one here, moved into its provider package (#3177).
-    for (const engine of [servedEngineRecord("libredb"), packageRecord(["vacuum"])]) {
+  test("both refusals are not-sent for a package's record, since neither is raised after a call", () => {
+    // The legacy record's half had LibreDB's as its last subject (PostgreSQL's stood for one until #3177): no engine is
+    // served by the legacy path since LibreDB's move into its provider package (#3182), backlog PP398.
+    for (const engine of [packageRecord(["vacuum"])]) {
       const notListed = thrownBy(() => assertMaintenanceOffered(engine, "optimize"));
       expect(notListed).toBeInstanceOf(FacetNotOfferedError);
       expect(errorOutcome(notListed)).toBe("not-sent");

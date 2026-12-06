@@ -6,6 +6,7 @@ import type { DatabaseConnection, DatabaseType } from "@/lib/types";
 import { censusConnection } from "./census-connection";
 import { censusOf } from "./engine-census";
 import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
+import { legacyRows } from "./legacy-rows";
 
 /**
  * The connections the shared field rules (src/lib/db/connection-field-rules.ts) are held to, read by the two tests that
@@ -190,7 +191,7 @@ export interface FieldRuleCase {
 /** The engines that declare field rules, in `CONNECTION_FORM` order. */
 export function fieldRuleEngines(): BundledEngineId[] {
   return (Object.keys(CONNECTION_FORM) as BundledEngineId[]).filter(
-    (type) => Object.keys(CONNECTION_FORM[type].fieldRules ?? {}).length > 0,
+    (type) => Object.keys(legacyRows(CONNECTION_FORM)[type].fieldRules ?? {}).length > 0,
   );
 }
 
@@ -203,7 +204,7 @@ export function fieldRuleCorpus(): FieldRuleCase[] {
   for (const type of fieldRuleEngines()) {
     const base = fieldRuleBase(type);
     cases.push({ type, connection: base, label: `${type} base` });
-    for (const field of Object.keys(CONNECTION_FORM[type].fieldRules ?? {}) as ConnectionField[]) {
+    for (const field of Object.keys(legacyRows(CONNECTION_FORM)[type].fieldRules ?? {}) as ConnectionField[]) {
       for (const value of FIELD_RULE_VALUES) {
         cases.push({
           type,

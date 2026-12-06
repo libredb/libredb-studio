@@ -84,33 +84,10 @@ function unknownTypeIds(files: readonly string[]): Array<[string, string]> {
 }
 
 describe("the declaration follows the check (#1147)", () => {
-  test("a caller in a layout the census cannot map is named with the name it mapped to", () => {
-    const providers = path.join(SRC, "lib/db/providers");
-    expect(
-      unknownTypeIds([
-        path.join(providers, "embedded/libredb/objects.ts"),
-        path.join(providers, "embedded/libredb.ts"),
-        path.join(providers, "sql/helpers.ts"),
-        path.join(providers, "embedded/libredb/statements.ts"),
-      ]),
-    ).toEqual([
-      ["src/lib/db/providers/sql/helpers.ts", "helpers"],
-      ["src/lib/db/providers/embedded/libredb/statements.ts", "statements"],
-    ]);
-  });
-
-  test("the type-ids that declare a value are exactly the engines whose providers call assertContainerPathShape", () => {
-    // Read from the code on both sides: a new caller that declares nothing, or a declaration
-    // left behind by a provider that stopped calling the check, fails here.
-    const callerFiles = sourceFiles(path.join(SRC, "lib/db/providers")).filter((file) =>
-      fs.readFileSync(file, "utf8").includes("assertContainerPathShape("),
-    );
-    expect(unknownTypeIds(callerFiles)).toEqual([]);
-    const callers = callerFiles.map(providerTypeId).sort();
-    const declaring = TYPES.filter((type) => censusOf(type).containerPathShapes !== "absent").sort();
-    expect(callers.length).toBeGreaterThan(0);
-    expect(callers).toEqual(declaring);
-  });
+  // The two cases of the census over the legacy providers' callers of `assertContainerPathShape` left with LibreDB, the
+  // last legacy engine, when it moved into its provider package (#3182): no legacy type-id is left to map a caller to, and
+  // no legacy provider calls the check; a package's container path shapes are its declaration's, held by the object
+  // model declaration tests, and the census goes with the legacy machinery in M18a (backlog PP398).
 });
 
 /**

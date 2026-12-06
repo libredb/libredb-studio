@@ -6,7 +6,7 @@ import { type DatabaseConnection, LITERAL_SEED_FILE } from "@/lib/types";
 import type { ManagedConnection } from "@/lib/seed/types";
 import { postgresService, writeDiscoveryExport, type DiscoveryExportFixture } from "../../helpers/discovery-fixture";
 import { randomUUID } from "node:crypto";
-import { LEGACY_STAND_IN } from "../../helpers/fake-legacy-provider";
+import { PACKAGE_STAND_IN } from "../../helpers/fake-package-provider";
 import { admittedFor, admittedManifest, packageRow, withOperatorOnlyFields } from "../../helpers/package-catalog";
 import {
   admittedConnection,
@@ -26,7 +26,6 @@ import * as seedIndex from "@/lib/seed";
 import { getManagedConnections, resetCache } from "@/lib/seed";
 import { resolveServedConnection, SeedConnectionError } from "@/lib/seed/resolve-connection";
 import { UnknownProviderError } from "@/lib/db/errors";
-import { providerFields } from "@/lib/db/provider-connection";
 import { ABSENT_TYPE_SENTENCE, MALFORMED_TYPE_SENTENCE, unknownTypeSentence } from "@/lib/db/type-id";
 import { resetDiscoveryCache } from "@/lib/seed/discovery-loader";
 import * as vaultClient from "@/lib/seed/vault-client";
@@ -34,7 +33,12 @@ import { logger } from "@/lib/logger";
 import { resetLiteralModeNotices, resetPlaintextWarnings } from "@/lib/seed/credential-resolver";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
 import { recordGovernanceFailure, recordGovernanceSnapshot, resetGovernanceState } from "@/lib/governance/state";
-import { forgetServerCatalog, installServerCatalog, type ServerCatalog } from "@/lib/db/server-catalog";
+import {
+  forgetServerCatalog,
+  installServerCatalog,
+  type ServerCatalog,
+  servedEngineRecord,
+} from "@/lib/db/server-catalog";
 import {
   servingCommittedPackages,
   servingCommittedPackagesBeside,
@@ -296,7 +300,7 @@ describe("resolve-connection", () => {
     const conn = {
       id: "user-plant",
       name: "User Plant",
-      type: LEGACY_STAND_IN.type,
+      type: PACKAGE_STAND_IN.type,
       host: "plant.ornek.net",
       agentReadRoots: [`root-${randomUUID()}`],
       createdAt: new Date(),
@@ -360,11 +364,13 @@ describe("resolve-connection", () => {
       admittedManifest(OPERATOR_ONLY_ENGINE, withOperatorOnlyFields(OPERATOR_ONLY_FIELDS)),
     );
     const granted = OPERATOR_ONLY_FIELDS.map((field) => ({ field, class: "identity" as const }));
-    // Beside PostgreSQL's package, which serves the seed file's connections (#3177).
+    // Beside PostgreSQL's package, which serves the seed file's connections (#3177), and LibreDB's, the other engine's
+    // (#3182).
     return servingCommittedPackagesBeside(
       [pkg],
       [packageRow(pkg, OPERATOR_ONLY_ENGINE, { connectionFieldClasses: granted })],
       "provider-postgres",
+      "provider-libredb",
     );
   };
   for (const field of OPERATOR_ONLY_FIELDS) {
@@ -396,16 +402,22 @@ describe("resolve-connection", () => {
       const conn = {
         id: "user-stand-in",
         name: "User Stand-in",
-        type: LEGACY_STAND_IN.type,
-        host: "db.ornek.net",
+        type: PACKAGE_STAND_IN.type,
+        database: "/data/app.libredb",
         [field]: written,
         createdAt: new Date(),
       } as unknown as DatabaseConnection;
       const { connection, fields } = await inPlaceOfFileCatalog(operatorOnlyCatalog(), async () => {
         const resolved = await resolveServedConnection({ connection: conn }, { role: "admin", username: "test" });
-        return { connection: resolved.connection, fields: providerFields(LEGACY_STAND_IN.type) };
+        // A package engine's provider is handed the fields its record declares, with a dialog or without one, and no
+        // other (`declaredValues` in src/lib/provider-host/open-context.ts); `providerFields` is a bundled engine's.
+        const { connection: declared } = servedEngineRecord(PACKAGE_STAND_IN.type);
+        return {
+          connection: resolved.connection,
+          fields: [...declared.fields, ...declared.operatorOnlyFields],
+        };
       });
-      expect(connection.type).toBe(LEGACY_STAND_IN.type);
+      expect(connection.type).toBe(PACKAGE_STAND_IN.type);
       expect(fields).not.toContain(field);
     });
   }
@@ -733,41 +745,10 @@ describe("resolve-connection with discovered connections", () => {
     expect(readVaultSecret).toHaveBeenCalledWith("secret/data/x", "y", undefined);
   });
 
-  // The marker is set in code only. A seed file that writes `literal: true` on its own connection is not the
-  // discovery source, so that connection is listed without the field and its ${vault:...} is still resolved. The
-  // connection is the embedded store's: the seed schema of a provider package's engine, PostgreSQL's since #3177,
-  // refuses every member its declaration does not name, `literal` among them, so the case needs a legacy engine.
-  it("ignores a literal key written in the seed file: no marker is listed and Vault is still read", async () => {
-    const seedFile = path.join(scratch, "seed-with-literal-key.json");
-    writeFileSync(
-      seedFile,
-      JSON.stringify({
-        version: "1",
-        connections: [
-          {
-            id: "file-literal",
-            name: "File seed that asks to be literal",
-            type: "libredb",
-            host: "file-pg.internal",
-            password: VAULT_REFERENCE,
-            roles: ["admin"],
-            literal: true,
-          },
-        ],
-      }),
-    );
-    process.env.SEED_CONFIG_PATH = seedFile;
-    resetCache();
-
-    const listed = (await getManagedConnections(["admin"])).find((c) => c.seedId === "file-literal");
-    expect(listed?.host).toBe("file-pg.internal");
-    expect(listed).not.toHaveProperty("literal");
-
-    const { connection: result } = await resolveServedConnection({ connectionId: "seed:file-literal" }, ADMIN);
-    expect(result.password).toBe("vault-resolved-secret");
-    expect(readVaultSecret).toHaveBeenCalledTimes(1);
-    expect(readVaultSecret).toHaveBeenCalledWith("secret/data/x", "y", undefined);
-  });
+  // A `literal` key written on a legacy engine's seed (listed without the marker, its ${vault:...} still resolved) left
+  // with LibreDB's move into its provider package (#3182): no legacy engine is left, and a package engine's seed schema
+  // refuses every member its declaration does not name, `literal` among them, so the key never reaches the listing. The
+  // legacy seed schema goes with the legacy machinery (backlog PP398).
 
   it("answers a standard user who names a discovered id with the 404 of an unknown id", async () => {
     const session = { role: "user", username: "test" };

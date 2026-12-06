@@ -119,7 +119,6 @@ export default defineConfig({
     "better-sqlite3",
     // gRPC, which core's binding of the SDK's gRPC entry (src/lib/db/grpc/) loads.
     "@grpc/grpc-js",
-    "@libredb/libredb",
     // SSH and crypto
     "ssh2",
     // Monaco editor

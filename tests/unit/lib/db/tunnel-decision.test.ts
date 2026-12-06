@@ -1,33 +1,22 @@
 /**
  * `decideTunnel`, the one decision core takes about a connection's SSH tunnel (FND-2 slice 5), and the engine record's
- * `grants.sshTunnel` it reads, which for a shipped engine is its legacy row of the grant register, and the rules a
+ * `grants.sshTunnel` it reads, which for a shipped engine is its package's row of the grant register, and the rules a
  * tunnel's far end meets before it forwards: the host form rule and the egress policy's always-on link-local refusal,
- * on every engine granted a tunnel, legacy or a planted package's.
+ * on every engine granted a tunnel. The shipped engine read here is LibreDB, on its provider package's record.
  *
  * Every expected sentence and every refused engine below is written out by hand, never derived from the module under
  * test, so a change to what core refuses, or to the words it refuses with, fails here by name.
  */
 import { describe, expect, test } from "bun:test";
-import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { DatabaseConfigError } from "@/lib/db/errors";
 import type { EngineRecord } from "@/lib/db/server-catalog";
 import { decideTunnel as decideWithRecord } from "@/lib/db/tunnel-decision";
-import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import type { DatabaseConnection, DatabaseType } from "@/lib/types";
 import { randomUUID } from "node:crypto";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
-import { legacyRegisterTable } from "../../../helpers/legacy-register";
+import { committedPackageEngine } from "../../../helpers/committed-package-catalog";
 import { admittedFor, admittedManifest, packageRow, withHostEndpoint } from "../../../helpers/package-catalog";
-import { censusOf } from "../../../helpers/engine-census";
-import { legacyEngineIds, shippedEngines } from "../../../helpers/shipped-engines";
-
-const sshTunnel = legacyRegisterTable("sshTunnel");
-
-/** The legacy engines whose declaration offers no SSH tunnel, read from the committed JSON. */
-const REFUSED_ENGINES: readonly DatabaseType[] = shippedEngines()
-  .filter(({ layout, declaration }) => layout === "legacy" && !declaration.connection.sshTunnel.offered)
-  .map(({ id }) => id as DatabaseType);
 
 const UNOPENABLE =
   "This connection's SSH tunnel is on, but the connection names no Host and Port for the tunnel to forward to, so no tunnel was opened and nothing was sent. Fill in Host and Port, or turn the tunnel off.";
@@ -53,12 +42,15 @@ function tunnelled(type: DatabaseType = "libredb", tunnel: Record<string, unknow
 }
 
 /**
- * `decideTunnel`'s answer for `connection`, read with `record`, by default its engine's legacy record, as the factory
- * reads it.
+ * LibreDB's record, served from its provider package: an engine whose package row refuses a tunnel, since it opens a
+ * file on the Studio server. Its refusals name no provider, as every package record's do.
  */
+const LIBREDB_RECORD: EngineRecord = committedPackageEngine("provider-libredb", "libredb").record;
+
+/** `decideTunnel`'s answer for `connection`, read with `record`, by default LibreDB's package record. */
 function decide(
   connection: DatabaseConnection,
-  record = LEGACY_ENGINES.get(connection.type) as EngineRecord,
+  record: EngineRecord = LIBREDB_RECORD,
 ): ReturnType<typeof decideWithRecord> {
   return decideWithRecord(connection, record);
 }
@@ -80,16 +72,14 @@ function refusalOf(connection: DatabaseConnection, record?: EngineRecord): Datab
 }
 
 /**
- * The embedded store's legacy record with its tunnel grant replaced by `sentence`, frozen: a crafted record whose row
- * refuses, or, with null, one granted a tunnel, the legacy stand-in since PostgreSQL's move into its provider package
- * (#3177), as no networked legacy engine is left free to stand in.
+ * LibreDB's package record with its tunnel grant replaced by `sentence`, frozen: a crafted record whose row refuses, or,
+ * with null, one granted a tunnel.
  */
 function refusing(sentence: string | null): EngineRecord {
-  const record = LEGACY_ENGINES.get("libredb") as EngineRecord;
-  return Object.freeze({ ...record, grants: Object.freeze({ ...record.grants, sshTunnel: sentence }) });
+  return Object.freeze({ ...LIBREDB_RECORD, grants: Object.freeze({ ...LIBREDB_RECORD.grants, sshTunnel: sentence }) });
 }
 
-/** A legacy record granted a tunnel: the embedded store's, crafted so. */
+/** A record granted a tunnel: LibreDB's package record, crafted so. */
 const OFFERING = refusing(null);
 
 describe("decideTunnel, the one decision core takes about a record's SSH tunnel (FND-2 slice 5)", () => {
@@ -99,11 +89,13 @@ describe("decideTunnel, the one decision core takes about a record's SSH tunnel 
     expect(decideTunnel({ ...without, sshTunnel: null } as unknown as DatabaseConnection)).toBe("none");
   });
 
-  test("answers none for a tunnel that is off, on every engine", () => {
-    for (const type of SHIPPED_DATABASE_TYPES) {
+  test("answers none for a tunnel that is off, whether the engine's row refuses a tunnel or grants one", () => {
+    for (const record of [LIBREDB_RECORD, OFFERING]) {
       for (const enabled of [false, null, undefined]) {
-        expect(decideTunnel(tunnelled(type, { enabled }))).toBe("none");
-        expect(decideTunnel({ ...tunnelled(type, { enabled }), host: undefined, port: undefined })).toBe("none");
+        expect(decideTunnel(tunnelled("libredb", { enabled }), record)).toBe("none");
+        expect(decideTunnel({ ...tunnelled("libredb", { enabled }), host: undefined, port: undefined }, record)).toBe(
+          "none",
+        );
       }
     }
   });
@@ -125,7 +117,8 @@ describe("decideTunnel, the one decision core takes about a record's SSH tunnel 
   test.each([["yes"], [1], [{}], [0], ["true"]])("refuses an enabled of %p by name", (enabled) => {
     const refusal = refusalOf(tunnelled("libredb", { enabled }));
     expect(refusal.message).toBe("The connection's sshTunnel.enabled must be true or false; nothing was sent.");
-    expect(refusal.provider).toBe("libredb");
+    // A package record's refusal names no provider; the legacy record named its type.
+    expect(refusal.provider).toBeUndefined();
   });
 
   test.each([
@@ -197,7 +190,7 @@ describe("decideTunnel, the one decision core takes about a record's SSH tunnel 
     expect(refusalOf({ ...tunnelled(), host: "" }, OFFERING).message).toBe(UNOPENABLE);
     const fromString = { ...tunnelled("libredb"), host: undefined, port: undefined, connectionString: "acme://x" };
     expect(refusalOf(fromString, OFFERING).message).toBe(UNOPENABLE);
-    expect(refusalOf(fromString, OFFERING).provider).toBe("libredb");
+    expect(refusalOf(fromString, OFFERING).provider).toBeUndefined();
   });
 
   test("refuses a tunnel that is not plain data first, as slice 1 does", () => {
@@ -218,35 +211,21 @@ describe("decideTunnel, the one decision core takes about a record's SSH tunnel 
     );
   });
 
-  test.each([...SHIPPED_DATABASE_TYPES])(
-    "%s: a tunnel that is on is refused exactly when its row names a reason",
-    (type) => {
-      if (REFUSED_ENGINES.includes(type)) {
-        const refusal = refusalOf(tunnelled(type));
-        expect(refusal.message).toBe(sshTunnel[type] as string);
-        expect(refusal.provider).toBe(type);
-      } else {
-        expect(decideTunnel(tunnelled(type))).toBe("open");
-      }
-    },
-  );
-
-  test("the row refuses exactly the legacy engines whose declaration offers no tunnel", () => {
-    // Vacuity over every shipped engine: some declarations offer no tunnel, and not every one.
-    const refusing = shippedEngines().filter(({ declaration }) => !declaration.connection.sshTunnel.offered);
-    expect(refusing.length).toBeGreaterThan(0);
-    expect(refusing.length).toBeLessThan(shippedEngines().length);
-    const refused = SHIPPED_DATABASE_TYPES.filter((type) => sshTunnel[type] !== null);
-    expect<readonly string[]>([...refused].sort()).toEqual([...REFUSED_ENGINES].sort());
+  test("libredb: a tunnel that is on is refused exactly when its row names a reason", () => {
+    const reason = LIBREDB_RECORD.grants.sshTunnel;
+    expect(reason).toBe(
+      "LibreDB opens a file on the Studio server, so there is no address for an SSH tunnel to forward to. Turn the tunnel off: edit the connection and save it again.",
+    );
+    const refusal = refusalOf(tunnelled("libredb"));
+    expect(refusal.message).toBe(reason as string);
+    expect(refusal.provider).toBeUndefined();
+    expect(decideTunnel(tunnelled("libredb"), OFFERING)).toBe("open");
   });
 
-  test("each refused engine's sentence is the one its census writes out as users read it", () => {
-    const refusing = legacyEngineIds().filter((id) => censusOf(id).sshTunnelRefusal !== null);
-    expect(refusing.length).toBeGreaterThan(0);
-    for (const id of legacyEngineIds()) {
-      expect({ id, refusal: sshTunnel[id] }).toEqual({ id, refusal: censusOf(id).sshTunnelRefusal });
-    }
-  });
+  // The cases "the row refuses exactly the legacy engines whose declaration offers no tunnel" and "each refused
+  // engine's sentence is the one its census writes out as users read it" read the legacy rows of the grant register,
+  // which no engine has since the last legacy engine moved into its provider package (#3182); the legacy register goes
+  // with PP398. A package engine's refusal is its package row's, read above for LibreDB.
 
   test("no refusal quotes a value", () => {
     const marker = () => `marker-${crypto.randomUUID()}`;
@@ -378,17 +357,12 @@ describe("a tunnel's far end meets the egress policy's always-on rules before it
   const ENDPOINT = catalog.engines.get("acmefarendpoint") as EngineRecord;
 
   /**
-   * A legacy record granted a tunnel, with the provider its refusals name: LibreDB's, crafted to be granted one, since no
-   * legacy engine granted a tunnel is left once PostgreSQL moved into its provider package (#3177). The far end check
-   * reads the record's grant, so the crafted one is what it answers from.
+   * Each record below granted a tunnel, with the provider its refusals name (none, for a package record): LibreDB's
+   * package record, crafted to be granted one, and a planted package's. The far end check reads the record's grant, so
+   * the crafted one is what it answers from.
    */
-  const LIBREDB = LEGACY_ENGINES.get("libredb") as EngineRecord;
-  const GRANTED_LEGACY: readonly (readonly [EngineRecord, DatabaseType | undefined])[] = [
-    [Object.freeze({ ...LIBREDB, grants: Object.freeze({ ...LIBREDB.grants, sshTunnel: null }) }), "libredb"],
-  ];
-  /** Each record below granted a tunnel: every legacy one, and a planted package's, whose refusals name no provider. */
   const GRANTED: readonly (readonly [EngineRecord, DatabaseType | undefined])[] = [
-    ...GRANTED_LEGACY,
+    [OFFERING, undefined],
     [PACKAGE, undefined],
   ];
 
@@ -409,8 +383,6 @@ describe("a tunnel's far end meets the egress policy's always-on rules before it
   ] as const;
 
   test("refuses a far end that is a link-local or metadata literal on every engine granted a tunnel, in the direct dial's sentence", () => {
-    // Vacuity: a legacy record granted a tunnel is read, and the planted package is one more.
-    expect(GRANTED_LEGACY.length).toBeGreaterThan(0);
     for (const [record, provider] of GRANTED) {
       for (const host of LINK_LOCAL_LITERALS) {
         const refused = refusalOf(toFarEnd(record, host), record);

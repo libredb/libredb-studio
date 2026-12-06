@@ -6,6 +6,7 @@ import { CENSUS_CONNECTION } from "../../helpers/census-connection";
 import { censusOf } from "../../helpers/engine-census";
 import { legacyAgentCredentialTable, legacyRegisterTable } from "../../helpers/legacy-register";
 import { legacyEngineIds } from "../../helpers/shipped-engines";
+import { legacyRows } from "../../helpers/legacy-rows";
 
 /** The legacy engines, the list every converted census iterates. */
 const LEGACY_TYPES = legacyEngineIds();
@@ -34,8 +35,8 @@ describe("the legacy rows' agent credential form against each provider's own dec
   test.each([...LEGACY_TYPES])(
     "%s: the legacy row's agent credential form is the form its provider declares, null where it declares none",
     async (type) => {
-      const provider = await createDatabaseProvider(CENSUS_CONNECTION[type]);
-      expect(agentCredentialForm[type]).toBe(provider.getCapabilities().agentCredential ?? null);
+      const provider = await createDatabaseProvider(legacyRows(CENSUS_CONNECTION)[type]);
+      expect(legacyRows(agentCredentialForm)[type]).toBe(provider.getCapabilities().agentCredential ?? null);
     },
   );
 });
@@ -71,11 +72,11 @@ function expectedRow(
 
 describe("the legacy rows' agent credential against each provider's form and field row", () => {
   test.each([...LEGACY_TYPES])("%s takes the seed agent credential its provider's form gives", async (type) => {
-    const provider = await createDatabaseProvider(CENSUS_CONNECTION[type]);
+    const provider = await createDatabaseProvider(legacyRows(CENSUS_CONNECTION)[type]);
     const form = provider.getCapabilities().agentCredential;
-    const derived = expectedRow(form, CONNECTION_FIELDS[type]);
-    const expected = NO_AGENT_CREDENTIAL[type] === undefined ? derived : null;
-    expect(agentCredential[type]?.form ?? null).toBe(expected);
+    const derived = expectedRow(form, legacyRows(CONNECTION_FIELDS)[type]);
+    const expected = legacyRows(NO_AGENT_CREDENTIAL)[type] === undefined ? derived : null;
+    expect(legacyRows(agentCredential)[type]?.form ?? null).toBe(expected);
   });
 
   // Every named exception was a provider with no declared form, held by a case here until DuckDB, the last legacy
@@ -86,8 +87,8 @@ describe("the legacy rows' agent credential against each provider's form and fie
   // an engine's own row, so a row naming another engine's field is held here.
   test("every superseding field of a legacy row is one of its engine's connection fields", () => {
     const foreign = LEGACY_TYPES.flatMap((type) =>
-      (agentCredential[type]?.supersededBy ?? [])
-        .filter((field) => !CONNECTION_FIELDS[type].some((own) => own === field))
+      (legacyRows(agentCredential)[type]?.supersededBy ?? [])
+        .filter((field) => !legacyRows(CONNECTION_FIELDS)[type].some((own) => own === field))
         .map((field) => `${type}: ${field}`),
     );
     expect(foreign).toEqual([]);
@@ -99,7 +100,7 @@ describe("the legacy rows' agent credential against each provider's form and fie
   test("no legacy row names a field that supersedes the agent's user and password", () => {
     const superseding = Object.fromEntries(
       LEGACY_TYPES.flatMap((type) => {
-        const fields = agentCredential[type]?.supersededBy ?? [];
+        const fields = legacyRows(agentCredential)[type]?.supersededBy ?? [];
         return fields.length === 0 ? [] : [[type, fields]];
       }),
     );

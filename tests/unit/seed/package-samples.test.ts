@@ -5,7 +5,9 @@
  * unavailable to administrators.
  *
  * Every engine here is a fixture id of the `acme...` form; a row of the sample table is reached only through
- * `SAMPLES`' own keys, and every row is switched off unless a case turns one back on. A sample's bytes are generated at
+ * `SAMPLES`' own keys, and every row is switched off unless a case turns one back on. The table holds no row since
+ * LibreDB's sample moved into its provider package's manifest, so a row's interleaving with declared samples by the
+ * order left with that row. A sample's bytes are generated at
  * run time and its digest computed here. No case copies a byte: a copy is held by
  * tests/integration/seed/package-sample.test.ts, and a case that seeds awaits the promise `startSampleSeeding`
  * returns.
@@ -176,18 +178,6 @@ describe("a declared sample's listing", () => {
       const handedOrder = handed.declared.map(({ engine }) => engine);
       expect(listed(["acmeordertwo"]).map(({ type }) => type)).toEqual(["acmeordertwo", "acmeorderone"]);
       expect(listed([]).map(({ type }) => type)).toEqual(handedOrder);
-
-      // A row of the sample table and a declared sample interleave by the order.
-      const [rowEngine, rowSpec] = [...SAMPLES][0] ?? [];
-      if (rowEngine === undefined || rowSpec === undefined) throw new Error("the sample table has no row");
-      delete process.env[rowSpec.switchVariable];
-      process.env[rowSpec.pathVariable] = path.join(temporaryDirectory(), rowSpec.fileName);
-      const interleaved = sampleAdmissions(handed, ["acmeordertwo", rowEngine, "acmeorderone"]);
-      expect(interleaved.map(({ type, artifact }) => [type, artifact])).toEqual([
-        ["acmeordertwo", packages[1]?.directory],
-        [rowEngine, null],
-        ["acmeorderone", packages[0]?.directory],
-      ]);
     });
   });
 

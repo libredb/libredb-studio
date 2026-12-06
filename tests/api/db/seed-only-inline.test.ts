@@ -16,8 +16,8 @@ import { createMockRequest, parseResponseJSON } from "../../helpers/mock-next";
 import { parseGrantRegister } from "@libredb/grant-register";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
-import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
-import { LEGACY_STAND_IN } from "../../helpers/fake-legacy-provider";
+import { servingCommittedPackages } from "../../helpers/committed-package-catalog";
+import { PACKAGE_STAND_IN } from "../../helpers/fake-package-provider";
 import {
   admittedFor,
   admittedManifest,
@@ -66,7 +66,7 @@ describe("Test Connection refuses an inline connection that sets a seed-only fie
    */
   const OPERATOR_ONLY_FIELDS = ["acmePolicyNote", "acmeCertificatePath", "acmeKeyPath"] as const;
   const crafted = () =>
-    withEngineRecord(composeServerCatalog([], [], STUDIO_GRANT_REGISTER), LEGACY_STAND_IN.type, (engine) => ({
+    withEngineRecord(servingCommittedPackages(PACKAGE_STAND_IN.directory), PACKAGE_STAND_IN.type, (engine) => ({
       ...engine,
       connection: Object.freeze({ ...engine.connection, operatorOnlyFields: Object.freeze([...OPERATOR_ONLY_FIELDS]) }),
     }));
@@ -76,8 +76,8 @@ describe("Test Connection refuses an inline connection that sets a seed-only fie
       const connection = {
         id: "inline-planted",
         name: "Planted",
-        type: LEGACY_STAND_IN.type,
-        host: "127.0.0.1",
+        type: PACKAGE_STAND_IN.type,
+        database: "/data/app.libredb",
         [field]: join(workDir, "c.pem"),
       };
       const response = await withCatalog(crafted(), () =>
@@ -95,7 +95,12 @@ describe("Test Connection refuses an inline connection that sets a seed-only fie
   }
 
   test("the same inline connection without the seed-only fields reaches the factory", async () => {
-    const connection = { id: "inline-planted", name: "Planted", type: LEGACY_STAND_IN.type, host: "127.0.0.1" };
+    const connection = {
+      id: "inline-planted",
+      name: "Planted",
+      type: PACKAGE_STAND_IN.type,
+      database: "/data/app.libredb",
+    };
     await withCatalog(crafted(), () =>
       testConnectionPost(
         createMockRequest("/api/db/test-connection", { method: "POST", body: { connection } }) as never,

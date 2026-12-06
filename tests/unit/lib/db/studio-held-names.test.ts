@@ -19,6 +19,7 @@ import { MONACO_OWN_LANGUAGES } from "@/lib/editor/monaco-languages.generated";
 import { EXPLAIN_FORMATS, getExplainStrategy } from "@/lib/explain";
 import { type NamingEngine, unheldNamePointers } from "@/lib/provider-host/held-names";
 import { legacyEngineIds } from "../../../helpers/shipped-engines";
+import { legacyRows } from "../../../helpers/legacy-rows";
 
 const REPOSITORY_ROOT = path.join(import.meta.dir, "../../../..");
 const DECLARATIONS = path.join(REPOSITORY_ROOT, "src/lib/db/engine-declarations");
@@ -48,7 +49,7 @@ describe("STUDIO_HELD_NAMES", () => {
     expect(sorted(STUDIO_HELD_NAMES.monacoLanguages)).toEqual(sorted(Object.keys(EDITOR_LANGUAGES)));
     expect(STUDIO_HELD_NAMES.formatterLanguages).toEqual(sorted(supportedDialects));
     // Every formatter language a committed declaration states is one of them.
-    const stated = new Set(Object.values(BUNDLED_SQL_TEXT).map((entry) => entry.grammar.formatterLanguage));
+    const stated = new Set(Object.values(legacyRows(BUNDLED_SQL_TEXT)).map((entry) => entry.grammar.formatterLanguage));
     expect([...stated].filter((name) => !STUDIO_HELD_NAMES.formatterLanguages.includes(name))).toEqual([]);
     expect(STUDIO_HELD_NAMES.explainFormats).toEqual(EXPLAIN_FORMATS);
     expect(EXPLAIN_FORMATS.length).toBeGreaterThan(0);
@@ -85,8 +86,8 @@ describe("STUDIO_HELD_NAMES", () => {
     expect(STUDIO_HELD_NAMES.monacoLanguages).toContain("json");
     expect(Object.hasOwn(EDITOR_LANGUAGES, "json")).toBe(true);
     // Every bundled declaration's language is held as it states it, and Studio's own is held beside them.
-    for (const [key, facts] of Object.entries(BUNDLED_EDITOR_LANGUAGES)) {
-      expect([key, HELD_EDITOR_LANGUAGES[key as keyof typeof HELD_EDITOR_LANGUAGES]]).toEqual([key, facts]);
+    for (const [key, facts] of Object.entries(legacyRows(BUNDLED_EDITOR_LANGUAGES))) {
+      expect([key, legacyRows(HELD_EDITOR_LANGUAGES)[key as keyof typeof HELD_EDITOR_LANGUAGES]]).toEqual([key, facts]);
     }
     // With no bundled declaration speaking it, and with one stating it alike, Studio holds it with the same facts.
     expect(composeHeldEditorLanguages({}, { json })).toEqual({ json });

@@ -56,19 +56,8 @@ function writtenOf(engine: ClientEngine): Extract<MigrationDdlEntry, { readonly 
 }
 
 describe("an engine's migration DDL from its catalog entry", () => {
-  test("every bundled engine's migration DDL from its entry is its row of Studio's migration DDL", () => {
-    const { engines } = bundledGeneratorCatalog();
-    expect(engines.map(({ id }) => id).sort()).toEqual(Object.keys(MIGRATION_DDL).sort());
-    for (const engine of engines) {
-      expectSameRow(migrationDdlOf(engine), MIGRATION_DDL[engine.id as BundledEngineId], engine.id);
-    }
-    // Vacuity: the census reads a refused form. No bundled row refuses its CREATE TABLE since Apache Cassandra's move into
-    // its provider package, and none writes one since PostgreSQL's and DuckDB's (#3177): the package case below reads a
-    // written row (backlog PP398).
-    const rows = engines.map((engine) => migrationDdlOf(engine));
-    expect(rows.some((row) => row?.tableDdl === "refused")).toBe(true);
-    expect(rows.some((row) => row?.tableDdl === "written")).toBe(false);
-  });
+  // Every bundled engine's migration DDL row had LibreDB's as its last subject: no engine is bundled since its move
+  // into its provider package (#3182); the package cases below read a written and a refused row (backlog PP398).
 
   test("a package engine's migration DDL in shared names and declined changes is composed from its entry", () => {
     const id = plantedEngineId();

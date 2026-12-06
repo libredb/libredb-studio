@@ -846,14 +846,14 @@ describe("planted violations: each rule fails by name", () => {
         planted({ [TLS]: "// the transport of every provider\nexport const kafkaesque = 1;\n" }, g4NoEngineName),
       ).toEqual([]);
       expect(
-        planted({ [TLS]: `// the scope of ${SDK_ENTRY}, not the libredb store\nexport {};\n` }, g4NoEngineName),
-      ).toEqual([`no engine name: ${TLS}:1 names libredb`]);
+        planted({ [TLS]: `// the scope of ${SDK_ENTRY}, not the ${example} store\nexport {};\n` }, g4NoEngineName),
+      ).toEqual([`no engine name: ${TLS}:1 names ${example}`]);
     },
     platformTimeoutMs(40_000),
   );
 
   test(
-    "the engine names G4 refuses are the external engines and the embedded store",
+    "the engine names G4 refuses are the shipped engines",
     () => {
       expect(EXTERNAL_ENGINE_IDS.length).toBeGreaterThan(1);
       for (const name of [...EXTERNAL_ENGINE_IDS, "libredb"]) {

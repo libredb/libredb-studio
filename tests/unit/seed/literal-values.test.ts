@@ -32,6 +32,11 @@ import {
   PLANTED_SAMPLE_PATH,
   PLANTED_SAMPLE_SEED_ID,
   plantDeclaredSample,
+  plantSecondDeclaredSample,
+  SECOND_SAMPLE_FILE,
+  SECOND_SAMPLE_PATH,
+  SECOND_SAMPLE_SEED_ID,
+  SECOND_SAMPLE_SWITCH,
 } from "../../helpers/planted-declared-sample";
 import { seedSamples } from "../../helpers/sample-seeding";
 import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
@@ -41,8 +46,6 @@ import { servingCommittedPackages } from "../../helpers/committed-package-catalo
 // package's committed manifest.
 beforeAll(() => installServerCatalog(servingCommittedPackages("provider-postgres")));
 afterAll(forgetServerCatalog);
-
-const SAMPLE_SEED_ID = "libredb-embedded-sample";
 
 /** A seed file as a platform writes it: JSON, managed, a `${NAME}` user, a `${vault:...}` password and an admin-only `${JWT_SECRET}` user. */
 const FIXTURE = path.resolve(import.meta.dir, "../../fixtures/seed-connections/literal-values-config.json");
@@ -106,7 +109,7 @@ describe("SEED_LITERAL_VALUES", () => {
     process.env.SEED_CONFIG_PATH = FIXTURE;
     process.env.LITERAL_MODE_PROBE = "user-from-the-environment";
     // A sample path in a developer's `.env` would add a built-in sample to every list here.
-    delete process.env.LIBREDB_EMBEDDED_SAMPLE_PATH;
+    delete process.env[SECOND_SAMPLE_PATH];
     // A discovery export path there would add a discovered connection, marked literal, to every admin list
     // here, and log a warning whenever the export cannot be read.
     delete process.env.SEED_DISCOVERY_PATH;
@@ -164,32 +167,33 @@ describe("SEED_LITERAL_VALUES", () => {
     it("leaves the built-in samples unmarked", async () => {
       process.env.SEED_LITERAL_VALUES = "true";
       // On unless set to "false"; deleted so a developer's `.env` cannot hide the samples this test needs.
-      delete process.env.LIBREDB_EMBEDDED_SAMPLE;
+      delete process.env[SECOND_SAMPLE_SWITCH];
       const scratch = mkdtempSync(path.join(tmpdir(), "libredb-literal-sample-"));
-      // A bundled package's declared sample beside the sample table's LibreDB row: getManagedConnections lists each
-      // sample boot admitted when its file exists; their content is never read here.
+      // Two bundled packages' declared samples: getManagedConnections lists each sample boot admitted when its file
+      // exists; their content is never read here.
       const planted = plantDeclaredSample(path.join(scratch, "artifact"));
+      const second = plantSecondDeclaredSample(path.join(scratch, "second-artifact"));
       const plantedSample = path.join(scratch, PLANTED_SAMPLE_FILE);
-      const libredbSample = path.join(scratch, "sample.libredb");
+      const secondSample = path.join(scratch, SECOND_SAMPLE_FILE);
       writeFileSync(plantedSample, "");
-      writeFileSync(libredbSample, "");
+      writeFileSync(secondSample, "");
       process.env[PLANTED_SAMPLE_PATH] = plantedSample;
-      process.env.LIBREDB_EMBEDDED_SAMPLE_PATH = libredbSample;
+      process.env[SECOND_SAMPLE_PATH] = secondSample;
 
       try {
-        await seedSamples(planted.packages, PLANTED_FIRST_ORDER);
+        await seedSamples({ declared: [planted.declared, second.declared], refused: new Map() }, PLANTED_FIRST_ORDER);
         const bySeedId = await listed();
 
         expect(bySeedId.get("orders")?.literal).toBe(true);
         expect(bySeedId.has(PLANTED_SAMPLE_SEED_ID)).toBe(true);
         expect(bySeedId.get(PLANTED_SAMPLE_SEED_ID)?.literal).toBeUndefined();
         expect(bySeedId.get(PLANTED_SAMPLE_SEED_ID)?.[LITERAL_SEED_FILE]).toBeUndefined();
-        expect(bySeedId.has(SAMPLE_SEED_ID)).toBe(true);
-        expect(bySeedId.get(SAMPLE_SEED_ID)?.literal).toBeUndefined();
-        expect(bySeedId.get(SAMPLE_SEED_ID)?.[LITERAL_SEED_FILE]).toBeUndefined();
+        expect(bySeedId.has(SECOND_SAMPLE_SEED_ID)).toBe(true);
+        expect(bySeedId.get(SECOND_SAMPLE_SEED_ID)?.literal).toBeUndefined();
+        expect(bySeedId.get(SECOND_SAMPLE_SEED_ID)?.[LITERAL_SEED_FILE]).toBeUndefined();
       } finally {
         delete process.env[PLANTED_SAMPLE_PATH];
-        delete process.env.LIBREDB_EMBEDDED_SAMPLE_PATH;
+        delete process.env[SECOND_SAMPLE_PATH];
         resetSampleSeedStates();
         rmSync(scratch, { recursive: true, force: true });
       }

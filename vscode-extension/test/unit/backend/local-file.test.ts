@@ -7,7 +7,6 @@ import {
   type ServerCatalog,
   serverCatalogInstalled,
 } from "@/lib/db/server-catalog";
-import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import type { DatabaseConnection } from "@/lib/types";
 import { checkLocalFile } from "../../../src/backend/local-file";
 import { committedPackageCatalog, opensFile, PACKAGE_ENGINE, plantedPackageCatalog } from "../../fakes/package-catalog";
@@ -17,14 +16,14 @@ const trusted = { allowExternalFileAccess: true };
 const restricted = { allowExternalFileAccess: false };
 
 /**
- * The first legacy engine whose record grants a local file, read from the legacy adapter's records by its grant, never
- * by its id: a refusal names a legacy record's connection type, which only a legacy engine's record shows. PostgreSQL,
- * whose record these cases crafted to grant one, moved into its provider package (#3177); the legacy branch leaves
- * with the last legacy engine (backlog PP398).
+ * LibreDB's catalog, its provider package's committed record, which grants a local file: the legacy engine whose record
+ * granted one stood here until LibreDB, the last, moved into its provider package (#3182), and the legacy branch leaves
+ * with the legacy machinery (backlog PP398). A package record's refusal names no provider.
  */
+const LIBREDB_CATALOG: ServerCatalog = committedPackageCatalog("provider-libredb");
 const LEGACY_FILE: EngineRecord = (() => {
-  const engine = [...LEGACY_ENGINES.values()].find(({ grants }) => grants.opensLocalFile);
-  if (engine === undefined) throw new Error("no legacy engine's record grants a local file");
+  const engine = LIBREDB_CATALOG.engines.get("libredb");
+  if (engine === undefined || !engine.grants.opensLocalFile) throw new Error("LibreDB's record grants no local file");
   return engine;
 })();
 
@@ -37,13 +36,9 @@ const legacyFile = (database?: string): DatabaseConnection => ({
   createdAt,
 });
 
-/**
- * The legacy adapter's records with `LEGACY_FILE`'s record crafted to grant no local file, so its connection is left
- * alone as a server engine's is. The child installs no catalog, so its legacy records answer; a case that reads this one
- * installs it and forgets it whatever happens (`withCatalog`).
- */
+/** LibreDB's catalog with its record crafted to grant no local file, so its connection is left alone as a server's is. */
 function grantingNoneCatalog(): ServerCatalog {
-  const engines = new Map(LEGACY_ENGINES);
+  const engines = new Map(LIBREDB_CATALOG.engines);
   engines.set(
     LEGACY_FILE.id,
     Object.freeze({ ...LEGACY_FILE, grants: Object.freeze({ ...LEGACY_FILE.grants, opensLocalFile: false }) }),
@@ -61,8 +56,14 @@ function withCatalog<T>(catalog: ServerCatalog, read: () => T): T {
   }
 }
 
-/** The refusal checkLocalFile throws, or undefined when it lets the connection through. */
+/** The refusal checkLocalFile throws under LibreDB's catalog, or undefined when it lets the connection through. */
 function refusalOf(connection: DatabaseConnection, posture = trusted): DatabaseConfigError | undefined {
+  if (serverCatalogInstalled()) return refusalUnder(connection, posture);
+  return withCatalog(LIBREDB_CATALOG, () => refusalUnder(connection, posture));
+}
+
+/** The refusal checkLocalFile throws under the installed catalog, or undefined when it lets the connection through. */
+function refusalUnder(connection: DatabaseConnection, posture: typeof trusted): DatabaseConfigError | undefined {
   try {
     checkLocalFile(connection, posture);
     return undefined;
@@ -89,7 +90,9 @@ describe("checkLocalFile", () => {
   it("refuses a relative path, which would resolve inside the extension's own folder", () => {
     const refused = refusalOf(legacyFile("app.db"));
     assert.equal(refused?.message, RELATIVE);
-    assert.equal(refused?.provider, LEGACY_FILE.id);
+    // A package record's refusal names no provider; the legacy record named its type (parity ledger row
+    // libredb/refusalProvider).
+    assert.equal(refused?.provider, undefined);
     assert.ok(refusalOf(legacyFile("./data/app.db")));
   });
 
@@ -110,8 +113,8 @@ describe("checkLocalFile", () => {
   });
 
   it("reads the connection's record's grant: an engine whose record grants a local file is checked, and one whose record grants none is left alone", () => {
-    // One connection type under two records: the legacy adapter's own, which the child reads when no catalog is
-    // installed and which grants a local file, and the crafted one that grants none. Only the record differs.
+    // One connection type under two records: LibreDB's package record, which grants a local file, and the crafted one
+    // that grants none. Only the record differs.
     const connection = legacyFile("app.db");
     assert.equal(refusalOf(connection)?.message, RELATIVE);
     assert.equal(refusalOf(connection, restricted)?.message, RESTRICTED);

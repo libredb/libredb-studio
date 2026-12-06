@@ -12,7 +12,6 @@ import { randomUUID } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { type GrantRegister, parseGrantRegister, type RegisterGrants, type RegisterRow } from "@libredb/grant-register";
-import { DEFAULT_STATEMENT_LANGUAGE } from "@/lib/agent/languages/client";
 import { MODULE_MCP_TOOLS } from "@/lib/agent/languages/mcp";
 import {
   type EngineGrants,
@@ -97,7 +96,6 @@ import {
 } from "@/lib/db/destructive-commands";
 import { rowRefusal, rowTextByteLimit, rowTypedAsk } from "@/lib/db/statement-language-row";
 import { READ_QUERY_FORMS } from "@/lib/sql/read-query-forms";
-import { MONACO_OWN_LANGUAGES } from "@/lib/editor/monaco-languages.generated";
 import { readingOfEngine, readingOfRecord, statementAsks, unreadableRun } from "@/lib/sql/dangerous-query";
 import { servedEngine } from "@/lib/catalog/client-catalog";
 import { recordCapabilities } from "@/lib/db/client-capabilities";
@@ -143,8 +141,8 @@ import {
   withUrlForm,
 } from "../../../helpers/package-catalog";
 import { acmereadData, acmereadReadingData } from "../../../helpers/declared-agent-language";
-import { heldDialect } from "../../../helpers/package-engine-capabilities";
-import { AGENT_LANGUAGE_COPY, agentRailOfRecords } from "../../../helpers/bundled-agent-registry";
+import { plantedDialect } from "../../../helpers/package-engine-capabilities";
+import { agentRailOfRecords } from "../../../helpers/bundled-agent-registry";
 import { clientCatalogOf } from "@/lib/catalog/client-catalog-of";
 import { canonicalJsonText } from "@/lib/db/canonical-json";
 import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
@@ -155,6 +153,7 @@ import {
   statementCompletion,
   statementTokenizer,
 } from "../../../helpers/planted-completions";
+import { legacyRows } from "../../../helpers/legacy-rows";
 
 const ROOT = path.resolve(import.meta.dir, "..", "..", "..", "..");
 /** The SDK's tokenizer fixture: a command language's tokenizer stated as data. */
@@ -338,11 +337,12 @@ describe("the accessor", () => {
     }
   });
 
-  test("a refused package's engine is unavailable naming every code that refused it, and a bundled id stays bundled", () => {
-    const bundled = SHIPPED_DATABASE_TYPES[0] as string;
+  // A bundled id named by a refused package stayed bundled until LibreDB, the last bundled engine, moved into its
+  // provider package (#3182): no id is bundled since (backlog PP398).
+  test("a refused package's engine is unavailable naming every code that refused it", () => {
     const refused: RefusedForCatalog[] = [
       { name: "acme-two", version: "2.0.0", engines: ["acmegone", "acmelost"], code: "PROVIDER_LOAD_FAILED" },
-      { name: "acme-one", version: "1.0.0", engines: ["acmegone", bundled], code: "PROVIDER_DIGEST_MISMATCH" },
+      { name: "acme-one", version: "1.0.0", engines: ["acmegone"], code: "PROVIDER_DIGEST_MISMATCH" },
       { name: "acme-three", version: "1.0.0", engines: ["acmegone"], code: "PROVIDER_LOAD_FAILED" },
     ];
     installServerCatalog(composeServerCatalog([], refused, STUDIO_GRANT_REGISTER));
@@ -357,7 +357,6 @@ describe("the accessor", () => {
       id: "acmelost",
       codes: ["PROVIDER_LOAD_FAILED"],
     });
-    expect(servedRecord(bundled).source.package).toBeNull();
     expect<unknown>(serverEngine("acmeunnamed")).toEqual({ kind: "refused", refusal: typeIdRefusal("acmeunnamed") });
 
     const error = thrown(() => legacyProviderEngine("acmegone")) as ProviderUnavailableError;
@@ -413,9 +412,11 @@ describe("the accessor", () => {
     expect([serverCatalogInstalled(), serverCatalogBooting()]).toEqual([false, false]);
     beginServerCatalogBoot();
     expect([serverCatalogInstalled(), serverCatalogBooting()]).toEqual([false, true]);
-    // Every lookup answers from the legacy records while the boot is pending, as with nothing installed.
+    // Every lookup answers from the legacy records while the boot is pending, as with nothing installed: none since
+    // LibreDB, the last legacy engine, moved into its provider package (#3182), so LibreDB's id is refused.
     expect(servedEngines()).toBe(LEGACY_ENGINES);
-    expect(serverEngine("libredb").kind).toBe("served");
+    expect(LEGACY_ENGINES.size).toBe(0);
+    expect(serverEngine("libredb").kind).toBe("refused");
     expect(() => beginServerCatalogBoot()).toThrow(
       "The server's engine catalog's boot has begun in this process already: boot composes the catalog once.",
     );
@@ -500,7 +501,7 @@ describe("the accessor", () => {
 
   test("an engine record's display name is its connection form's label for a legacy engine and its declaration's for a package's", () => {
     for (const id of SHIPPED_DATABASE_TYPES)
-      expect([id, servedRecord(id).displayName]).toEqual([id, CONNECTION_FORM[id].label]);
+      expect([id, servedRecord(id).displayName]).toEqual([id, legacyRows(CONNECTION_FORM)[id].label]);
     const named = admittedFor("acme-named", admittedManifest("acmenamed"));
     installServerCatalog(composeServerCatalog([named], [], STUDIO_GRANT_REGISTER));
     const declared = named.manifest.engines[0]?.displayName;
@@ -522,35 +523,23 @@ describe("one engine record for every engine", () => {
     }
   });
 
-  test("a legacy engine and an admitted package's engine answer the same record shape, told apart by no kind", () => {
+  // A legacy engine's record answered the same shape beside a package's until LibreDB, the last legacy engine, moved into
+  // its provider package (#3182): no legacy record is left to compare (backlog PP398).
+  test("an admitted package's engine answers the record shape every engine shares, told apart by no kind", () => {
     installServerCatalog(
       composeServerCatalog([admittedFor("acme-shape", admittedManifest("acmeshape"))], [], STUDIO_GRANT_REGISTER),
     );
-    const legacy = serverEngine(SHIPPED_DATABASE_TYPES[0]);
     const packaged = serverEngine("acmeshape");
-    expect([legacy.kind, packaged.kind]).toEqual(["served", "served"]);
-    if (legacy.kind !== "served" || packaged.kind !== "served") throw new Error("not served");
-    expect(Object.keys(legacy.engine).sort()).toEqual(RECORD_KEYS);
+    expect(packaged.kind).toEqual("served");
+    if (packaged.kind !== "served") throw new Error("not served");
     expect(Object.keys(packaged.engine).sort()).toEqual(RECORD_KEYS);
-    expect(Object.keys(legacy.engine.offers).sort()).toEqual(OFFER_KEYS);
     expect(Object.keys(packaged.engine.offers).sort()).toEqual(OFFER_KEYS);
-    expect(Object.keys(legacy.engine.source).sort()).toEqual(Object.keys(packaged.engine.source).sort());
+    expect(Object.keys(packaged.engine.source).sort()).toEqual(["digest", "name", "package", "version"]);
   });
 
-  test("a record states its engine's maintenance list and whether a provider built without connecting answers its per-connection facts: a legacy engine's facets row and true, a package's declaration and false", () => {
-    for (const id of SHIPPED_DATABASE_TYPES) {
-      const engine = servedRecord(id);
-      expect([id, engine.maintenance, engine.offers.connectionDeclarations]).toEqual([
-        id,
-        ENGINE_FACETS[id].maintenance,
-        true,
-      ]);
-      expect([id, Object.isFrozen(engine.maintenance)]).toEqual([id, true]);
-    }
-    // Vacuity: a legacy engine offers none. The one that offered maintenance left with PostgreSQL's and DuckDB's moves
-    // (#3177): LibreDB is the one legacy engine left (backlog PP398).
-    expect(SHIPPED_DATABASE_TYPES.some((id) => servedRecord(id).maintenance.length === 0)).toBe(true);
-
+  // A legacy engine's record stated its facets row and true until LibreDB, the last legacy engine, moved into its provider
+  // package (#3182): no legacy record is left (backlog PP398).
+  test("a record states its engine's maintenance list and whether a provider built without connecting answers its per-connection facts: a package's declaration and false", () => {
     const raw = rawManifest("acmemaintlist");
     (raw.calls as { maintenance: Record<string, string> }).maintenance.run = "offered";
     const declared = raw.engines[0] as EditableEngine;
@@ -712,8 +701,8 @@ describe("one engine record for every engine", () => {
       expect<unknown>(serverEngine(value)).toEqual({ kind: "refused", refusal: typeIdRefusal(value) });
     }
     // The check reads the record's offer, which the install holds to the id: a package's record offers no legacy
-    // provider and is refused, and a legacy record offers one and passes.
-    const legacyId = SHIPPED_DATABASE_TYPES[0] as string;
+    // provider and is refused. A legacy record offered one and passed until LibreDB, the last, moved into its provider
+    // package (#3182).
     installServerCatalog(
       composeServerCatalog([admittedFor("acme-offer", admittedManifest("acmeoffer"))], [], STUDIO_GRANT_REGISTER),
     );
@@ -723,7 +712,6 @@ describe("one engine record for every engine", () => {
     expect(refused.message).toBe(
       "LibreDB Studio's provider factory builds no provider for an engine of a provider package; that engine's session opens through its package, and this caller does not serve one.",
     );
-    expect(legacyProviderEngine(legacyId)).toBe(servedRecord(legacyId));
   });
 
   test("a legacy record offers the legacy provider surface, explain, database, catalog and unbounded pages, and a package record offers none of them", () => {
@@ -1226,18 +1214,11 @@ describe("one engine record for every engine", () => {
     for (const id of SHIPPED_DATABASE_TYPES) expect(servedRecord(id)).toBe(composed.engines.get(id) as EngineRecord);
   });
 
-  test("installing a catalog that lacks a legacy engine's record is a host defect, named", () => {
-    const composed = composeServerCatalog([], [], STUDIO_GRANT_REGISTER);
-    const missing = SHIPPED_DATABASE_TYPES[0] as string;
-    const engines = new Map(composed.engines);
-    engines.delete(missing);
-    expect(() => installServerCatalog({ engines, unavailable: composed.unavailable })).toThrow(
-      `The server's engine catalog holds no record of the legacy engine ${JSON.stringify(missing)}: every composed catalog holds every legacy record.`,
-    );
-    expect(serverCatalogInstalled()).toBe(false);
-  });
+  // "installing a catalog that lacks a legacy engine's record is a host defect, named" removed a legacy record from a
+  // composed catalog: none is left since LibreDB, the last legacy engine, moved into its provider package (#3182), and the
+  // rule goes with the legacy machinery in M18a (backlog PP398).
 
-  test("installing a catalog whose record offers a legacy provider for an id the legacy adapter does not serve, or none for one it serves, is a host defect, named", () => {
+  test("installing a catalog whose record offers a legacy provider for an id the legacy adapter does not serve is a host defect, named", () => {
     // `legacyProviderType` reads a record's id as a `DatabaseType` from the record's offer, so the install holds the offer to
     // the id: a record offers a legacy provider exactly when its id is a legacy engine's.
     const composed = composeServerCatalog(
@@ -1249,25 +1230,20 @@ describe("one engine record for every engine", () => {
       `The server's engine catalog's record of ${JSON.stringify("acmeclaim")} offers a legacy provider, and the legacy adapter serves no engine of that id: a record offers a legacy provider exactly when its engine is a legacy engine.`,
     );
     expect(serverCatalogInstalled()).toBe(false);
-    const legacyId = SHIPPED_DATABASE_TYPES[0] as string;
-    expect(() => installServerCatalog(withLegacyProviderOffers(composed, { [legacyId]: false }))).toThrow(
-      `The server's engine catalog's record of the legacy engine ${JSON.stringify(legacyId)} offers no legacy provider: a record offers a legacy provider exactly when its engine is a legacy engine.`,
-    );
-    expect(serverCatalogInstalled()).toBe(false);
+    // A legacy engine's record offering none was refused too until LibreDB, the last legacy engine, moved into its
+    // provider package (#3182): no legacy record is left (backlog PP398).
     installServerCatalog(composed);
     expect(serverCatalogInstalled()).toBe(true);
   });
 
-  test("servedPackage answers a package record's package with its declared session, and a legacy record's is a host defect", () => {
+  // A legacy record's package read was a host defect until LibreDB, the last legacy engine, moved into its provider
+  // package (#3182): no legacy record is left (backlog PP398).
+  test("servedPackage answers a package record's package with its declared session", () => {
     const manifest = admittedManifest("acmesession");
     installServerCatalog(composeServerCatalog([admittedFor("acme-session", manifest)], [], STUDIO_GRANT_REGISTER));
     const served = servedPackage(servedRecord("acmesession"));
     expect(served.session.calls).toBe(manifest.calls);
     expect(served.session.panels).toBe(manifest.engines[0]?.facets.monitoring as never);
-    const legacyId = SHIPPED_DATABASE_TYPES[0] as string;
-    expect(() => servedPackage(servedRecord(legacyId))).toThrow(
-      `The engine ${JSON.stringify(legacyId)} is served by LibreDB Studio's legacy adapter, which serves no provider package: a caller that reads a package of it is a host defect.`,
-    );
   });
 
   test("a package engine's declared session carries its curated readings only where its grant names its statement language data", () => {
@@ -1386,19 +1362,16 @@ describe("one engine record for every engine", () => {
     // By reference: the model the declaration states, which the record's declared session holds.
     expect(declaredSessionModel(servedRecord("acmemodelled"))).toBe(declared as never);
     expect(declaredSessionModel(servedRecord("acmeunmodelled"))).toBeNull();
-    const legacyId = SHIPPED_DATABASE_TYPES[0] as string;
-    expect(() => declaredSessionModel(servedRecord(legacyId))).toThrow(
-      `The engine ${JSON.stringify(legacyId)} is served by LibreDB Studio's legacy adapter, which serves no provider package: a caller that reads a package of it is a host defect.`,
-    );
+    // A legacy record was refused as a host defect until LibreDB, the last legacy engine, moved into its provider package
+    // (#3182): no legacy record is left (backlog PP398).
   });
 
-  test("legacyProviderEngine answers the record of an engine whose record offers a legacy provider, refuses a package's engine by name, and every other value as servedEngineRecord does", () => {
-    const legacyId = SHIPPED_DATABASE_TYPES[0] as string;
-    expect(legacyProviderEngine(legacyId)).toBe(servedRecord(legacyId));
+  // Its answer of a legacy record left with LibreDB, the last legacy engine, when it moved into its provider package
+  // (#3182): no legacy record is left (backlog PP398).
+  test("legacyProviderEngine refuses a package's engine by name, and every other value as servedEngineRecord does", () => {
     installServerCatalog(
       composeServerCatalog([admittedFor("acme-lpe", admittedManifest("acmelpe"))], [], STUDIO_GRANT_REGISTER),
     );
-    expect(legacyProviderEngine(legacyId)).toBe(servedRecord(legacyId));
     const unsupported = thrown(() => legacyProviderEngine("acmelpe"));
     expect(unsupported).toBeInstanceOf(PackageEngineUnsupportedError);
     expect((unsupported as PackageEngineUnsupportedError).typeId).toBe("acmelpe");
@@ -1419,8 +1392,8 @@ describe("one engine record for every engine", () => {
         STUDIO_GRANT_REGISTER,
       ),
     );
-    const legacyId = SHIPPED_DATABASE_TYPES[0] as string;
-    expect(servedEngineRecord(legacyId)).toBe(servedRecord(legacyId));
+    // A legacy record was answered beside it until LibreDB, the last legacy engine, moved into its provider package
+    // (#3182).
     expect(servedEngineRecord("acmeser")).toBe(servedRecord("acmeser"));
     for (const value of [undefined, null, "", 5, "constructor", "acmenosuch", "acmesergone"]) {
       const expected = thrown(() => legacyProviderEngine(value)) as Error;
@@ -1458,14 +1431,12 @@ describe("one engine record for every engine", () => {
     }
   });
 
-  test("legacyConnection answers a legacy record's connection as itself, and a package record's is a host defect", () => {
+  // A legacy record's connection was answered as itself until LibreDB, the last legacy engine, moved into its provider
+  // package (#3182): no legacy record is left (backlog PP398).
+  test("legacyConnection refuses a package record's connection as a host defect", () => {
     installServerCatalog(
       composeServerCatalog([admittedFor("acme-lc", admittedManifest("acmelc"))], [], STUDIO_GRANT_REGISTER),
     );
-    const legacyId = SHIPPED_DATABASE_TYPES[0] as string;
-    const legacy: EngineConnection = { id: "c", name: "C", type: legacyId, createdAt: new Date() };
-    expect(offersLegacyProvider(servedRecord(legacyId), legacy)).toBe(true);
-    expect(legacyConnection(servedRecord(legacyId), legacy)).toBe(legacy as never);
     const packaged: EngineConnection = { id: "c", name: "C", type: "acmelc", createdAt: new Date() };
     expect(offersLegacyProvider(servedRecord("acmelc"), packaged)).toBe(false);
     expect(() => legacyConnection(servedRecord("acmelc"), packaged)).toThrow(
@@ -1611,85 +1582,11 @@ describe("what the catalog composes", () => {
     }
   });
 
-  test("a package naming shared blocks gets their composed SQL writing", () => {
-    // Every committed declaration whose SQL writing names only Studio's shared functions, found at run time.
-    const sharedAt = (slot: keyof typeof SHARED_SQL_WRITING_FUNCTIONS, name: string | null) =>
-      name === null || (SHARED_SQL_WRITING_FUNCTIONS[slot] as readonly string[]).includes(name);
-    const sharedOnly = (Object.keys(BUNDLED_SQL_WRITING) as BundledEngineId[]).filter((id) => {
-      const w = BUNDLED_SQL_WRITING[id];
-      return (
-        sharedAt("escapeLiteral", w.escapeLiteral) &&
-        sharedAt("unescapeLiteral", w.unescapeLiteral) &&
-        sharedAt("quoteIdentifier", w.quoteIdentifier) &&
-        sharedAt("placeholder", w.placeholder) &&
-        sharedAt("temporalLiteral", w.temporalLiteral) &&
-        sharedAt("insertDocuments", w.insertDocuments) &&
-        sharedAt("boundEdit", w.inlineEdit.boundEdit) &&
-        sharedAt("binaryLiteral", w.export.binaryLiteral) &&
-        sharedAt("rewriteDeclared", w.export.rewriteDeclared) &&
-        sharedAt("declareFromSample", w.export.declareFromSample) &&
-        sharedAt("typedLiteral", w.export.typedLiteral) &&
-        sharedAt("columnWriters", w.export.columnWriters) &&
-        sharedAt("createTableKeyClause", w.export.createTableKey?.clause ?? null)
-      );
-    });
-    // Vacuity: the walk below plants at least one engine that names shared blocks only. No share of the fleet is held:
-    // it falls each time such an engine moves into a package, and none of those left states a placeholder since Db2's
-    // moved.
-    expect(sharedOnly.length).toBeGreaterThan(0);
-    const planted = sharedOnly.map((id, index) => {
-      const engineId = `acmewriting${index}`;
-      const manifest = admittedManifest(engineId, (engine) => {
-        engine.sqlWriting = structuredClone(BUNDLED_SQL_WRITING[id]) as unknown as Record<string, unknown>;
-      });
-      return { id, engineId, pkg: admittedFor(`acme-writing-${index}`, manifest) };
-    });
-    const unwritten = admittedManifest("acmenowriting", (engine) => {
-      (engine as Record<string, unknown>).sqlWriting = null;
-      (engine as Record<string, unknown>).migrationDdl = null;
-    });
-    installServerCatalog(
-      composeServerCatalog(
-        [...planted.map(({ pkg }) => pkg), admittedFor("acme-no-writing", unwritten)],
-        [],
-        STUDIO_GRANT_REGISTER,
-      ),
-    );
-    const functionsOf = (w: SqlWritingSpec) => [
-      w.escapeLiteral,
-      w.unescapeLiteral,
-      w.quoteIdentifier,
-      w.placeholder,
-      w.temporalLiteral,
-      w.insertDocuments,
-      w.inlineEdit.boundEdit,
-      w.export.binaryLiteral,
-      w.export.rewriteDeclared,
-      w.export.declareFromSample,
-      w.export.typedLiteral,
-      w.export.columnWriters,
-      w.export.createTableKey?.clause,
-    ];
-    for (const { id, engineId } of planted) {
-      const composed = servedRecord(engineId).sqlWriting;
-      const legacy = servedRecord(id).sqlWriting;
-      if (composed === null || legacy === null) throw new Error(`no SQL writing for ${engineId} or its legacy engine`);
-      // The same function at every slot as the legacy engine's composition of the same names, by identity, and the
-      // same data, composed once and frozen.
-      const same = functionsOf(composed).every((fn, slot) => fn === functionsOf(legacy)[slot]);
-      expect({ engineId, same }).toEqual({ engineId, same: true });
-      expect(composed).toEqual(legacy);
-      expect(composed).not.toBe(legacy);
-      expect(Object.isFrozen(composed) && Object.isFrozen(composed.export)).toBe(true);
-      expect(servedRecord(engineId).sqlWriting).toBe(composed);
-    }
-    // A package whose engine states no SQL writing gets none.
-    expect(servedRecord("acmenowriting").sqlWriting).toBeNull();
-    // Every legacy record holds its row of Studio's SQL writing by reference.
-    for (const id of LEGACY_ENGINE_IDS) {
-      expect({ id, same: servedRecord(id).sqlWriting === sqlWritingFor(id) }).toEqual({ id, same: true });
-    }
-  });
+  // "a package naming shared blocks gets their composed SQL writing" compared a package's composition with a committed
+  // declaration's legacy composition of the same names: none is committed since LibreDB, the last, moved into its provider
+  // package (#3182). A package's shared names bind Studio's building blocks by identity, held by
+  // tests/unit/db/sql-writing/compose.test.ts ("a shared function is bound by its vocabulary name, never by an engine");
+  // the legacy composition goes with the legacy machinery in M18a (backlog PP398).
 
   test("a package naming a SQL writing function outside the shared vocabulary is refused by its slot", () => {
     // The SDK's validator reads a name for its form only, so such a manifest reaches the composer only past admission,
@@ -1793,12 +1690,9 @@ describe("the set rules", () => {
     catalogConflicts(packages, register).map(({ name, version, rule }) => `${name} ${version} ${rule}`);
 
   test("a fence alias or an engine id two claimants state refuses every admitted claimant, whatever their order", () => {
-    const bundledAlias = admittedFor(
-      "acme-alias-bundled",
-      admittedManifest("acmealiasa", (engine) => {
-        (engine.editor as Record<string, unknown>).fenceAliases = [SHIPPED_DATABASE_TYPES[0]];
-      }),
-    );
+    // A second claimant of the engine id "acmealiasa": a claimant aliasing a bundled engine id stood here until LibreDB,
+    // the last bundled engine, moved into its provider package (#3182), and no id is bundled since (backlog PP398).
+    const sameIdB = admittedFor("acme-same-id-b", admittedManifest("acmealiasa"));
     const sharedA = admittedFor(
       "acme-alias-shared-a",
       admittedManifest("acmealiasb", (engine) => {
@@ -1821,46 +1715,29 @@ describe("the set rules", () => {
     const sameId = admittedFor("acme-same-id", admittedManifest("acmealiasa"));
     const quiet = admittedFor("acme-quiet", admittedManifest("acmequiet"));
     const expected = [
-      "acme-alias-bundled 1.0.0 engine-id",
-      "acme-alias-bundled 1.0.0 fence-alias",
       "acme-alias-named 1.0.0 fence-alias",
       "acme-alias-names 1.0.0 fence-alias",
       "acme-alias-shared-a 1.0.0 fence-alias",
       "acme-alias-shared-b 1.0.0 fence-alias",
       "acme-same-id 1.0.0 engine-id",
+      "acme-same-id-b 1.0.0 engine-id",
     ];
-    const all = [bundledAlias, sharedA, sharedB, namesOther, named_, sameId, quiet];
+    const all = [sameIdB, sharedA, sharedB, namesOther, named_, sameId, quiet];
     expect(named(all)).toEqual(expected);
     for (const order of permutations([sharedA, sharedB, sameId])) {
-      expect(named([...order, bundledAlias, namesOther, named_, quiet])).toEqual(expected);
+      expect(named([...order, sameIdB, namesOther, named_, quiet])).toEqual(expected);
     }
-    for (const order of permutations([bundledAlias, namesOther, named_])) {
+    for (const order of permutations([sameIdB, namesOther, named_])) {
       expect(named([...order, sharedA, sharedB, sameId, quiet])).toEqual(expected);
     }
-    // An alias that is a bundled engine id refuses the package, and so does a bundled alias: the embedded store's,
-    // the one bundled engine stating one since PostgreSQL's move into its provider package (#3177).
-    const bundledAliasOnly = admittedFor(
-      "acme-bundled-alias",
-      admittedManifest("acmebundledalias", (engine) => {
-        (engine.editor as Record<string, unknown>).fenceAliases = ["libredbkv"];
-      }),
-    );
-    expect(named([bundledAliasOnly, quiet])).toEqual(["acme-bundled-alias 1.0.0 fence-alias"]);
+    // An alias that is a bundled engine id, or a bundled alias, refused the package until LibreDB, the last bundled
+    // engine, moved into its provider package (#3182): no id or alias is bundled since (backlog PP398).
     expect(named([quiet])).toEqual([]);
   });
 
-  test("an engine id that is a bundled fence alias refuses the admitted claimant, so no fence tag names two engines", () => {
-    const quiet = admittedFor("acme-quiet", admittedManifest("acmequiet"));
-    const aliases = Object.keys(BUNDLED_FENCE_ALIASES);
-    expect(aliases.length).toBeGreaterThan(0);
-    for (const alias of aliases) {
-      const claimant = admittedFor("acme-alias-id", admittedManifest(alias));
-      expect(named([claimant, quiet])).toEqual(["acme-alias-id 1.0.0 engine-id"]);
-      expect(() => composeServerCatalog([claimant], [], STUDIO_GRANT_REGISTER)).toThrow(
-        "the admitted packages still conflict",
-      );
-    }
-  });
+  // "an engine id that is a bundled fence alias refuses the admitted claimant, so no fence tag names two engines" read the
+  // bundled fence aliases: none is left since LibreDB, the last bundled engine, moved into its provider package (#3182);
+  // two packages' claims of one tag are held by the case above (backlog PP398).
 
   test("an editor fact stated otherwise than Studio's catalog refuses the admitted claimant, and one two packages state differently refuses both", () => {
     const language = (monacoId: string, accent: string) => (engine: EditableEngine) => {
@@ -1882,123 +1759,53 @@ describe("the set rules", () => {
       "acme-accent 1.0.0 editor-language",
       "acme-tab 1.0.0 tab-type",
     ]);
-    // A dialect Studio's catalog states is read against its row there: a package stating it with another row is
-    // refused, and one stating Studio's row is not, whatever another package states. A dialect Studio's catalog does
-    // not state is read against the other packages stating it instead.
-    // The dialect is the first one Studio's catalog states (`heldDialect`), with Studio's tab editor and editor
-    // language for it; `offersCountQuery` is Studio's value, or its negation for a package stating another row.
-    const held = heldDialect();
-    const { monacoId } = BUNDLED_DIALECT_EDITORS[held.name];
-    const heldLanguage = BUNDLED_EDITOR_LANGUAGES[monacoId as keyof typeof BUNDLED_EDITOR_LANGUAGES];
+    // A dialect Studio's catalog does not state is read against the other packages stating it: packages stating it
+    // with one row are admitted, and every package of a set stating it with two rows is refused. Studio's catalog
+    // states no query dialect since the last legacy engine that stated one moved into its provider package, so a
+    // package stating a dialect of Studio's catalog has no subject. The dialect is `plantedDialect`'s, in the JSON
+    // editor language with Studio's facts for it; `offersCountQuery` is its value, or its negation for another row.
+    const planted = plantedDialect();
+    const json = HELD_EDITOR_LANGUAGES.json;
     const stating = (offersCountQuery: boolean) => (engine: EditableEngine) => {
-      (engine.editor as Record<string, unknown>).dialect = {
-        name: held.name,
-        offersColumnProfiling: held.row.offersColumnProfiling,
-        offersCodeGeneration: held.row.offersCodeGeneration,
-        offersCountQuery,
-        offersSqlExport: held.row.offersSqlExport,
-        historyMask: held.row.historyMask,
-        generators: held.row.generators,
-      };
+      (engine.editor as Record<string, unknown>).dialect = { name: planted.name, ...planted.row, offersCountQuery };
       (engine.editor as Record<string, unknown>).language = {
         queryLanguage: "json",
-        monacoId,
-        accent: heldLanguage.accent,
-        console: heldLanguage.console,
+        monacoId: "json",
+        accent: json.accent,
+        console: json.console,
       };
     };
-    const studioRow = admittedFor(
+    const oneRow = admittedFor(
       "acme-dialect-a",
-      admittedManifest("acmedialecta", stating(held.row.offersCountQuery)),
+      admittedManifest("acmedialecta", stating(planted.row.offersCountQuery)),
+    );
+    const sameRow = admittedFor(
+      "acme-dialect-b",
+      admittedManifest("acmedialectb", stating(planted.row.offersCountQuery)),
     );
     const otherRow = admittedFor(
-      "acme-dialect-b",
-      admittedManifest("acmedialectb", stating(!held.row.offersCountQuery)),
-    );
-    const otherRowToo = admittedFor(
       "acme-dialect-c",
-      admittedManifest("acmedialectc", stating(!held.row.offersCountQuery)),
+      admittedManifest("acmedialectc", stating(!planted.row.offersCountQuery)),
     );
-    expect(named([studioRow, otherRow, otherRowToo])).toEqual([
+    expect(named([oneRow, sameRow])).toEqual([]);
+    expect(named([oneRow, sameRow, otherRow])).toEqual([
+      "acme-dialect-a 1.0.0 query-dialect",
       "acme-dialect-b 1.0.0 query-dialect",
       "acme-dialect-c 1.0.0 query-dialect",
     ]);
-    expect(named([studioRow])).toEqual([]);
   });
 
-  test("a package engine's console stated as data reaches its client entry, and a bundled language stated with console data under its Monaco id is refused as editor-language", () => {
-    // A language this build bundles that is none of the installed editor's own, read from the bundled rows rather than
-    // named. No bundled language is a console since the last console engine moved into its provider package, so the
-    // package that states the bundled row alike states it as it is, and the other states console data under its id.
-    const bundled = Object.entries<{
-      readonly accent: string;
-      readonly console: boolean;
-      readonly consoleData?: ConsoleData;
-    }>(BUNDLED_EDITOR_LANGUAGES).find(([id]) => !MONACO_OWN_LANGUAGES.includes(id));
-    if (bundled === undefined) throw new Error("this build bundles no language of its own");
-    const [bundledId, bundledLanguage] = bundled;
-    const bundledData = bundledLanguage.consoleData;
-    const consoleOf =
-      (monacoId: string, accent: string, consoleData: ConsoleData | undefined, statesConsole = true) =>
-      (engine: EditableEngine) => {
-        (engine.editor as Record<string, unknown>).dialect = {
-          name: `${engine.id}tab`,
-          offersColumnProfiling: false,
-          offersCodeGeneration: false,
-          offersCountQuery: false,
-          offersSqlExport: false,
-          historyMask: null,
-          generators: null,
-        };
-        (engine.editor as Record<string, unknown>).language = {
-          queryLanguage: "json",
-          monacoId,
-          accent,
-          console: statesConsole,
-          ...(consoleData === undefined ? {} : { consoleData: structuredClone(consoleData) }),
-        };
-        (engine as Record<string, unknown>).sqlText = null;
-        (engine as Record<string, unknown>).sqlWriting = null;
-        (engine as Record<string, unknown>).migrationDdl = null;
-      };
-    const alike = admittedFor(
-      "acme-alike",
-      admittedManifest("acmealike", consoleOf(bundledId, bundledLanguage.accent, bundledData, bundledLanguage.console)),
-    );
-    const other = admittedFor(
-      "acme-other",
-      admittedManifest("acmeother", consoleOf(bundledId, bundledLanguage.accent, CONSOLE_ROUTE_DATA)),
-    );
-    const own = admittedFor(
-      "acme-own",
-      admittedManifest("acmeown", consoleOf("acme-console", "border-hue-teal/40", CONSOLE_ROUTE_DATA)),
-    );
+  // "a package engine's console stated as data reaches its client entry" and "a package's tab type in another editor, or
+  // one dialect of the packages' own stated with two rows, is a catalog conflict" read Studio's bundled editor languages
+  // and dialect editors as the subject their packages state beside: every one of them is the installed editor's own since
+  // LibreDB, the last bundled engine, moved into its provider package (#3182), so the vacuity floors and the held facts
+  // they read have no row; a package's console data is held by tests/unit/editor/package-console-language.test.ts and the
+  // editor tables go with the legacy machinery in M18a (backlog PP398).
 
-    expect(named([alike, other, own])).toEqual(["acme-other 1.0.0 editor-language"]);
-    const served = composeServerCatalog([alike, own], [], STUDIO_GRANT_REGISTER).engines;
-    expect(served.get("acmeown")?.client.editor.language).toEqual({
-      accent: "border-hue-teal/40",
-      console: true,
-      consoleData: CONSOLE_ROUTE_DATA,
-    });
-    expect(served.get("acmeown")?.client.editor.tabEditor).toEqual({ monacoId: "acme-console" });
-    expect(served.get("acmealike")?.client.editor.language).toEqual(bundledLanguage);
-    // A bundled language stating no console data carries no member for it.
-    const dataless = Object.values(BUNDLED_EDITOR_LANGUAGES).filter(
-      (language) => !Object.hasOwn(language, "consoleData"),
-    );
-    expect(dataless.length).toBeGreaterThan(0);
-    for (const language of dataless) expect(Object.keys(language)).toEqual(["accent", "console"]);
-  });
-
-  test("a package tokenizer stated as data under a Monaco id a bundled language holds is refused as editor-language, and two packages stating one tokenizer id differently are both refused", () => {
-    // A bundled language that is no console and none of the installed editor's own, read at run time, so no engine id
-    // is written here; the packages state its accent and console alike, so only the tokenizer differs.
-    const bundled = Object.entries<{ readonly accent: string; readonly console: boolean }>(
-      BUNDLED_EDITOR_LANGUAGES,
-    ).find(([id, language]) => !language.console && !MONACO_OWN_LANGUAGES.includes(id));
-    if (bundled === undefined) throw new Error("this build bundles no language of its own that is no console");
-    const [bundledId, bundledLanguage] = bundled;
+  test("two packages stating one tokenizer id differently are both refused as editor-language", () => {
+    // A package tokenizer stated under a Monaco id a bundled language holds, refused as editor-language, had LibreDB's
+    // language as its last subject: since LibreDB moved into its provider package (#3182) every bundled language is
+    // one of the installed editor's own.
     const tokenizer: EditorTokenizer = JSON.parse(readFileSync(TOKENIZER_FIXTURE_FILE, "utf8"));
     const otherTokenizer: EditorTokenizer = { ...tokenizer, lineComment: null };
     const ownId = `acme-${randomUUID().replaceAll("-", "").slice(0, 24)}`;
@@ -2024,10 +1831,6 @@ describe("the set rules", () => {
         (engine as Record<string, unknown>).sqlWriting = null;
         (engine as Record<string, unknown>).migrationDdl = null;
       };
-    const held = admittedFor(
-      "acme-held",
-      admittedManifest("acmeheld", tokenizerOf(bundledId, bundledLanguage.accent, tokenizer)),
-    );
     const first = admittedFor(
       "acme-first",
       admittedManifest("acmefirst", tokenizerOf(ownId, "border-hue-teal/40", tokenizer)),
@@ -2041,7 +1844,6 @@ describe("the set rules", () => {
       admittedManifest("acmealike", tokenizerOf(ownId, "border-hue-teal/40", tokenizer)),
     );
 
-    expect(named([held])).toEqual(["acme-held 1.0.0 editor-language"]);
     expect(named([first, second])).toEqual(["acme-first 1.0.0 editor-language", "acme-second 1.0.0 editor-language"]);
     expect(named([first, alike])).toEqual([]);
     const served = composeServerCatalog([first, alike], [], STUDIO_GRANT_REGISTER).engines;
@@ -2125,14 +1927,15 @@ describe("the set rules", () => {
     expect(named([first, alike])).toEqual([]);
   });
 
-  test("a dialect's request templates are part of its row: a package stating Studio's is admitted, and one stating others or none is refused as query-dialect", () => {
-    // Studio's row is read on a bundled name: a package stating it is admitted, and one adding templates it lacks is
-    // refused. On a name of the packages' own the rows are read against each other: other templates or none are refused.
-    type MonacoId = keyof typeof BUNDLED_EDITOR_LANGUAGES;
+  test("a dialect's request templates are part of its row: packages stating one dialect with other templates or none are refused as query-dialect", () => {
+    // On a name of the packages' own the rows are read against each other: other templates or none are refused. Studio's
+    // catalog states no query dialect since the last legacy engine that stated one moved into its provider package, so
+    // a row of Studio's read on a bundled name has no subject.
+    type MonacoId = keyof typeof HELD_EDITOR_LANGUAGES;
     const stating =
       (name: string, offers: Record<string, unknown>, monacoId: MonacoId, generators: unknown) =>
       (engine: EditableEngine) => {
-        const facts = BUNDLED_EDITOR_LANGUAGES[monacoId];
+        const facts = legacyRows(HELD_EDITOR_LANGUAGES)[monacoId];
         (engine.editor as Record<string, unknown>).dialect = { name, ...offers, generators };
         (engine.editor as Record<string, unknown>).language = {
           queryLanguage: "json",
@@ -2163,31 +1966,7 @@ describe("the set rules", () => {
       select: { ...templates.select, members: [{ ...first, value: `${String(first?.value)}x` }, ...rest] },
     };
 
-    // A bundled dialect, read from Studio's catalog at run time: the first whose row states no request templates.
-    const [bundled, row] = Object.entries(BUNDLED_QUERY_DIALECTS).find(([, entry]) => entry.generators === null) as [
-      keyof typeof BUNDLED_QUERY_DIALECTS,
-      (typeof BUNDLED_QUERY_DIALECTS)[keyof typeof BUNDLED_QUERY_DIALECTS],
-    ];
-    const bundledOffers = {
-      offersColumnProfiling: row.offersColumnProfiling,
-      offersCodeGeneration: row.offersCodeGeneration,
-      offersCountQuery: row.offersCountQuery,
-      offersSqlExport: row.offersSqlExport,
-      historyMask: row.historyMask,
-    };
-    const bundledEditor = BUNDLED_DIALECT_EDITORS[bundled].monacoId as MonacoId;
-    const studioRow = admittedFor(
-      "acme-template-a",
-      admittedManifest("acmetemplatea", stating(bundled, bundledOffers, bundledEditor, null)),
-    );
-    const addsTemplates = admittedFor(
-      "acme-template-b",
-      admittedManifest("acmetemplateb", stating(bundled, bundledOffers, bundledEditor, templates)),
-    );
-    expect(named([studioRow, addsTemplates])).toEqual(["acme-template-b 1.0.0 query-dialect"]);
-    expect(named([studioRow])).toEqual([]);
-
-    // A dialect of the packages' own naming, rendered in the editor Studio's catalog renders the bundled dialect in.
+    // A dialect of the packages' own naming, rendered in the JSON editor language Studio holds of its own.
     const own = `x${randomUUID().replaceAll("-", "").slice(0, 24)}`;
     const ownOffers = {
       offersColumnProfiling: false,
@@ -2196,7 +1975,7 @@ describe("the set rules", () => {
       offersSqlExport: true,
       historyMask: null,
     };
-    const ownEditor = bundledEditor;
+    const ownEditor: MonacoId = "json";
     const ownOf = (name: string, generators: unknown) =>
       admittedFor(
         `acme-template-${name}`,
@@ -2216,92 +1995,6 @@ describe("the set rules", () => {
       "acme-template-c 1.0.0 query-dialect",
       "acme-template-f 1.0.0 query-dialect",
     ]);
-  });
-
-  test("a package's dialect named as a bundled one with another row, or its tab type in another editor, is a catalog conflict", () => {
-    // Every name a package states here is read from Studio's catalog at run time or generated.
-    type MonacoId = keyof typeof HELD_EDITOR_LANGUAGES;
-    const stating =
-      (name: string, row: Record<string, unknown>, queryLanguage: string, monacoId: MonacoId) =>
-      (engine: EditableEngine) => {
-        const facts = HELD_EDITOR_LANGUAGES[monacoId];
-        (engine.editor as Record<string, unknown>).dialect = {
-          name,
-          offersColumnProfiling: false,
-          offersCodeGeneration: false,
-          offersCountQuery: false,
-          offersSqlExport: false,
-          historyMask: null,
-          generators: null,
-          ...row,
-        };
-        (engine.editor as Record<string, unknown>).language = {
-          queryLanguage,
-          monacoId,
-          accent: facts.accent,
-          console: facts.console,
-        };
-      };
-    // Studio's held tab types: the `sql` tab is Studio's own since no bundled declaration states it (#3177).
-    const editorOf = (tabType: string) => HELD_DIALECT_EDITORS[tabType]?.monacoId as MonacoId;
-    const refused = (packages: readonly AdmittedForCatalog[]) => {
-      expect(() => composeServerCatalog(packages, [], STUDIO_GRANT_REGISTER)).toThrow(
-        "the admitted packages still conflict",
-      );
-    };
-    const quiet = admittedFor("acme-own-quiet", admittedManifest("acmeownquiet"));
-
-    // A bundled dialect name stated with Studio's row but one offer changed: the dialect rule alone.
-    const [bundled, bundledRow] = Object.entries(BUNDLED_QUERY_DIALECTS)[0] as [
-      string,
-      (typeof BUNDLED_QUERY_DIALECTS)[keyof typeof BUNDLED_QUERY_DIALECTS],
-    ];
-    const changedRow = {
-      offersColumnProfiling: bundledRow.offersColumnProfiling,
-      offersCodeGeneration: !bundledRow.offersCodeGeneration,
-      offersCountQuery: bundledRow.offersCountQuery,
-      offersSqlExport: bundledRow.offersSqlExport,
-      historyMask: bundledRow.historyMask,
-      generators: bundledRow.generators,
-    };
-    const shadow = admittedFor(
-      "acme-own-shadow",
-      admittedManifest("acmeownshadow", stating(bundled, changedRow, "json", editorOf(bundled))),
-    );
-    expect(named([shadow, quiet])).toEqual(["acme-own-shadow 1.0.0 query-dialect"]);
-    refused([shadow, quiet]);
-
-    // A dialect of the package's own naming equal to a query language's tab type opens its tabs under that tab type,
-    // so it must render them in the editor Studio's catalog renders that tab type in.
-    const languageTab = QUERY_LANGUAGE_TAB_TYPES.sql;
-    const otherEditor = (Object.keys(BUNDLED_EDITOR_LANGUAGES) as string[]).find(
-      (monacoId) => monacoId !== editorOf(languageTab),
-    ) as MonacoId;
-    const otherTab = admittedFor(
-      "acme-own-tab",
-      admittedManifest("acmeowntab", stating(languageTab, {}, "sql", otherEditor)),
-    );
-    const sameTab = admittedFor(
-      "acme-own-same-tab",
-      admittedManifest("acmeownsametab", stating(languageTab, {}, "sql", editorOf(languageTab))),
-    );
-    expect(named([otherTab, quiet])).toEqual(["acme-own-tab 1.0.0 tab-type"]);
-    refused([otherTab, quiet]);
-    expect(named([sameTab, quiet])).toEqual([]);
-
-    // A dialect no bundled engine states: two packages stating it with two rows are both refused, with one row neither.
-    const own = `x${randomUUID().replaceAll("-", "").slice(0, 24)}`;
-    const ownEditor = editorOf(bundled);
-    const ownA = admittedFor("acme-own-a", admittedManifest("acmeowna", stating(own, {}, "json", ownEditor)));
-    const ownB = admittedFor(
-      "acme-own-b",
-      admittedManifest("acmeownb", stating(own, { offersSqlExport: true }, "json", ownEditor)),
-    );
-    const ownC = admittedFor("acme-own-c", admittedManifest("acmeownc", stating(own, {}, "json", ownEditor)));
-    expect(named([ownA, ownB, quiet])).toEqual(["acme-own-a 1.0.0 query-dialect", "acme-own-b 1.0.0 query-dialect"]);
-    refused([ownA, ownB, quiet]);
-    expect(named([ownA, ownC, quiet])).toEqual([]);
-    expect(named([ownA, quiet])).toEqual([]);
   });
 
   /** A statement language name generated at run time, never written here. */
@@ -2333,7 +2026,7 @@ describe("the set rules", () => {
   /** A register of `rows`, read as Studio reads its own. */
   const registerOf = (rows: readonly RegisterRow[]) => parseGrantRegister([...rows], LEGACY_ENGINE_IDS);
 
-  test("a package whose granted statement language name a module language, a bundled language or another package holds is refused as PROVIDER_CATALOG_CONFLICT", () => {
+  test("a package whose granted statement language name another package holds is refused as PROVIDER_CATALOG_CONFLICT", () => {
     const language = generatedLanguage();
     const one = languagePackage("acme-language-one", "acmelanguageone", acmereadData(language, generatedTool()));
     const two = languagePackage("acme-language-two", "acmelanguagetwo", acmereadData(language, generatedTool()));
@@ -2381,20 +2074,9 @@ describe("the set rules", () => {
     );
     expect(named([twoEngines], registerOf(rows))).toEqual(["acme-two-engines 1.0.0 statement-language"]);
 
-    // Every language agent mode holds with nothing installed, each read from its registry, granted to a package as its
-    // data's name: SQL aside, which the SDK refuses as a data name.
-    const held = Object.keys(AGENT_LANGUAGE_COPY).filter((name) => name !== DEFAULT_STATEMENT_LANGUAGE);
-    expect(held.length).toBeGreaterThan(0);
-    for (const name of held) {
-      const claimant = languagePackage("acme-held", "acmeheld", acmereadData(name, generatedTool()));
-      expect(named([claimant.pkg, quiet.pkg], registerOf([claimant.row, quiet.row])), name).toEqual([
-        "acme-held 1.0.0 statement-language",
-      ]);
-    }
-    // The name is read, not the agent part: data named a module language with no agent part, granted, is refused too.
-    const moduleName = held[0] as string;
-    const silent = languagePackage("acme-silent", "acmesilent", { ...acmereadData(moduleName), agent: null });
-    expect(named([silent.pkg], registerOf([silent.row]))).toEqual(["acme-silent 1.0.0 statement-language"]);
+    // A package granted a module language's name, or a name a legacy engine's data holds, had LibreDB's libredbkv as its
+    // last subject: since LibreDB moved into its provider package (#3182) SQL, which the SDK refuses as a data name, is
+    // the one module language, and every legacy engine speaks it.
 
     // The refusal names the package and the rule, and neither it nor its sentence holds the language's name.
     const [conflict] = catalogConflicts([one.pkg, quiet.pkg, two.pkg], register);
@@ -2989,21 +2671,8 @@ describe("a package engine's register row", () => {
     ]) {
       expect(Object.isFrozen(list)).toBe(true);
     }
-    // A legacy engine that declares no field of its own has four empty lists.
-    const undeclaring = legacyEngineIds().filter(
-      (id) => servedRecord(id).client.connection.declaredFields.length === 0,
-    );
-    expect(undeclaring.length).toBeGreaterThan(0);
-    for (const id of undeclaring) {
-      const record = servedRecord(id).connection;
-      expect([
-        id,
-        record.cacheKeyFields,
-        record.fingerprintFields,
-        record.agentIdentityFields,
-        record.resolvableFields,
-      ]).toEqual([id, [], [], [], []]);
-    }
+    // A legacy engine that declared no field of its own had four empty lists until LibreDB, the last legacy engine, moved
+    // into its provider package (#3182): no legacy record is left (backlog PP398).
     forgetServerCatalog();
   });
 
@@ -3061,10 +2730,11 @@ describe("a package engine's register row", () => {
     // dialog, and the names of those it declares with no dialog.
     for (const id of legacyEngineIds()) {
       const { declaredFields, operatorOnlyFields } = servedRecord(id).client.connection;
+      const declared = legacyRows(BUNDLED_DECLARED_FIELDS)[id];
       expect([id, declaredFields, operatorOnlyFields]).toEqual([
         id,
-        BUNDLED_DECLARED_FIELDS[id].flatMap(({ name, dialog }) => (dialog === null ? [] : [{ name, dialog }])),
-        BUNDLED_DECLARED_FIELDS[id].filter(({ dialog }) => dialog === null).map(({ name }) => name),
+        declared.flatMap(({ name, dialog }) => (dialog === null ? [] : [{ name, dialog }])),
+        declared.filter(({ dialog }) => dialog === null).map(({ name }) => name),
       ]);
     }
     forgetServerCatalog();

@@ -128,14 +128,6 @@
       "input": "SELECT \"unclosed FROM t WHERE note = 'secret'",
       "statement": "SELECT ?",
       "statement_fingerprint": "66cbb3a40d4bbd150b75825ad291a6545399f3098fc1079e4d8b5bb061a6a481"
-    },
-    {
-      "name": "libredb: an engine whose register row grants no redaction keeps nothing",
-      "engine": "libredb",
-      "form": "opaque",
-      "input": "SELECT * FROM datasource WHERE email = 'ann@example.com'",
-      "statement": "?",
-      "statement_fingerprint": "8a8de823d5ed3e12746a62ef169bcf372be0ca44f0a1236abc35df05d96928e1"
     }
   ]
 }

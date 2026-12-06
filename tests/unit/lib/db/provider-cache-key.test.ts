@@ -12,7 +12,7 @@ import {
   SSL_FIELDS,
 } from "@/lib/storage/connection-secrets";
 import { type DatabaseConnection, type DatabaseType, LITERAL_SEED_FILE, type WithLiteralSeedFile } from "@/lib/types";
-import { LEGACY_STAND_IN } from "../../../helpers/fake-legacy-provider";
+import { PACKAGE_STAND_IN } from "../../../helpers/fake-package-provider";
 import { OUTSIDE_THE_UNION, refusalOf, refusalThrownBy, shapeOfRefusal } from "../../../helpers/outside-the-union";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
@@ -31,14 +31,14 @@ import {
 import { forgetServerCatalog, installServerCatalog, type ServerCatalog } from "@/lib/db/server-catalog";
 import { servingCommittedPackages, withCatalogInPlaceOf } from "../../../helpers/committed-package-catalog";
 
-// PostgreSQL is served from its provider package (#3177), as boot admits it: each case reads its engine from the
-// package's committed manifest.
-beforeAll(() => installServerCatalog(servingCommittedPackages("provider-postgres")));
+// PostgreSQL and LibreDB are served from their provider packages (#3177, #3182), as boot admits them: each case reads
+// its engine from the package's committed manifest.
+beforeAll(() => installServerCatalog(servingCommittedPackages("provider-postgres", "provider-libredb")));
 afterAll(forgetServerCatalog);
 
-/** Runs `read` with `catalog` installed in place of this file's PostgreSQL catalog, which is installed again after. */
+/** Runs `read` with `catalog` installed in place of this file's catalog, which is installed again after. */
 const inPlaceOfFileCatalog = <T>(catalog: ServerCatalog, read: () => T | Promise<T>): Promise<T> =>
-  withCatalogInPlaceOf(() => servingCommittedPackages("provider-postgres"), catalog, read);
+  withCatalogInPlaceOf(() => servingCommittedPackages("provider-postgres", "provider-libredb"), catalog, read);
 
 /**
  * The read-only mode in the provider cache key, and in nothing else (#1089).
@@ -390,7 +390,7 @@ describe("providerCacheKey frames the owner of a per-user provider", () => {
   const posture: DatabaseConnection = {
     id: "local",
     name: "Local",
-    type: LEGACY_STAND_IN.type,
+    type: PACKAGE_STAND_IN.type,
     host: "db.example.test",
     database: "app",
     createdAt: new Date(0),
@@ -409,7 +409,7 @@ describe("providerCacheKey frames the owner of a per-user provider", () => {
     // After the file-access posture, on an engine whose record reads one and keeps no single-writer file: the legacy
     // stand-in, the embedded store since PostgreSQL's move into its provider package (#3177), crafted so.
     const crafted = craftedCatalog({
-      [LEGACY_STAND_IN.type]: { readsFileAccessPosture: true, singleWriterFile: false },
+      [PACKAGE_STAND_IN.type]: { readsFileAccessPosture: true, singleWriterFile: false },
     });
     await inPlaceOfFileCatalog(crafted, async () => {
       const denied = await providerCacheKey(posture, false);
@@ -583,7 +583,7 @@ test("a denied caller of an engine that reads the posture cannot reuse an admini
   const connection: DatabaseConnection = {
     id: "posture",
     name: "Posture",
-    type: LEGACY_STAND_IN.type,
+    type: PACKAGE_STAND_IN.type,
     host: "db.example.test",
     database: "app",
     createdAt: new Date(0),

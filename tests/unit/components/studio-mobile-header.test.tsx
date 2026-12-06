@@ -3,11 +3,14 @@ import React from "react";
 import { renderToStaticMarkup as renderMarkup } from "react-dom/server";
 import { EngineCatalogValue } from "@/hooks/use-client-catalog";
 import type { DatabaseConnection } from "@/lib/types";
-import { bundledClientCatalog } from "../../helpers/engine-catalog";
+import { publishedClientCatalog } from "../../helpers/planted-client-catalog";
 
-/** The static markup of `ui` inside the bundled engine catalog, as Studio renders the header inside its catalog. */
+/**
+ * The static markup of `ui` inside the published engine catalog, which serves LibreDB from its provider package, as
+ * Studio renders the header inside its catalog.
+ */
 function renderToStaticMarkup(ui: React.ReactElement): string {
-  return renderMarkup(<EngineCatalogValue catalog={bundledClientCatalog()}>{ui}</EngineCatalogValue>);
+  return renderMarkup(<EngineCatalogValue catalog={publishedClientCatalog()}>{ui}</EngineCatalogValue>);
 }
 
 // =============================================================================

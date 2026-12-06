@@ -429,9 +429,9 @@ export interface WithLiteralSeedFile {
  * slice 3): an absolute path, or `:memory:`, resolved against the working directory when the provider was built and
  * checked against Studio's own storage files there, so the provider opens it and resolves nothing itself.
  *
- * Set in one place, `admittedFileConnection` in `src/lib/db/provider-files.ts`, which replaces any value a caller set;
- * read through `requireAdmittedFile` in `src/lib/db/utils/admitted-file.ts`, which refuses a connection that carries
- * none, so a provider built without the factory opens nothing.
+ * Set in one place, `admittedFileConnection` in `src/lib/db/provider-files.ts`, which replaces any value a caller set.
+ * Its reader went with LibreDB's legacy provider, the last legacy provider that opened a file, at its move into its
+ * provider package (#3182).
  *
  * A symbol key on the footing of {@link TUNNEL_FAR_END}: `JSON.parse` never produces one, so no seed file, request body
  * or stored connection can carry it, and `JSON.stringify` drops it from every response. It sits beside the record's

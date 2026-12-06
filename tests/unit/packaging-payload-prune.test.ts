@@ -47,7 +47,7 @@ const KEEP_FILES = [
   "providers/@libredb/provider-duckdb/0.1.0/dist/duckdb/linux-x64-glibc/libduckdb.so",
   // Deny-list names nested inside kept directories are NOT payload-root
   // entries and must survive (the prune is root-only by design).
-  "node_modules/@libredb/libredb/docs/README.md",
+  "node_modules/@libredb/provider-loader/docs/README.md",
   "node_modules/some-pkg/src/index.js",
   "data/.gitkeep",
   "LICENSE",

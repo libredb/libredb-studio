@@ -3,6 +3,7 @@ import { readPlanStatement } from "@/lib/agent/plan-draft";
 import { readServedPlanStatement } from "@/lib/agent/served-plan-draft";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
+import { committedPackagesWithFunctions } from "../../../helpers/committed-package-catalog";
 import { type EngineRecord, type ServerCatalog, servedEngineRecord } from "@/lib/db/server-catalog";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { resolveSqlGrammar } from "@/lib/sql/grammar";
@@ -118,10 +119,12 @@ describe("the unfenced cut reads the connection's own dialect", () => {
 */
 describe("plan mode's draft reads the served catalog's fence tags", () => {
   const fenced = (tag: string) => ["Here is the read.", "", `\`\`\`${tag}`, "SELECT 1;", "```"].join("\n");
-  const bundled = SHIPPED_DATABASE_TYPES[0];
+  // The other engine is LibreDB, served by its provider package beside the planted one: a bundled engine stood here
+  // until LibreDB, the last, moved into its provider package (#3182).
+  const bundled = "libredb";
 
   test("plan mode's draft reads a package engine's fence alias from the served catalog", async () => {
-    const planted = plantedFenceCatalog();
+    const planted = plantedFenceCatalog(await committedPackagesWithFunctions("provider-libredb"));
     const engine = planted.server.engines.get(PLANTED_FENCE_ENGINE);
     if (engine === undefined) throw new Error("the planted catalog serves no planted engine");
 
@@ -140,7 +143,8 @@ describe("plan mode's draft reads the served catalog's fence tags", () => {
         tag: "sql",
       });
     });
-    // With nothing installed the served catalog is the bundled set, where the alias names nothing.
+    // With nothing installed the served catalog is the bundled set, empty since LibreDB's move, where the alias names
+    // nothing.
     expect(readServedPlanStatement(fenced(PLANTED_FENCE_ALIAS), engine)).toEqual({ kind: "absent" });
   });
 });

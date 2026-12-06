@@ -34,6 +34,7 @@ import {
 import { analyzeQuery } from "@/lib/db/utils/query-limiter";
 import { mcpStatementToolFor } from "@/lib/mcp/tools/statement-arms";
 import type { DatabaseType } from "@/lib/types";
+import type { EngineId } from "@/lib/db/server-catalog";
 import {
   BYTE_BUDGET_PREFIX,
   byteBudgetSentence,
@@ -179,10 +180,10 @@ describe("the accepted forms each engine's refusal names", () => {
   });
 
   test("an engine with no row is refused by name, never answered with another engine's forms", () => {
-    expect(READ_QUERY_FORMS.libredb).toBeNull();
-    expect(() => readQueryFormsOf(servedEngineRecord("libredb"))).toThrow(
-      "run_read_query has no read query forms for libredb",
-    );
+    // A record holding no forms, as a planted one does: no legacy row is null since LibreDB's, the last, moved into
+    // its provider package (#3182).
+    const record = { id: "acmenoforms" as EngineId, readQueryForms: null };
+    expect(() => readQueryFormsOf(record)).toThrow("run_read_query has no read query forms for acmenoforms");
   });
 });
 
@@ -643,59 +644,9 @@ describe("the MCP object tree", () => {
       },
     });
 
-  test("a tree read of an MCP call ends at the call's deadline as the timeout and when the request leaves as cancelled, logged under /api/mcp afterwards", async () => {
-    const warned: unknown[][] = [];
-    const warn = spyOn(logger, "warn").mockImplementation((...args: unknown[]) => {
-      warned.push(args);
-    });
-    const secret = randomUUID();
-    try {
-      const timed = treeProvider();
-      const neverTimed = Promise.withResolvers<never>();
-      mockOf(timed.describeObject).mockImplementation(() => neverTimed.promise);
-      const request = new AbortController();
-      const tree = mcpObjectTree(timed, request.signal, Date.now() + 500);
-
-      // A plain await of the read, which the call's real deadline ends.
-      const ended = await treeReadWithinCall(() => tree.describeObject(["app", "orders"], "table"), request.signal);
-
-      expect(ended).toEqual({ kind: "timeout" });
-
-      const left = treeProvider();
-      const neverLeft = Promise.withResolvers<never>();
-      const entered = Promise.withResolvers<void>();
-      mockOf(left.listObjects).mockImplementation(() => {
-        entered.resolve();
-        return neverLeft.promise;
-      });
-      const leaving = new AbortController();
-      const reading = treeReadWithinCall(
-        () => mcpObjectTree(left, leaving.signal, Date.now() + 60_000).listObjects(["app"], "table"),
-        leaving.signal,
-      );
-      await entered.promise;
-      leaving.abort(new DOMException("The client left.", "AbortError"));
-
-      expect(await reading).toEqual({ kind: "cancelled" });
-
-      for (const pending of [neverTimed, neverLeft]) pending.reject(new Error(secret));
-      await Promise.all([neverTimed.promise, neverLeft.promise].map((pending) => pending.catch(() => undefined)));
-      await new Promise((resolve) => setImmediate(resolve));
-      expect(warned).toEqual([
-        [
-          "A tree read Studio stopped waiting for failed afterwards",
-          { route: "/api/mcp", action: "describe", kind: "internal", code: "INTERNAL_ERROR" },
-        ],
-        [
-          "A tree read Studio stopped waiting for failed afterwards",
-          { route: "/api/mcp", action: "list", kind: "internal", code: "INTERNAL_ERROR" },
-        ],
-      ]);
-      expect(JSON.stringify(warned)).not.toContain(secret);
-    } finally {
-      warn.mockRestore();
-    }
-  });
+  // An MCP call's object tree over a provider's bridged session (mcpObjectTree) reads a legacy provider, and LibreDB's
+  // was the last served by the legacy path (#3182); a package's tree within a call is mcpTargetTree over its session, and
+  // the bridged tree goes with the legacy machinery (backlog PP398).
 
   test("before the host core is installed it throws by name before the provider's capabilities are read", () => {
     const provider = treeProvider();
@@ -711,47 +662,5 @@ describe("the MCP object tree", () => {
 
     expect(thrown).toBeInstanceOf(HostCoreBootOrderError);
     expect(mockOf(provider.getCapabilities)).not.toHaveBeenCalled();
-  });
-
-  test("a tree read's answer and a provider's failure pass by reference", async () => {
-    const provider = treeProvider();
-    const containers = [{ path: ["app"], name: "app", level: 0 }];
-    const thrown = new Error(randomUUID());
-    mockOf(provider.listContainers).mockImplementation(async () => containers);
-    mockOf(provider.listObjects).mockImplementation(async () => {
-      throw thrown;
-    });
-    const signal = new AbortController().signal;
-    const tree = mcpObjectTree(provider, signal, Date.now() + 60_000);
-    const before = Date.now();
-
-    const settled = await treeReadWithinCall(() => tree.listContainers(), signal);
-    const failed = await treeReadWithinCall(() => tree.listObjects(["app"], "table"), signal);
-
-    expect(settled).toEqual({ kind: "settled", value: containers });
-    expect(settled.kind === "settled" && settled.value).toBe(containers);
-    expect(failed).toMatchObject({ kind: "failed", error: thrown });
-    expect(failed.kind === "failed" && failed.error).toBe(thrown);
-    expect(failed.kind === "failed" && failed.settledAt >= before).toBe(true);
-  });
-
-  test("a provider's own timeout or cancel error is its failure, never the call's deadline or the request leaving", async () => {
-    const provider = treeProvider();
-    const timeout = new StudioTimeoutRefusal(randomUUID());
-    const cancelled = new QueryCancelledError(randomUUID());
-    mockOf(provider.listContainers).mockImplementation(async () => {
-      throw timeout;
-    });
-    mockOf(provider.listObjects).mockImplementation(async () => {
-      throw cancelled;
-    });
-    const signal = new AbortController().signal;
-    const tree = mcpObjectTree(provider, signal, Date.now() + 60_000);
-
-    const timedOut = await treeReadWithinCall(() => tree.listContainers(), signal);
-    const cancel = await treeReadWithinCall(() => tree.listObjects(["app"], "table"), signal);
-
-    expect(timedOut.kind === "failed" && timedOut.error).toBe(timeout);
-    expect(cancel.kind === "failed" && cancel.error).toBe(cancelled);
   });
 });

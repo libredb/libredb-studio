@@ -1553,13 +1553,9 @@ describe("a named dialect changes the reading; naming none does not", () => {
     expect(analyzeUnderGrammar(nested, POSTGRES_GRAMMAR).type).not.toBe("SELECT");
   });
 
-  // A dialect with no established `#` rule keeps the default reading, and that is
-  // an answer this milestone owes its readers rather than an accident.
-  test("a dialect left at the compatibility default answers as a dialect-less call does", () => {
-    // LibreDB rather than Couchbase or Druid, whose `#` rules are established now: both read it as code.
-    expect(analyzeQuery(HIDDEN_DELETE, "libredb").type).toBe("SELECT");
-    expect(applyQueryLimit("SELECT * FROM t # note", 500, 0, {}, "libredb").wasLimited).toBe(false);
-  });
+  // "a dialect left at the compatibility default answers as a dialect-less call does" is dropped: LibreDB was the last
+  // type id whose `#` rule was the compatibility default, and it moved into its provider package (#3182); DB2, DuckDB
+  // and PostgreSQL each read `#` as code, so no type id is left for the case to name.
 });
 
 // ─── Where a block comment ends is the dialect's answer too (#300) ───────────
@@ -2732,20 +2728,8 @@ describe("the limiter under a grammar it is handed", () => {
     [10, 1.5],
   ];
 
-  test("the limiter writes the same bound under a grammar it is handed as under the type that resolves to it", () => {
-    const types = Object.keys(SQL_GRAMMAR) as DatabaseType[];
-    expect(types.length).toBeGreaterThan(0);
-    for (const type of types) {
-      const grammar = resolveSqlGrammar(type);
-      for (const statement of STATEMENTS) {
-        for (const [limit, offset] of BOUNDS) {
-          for (const options of [{}, { forceLimit: true }]) {
-            expect(answerOf(() => applyLimitUnderGrammar(statement, limit, offset, grammar, options))).toEqual(
-              answerOf(() => applyQueryLimit(statement, limit, offset, options, type)),
-            );
-          }
-        }
-      }
-    }
-  });
+  // "the limiter writes the same bound under a grammar it is handed as under the type that resolves to it" read the
+  // legacy grammar registry's types: none is left since LibreDB, the last bundled engine, moved into its provider package
+  // (#3182), and every engine's statements are bounded under the grammar its record holds, which the cases above hand the
+  // limiter; the registry goes with the legacy machinery in M18a (backlog PP398).
 });

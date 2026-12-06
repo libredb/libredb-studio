@@ -151,11 +151,8 @@ describe("generateTableQuery", () => {
       expect([name, raised instanceof GeneratorRefusedError]).toEqual([name, true]);
       expect([name, (raised as Error).message]).toEqual([name, LANGUAGE_GENERATORS_REFUSED_SENTENCE]);
     }
-    // A JSON dialect engine keeps JSON's naming, read before any SQL rule: a name as it is, a path dot-joined.
-    const libre = generatorEngine("libredb");
-    const libreCaps = makeCaps({ queryLanguage: "json", defaultPort: null, queryDialect: "libredb" });
-    expect(quoteIdentifier("Customer", libre, libreCaps)).toBe("Customer");
-    expect(quoteObjectPath(["shop", "Order Lines"], libre, libreCaps)).toBe("shop.Order Lines");
+    // A JSON dialect engine keeps JSON's naming, read before any SQL rule: a name as it is. LibreDB's dialect, the last
+    // bundled one, was this subject beside the planted engine until its move into its provider package (#3182).
     expect(quoteIdentifier("Customer", planted, jsonCaps)).toBe("Customer");
   });
 
@@ -171,54 +168,10 @@ describe("generateTableQuery", () => {
     expect(generateTableQuery(["orders"], plantedSqlEngines().shared.engine, caps)).toBe("SELECT * FROM orders");
   });
 
-  test('LibreDB dialect: a ":*" prefix group scans with prefix', () => {
-    const caps = makeCaps({ queryLanguage: "json", defaultPort: null, queryDialect: "libredb" });
-    expect(generateTableQuery(["users:*"], generatorEngine("libredb"), caps)).toBe("prefix users:");
-  });
-
-  test("LibreDB dialect: a bare (no-colon) group reads with get", () => {
-    const caps = makeCaps({ queryLanguage: "json", defaultPort: null, queryDialect: "libredb" });
-    expect(generateTableQuery(["orphan"], generatorEngine("libredb"), caps)).toBe("get orphan");
-  });
-
-  // "Scan Keys" AUTO-EXECUTES through `handleTableClick`, and a key name is
-  // server data interpolated raw into a line-oriented grammar. For a key named
-  // `x\ndelete billing:2024` this used to return `get x\ndelete billing:2024`:
-  // only `get x` ran, but line 2 sat in the editor as a runnable
-  // `delete billing:2024`, one Run Selected away. Same answer as the cheatsheet
-  // gives — emit the note, emit no command (U11).
-  test("LibreDB dialect: a newline-bearing key name emits the note and NO command", () => {
-    const caps = makeCaps({ queryLanguage: "json", defaultPort: null, queryDialect: "libredb" });
-    const out = generateTableQuery(["x\ndelete billing:2024"], generatorEngine("libredb"), caps);
-    const runnable = out
-      .split("\n")
-      .map((l) => l.trim())
-      .filter((l) => l !== "" && !l.startsWith("#"));
-    expect(runnable).toEqual([]);
-    expect(out).toContain("# This key's name contains a line break.");
-  });
-
-  test("LibreDB dialect: a bare CR in a key name refuses the same way (U11)", () => {
-    const caps = makeCaps({ queryLanguage: "json", defaultPort: null, queryDialect: "libredb" });
-    expect(generateTableQuery(["x\rdelete billing:2024"], generatorEngine("libredb"), caps)).not.toContain("get x");
-  });
-
-  test("LibreDB dialect: a newline-bearing PREFIX GROUP refuses too (U11)", () => {
-    const caps = makeCaps({ queryLanguage: "json", defaultPort: null, queryDialect: "libredb" });
-    expect(generateTableQuery(["x\ndelete billing:2024:*"], generatorEngine("libredb"), caps)).not.toContain("prefix ");
-  });
-
-  // The two LibreDB branches must not drift: Scan Keys and the cheatsheet emit
-  // the identical note text for the identical name (U11).
-  test("LibreDB dialect: Scan Keys and the cheatsheet share one refusal note (U11)", () => {
-    const caps = makeCaps({ queryLanguage: "json", defaultPort: null, queryDialect: "libredb" });
-    const note = generateTableQuery(["x\ndelete billing:2024"], generatorEngine("libredb"), caps);
-    expect(generateSelectQuery(["x\ndelete billing:2024"], [], generatorEngine("libredb"), caps)).toContain(note);
-  });
+  // The LibreDB dialect's tree click and Scan Keys are its provider package's request functions since its move (#3182):
+  // packages/provider-libredb's generators test holds them.
 });
 
-// ============================================================================
-// generateSelectQuery — a dialect with no statement terminator
 // ============================================================================
 
 describe("generateSelectQuery — no statement terminator", () => {
@@ -257,115 +210,9 @@ describe("generateSelectQuery: no constant predicate (#1410)", () => {
   });
 });
 
-// ============================================================================
-// generateSelectQuery — LibreDB dialect
-// ============================================================================
+// The LibreDB dialect's Generate Command cheatsheet is its provider package's request function since its move (#3182):
+// packages/provider-libredb's generators test holds it.
 
-describe("generateSelectQuery — LibreDB dialect", () => {
-  const libreCaps = makeCaps({ queryLanguage: "json", defaultPort: null, queryDialect: "libredb" });
-  const kvColumns: ColumnSchema[] = [
-    { name: "key", type: "string", nullable: false, isPrimary: true },
-    { name: "value", type: "string", nullable: true, isPrimary: false },
-  ];
-  const relationalColumns: ColumnSchema[] = [
-    { name: "id", type: "string", nullable: false, isPrimary: true },
-    { name: "age", type: "number", nullable: false, isPrimary: false },
-    { name: "active", type: "boolean", nullable: false, isPrimary: false },
-  ];
-
-  // The runnable command lines (drop the use-case comments and blank lines).
-  const commandLines = (out: string) =>
-    out
-      .split("\n")
-      .map((l) => l.trim())
-      .filter((l) => l !== "" && !l.startsWith("#"));
-
-  test("output carries explanatory # comments", () => {
-    const out = generateSelectQuery(["users:*"], kvColumns, generatorEngine("libredb"), libreCaps);
-    expect(out.split("\n").some((l) => l.trim().startsWith("#"))).toBe(true);
-  });
-
-  test("a node name containing a newline emits a note and NO command line (#427)", () => {
-    // A key name is server data. `get`/`put`/`delete` interpolate it raw, so its
-    // second line rendered as a runnable command of its own — `delete billing:2024`
-    // below would have been executed by Run Selected. LibreDB has no lossless JSON
-    // command form to fall back to, so the cheatsheet declines to guess.
-    const out = generateSelectQuery(["x\ndelete billing:2024"], kvColumns, generatorEngine("libredb"), libreCaps);
-    expect(out.split("\n")[0]).toBe(
-      '# LibreDB commands for "x\\ndelete billing:2024" — select a line and Run Selected.',
-    );
-    expect(commandLines(out)).toEqual([]);
-    expect(out).toContain("# This key's name contains a line break.");
-    expect(out).not.toContain("delete billing:2024\n");
-  });
-
-  test("a node name containing a bare CR emits the same note (#427)", () => {
-    // A lone CR ends a line for an editor and for Run Selected just as LF does.
-    const out = generateSelectQuery(["x\rdelete billing:2024"], kvColumns, generatorEngine("libredb"), libreCaps);
-    expect(commandLines(out)).toEqual([]);
-  });
-
-  test("a PREFIX GROUP whose name contains a newline emits the same note (#427)", () => {
-    const out = generateSelectQuery(["x\ndelete billing:2024:*"], kvColumns, generatorEngine("libredb"), libreCaps);
-    expect(commandLines(out)).toEqual([]);
-  });
-
-  test("an ordinary node name still renders unescaped in the header (#427)", () => {
-    expect(generateSelectQuery(["users:*"], kvColumns, generatorEngine("libredb"), libreCaps).split("\n")[0]).toBe(
-      '# LibreDB commands for "users:*" — select a line and Run Selected.',
-    );
-  });
-
-  test("relational group: put example is a concrete JSON object from the columns", () => {
-    const out = generateSelectQuery(["users:*"], relationalColumns, generatorEngine("libredb"), libreCaps);
-    expect(commandLines(out)).toEqual([
-      "prefix users:",
-      "get users:1",
-      `put users:1 '{"id":"example","age":1,"active":true}'`,
-      "delete users:1",
-    ]);
-  });
-
-  test("raw kv group (key/value columns): put example uses a plain value", () => {
-    const out = generateSelectQuery(["config:*"], kvColumns, generatorEngine("libredb"), libreCaps);
-    expect(commandLines(out)).toEqual(["prefix config:", "get config:1", "put config:1 example", "delete config:1"]);
-  });
-
-  test("bare (no-colon) group: get/put/delete on the key itself, no prefix scan", () => {
-    const out = generateSelectQuery(["orphan"], kvColumns, generatorEngine("libredb"), libreCaps);
-    expect(commandLines(out)).toEqual(["get orphan", "put orphan example", "delete orphan"]);
-  });
-
-  test("relational group: object and unknown column types map to example JSON values", () => {
-    const exoticColumns: ColumnSchema[] = [
-      { name: "id", type: "string", nullable: false, isPrimary: true },
-      { name: "meta", type: "object", nullable: true, isPrimary: false },
-      { name: "notes", type: "text", nullable: true, isPrimary: false },
-    ];
-    const out = generateSelectQuery(["things:*"], exoticColumns, generatorEngine("libredb"), libreCaps);
-    expect(commandLines(out)).toContain(`put things:1 '{"id":"example","meta":{},"notes":"example"}'`);
-  });
-
-  test("document collection (id/document columns): put example is a small JSON object", () => {
-    const docColumns: ColumnSchema[] = [
-      { name: "id", type: "string", nullable: false, isPrimary: true },
-      { name: "document", type: "object", nullable: true, isPrimary: false },
-    ];
-    const out = generateSelectQuery(["articles:*"], docColumns, generatorEngine("libredb"), libreCaps);
-    expect(commandLines(out)).toContain(`put articles:1 '{"name":"example"}'`);
-  });
-
-  test("every command line is a concrete, directly-runnable verb (no placeholders)", () => {
-    const out = generateSelectQuery(["people:*"], kvColumns, generatorEngine("libredb"), libreCaps);
-    for (const line of commandLines(out)) {
-      expect(["prefix", "get", "put", "delete"]).toContain(line.split(" ")[0]);
-      expect(line).not.toContain("<"); // no <key>/<value> placeholders
-    }
-  });
-});
-
-// ============================================================================
-// generateSelectQuery
 // ============================================================================
 
 describe("generateSelectQuery", () => {
@@ -1016,13 +863,7 @@ describe("the dialects that address one key or collection, not a qualified name"
     );
   });
 
-  test("LibreDB takes the bare key", () => {
-    // LibreDB declares NO container levels, so a key's path is one segment; this pins that
-    // the command still carries the key alone if that ever changes.
-    const caps = makeCaps({ queryLanguage: "json", defaultPort: null, queryDialect: "libredb" });
-    expect(generateTableQuery(["users:*"], generatorEngine("libredb"), caps)).toBe("prefix users:");
-    expect(generateTableQuery(["orphan"], generatorEngine("libredb"), caps)).toBe("get orphan");
-  });
+  // LibreDB's bare key is its provider package's request function since its move (#3182).
 });
 
 /**
@@ -1067,11 +908,15 @@ describe("generateRowActionQuery", () => {
   const jsonCaps = makeCaps({ queryLanguage: "json" });
 
   test("hands the dialect's generator the path, the action id and the object's kind, and returns its statement", () => {
-    // A bundled engine whose entry's dialect row states no request templates, found by what its entry states.
-    const engine = bundledGeneratorCatalog().engines.find(
-      ({ client }) => client.editor.dialect !== null && client.editor.dialect.generators === null,
-    );
-    if (engine === undefined) throw new Error("every bundled dialect row states request templates");
+    // The planted editor engine with its dialect row stating no request templates: no bundled engine states a dialect
+    // row since LibreDB's moved into its provider package (#3182).
+    const planted = templated();
+    const row = planted.client.editor.dialect;
+    if (row === null) throw new Error("the planted editor engine states no dialect row");
+    const engine = {
+      ...planted,
+      client: { ...planted.client, editor: { ...planted.client.editor, dialect: { ...row, generators: null } } },
+    };
     const dialect = engine.client.editor.queryDialect as string;
     const text = generateRowActionQuery(
       ["shop", "web-1"],

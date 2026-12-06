@@ -46,7 +46,7 @@ const CONTRACT_DIRECTORIES = [
 const PROVIDER_LAYER = ["src/lib/db/providers/", "src/lib/agent/languages/"];
 const THIS_FILE = "tests/unit/lib/no-engine-branches.test.ts";
 const CREATE_TABLE_MODAL = "src/components/CreateTableModal.tsx";
-const TYPE_IDS: ReadonlySet<string> = new Set([...EXTERNAL_DATABASE_TYPES, "libredb"]);
+const TYPE_IDS: ReadonlySet<string> = new Set(EXTERNAL_DATABASE_TYPES);
 
 /**
  * A declaration allowed to branch on a type id, by file and declaration name, with how many findings it holds and the
@@ -279,7 +279,7 @@ export const REGISTRIES: readonly Listed[] = [
   {
     path: "src/lib/seed/samples.ts",
     declaration: "SAMPLES",
-    count: 3,
+    count: 2,
     reason:
       "the built-in sample databases, a core-owned Studio feature: one row per engine that ships a sample and has not moved into its provider package",
   },

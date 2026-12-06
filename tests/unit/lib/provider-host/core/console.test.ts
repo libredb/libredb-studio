@@ -1369,15 +1369,8 @@ describe("cancelCall's answer check", () => {
     expect(record).toEqual({ kind: "answered", cancelled: true });
     expect(record).not.toBe(answered);
 
-    // A legacy provider's answer through the bridge is held to the same form.
-    const provider = createMockProvider();
-    Object.assign(provider, { cancelQuery: mock(async () => "yes") });
-    const bridged = await cancelCall(bridgedConsole(provider, {}).session, { runId: marker() }, contextOf(), ports);
-    expect(bridged).toEqual({
-      kind: "refused",
-      called: true,
-      refusals: [{ rule: "cancel-answer-unreadable", pointer: "/cancelled" }],
-    });
+    // A legacy provider's answer through the bridge was held to the same form until LibreDB, the last engine the bridge
+    // served, moved into its provider package (#3182); the bridge goes with the legacy machinery (backlog PP398).
 
     // The cancel a stop sends answers nothing anyone reads, so a malformed answer to it is not read: nothing is late.
     const stoppedCancel = Promise.withResolvers<void>();

@@ -62,67 +62,12 @@ function grantingRedaction(engine: EngineRecord, redaction: unknown): EngineReco
 }
 
 describe("the statement redaction composed from the engine record's grant", () => {
-  test("every legacy record's statement redaction is its granted redaction, a command reader bound through the grammar function table", () => {
-    const kinds = new Set<string>();
-    const nameQuotes = new Set<string | null>();
-    const register = readGrantRegister(LEGACY_ENGINE_IDS);
-    for (const id of SHIPPED_DATABASE_TYPES) {
-      const record = servedEngineRecord(id);
-      const granted: StatementRedaction = record.grants.redaction;
-      const redaction = composeStatementRedaction(record);
-      // The record's grant is the engine's legacy register row's redaction for every legacy engine.
-      const row = register.rowFor({ legacy: LEGACY_KEY, engine: id });
-      expect({ id, granted }).toEqual({ id, granted: row?.grants.redaction as StatementRedaction });
-      expect({ id, frozen: Object.isFrozen(redaction) }).toEqual({ id, frozen: true });
-      kinds.add(redaction.kind);
-      if (granted.kind === "command") {
-        expect({ id, kind: redaction.kind }).toEqual({ id, kind: "command" });
-      } else {
-        expect({ id, redaction }).toEqual({ id, redaction: granted });
-        if (granted.kind === "sql") nameQuotes.add(granted.nameQuote);
-      }
-    }
-    // No legacy engine is granted a command redaction since MongoDB's move into its provider package; the binding
-    // through the grammar function table is held over a crafted table below. No legacy engine is granted a SQL
-    // redaction, nor so a name quote, since PostgreSQL's and DuckDB's moves into their provider packages (#3177), after
-    // MySQL's took the backtick, each record the host composes from its manifest's grant: LibreDB, the one legacy engine
-    // left, is granted none (backlog PP398).
-    expect([...kinds].sort()).toEqual(["none"]);
-    expect(nameQuotes).toEqual(new Set());
-    // Each legacy record granted a command redaction composes to the reader its engine's census names.
-    for (const { id, reader } of commandRedacted()) {
-      expect<{ id: string; redaction: unknown }>({
-        id,
-        redaction: composeStatementRedaction(servedEngineRecord(id)),
-      }).toEqual({ id, redaction: { kind: "command", read: censusOf(id).namedFunctions[reader] } });
-    }
-    // The composition reads the grant it is handed: a granted none redacts to nothing whatever the engine.
-    const libredb = grantingRedaction(servedEngineRecord("libredb"), { kind: "none" });
-    expect(composeStatementRedaction(libredb)).toEqual({ kind: "none" });
-  });
+  // Every legacy record's statement redaction had LibreDB's as its last subject: no engine is served by the legacy
+  // path since LibreDB's move into its provider package (#3182), and the legacy rows go with the legacy machinery
+  // (backlog PP398).
 
-  test("a granted command reader Studio's table holds no function for is refused by name", () => {
-    const libredb = servedEngineRecord("libredb");
-    expect(() =>
-      composeStatementRedaction(grantingRedaction(libredb, { kind: "command", reader: "formatSegment" })),
-    ).toThrow('libredb names the function "formatSegment", which Studio holds no function for.');
-    expect(() =>
-      composeStatementRedaction(grantingRedaction(libredb, { kind: "command", reader: "toString" })),
-    ).toThrow('libredb names the function "toString", which Studio holds no function for.');
-    // The reader is bound through the table handed in: a crafted table holding one for the engine binds it, and the
-    // shipped table, which holds none, refuses it by name.
-    const reader = `acmereader${randomUUID().replaceAll("-", "")}`;
-    const read = (text: string) => `kept ${text.length}`;
-    const crafted: SqlGrammarFunctions = {
-      ...SQL_GRAMMAR_FUNCTIONS,
-      redactionReaders: Object.freeze({ libredb: Object.freeze({ [reader]: read }) }),
-    };
-    const granted = grantingRedaction(libredb, { kind: "command", reader });
-    expect(composeStatementRedaction(granted, crafted)).toEqual({ kind: "command", read });
-    expect(() => composeStatementRedaction(granted)).toThrow(
-      `libredb names the function "${reader}", which Studio holds no function for.`,
-    );
-  });
+  // A command reader bound through Studio's function table is bound only for a legacy record's type, and LibreDB's was
+  // the last (#3182); a package's command redaction reads its own row (backlog PP398).
 
   test("a package engine granted a command redaction is redacted by its bound reader, and a throw keeps nothing", () => {
     const marker = `marker-${randomUUID()}`;

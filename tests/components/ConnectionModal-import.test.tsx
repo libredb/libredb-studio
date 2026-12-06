@@ -31,9 +31,16 @@ afterEach(cleanup);
 const IMPORT_LABEL = "Import Acme profile";
 
 /** A catalog serving the planted engine that declares an import, beside the bundled engines. */
+/**
+ * The planted engine that declares an import, beside a second planted engine that declares none: LibreDB, a bundled
+ * engine, stood beside it before it moved into its provider package (#3182).
+ */
 function importingCatalog() {
-  return plantedClientCatalog(["acmeform"], [], { acmeform: withDialogFacts }).client;
+  return plantedClientCatalog(["acmeform", "acmebare"], [], { acmeform: withDialogFacts }).client;
 }
+
+/** The display name of the planted engine that declares no import. */
+const bareName = () => servedEngine(importingCatalog(), "acmebare").client.displayName;
 
 function choose(name: string): void {
   fireEvent.click(screen.getByRole("button", { name }));
@@ -52,7 +59,7 @@ describe("ConnectionModal: a declared connection import", () => {
     render(<ConnectionModal isOpen onClose={() => {}} onConnect={() => {}} />, { catalog: importingCatalog() });
     choose("Acme Form");
     expect(screen.getByTestId(CONNECTION_IMPORT_ACTION_ID)).toBeTruthy();
-    choose("LibreDB");
+    choose(bareName());
     expect(screen.queryByTestId(CONNECTION_IMPORT_ACTION_ID)).toBeNull();
   });
 
@@ -66,7 +73,7 @@ describe("ConnectionModal: a declared connection import", () => {
     await waitFor(() => {
       expect((screen.getByTestId("connection-import-read") as HTMLButtonElement).disabled).toBe(false);
     });
-    choose("LibreDB");
+    choose(bareName());
     choose("Acme Form");
     expect(screen.queryByTestId("connection-import-text")).toBeNull();
     expect(screen.getByTestId(CONNECTION_IMPORT_ACTION_ID).textContent).toBe(IMPORT_LABEL);

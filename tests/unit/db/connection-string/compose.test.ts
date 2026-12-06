@@ -16,13 +16,21 @@ import { type ConnectionStringEntry, projectConnectionStrings } from "@/lib/db/e
 import type { DatabaseType } from "@/lib/types";
 import { fixtureEngineDeclaration } from "../../../helpers/fixture-engine-declaration";
 import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
+import { committedPackageEngineDeclaration } from "../../../helpers/committed-package-catalog";
 
 const ADMITTED: readonly BundledDeclaration[] = admittedDeclarations();
 const STRINGS = projectConnectionStrings(ADMITTED);
+/**
+ * LibreDB's declaration as its provider package's committed manifest states it, projected beside the admitted ones: the
+ * subject of the cases below that name a function on an engine Studio holds none for. Its declaration in Studio's
+ * engine declarations stood here before it, the last bundled engine, moved into its provider package (#3182).
+ */
+const LIBREDB = committedPackageEngineDeclaration("provider-libredb", "libredb") as unknown as BundledDeclaration;
+const STRINGS_BESIDE = projectConnectionStrings([...ADMITTED, LIBREDB]);
 
-/** The projected connection string entry of `type`. */
+/** The projected connection string entry of `type`, LibreDB's included. */
 function entryOf(type: string): ConnectionStringEntry {
-  const entry = STRINGS[type];
+  const entry = STRINGS_BESIDE[type];
   if (entry === undefined) throw new Error(`no connection string entry for ${type}`);
   return entry;
 }
@@ -31,7 +39,7 @@ const sorted = (list: readonly string[]) => [...list].sort();
 
 describe("composing a connection string", () => {
   test("a declaration naming a function Studio holds none for is refused by name when its connection string is composed", () => {
-    const fixture = fixtureEngineDeclaration(ADMITTED.find((d) => d.id === "libredb") as BundledDeclaration);
+    const fixture = fixtureEngineDeclaration(LIBREDB);
     const naming = {
       ...fixture,
       connection: {
@@ -56,12 +64,12 @@ describe("composing a connection string", () => {
     // A URL TLS reader under a name Studio holds none for: no default, no skipped slot. LibreDB's entry, since
     // PostgreSQL, whose reader this renamed, moved into its provider package (#3177).
     const renamed: ConnectionStringEntry = { ...entryOf("libredb"), urlTls: "urlTlsV2" };
-    expect(() => composeConnectionString("libredb", renamed, CONNECTION_STRING_FUNCTIONS)).toThrow(
+    expect(() => composeConnectionString("libredb" as BundledEngineId, renamed, CONNECTION_STRING_FUNCTIONS)).toThrow(
       'libredb names the function "urlTlsV2", which Studio holds no function for.',
     );
     // A name on an engine the table holds nothing for.
     const libredb: ConnectionStringEntry = { ...entryOf("libredb"), seedCheck: "seedCheck" };
-    expect(() => composeConnectionString("libredb", libredb, CONNECTION_STRING_FUNCTIONS)).toThrow(
+    expect(() => composeConnectionString("libredb" as BundledEngineId, libredb, CONNECTION_STRING_FUNCTIONS)).toThrow(
       'libredb names the function "seedCheck", which Studio holds no function for.',
     );
 
@@ -99,7 +107,7 @@ describe("composing a connection string", () => {
       ["libredb", { ...libredb, seedCheck: "urlTls" }, "urlTls"],
       ["libredb", { ...libredb, paste: { reader: "urlTls", catchAll: false, formats: ["acme://"] } }, "urlTls"],
     ] as const satisfies readonly (readonly [DatabaseType, ConnectionStringEntry, string])[]) {
-      expect(() => composeConnectionString(type, entry, CONNECTION_STRING_FUNCTIONS)).toThrow(
+      expect(() => composeConnectionString(type as BundledEngineId, entry, CONNECTION_STRING_FUNCTIONS)).toThrow(
         `${type} names the function "${name}", which Studio holds no function for.`,
       );
     }

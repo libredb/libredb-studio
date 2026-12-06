@@ -6,7 +6,7 @@ import { describe, test, expect, beforeEach, afterEach, mock, spyOn } from "bun:
 import { act } from "@testing-library/react";
 import { renderHookWithEngineCatalog as renderHook } from "../helpers/engine-catalog";
 import { mockGlobalFetch, restoreGlobalFetch } from "../helpers/mock-fetch";
-import { installStandInVocabulary, STAND_IN_TYPE } from "../helpers/stand-in-vocabulary";
+import { installStandInVocabulary, STAND_IN_TYPE, standInCatalog } from "../helpers/stand-in-vocabulary";
 import { storage } from "@/lib/storage";
 import { publishedClientCatalog } from "../helpers/planted-client-catalog";
 
@@ -169,7 +169,7 @@ describe("useQueryExecution: the real safety gate", () => {
 
   /**
    * A row's loosening claim counts only where the engine's register row grants it. The stand-in row decides alone and
-   * PostgreSQL's register row does not grant that claim, so its statements are still read as SQL under PostgreSQL's grammar:
+   * the stand-in's grants do not grant that claim, so its statements are still read as SQL under the stand-in's grammar:
    * the editor stops a `DROP` at the dialog and sends nothing.
    */
   test("a row's claim Studio's review record does not list stops the run at the dialog", async () => {
@@ -177,7 +177,7 @@ describe("useQueryExecution: the real safety gate", () => {
     try {
       const fetchMock = mockGlobalFetch({});
       const standIn = { ...params(), activeConnection: { ...connection, id: "gate-stand-in-1", type: STAND_IN_TYPE } };
-      const { result } = renderHook(() => useQueryExecution(standIn), { catalog });
+      const { result } = renderHook(() => useQueryExecution(standIn), { catalog: standInCatalog().client });
 
       await act(async () => {
         await result.current.executeQuery("DROP TABLE t");

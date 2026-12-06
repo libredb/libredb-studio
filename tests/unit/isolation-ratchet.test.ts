@@ -2648,10 +2648,7 @@ describe("the command line", () => {
    * exception's line planted in its file, and every real path exception's file.
    */
   function withExceptionLines(): Files {
-    const files: Files = {
-      ...SDK_ONLY,
-      "src/lib/db/engine-declarations/libredb.json": "{}\n",
-    };
+    const files: Files = { ...SDK_ONLY };
     for (const entry of EXCEPTIONS) {
       files[entry.file] = `${files[entry.file] ?? ""}${entry.line}\n`;
       // A published union member is excepted only while a provider package serves its id.

@@ -113,35 +113,8 @@ function packageEngine(id: string, edit: (engine: EditableEngine) => void, manif
 }
 
 describe("agentEngineDeclarations", () => {
-  test("a legacy engine's agent declarations are its provider's own, read without connecting", async () => {
-    const engine = servedEngineRecord("libredb");
-    const connection = connectionOf("libredb");
-    const execution = factory.executionContextFor("agent-operations", {});
-    const read = await factory.readProviderDeclarations(connection, execution);
-    // Read from the provider without connecting: the address is one nothing listens on.
-    expect(await agentEngineDeclarations(engine, connection, execution)).toEqual({
-      capabilities: read.capabilities,
-      labels: read.labels,
-    });
-
-    const capabilities = { queryLanguage: "sql" } as ProviderCapabilities;
-    const labels = { entityName: "Table", entityNamePlural: "Tables" } as ProviderLabels;
-    const spy = spyOn(db, "readProviderDeclarations").mockResolvedValue({
-      capabilities,
-      labels,
-      supportsQueryCancel: true,
-    });
-    try {
-      const view = await agentEngineDeclarations(engine, connection, execution);
-      // The very objects the factory answered, so a legacy run reads exactly what its provider declared.
-      expect(view.capabilities).toBe(capabilities);
-      expect(view.labels).toBe(labels);
-      expect(spy).toHaveBeenCalledTimes(1);
-      expect(spy.mock.calls[0]).toEqual([connection, execution]);
-    } finally {
-      spy.mockRestore();
-    }
-  });
+  // A legacy engine's agent declarations, its provider's own, had LibreDB's as their last subject: no engine is served
+  // by the legacy path since its move into its provider package (#3182), backlog PP398.
 
   test("a package engine's agent declarations are read from its admitted declaration: its model, query language and first relation kind's noun", async () => {
     const engine = packageEngine("acmeagentview", (declared) => {

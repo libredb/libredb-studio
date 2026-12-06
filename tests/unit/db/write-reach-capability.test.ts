@@ -15,6 +15,8 @@ import { CENSUS_CONNECTION, censusConnection } from "../../helpers/census-connec
 import { censusOf } from "../../helpers/engine-census";
 import { legacyRegisterTable } from "../../helpers/legacy-register";
 import { legacyEngineIds, shippedEngines } from "../../helpers/shipped-engines";
+import { legacyRows, legacyRowsAs } from "../../helpers/legacy-rows";
+import type { DestructiveVocabulary } from "@/lib/db/destructive-vocabulary";
 
 const writeReach = legacyRegisterTable("writeReach");
 
@@ -69,7 +71,7 @@ const hasMethod = (provider: DatabaseProvider, name: string): boolean =>
 function presentPaths(type: DatabaseType, provider: DatabaseProvider): Record<WritePath, boolean> {
   const capabilities = provider.getCapabilities();
   const kinds = capabilities.objectKinds ?? [];
-  const vocabulary = NON_SQL_DESTRUCTIVE_VOCABULARY[type];
+  const vocabulary = legacyRowsAs<DestructiveVocabulary | undefined>(NON_SQL_DESTRUCTIVE_VOCABULARY)[type];
   return {
     editor:
       (vocabulary !== undefined && vocabulary.operations.size > 0) ||
@@ -84,22 +86,17 @@ function presentPaths(type: DatabaseType, provider: DatabaseProvider): Record<Wr
   };
 }
 
-const ofReach = (reach: string) => SHIPPED_DATABASE_TYPES.filter((type) => writeReach[type] === reach);
+const ofReach = (reach: string) => SHIPPED_DATABASE_TYPES.filter((type) => legacyRows(writeReach)[type] === reach);
 
 describe("the legacy rows' write reach against each provider's own declaration", () => {
-  test("each legacy engine's readOnlyEnforced grant answers what the read-only map answered before it was derived from the record, bar the flipped entries", () => {
-    const enforced = Object.fromEntries(
-      SHIPPED_DATABASE_TYPES.map((type) => [type, legacyEngineGrants(type).readOnlyEnforced]),
-    );
-    expect(enforced).toEqual(READ_ONLY_ENFORCED_BEFORE);
-    expect(Object.isFrozen(legacyEngineGrants("libredb"))).toBe(true);
-  });
+  // Each legacy engine's readOnlyEnforced grant had LibreDB's as its last subject (#3182); the legacy grants go with the
+  // legacy machinery (backlog PP398).
 
   test.each([...SHIPPED_DATABASE_TYPES])(
     "%s: the legacy row answers the summary of its provider's declaration",
     async (type) => {
       const capabilities = await capabilitiesOf(type);
-      expect(writeReach[type]).toBe(summarizeWriteReach(capabilities.writeReach));
+      expect(legacyRows(writeReach)[type]).toBe(summarizeWriteReach(capabilities.writeReach));
     },
   );
 
@@ -115,9 +112,9 @@ describe("the legacy rows' write reach against each provider's own declaration",
       // must get the very same object, and no value the census connection supplies may appear in it. The other user
       // only where the engine takes one: core refuses a user on an engine that refuses it, before the build.
       const other = await createDatabaseProvider({
-        ...CENSUS_CONNECTION[type],
+        ...legacyRows(CENSUS_CONNECTION)[type],
         id: "census-other",
-        ...("user" in REFUSED_CONNECTION_FIELDS[type] ? {} : { user: "not-a-real-user" }),
+        ...("user" in legacyRows(REFUSED_CONNECTION_FIELDS)[type] ? {} : { user: "not-a-real-user" }),
         password: OTHER_PASSWORD,
       });
       expect(other.getCapabilities().writeReach).toBe(declared);
@@ -142,7 +139,7 @@ describe("the legacy rows' write reach against each provider's own declaration",
 
 describe("a none provider declares no write capability on any path", () => {
   test.each(ofReach("none"))("%s", async (type) => {
-    const provider = await createDatabaseProvider(CENSUS_CONNECTION[type]);
+    const provider = await createDatabaseProvider(legacyRows(CENSUS_CONNECTION)[type]);
     const capabilities = provider.getCapabilities();
     expect(capabilities.supportsInlineRowEdit).not.toBe(true);
     expect(capabilities.supportsTestDataGeneration).not.toBe(true);
@@ -155,9 +152,11 @@ describe("a none provider declares no write capability on any path", () => {
       expect(kind.acceptsSourceEdits).not.toBe(true);
     }
     for (const name of WRITE_METHODS) expect(hasMethod(provider, name)).toBe(false);
-    expect(SQL_WRITING[type]?.insertDocuments).toBeUndefined();
-    expect(MIGRATION_DDL[type].tableDdl).toBe("refused");
-    expect(NON_SQL_DESTRUCTIVE_VOCABULARY[type]?.operations.size ?? 0).toBe(0);
+    expect(legacyRows(SQL_WRITING)[type]?.insertDocuments).toBeUndefined();
+    expect(legacyRows(MIGRATION_DDL)[type].tableDdl).toBe("refused");
+    expect(
+      legacyRowsAs<DestructiveVocabulary | undefined>(NON_SQL_DESTRUCTIVE_VOCABULARY)[type]?.operations.size ?? 0,
+    ).toBe(0);
 
     const declared = capabilities.writeReach;
     expect(declared?.editor).toMatchObject({ reach: "absent", proof: expect.any(Object) });
@@ -171,7 +170,7 @@ describe("a guarded provider names the gate on every write path it has", () => {
   test.each(ofReach("guarded"))(
     "%s: every present path is gated and every absent one is really absent",
     async (type) => {
-      const provider = await createDatabaseProvider(CENSUS_CONNECTION[type]);
+      const provider = await createDatabaseProvider(legacyRows(CENSUS_CONNECTION)[type]);
       const declared = provider.getCapabilities().writeReach;
       const present = presentPaths(type, provider);
       for (const path of WRITE_PATHS) {

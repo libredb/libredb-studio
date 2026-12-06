@@ -24,10 +24,11 @@ import {
 import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 import { censusOf } from "../../../helpers/engine-census";
 import { legacyEngineIds } from "../../../helpers/shipped-engines";
+import { legacyRows } from "../../../helpers/legacy-rows";
 
 const ROOT = join(import.meta.dir, "..", "..", "..", "..");
 const MODULE = join(ROOT, "src/lib/db/connection-fields.ts");
-const EVERY_TYPE = [...EXTERNAL_DATABASE_TYPES, "libredb"].sort();
+const EVERY_TYPE = [...EXTERNAL_DATABASE_TYPES].sort();
 
 /** Every specifier a module loads at run time: value imports and re-exports, never a type-only one. */
 function valueImports(path: string): string[] {
@@ -95,20 +96,21 @@ describe("the connection-field records (src/lib/db/connection-fields.ts)", () =>
 
   test("the dialog's table holds each engine's row by reference, never a copy", () => {
     for (const id of EVERY_TYPE as BundledEngineId[]) {
-      expect(DB_UI_CONFIG[id].connectionFields).toBe(CONNECTION_FIELDS[id]);
+      expect(legacyRows(DB_UI_CONFIG)[id].connectionFields).toBe(legacyRows(CONNECTION_FIELDS)[id]);
     }
   });
 
-  test("rows keep today's lists, in order", () => {
-    expect(CONNECTION_FIELDS.libredb).toEqual(["database"]);
-  });
+  // Rows keeping today's lists had LibreDB's as their last row: no engine is served by the legacy path since its move
+  // into its provider package (#3182), and the rows go with the legacy machinery (backlog PP398).
 
   test("exactly the engines whose census states seed-only fields declare them", () => {
-    const declared = (Object.keys(SEED_ONLY_FIELDS) as BundledEngineId[]).filter((id) => SEED_ONLY_FIELDS[id] !== null);
+    const declared = (Object.keys(SEED_ONLY_FIELDS) as BundledEngineId[]).filter(
+      (id) => legacyRows(SEED_ONLY_FIELDS)[id] !== null,
+    );
     const stated = legacyEngineIds().filter((id) => censusOf(id).seedOnlyRefusals !== null);
     expect(declared.sort()).toEqual([...stated].sort());
     for (const id of declared) {
-      expect({ id, fields: [...(SEED_ONLY_FIELDS[id]?.fields ?? [])].map(String).sort() }).toEqual({
+      expect({ id, fields: [...(legacyRows(SEED_ONLY_FIELDS)[id]?.fields ?? [])].map(String).sort() }).toEqual({
         id,
         fields: Object.keys(censusOf(id).seedOnlyRefusals ?? {}).sort(),
       });
@@ -116,9 +118,9 @@ describe("the connection-field records (src/lib/db/connection-fields.ts)", () =>
   });
 
   test("a seed-only field is in no other engine's connection fields, so no engine's seed is refused for its own box", () => {
-    for (const [owner, row] of Object.entries(SEED_ONLY_FIELDS)) {
+    for (const [owner, row] of Object.entries(legacyRows(SEED_ONLY_FIELDS))) {
       if (row === null) continue;
-      for (const [type, fields] of Object.entries(CONNECTION_FIELDS)) {
+      for (const [type, fields] of Object.entries(legacyRows(CONNECTION_FIELDS))) {
         if (type === owner) continue;
         expect({ type, shared: fields.filter((field) => row.fields.includes(field)) }).toEqual({ type, shared: [] });
       }
@@ -133,7 +135,7 @@ describe("the connection-field records (src/lib/db/connection-fields.ts)", () =>
     const take = (id: string, fields: readonly string[]) => {
       for (const field of fields) takers.set(field, [...(takers.get(field) ?? []), id]);
     };
-    for (const [id, fields] of Object.entries(CONNECTION_FIELDS)) take(id, fields);
+    for (const [id, fields] of Object.entries(legacyRows(CONNECTION_FIELDS))) take(id, fields);
     const packages = join(ROOT, "packages");
     for (const directory of readdirSync(packages).filter((name) => name.startsWith("provider-"))) {
       const manifest = join(packages, directory, "libredb-provider.json");
@@ -168,9 +170,9 @@ describe("the connection-field records (src/lib/db/connection-fields.ts)", () =>
     expect(Object.isFrozen(CONNECTION_FIELDS)).toBe(true);
     expect(Object.isFrozen(SEED_ONLY_FIELDS)).toBe(true);
     expect(Object.isFrozen(REFUSED_CONNECTION_FIELDS)).toBe(true);
-    for (const row of Object.values(REFUSED_CONNECTION_FIELDS)) expect(Object.isFrozen(row)).toBe(true);
+    for (const row of Object.values(legacyRows(REFUSED_CONNECTION_FIELDS))) expect(Object.isFrozen(row)).toBe(true);
     // Each key is a connection field the dialog's descriptor table knows.
-    for (const row of Object.values(REFUSED_CONNECTION_FIELDS)) {
+    for (const row of Object.values(legacyRows(REFUSED_CONNECTION_FIELDS))) {
       for (const key of Object.keys(row)) expect(Object.hasOwn(CONNECTION_FIELD_DESCRIPTORS, key)).toBe(true);
     }
   });
@@ -204,16 +206,19 @@ describe("the connection-field records (src/lib/db/connection-fields.ts)", () =>
 
   test("a refused field is in no row of its own engine's connection fields or seed-only fields", () => {
     for (const id of EVERY_TYPE as BundledEngineId[]) {
-      const declared: readonly string[] = [...CONNECTION_FIELDS[id], ...(SEED_ONLY_FIELDS[id]?.fields ?? [])];
-      const both = Object.keys(REFUSED_CONNECTION_FIELDS[id]).filter((field) => declared.includes(field));
+      const declared: readonly string[] = [
+        ...legacyRows(CONNECTION_FIELDS)[id],
+        ...(legacyRows(SEED_ONLY_FIELDS)[id]?.fields ?? []),
+      ];
+      const both = Object.keys(legacyRows(REFUSED_CONNECTION_FIELDS)[id]).filter((field) => declared.includes(field));
       expect({ id, both }).toEqual({ id, both: [] });
     }
   });
 
   test("the refused fields and their sentences, named per engine", () => {
     const refusing = (EVERY_TYPE as BundledEngineId[])
-      .filter((id) => Object.keys(REFUSED_CONNECTION_FIELDS[id]).length > 0)
-      .map((id) => [id, Object.keys(REFUSED_CONNECTION_FIELDS[id])]);
+      .filter((id) => Object.keys(legacyRows(REFUSED_CONNECTION_FIELDS)[id]).length > 0)
+      .map((id) => [id, Object.keys(legacyRows(REFUSED_CONNECTION_FIELDS)[id])]);
     const stated = legacyEngineIds().flatMap((id) => {
       const refused = censusOf(id).refusedConnectionFields;
       return refused === null ? [] : [[id, Object.keys(refused)]];
@@ -222,7 +227,7 @@ describe("the connection-field records (src/lib/db/connection-fields.ts)", () =>
     // still holds every census to the table.
     expect(Object.fromEntries(refusing)).toEqual(Object.fromEntries(stated));
     for (const id of EVERY_TYPE as BundledEngineId[]) {
-      for (const [field, sentence] of Object.entries(REFUSED_CONNECTION_FIELDS[id])) {
+      for (const [field, sentence] of Object.entries(legacyRows(REFUSED_CONNECTION_FIELDS)[id])) {
         expect({ id, field, sentence: typeof sentence }).toEqual({ id, field, sentence: "string" });
         expect((sentence as string).trim().length).toBeGreaterThan(0);
         expect((sentence as string).trim()).toBe(sentence as string);

@@ -54,7 +54,7 @@
  */
 import type { CredentialWarning } from "@libredb/provider-sdk/manifest";
 import { legacyEngineGrants } from "@/lib/db/claim-grants";
-import { CONNECTION_FORM, type FieldRuleSpec } from "@/lib/db/connection-form";
+import { CONNECTION_FORM, type ConnectionFormSpec, type FieldRuleSpec } from "@/lib/db/connection-form";
 import { composeDeclaredFieldRoles } from "@/lib/db/declared-field-roles";
 import { codeStatementLanguageRow } from "@/lib/db/destructive-commands";
 import { BUNDLED_CATALOG, type BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
@@ -66,7 +66,7 @@ import {
 import { BUNDLED_CONNECTION_FORMS } from "@/lib/db/engine-catalog/connection-form.generated";
 import { BUNDLED_CONNECTION_STRINGS } from "@/lib/db/engine-catalog/connection-string.generated";
 import { BUNDLED_EXECUTION_UI, BUNDLED_FENCE_ALIASES } from "@/lib/db/engine-catalog/editor.generated";
-import { clientFactsOf, type QueryEditorFacts } from "@/lib/db/engine-catalog/projection";
+import { clientFactsOf, type ConnectionFormEntry, type QueryEditorFacts } from "@/lib/db/engine-catalog/projection";
 import {
   BUNDLED_DIALECT_EDITORS,
   BUNDLED_EDITOR_LANGUAGES,
@@ -78,6 +78,7 @@ import { BUNDLED_MIGRATION_DDL } from "@/lib/db/engine-catalog/migration-ddl.gen
 import { BUNDLED_SQL_WRITING } from "@/lib/db/engine-catalog/sql-writing.generated";
 import { BUNDLED_STATEMENT_LANGUAGE_DATA } from "@/lib/db/engine-catalog/statement-language.generated";
 import { ENGINE_FACETS } from "@/lib/db/engine-facets";
+import type { EngineFacets } from "@/lib/db/engine-facets/types";
 import {
   BUNDLED_CONNECTION_FIELDS,
   BUNDLED_CREDENTIAL_WARNINGS,
@@ -160,18 +161,22 @@ function fieldRulesOf(id: BundledEngineId): FieldRuleSpec {
 
 /** The state directory engine `id`'s engine facets row declares, as a frozen copy, or null where it declares none. */
 function stateDirectoryOf(id: BundledEngineId): EngineRecord["stateDirectory"] {
-  const declared = ENGINE_FACETS[id].stateDirectory;
+  const facets: EngineFacets = ENGINE_FACETS[id];
+  const declared = facets.stateDirectory;
   return declared === undefined ? null : Object.freeze({ name: declared.name, environment: declared.environment });
 }
 
 /** The record of legacy engine `id`, composed from Studio's committed tables. */
 function legacyRecord(id: BundledEngineId): EngineRecord {
+  const facets: EngineFacets = ENGINE_FACETS[id];
+  const form: ConnectionFormEntry = BUNDLED_CONNECTION_FORMS[id];
+  const formSpec: ConnectionFormSpec = CONNECTION_FORM[id];
   const connection = Object.freeze({
     fields: BUNDLED_CONNECTION_FIELDS[id],
     seedOnly: BUNDLED_SEED_ONLY[id],
     refused: BUNDLED_REFUSED_FIELDS[id],
     credentialWarnings: CREDENTIAL_WARNINGS[id] ?? Object.freeze([]),
-    tlsModes: BUNDLED_CONNECTION_FORMS[id].tls.modes,
+    tlsModes: form.tls.modes,
     readsTrustMaterial: BUNDLED_READS_TRUST_MATERIAL[id],
     connectionStringAccepted: BUNDLED_CONNECTION_STRING_ACCEPTED[id],
     dialogOffersUri: BUNDLED_DIALOG_OFFERS_URI[id],
@@ -186,7 +191,7 @@ function legacyRecord(id: BundledEngineId): EngineRecord {
   const client = clientFactsOf({
     id,
     catalog: BUNDLED_CATALOG[id],
-    form: BUNDLED_CONNECTION_FORMS[id],
+    form,
     fields: connection.fields,
     declaredFields: BUNDLED_DECLARED_FIELDS[id],
     refused: connection.refused,
@@ -196,18 +201,18 @@ function legacyRecord(id: BundledEngineId): EngineRecord {
     connectionString: BUNDLED_CONNECTION_STRINGS[id],
     executionUi: BUNDLED_EXECUTION_UI[id],
     fenceAliases: fenceAliasesOf(id),
-    binding: ENGINE_FACETS[id].editor,
+    binding: facets.editor,
     queryEditor: BUNDLED_QUERY_EDITOR,
     sqlGenerators: BUNDLED_SQL_GENERATORS[id],
     sqlWriting: BUNDLED_SQL_WRITING[id],
     migrationDdl: BUNDLED_MIGRATION_DDL[id],
     statementLanguageData: BUNDLED_STATEMENT_LANGUAGE_DATA[id],
-    monitoring: ENGINE_FACETS[id].monitoring,
+    monitoring: facets.monitoring,
     objectModel: null,
   });
   return Object.freeze({
     id: id as string as EngineId,
-    displayName: CONNECTION_FORM[id].label,
+    displayName: formSpec.label,
     source: LEGACY_SOURCE,
     catalog: BUNDLED_CATALOG[id],
     connection,
@@ -235,7 +240,7 @@ function legacyRecord(id: BundledEngineId): EngineRecord {
     ),
     statementLanguageData: BUNDLED_STATEMENT_LANGUAGE_DATA[id],
     explainReading: "declared",
-    maintenance: Object.freeze([...ENGINE_FACETS[id].maintenance]),
+    maintenance: Object.freeze([...facets.maintenance]),
     stateDirectory: stateDirectoryOf(id),
     client,
     relatives: NO_RELATIVES,

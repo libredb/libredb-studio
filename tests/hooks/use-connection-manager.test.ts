@@ -27,6 +27,9 @@ import type { ObjectReadRange, ProviderCapabilities } from "@/lib/db/types";
 import { SAMPLED_MARKER } from "../fixtures/sampled-schema";
 import { PLANTED_SAMPLE_NAME, PLANTED_SAMPLE_SEED_ID } from "../helpers/planted-declared-sample";
 
+/** A built-in sample's seed id, of an engine the bundled catalog serves. */
+const SAMPLE_SEED_ID = "duckdb-embedded-sample";
+
 // ── Test Data ───────────────────────────────────────────────────────────────
 
 const makeConnection = (overrides: Partial<DatabaseConnection> = {}): DatabaseConnection => ({
@@ -969,13 +972,15 @@ describe("useConnectionManager", () => {
 
   // ── Async seed poll (pendingSeeds) ─────────────────────────────────────────
 
+  // A built-in sample of an engine the bundled catalog serves: LibreDB's, this case's sample until its move into its
+  // provider package (#3182), is served by its package.
   const sampleSeed = () =>
     makeManagedConnection({
-      id: "seed:libredb-embedded-sample",
+      id: `seed:${SAMPLE_SEED_ID}`,
       managed: false,
-      seedId: "libredb-embedded-sample",
-      name: "Sample (LibreDB)",
-      type: "libredb",
+      seedId: SAMPLE_SEED_ID,
+      name: "Sample (DuckDB)",
+      type: "duckdb",
     });
 
   const managedCallCount = (fetchMock: ReturnType<typeof mockGlobalFetch>) =>
@@ -990,7 +995,7 @@ describe("useConnectionManager", () => {
       "/api/connections/managed": () => {
         managedCalls += 1;
         return managedCalls === 1
-          ? { ok: true, json: { connections: [], pendingSeeds: ["libredb-embedded-sample"] } }
+          ? { ok: true, json: { connections: [], pendingSeeds: [SAMPLE_SEED_ID] } }
           : { ok: true, json: { connections: [sampleSeed()], pendingSeeds: [] } };
       },
       "/api/db/health": { ok: true, json: { status: "healthy" } },
@@ -1000,11 +1005,11 @@ describe("useConnectionManager", () => {
 
       await waitFor(
         () => {
-          expect(result.current.connections.some((c) => c.seedId === "libredb-embedded-sample")).toBe(true);
+          expect(result.current.connections.some((c) => c.seedId === SAMPLE_SEED_ID)).toBe(true);
         },
         { timeout: 3000 },
       );
-      expect(result.current.activeConnection?.seedId).toBe("libredb-embedded-sample");
+      expect(result.current.activeConnection?.seedId).toBe(SAMPLE_SEED_ID);
 
       // The poll must stop once nothing is pending.
       const callsWhenFound = managedCallCount(fetchMock);
@@ -1023,7 +1028,7 @@ describe("useConnectionManager", () => {
       "/api/connections/managed": () => {
         managedCalls += 1;
         return managedCalls === 1
-          ? { ok: true, json: { connections: [inUse], pendingSeeds: ["libredb-embedded-sample"] } }
+          ? { ok: true, json: { connections: [inUse], pendingSeeds: [SAMPLE_SEED_ID] } }
           : { ok: true, json: { connections: [sampleSeed(), inUse], pendingSeeds: [] } };
       },
       "/api/db/health": { ok: true, json: { status: "healthy" } },
@@ -1036,7 +1041,7 @@ describe("useConnectionManager", () => {
 
       await waitFor(
         () => {
-          expect(result.current.connections.some((c) => c.seedId === "libredb-embedded-sample")).toBe(true);
+          expect(result.current.connections.some((c) => c.seedId === SAMPLE_SEED_ID)).toBe(true);
         },
         { timeout: 3000 },
       );
@@ -1052,8 +1057,7 @@ describe("useConnectionManager", () => {
     mockGlobalFetch({
       "/api/connections/managed": () => {
         managedCalls += 1;
-        if (managedCalls === 1)
-          return { ok: true, json: { connections: [], pendingSeeds: ["libredb-embedded-sample"] } };
+        if (managedCalls === 1) return { ok: true, json: { connections: [], pendingSeeds: [SAMPLE_SEED_ID] } };
         if (managedCalls === 2) return { status: 503, json: { error: "warming up" } };
         return { ok: true, json: { connections: [sampleSeed()], pendingSeeds: [] } };
       },
@@ -1066,7 +1070,7 @@ describe("useConnectionManager", () => {
       // keeps going and the sample lands on the next successful tick.
       await waitFor(
         () => {
-          expect(result.current.connections.some((c) => c.seedId === "libredb-embedded-sample")).toBe(true);
+          expect(result.current.connections.some((c) => c.seedId === SAMPLE_SEED_ID)).toBe(true);
         },
         { timeout: 3000 },
       );
@@ -1146,13 +1150,13 @@ describe("useConnectionManager", () => {
   test("does not poll for a seed the user has dismissed", async () => {
     process.env.NEXT_PUBLIC_MANAGED_POLL_MS = "25";
     // Deleting a seed copy records the dismissal.
-    storage.saveConnection(makeConnection({ id: "dismiss-me", seedId: "libredb-embedded-sample" }));
+    storage.saveConnection(makeConnection({ id: "dismiss-me", seedId: SAMPLE_SEED_ID }));
     storage.deleteConnection("dismiss-me");
 
     const fetchMock = mockGlobalFetch({
       "/api/connections/managed": {
         ok: true,
-        json: { connections: [], pendingSeeds: ["libredb-embedded-sample"] },
+        json: { connections: [], pendingSeeds: [SAMPLE_SEED_ID] },
       },
       "/api/db/health": { ok: true, json: { status: "healthy" } },
     });
@@ -1174,7 +1178,7 @@ describe("useConnectionManager", () => {
     const fetchMock = mockGlobalFetch({
       "/api/connections/managed": {
         ok: true,
-        json: { connections: [], pendingSeeds: ["libredb-embedded-sample"] },
+        json: { connections: [], pendingSeeds: [SAMPLE_SEED_ID] },
       },
       "/api/db/health": { ok: true, json: { status: "healthy" } },
     });
@@ -1198,7 +1202,7 @@ describe("useConnectionManager", () => {
     const fetchMock = mockGlobalFetch({
       "/api/connections/managed": {
         ok: true,
-        json: { connections: [], pendingSeeds: ["libredb-embedded-sample"] },
+        json: { connections: [], pendingSeeds: [SAMPLE_SEED_ID] },
       },
       "/api/db/health": { ok: true, json: { status: "healthy" } },
     });
@@ -3834,9 +3838,9 @@ describe("built-in samples listed unavailable", () => {
     reason: "asset-missing" as const,
     sentence: "This sample's file is not in the seed assets directory (SEED_ASSETS_DIR), so it was not copied.",
   };
-  const libredbFailed = {
-    seedId: "libredb-embedded-sample",
-    name: "Sample (LibreDB)",
+  const secondFailed = {
+    seedId: SAMPLE_SEED_ID,
+    name: "Sample (DuckDB)",
     reason: "copy-failed" as const,
     sentence: "This sample could not be copied into the server's data directory (EACCES).",
   };
@@ -3860,12 +3864,12 @@ describe("built-in samples listed unavailable", () => {
 
   test("keeps the server's unavailable samples without the dismissed ones", async () => {
     // Dismiss the LibreDB sample through the public API: deleting a seed copy records the dismissal.
-    storage.saveConnection(makeConnection({ id: "dismissed-sample", seedId: "libredb-embedded-sample" }));
+    storage.saveConnection(makeConnection({ id: "dismissed-sample", seedId: SAMPLE_SEED_ID }));
     storage.deleteConnection("dismissed-sample");
     mockGlobalFetch({
       "/api/connections/managed": {
         ok: true,
-        json: { connections: [], pendingSeeds: [], unavailableSamples: [plantedFailed, libredbFailed] },
+        json: { connections: [], pendingSeeds: [], unavailableSamples: [plantedFailed, secondFailed] },
       },
       "/api/db/health": { ok: true, json: { status: "healthy" } },
     });

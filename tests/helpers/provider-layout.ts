@@ -217,7 +217,8 @@ function resolve(root: string, type: DatabaseType): Resolution {
 
   const code = legacyCode(root, type);
   const legacyTest = ["tests", "integration", "db", `${type}-provider.test.ts`];
-  const language = statementLanguage[type];
+  // A type-id the legacy register holds no row of speaks no statement language there.
+  const language = Object.hasOwn(statementLanguage, type) ? statementLanguage[type] : null;
   const agentLegs = (name: string): Segments[] => [["src", "lib", "agent", "languages", name, "engines", `${type}.ts`]];
   const missing = (legs: Segments[]) => {
     for (const leg of legs)

@@ -22,7 +22,6 @@ import * as consoleLexer from "@/lib/db/console/lexer";
 import * as consoleRoutePattern from "@/lib/db/console/route-pattern";
 import * as taggedJson from "@/lib/db/console/tagged-json";
 import * as taggedReaders from "@/lib/db/console/tagged-readers";
-import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { QueryError } from "@/lib/db/errors";
 import * as columnTypes from "@/lib/db/providers/sql/column-types";
 import * as leadingKeyword from "@/lib/sql/leading-keyword";
@@ -30,7 +29,6 @@ import * as operativeKeyword from "@/lib/sql/operative-keyword";
 import * as parenthesised from "@/lib/sql/parenthesised";
 import * as spans from "@/lib/sql/spans";
 import * as statementSplitter from "@/lib/sql/statement-splitter";
-import { quoteLiteral } from "@/lib/sql/values";
 import * as words from "@/lib/sql/words";
 import * as objectPath from "@/lib/db/object-path";
 import * as sqlGrammar from "@/lib/db/sql-grammar";
@@ -67,8 +65,8 @@ describe("core's shared helpers are the SDK's", () => {
   });
 
   test("core's keyRowsByPosition answers the SDK's rows, and refuses in the SDK's sentence as a QueryError naming the provider and the statement", () => {
-    const provider = SHIPPED_DATABASE_TYPES[0];
-    expect(provider).toBeDefined();
+    // The provider a refusal names: LibreDB's id, a bundled one until its move into its provider package (#3182).
+    const provider = "libredb";
     const fields = ["a", "a (2)"];
     const rows = [
       [1, 2],
@@ -131,14 +129,9 @@ describe("core's shared helpers are the SDK's", () => {
       const same = (primitives as Record<string, unknown>)[name] === (sdkAgent as Record<string, unknown>)[name];
       expect({ name, same }).toEqual({ name, same: true });
     }
-    // Core's by-type equalsClause writes the clause the SDK's writes with the literal writer core's row names.
-    const provider = SHIPPED_DATABASE_TYPES[0];
-    expect(provider).toBeDefined();
-    const writer = (value: string): string => quoteLiteral(value, provider);
-    expect(primitives.equalsClause("name", " o'k ", "table", provider)).toBe(
-      sdkAgent.equalsClause("name", " o'k ", "table", writer),
-    );
-    expect(primitives.equalsClause("name", undefined, "table", provider)).toBe("");
+    // Core's by-type equalsClause wrote the clause the SDK's writes with the literal writer a bundled row names until
+    // LibreDB, the last bundled engine, moved into its provider package (#3182): no bundled row is left to name one, and
+    // the by-type writer goes with the legacy machinery in M18a (backlog PP398).
   });
 
   test("the declared column types collector core's column types module exports is the SDK's, by identity", () => {

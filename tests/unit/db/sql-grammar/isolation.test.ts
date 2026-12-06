@@ -87,7 +87,7 @@ async function renderAll(ids: readonly string[]): Promise<Map<string, Record<str
 }
 
 const MODULES = engineModules();
-const IDS = [...EXTERNAL_DATABASE_TYPES, "libredb"].sort();
+const IDS = [...EXTERNAL_DATABASE_TYPES].sort();
 const golden = (key: string): string => readFileSync(join(GOLDEN_DIR, `${key}.txt`), "utf8");
 
 describe("one engine's SQL text cannot reach another engine's output", () => {

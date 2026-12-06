@@ -30,6 +30,7 @@ import type { GrammarFacts, StatementLanguageData } from "@libredb/provider-sdk/
 import { ACME_LANGUAGE_DATA, admittedManifest } from "../../helpers/package-catalog";
 import { READER_ENROLLMENTS } from "../../helpers/declared-language-census";
 import { shippedEngines } from "../../helpers/shipped-engines";
+import { legacyRows } from "../../helpers/legacy-rows";
 
 /** The engine whose reading the gate is handed, by its id: no engine Studio ships, so no type is ever read for it. */
 const ENGINE = "acmerow";
@@ -312,15 +313,15 @@ describe("a statement language row's readers", () => {
       const row = readGrantRegister(LEGACY_ENGINE_IDS).rowFor({ legacy: LEGACY_KEY, engine: type });
       if (row === null) throw new Error(`the grant register holds no legacy ${type} row`);
       const sqlText = {
-        readsSqlText: BUNDLED_SQL_TEXT[type].readsSqlText,
-        confirmExemptForms: BUNDLED_SQL_TEXT[type].grammar.confirmExemptForms,
+        readsSqlText: legacyRows(BUNDLED_SQL_TEXT)[type].readsSqlText,
+        confirmExemptForms: legacyRows(BUNDLED_SQL_TEXT)[type].grammar.confirmExemptForms,
         redaction: row.grants.redaction,
         grammarSha256: row.grants.grammarSha256,
       };
       const grantFor = (data: NonNullable<StatementLanguageData>) =>
         grantEngineClaims(
           type,
-          BUNDLED_CLAIM_REQUESTS[type],
+          legacyRows(BUNDLED_CLAIM_REQUESTS)[type],
           sqlText,
           { languageSha256: languageDataSha256(data) },
           { declaredFields: [] },

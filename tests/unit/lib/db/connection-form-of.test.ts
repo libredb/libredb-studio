@@ -22,6 +22,7 @@ import {
 import { initialFieldValues } from "@/lib/db/connection-fields";
 import { BUNDLED_CONNECTION_FORMS } from "@/lib/db/engine-catalog/connection-form.generated";
 import { typeIdRow } from "@/lib/db/type-id";
+import type { LegacyRowOf } from "../../../helpers/legacy-rows";
 import type { DatabaseType } from "@/lib/types";
 import { bundledClientCatalog } from "../../../helpers/engine-catalog";
 import { censusOf } from "../../../helpers/engine-census";
@@ -74,7 +75,7 @@ describe("connectionFormOf", () => {
     const engines = bundledClientCatalog().engines;
     expect(engines.map(({ id }) => id).sort()).toEqual(Object.keys(CONNECTION_FORM).sort());
     for (const engine of engines) {
-      const bundled = typeIdRow(CONNECTION_FORM, engine.id);
+      const bundled = typeIdRow(CONNECTION_FORM, engine.id) as LegacyRowOf<typeof CONNECTION_FORM>;
       const served = connectionFormOf(engine);
       // The static entry holds no descriptor and no class of a field the engine declares for itself, since it reaches
       // the browser with no grant; the served form carries both (the case below).
@@ -97,14 +98,17 @@ describe("connectionFormOf", () => {
       }
       expect({ id: engine.id, tlsModes: bundled.tlsModes }).toEqual({
         id: engine.id,
-        tlsModes: [...typeIdRow(BUNDLED_CONNECTION_FORMS, engine.id).tls.modes],
+        tlsModes: [
+          ...(typeIdRow(BUNDLED_CONNECTION_FORMS, engine.id) as LegacyRowOf<typeof BUNDLED_CONNECTION_FORMS>).tls.modes,
+        ],
       });
       expect(Object.isFrozen(served)).toBe(true);
     }
   });
 
   test("an engine's form is composed once per engine object", () => {
-    const [first, second] = [bundledClientCatalog(), bundledClientCatalog()].map(
+    // Two parses of the published catalog, every engine being a package's since LibreDB's move (#3182).
+    const [first, second] = [publishedClientCatalog(), publishedClientCatalog()].map(
       (catalog) => catalog.engines[0] as ClientEngine,
     );
     expect(connectionFormOf(first)).toBe(connectionFormOf(first));

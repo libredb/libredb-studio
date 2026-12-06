@@ -120,24 +120,10 @@ describe("the container-path sentence has one producer under providers/", () => 
     expect(offenders).toEqual([]);
   });
 
-  test("the shared renderer is the producer, and every engine reaches it", () => {
-    const kinds = fs.readFileSync(path.join(ROOT, "src/lib/db/object-kinds.ts"), "utf8");
-    expect(kinds).toContain("export function assertContainerPathShape(");
-
-    // One descriptor per engine that renders the sentence, which is what keeps an engine's
-    // own opening words and its shape spelling travelling through the shared renderer
-    // instead of being re-typed at a call site. The depths it accepts are not the
-    // descriptor's: they come from its declaration's `containerPathShapes`, through
-    // `acceptedContainerShapes()` (#1147). A new provider that hand-rolls its own message
-    // fails the test above; one that reaches the renderer without a descriptor fails here.
-    const callers = files.filter((file) => fs.readFileSync(file, "utf8").includes("assertContainerPathShape("));
-    expect(ENGINES.length).toBeGreaterThan(0);
-    expect(callers.map(repoRelative).sort()).toEqual([...ENGINES].sort());
-
-    for (const file of callers) {
-      expect(fs.readFileSync(file, "utf8")).toMatch(/\w+_CONTAINER_PATH_ENGINE: ContainerPathShapeEngine = \{/);
-    }
-  });
+  // "the shared renderer is the producer, and every engine reaches it" walked the legacy providers' callers of
+  // `assertContainerPathShape`: no legacy provider is left since LibreDB, the last one, moved into its provider package
+  // (#3182), and a package checks its paths with the SDK's own helpers; the census goes with the legacy machinery in
+  // M18a (backlog PP398).
 
   test("no provider keeps its own shape-list helper", () => {
     // The four private `shapeList()` copies are the reason this issue exists; three of them

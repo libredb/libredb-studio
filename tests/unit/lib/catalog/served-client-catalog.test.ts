@@ -60,7 +60,7 @@ import { plantedSqlOverlay } from "../../../helpers/planted-sql-overlay";
 import { censusOf } from "../../../helpers/engine-census";
 import { legacyRegisterEngines } from "../../../helpers/legacy-register";
 import { legacyEngineIds } from "../../../helpers/shipped-engines";
-import { publishedServerCatalog } from "../../../helpers/planted-client-catalog";
+import { publishedPackagesAdmitted, publishedServerCatalog } from "../../../helpers/planted-client-catalog";
 
 /** The showcase order the distribution states. */
 const SHOWCASE_ORDER = readShowcaseOrder(
@@ -88,13 +88,15 @@ afterEach(() => {
 
 describe("served client catalog", () => {
   test("the client catalog of a crafted catalog takes each record's client facts by reference and its grants member by member", () => {
-    const [first] = LEGACY_ENGINES.keys();
-    if (first === undefined) throw new Error("the legacy adapter serves no engine");
+    // The published packages, beside a refused one; the crafted record is the first published engine's.
+    const published = publishedPackagesAdmitted();
     const composed = composeServerCatalog(
-      [],
+      published.admitted,
       [{ name: "acme-gone", version: "1.0.0", engines: ["acmecatgone"], code: "PROVIDER_LOAD_FAILED" }],
-      STUDIO_GRANT_REGISTER,
+      STUDIO_GRANT_REGISTER.withPackageRows(published.rows),
     );
+    const [first] = composed.engines.keys();
+    if (first === undefined) throw new Error("the published catalog serves no engine");
     // A record whose grants differ from its row's: the client catalog reads the record, never Studio's tables.
     const crafted = withEngineRecord(composed, first, (engine) => ({
       ...engine,
@@ -432,10 +434,10 @@ describe("served client catalog", () => {
       wireCompatibleNames: WIRE_COMPATIBLE_ENGINES.map(({ name }) => name),
       showcase: loginShowcaseOf(servedEngines().values(), SHOWCASE_ORDER),
     });
-    // No bundled external engine is left since PostgreSQL's and DuckDB's moves into their provider packages (#3177); the
-    // package engine below is counted on top of none (backlog PP398).
+    // No bundled engine is left since LibreDB's move into its provider package, the last legacy engine's; the package
+    // engine below is counted on top of none (backlog PP398).
     expect(bundled.databaseEngines).toBe(0);
-    expect(bundled.agentExecutionEngines).toBeGreaterThan(0);
+    expect(bundled.agentExecutionEngines).toBe(0);
     expect(Object.isFrozen(bundled)).toBe(true);
     expect(Object.isFrozen(bundled.wireCompatibleNames)).toBe(true);
 

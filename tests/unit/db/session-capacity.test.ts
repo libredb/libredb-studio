@@ -18,7 +18,7 @@ import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { sessionCapacity } from "@/lib/db/session-capacity";
 import { unknownTypeSentence } from "@/lib/db/type-id";
 import { ADMITTED_FILE, type DatabaseConnection, type DatabaseType, type WithAdmittedFile } from "@/lib/types";
-import { LEGACY_STAND_IN } from "../../helpers/fake-legacy-provider";
+import { PACKAGE_STAND_IN } from "../../helpers/fake-package-provider";
 import { legacyRegisterTable } from "../../helpers/legacy-register";
 import {
   admittedFor,
@@ -40,11 +40,10 @@ const servesOneSession = legacyRegisterTable("servesOneSession");
  * the real admission against a storage location under its own scratch directory, as tests/unit/lib/db/provider-files.test.ts
  * does, and no file of this checkout is reserved or created.
  *
- * The legacy file engine whose record names no reason for one session is the legacy stand-in
- * (tests/helpers/fake-legacy-provider.ts), the embedded store since PostgreSQL's move into its provider package
- * (#3177), with its record crafted to open a local file and keep no single-writer file (`FILED`), read inside
- * `withCatalog`. The connection string legs PostgreSQL's crafted record carried left with it: no legacy engine left
- * both accepts a connection string and is free to stand in.
+ * The file engine whose record names no reason for one session is the package stand-in
+ * (tests/helpers/fake-package-provider.ts), the embedded store, served from its provider package since #3182, with its
+ * record crafted to open a local file and keep no single-writer file (`FILED`), read inside `withCatalog`. The
+ * connection string legs PostgreSQL's crafted record carried left with it: the stand-in accepts no connection string.
  */
 
 const originalStoragePath = process.env.STORAGE_SQLITE_PATH;
@@ -79,8 +78,8 @@ function connection(type: DatabaseType, overrides: Partial<DatabaseConnection> =
   } as DatabaseConnection;
 }
 
-/** The legacy stand-in, read under `FILED` as an engine granted a local file. */
-const STAND_IN = LEGACY_STAND_IN.type;
+/** The package stand-in, read under `FILED` as an engine granted a local file. */
+const STAND_IN = PACKAGE_STAND_IN.type;
 
 /** Studio's catalog with the stand-in's record crafted to open a local file and name no reason for one session. */
 const FILED = craftedCatalog({ [STAND_IN]: { opensLocalFile: true, singleWriterFile: false, servesOneSession: null } });

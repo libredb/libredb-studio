@@ -39,6 +39,7 @@ import {
   workflowAvailability,
 } from "../../../helpers/bundled-agent-registry";
 import { shippedEngines } from "../../../helpers/shipped-engines";
+import { publishedServerCatalog } from "../../../helpers/planted-client-catalog";
 import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 
 /** The legacy engines whose register row grants agent mode no operational reading, read from the grant register. */
@@ -57,8 +58,14 @@ const WITHOUT_READINGS = shippedEngines()
 /* Total over the module language ids, so the compiler fails here when a module language is added without a row. */
 const LIVE_MODULE_LANGUAGES: Readonly<Record<AgentModuleLanguageId, true>> = {
   sql: true,
-  libredbkv: true,
 };
+
+/**
+ * The catalog serving a planted package engine of the declared language `acmeread`, which holds no variant of the query
+ * optimization or the database assessment workflow: no module language but SQL is left since LibreDB's libredbkv became
+ * its provider package's data (#3182), so the headers of a language without a variant are read under it.
+ */
+const withoutVariants = () => mcpPackageLanguageCatalog({ id: "acmeledger", data: acmereadData() });
 
 /** Every language this build holds: the module languages, then each one a shipped declaration states as data. */
 const LIVE_LANGUAGES: Readonly<Record<string, true>> = {
@@ -227,15 +234,16 @@ function persistableIds(): {
 const AGENT = { mode: "agent" } as const;
 
 /**
- * The first legacy engine whose grants hold an agent reading and a statement language, with that language, read at run
- * time: the engine the operations header cases read a reading on, and craft one without.
+ * The first shipped engine whose grants hold an agent reading and a statement language, with that language, read at run
+ * time: the engine the operations header cases read a reading on, under the published catalog, and craft one without. A
+ * legacy engine stood here until LibreDB, the last, moved into its provider package (#3182).
  */
 const READING_ENGINE: { readonly id: string; readonly language: string } = (() => {
   const engine = shippedEngines().find(
-    ({ layout, grants }) => layout === "legacy" && grants.agentReadings.length > 0 && grants.statementLanguage !== null,
+    ({ grants }) => grants.agentReadings.length > 0 && grants.statementLanguage !== null,
   );
   if (engine === undefined || engine.grants.statementLanguage === null) {
-    throw new Error("no legacy engine's grants hold an agent reading and a statement language");
+    throw new Error("no shipped engine's grants hold an agent reading and a statement language");
   }
   return { id: engine.id, language: engine.grants.statementLanguage };
 })();
@@ -318,12 +326,15 @@ describe("runHeaderRefusal", () => {
   );
 
   test.each([
-    ["agent", "libredbkv", "query-optimization"],
-    ["agent", "libredbkv", "database-assessment"],
+    ["agent", "acmeread", "query-optimization"],
+    ["agent", "acmeread", "database-assessment"],
   ] as const)(
     "in %s mode, a header whose workflow this build holds no variant of for its language is refused as unknown (%s, %s)",
-    (mode, language, workflow) => {
-      expect(runHeaderRefusal({ mode, statementLanguage: language, workflowType: workflow })).toEqual({
+    async (mode, language, workflow) => {
+      const refusal = await withCatalog(withoutVariants(), () =>
+        runHeaderRefusal({ mode, statementLanguage: language, workflowType: workflow }),
+      );
+      expect(refusal).toEqual({
         field: "workflowType",
         reason: "unknown",
         id: workflow,
@@ -351,25 +362,30 @@ describe("runHeaderRefusal", () => {
     expect(runHeaderRefusal({ ...AGENT, workflowType: id })?.field).toBe("workflowType");
   });
 
-  test("a planning header whose language has no variant of a workflow this build holds is readable", () => {
-    expect(
-      runHeaderRefusal({ mode: "planning", statementLanguage: "libredbkv", workflowType: "query-optimization" }),
-    ).toBeNull();
+  test("a planning header whose language has no variant of a workflow this build holds is readable", async () => {
+    const refusal = await withCatalog(withoutVariants(), () =>
+      runHeaderRefusal({ mode: "planning", statementLanguage: "acmeread", workflowType: "query-optimization" }),
+    );
+    expect(refusal).toBeNull();
   });
 
-  test("an agent-mode header with no workflow reads as the default workflow, which every language holds", () => {
-    expect(runHeaderRefusal({ ...AGENT, statementLanguage: "libredbkv" })).toBeNull();
+  test("an agent-mode header with no workflow reads as the default workflow, which every language holds", async () => {
+    const refusal = await withCatalog(withoutVariants(), () =>
+      runHeaderRefusal({ ...AGENT, statementLanguage: "acmeread" }),
+    );
+    expect(refusal).toBeNull();
   });
 
-  test("an agent-mode header whose verifier is present still needs its variant", () => {
-    expect(
+  test("an agent-mode header whose verifier is present still needs its variant", async () => {
+    const refusal = await withCatalog(withoutVariants(), () =>
       runHeaderRefusal({
         ...AGENT,
-        statementLanguage: "libredbkv",
+        statementLanguage: "acmeread",
         workflowType: "query-optimization",
         verifier: "agent-query-optimization.3",
-      })?.field,
-    ).toBe("workflowType");
+      }),
+    );
+    expect(refusal?.field).toBe("workflowType");
   });
 
   test("the language is named before the workflow, and the workflow before the verifier", () => {
@@ -441,11 +457,13 @@ describe("runHeaderRefusal", () => {
     });
   });
 
-  test("an agent-mode operations header on an engine that offers a reading is read", () => {
+  test("an agent-mode operations header on an engine that offers a reading is read", async () => {
     const { id, language } = READING_ENGINE;
-    expect(
-      runHeaderRefusal({ ...AGENT, statementLanguage: language, workflowType: "operations", engine: id }),
-    ).toBeNull();
+    await withCatalog(publishedServerCatalog(), () => {
+      expect(
+        runHeaderRefusal({ ...AGENT, statementLanguage: language, workflowType: "operations", engine: id }),
+      ).toBeNull();
+    });
   });
 
   test.each([
@@ -572,8 +590,9 @@ describe("the engine a run header names, read against the installed catalog", ()
     );
     const operations = { mode: "agent", workflowType: "operations" } as const;
 
-    // With nothing installed, the legacy engines are served and a package's engine is unknown.
-    expect(runHeaderRefusal({ ...operations, engine: "libredb" })).toBeNull();
+    // With nothing installed, no engine is served since LibreDB, the last legacy engine, moved into its provider package
+    // (#3182): its id and a package's engine are unknown alike.
+    expect(runHeaderRefusal({ ...operations, engine: "libredb" })).toEqual(unknownEngine("libredb"));
     expect(runHeaderRefusal({ mode: "planning", engine: "acmerowed" })).toEqual(unknownEngine("acmerowed"));
 
     await withCatalog(composeServerCatalog([rowed, bare], [], register), () => {
@@ -589,7 +608,7 @@ describe("the engine a run header names, read against the installed catalog", ()
         sentence:
           'This run is for the workflow "operations" on the engine "acmebare", and that engine offers no agent reading in this LibreDB Studio. The run is kept as it was, and this LibreDB Studio does not open, drive, stop or replay it.',
       });
-      expect(runHeaderRefusal({ ...operations, engine: "libredb" })).toBeNull();
+      // A legacy engine was served beside the packages until LibreDB's move: no catalog serves one since (backlog PP398).
     });
 
     // A catalog that no longer serves the engine: its package removed, or refused when the server started.

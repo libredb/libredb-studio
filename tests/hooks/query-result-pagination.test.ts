@@ -6,14 +6,13 @@ import { describe, test, expect, mock, beforeAll, afterAll, beforeEach } from "b
 import { act, waitFor } from "@testing-library/react";
 import { renderHookWithEngineCatalog as renderHook } from "../helpers/engine-catalog";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
-import { QueryError } from "@/lib/db/errors";
-import type { DatabaseProvider } from "@/lib/db/types";
+import { providerError } from "@libredb/provider-sdk/errors";
 import type { DatabaseConnection, QueryResult, QueryTab } from "@/lib/types";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
-import { servedEngineRecord } from "@/lib/db/server-catalog";
-import { editorEntryOf } from "../helpers/editor-session-entry";
-import { FakeLegacyProvider, LEGACY_STAND_IN, resetFakeLegacy } from "../helpers/fake-legacy-provider";
+import { forgetServerCatalog, installServerCatalog, servedEngineRecord } from "@/lib/db/server-catalog";
+import { committedPackageEngine } from "../helpers/committed-package-catalog";
+import { createMockProvider, servingMockProvider } from "../helpers/mock-provider";
 
 // The editor query reads the process's host core (src/lib/provider-host/instance.ts), so this file composes its own.
 beforeAll(() => installHostCore(createHostCore(), "test"));
@@ -25,13 +24,16 @@ afterAll(forgetHostCore);
  *
  * Every other test in this change measures one seam. This one measures the whole path at
  * once, with as little doubled as the harness allows: a stated table of 121 ordered rows
- * answered by the fake legacy provider (tests/helpers/fake-legacy-provider.ts) behind the
- * real legacy bridge, the real `POST /api/db/query` handler, and the real hooks of BOTH
- * products. Only the session, the connection resolution and the provider cache are
- * stubbed, because those are how the route reaches a provider and not what it does with
- * one. The fake prepares a statement as a SQL provider does, with the core's own limiter,
- * and answers the page that limiter's `LIMIT n OFFSET m` names, read from the statement it
- * was sent (`answerOrders`), so a page the route asks for is the page the table holds.
+ * answered by the session of PostgreSQL's committed provider package, whose implementation
+ * is the provider double (`servingMockProvider` in tests/helpers/mock-provider.ts), opened
+ * by the real factory through the real host core, behind the real `POST /api/db/query`
+ * handler and the real hooks of BOTH products. Only the session and the connection
+ * resolution are stubbed, because those are how the route reaches an engine and not what it
+ * does with one. Studio writes the page's bound in PostgreSQL's paging, `LIMIT n OFFSET m`,
+ * and the double answers the rows that bound names, read from the statement it was sent
+ * (`answerOrders`), so a page the route asks for is the page the table holds. The stated
+ * table stood behind a legacy provider and the legacy bridge before LibreDB, the last legacy
+ * engine, moved into its provider package (#3182).
  *
  * It exists because the two defects in the issue hid each other. The control was missing,
  * so nobody ever triggered the dropped offset behind it, and a suite of per-seam tests
@@ -81,14 +83,14 @@ const BOUND = / LIMIT (\d+)(?: OFFSET (\d+))?$/;
  * holds no row answers no columns, as SQLite answered one (measured: `SELECT * FROM orders ORDER BY id LIMIT 50 OFFSET
  * 100` returned `rows: 0, fields: []`), the shape the empty-page case guards against.
  *
- * @throws {QueryError} For `MISSING_TABLE`, as an engine refuses a table that is not there.
+ * @throws {Error} For `MISSING_TABLE`, the package's query error, as an engine refuses a table that is not there.
  * @throws {Error} Naming the statement, for a base statement this file does not state.
  */
 function answerOrders(statement: string): QueryResult {
   const bound = BOUND.exec(statement);
   const base = bound === null ? statement : statement.slice(0, bound.index);
   if (base === MISSING_TABLE) {
-    throw new QueryError("no such table: no_such_table", LEGACY_STAND_IN.type, statement);
+    throw providerError("query", { message: 'relation "no_such_table" does not exist' });
   }
   const selects = BASE_STATEMENTS.get(base);
   if (selects === undefined) throw new Error(`the stated table has no answer for ${statement}`);
@@ -103,7 +105,15 @@ function answerOrders(statement: string): QueryResult {
   };
 }
 
-let provider: FakeLegacyProvider;
+/** The session's double: its `query` answers the stated table. */
+const provider = createMockProvider({ type: "postgres" });
+provider.query = mock(async (statement: string) => answerOrders(statement));
+
+/** PostgreSQL's committed record and the capabilities provider-meta answers for it, which the hooks are handed. */
+const POSTGRES = committedPackageEngine("provider-postgres", "postgres");
+const fileCatalog = await servingMockProvider(provider, "provider-postgres");
+beforeAll(() => installServerCatalog(fileCatalog));
+afterAll(forgetServerCatalog);
 
 // The spread form, not a hand-written five-key stub: `src/lib/auth.ts` exports more
 // names than such a stub carries, and only one of them is being replaced here (backlog D85).
@@ -136,13 +146,8 @@ mock.module("@/lib/seed/resolve-connection", () => {
   };
 });
 
-// Only the editor's open, `getOrCreateEditorSession`, is replaced, and its entry hands back the fake legacy provider:
-// the route's `prepareQuery`, the core limiter's `LIMIT n OFFSET m` and the stated table's answer all stay.
-const factoryModule = { ...(await import("@/lib/db/factory")) };
-mock.module("@/lib/db/factory", () => ({
-  ...factoryModule,
-  getOrCreateEditorSession: mock(async () => editorEntryOf(provider as unknown as DatabaseProvider)),
-}));
+// Nothing of the factory is replaced: the editor's open, `getOrCreateEditorSession`, opens PostgreSQL's package over
+// the double, so the record's paging, Studio's `LIMIT n OFFSET m` and the stated table's answer all stay.
 
 const { POST } = await import("@/app/api/db/query/route");
 const { useQueryExecution } = await import("@/hooks/use-query-execution");
@@ -150,8 +155,8 @@ const { useQueryAdapter } = await import("@/workspace/hooks/use-query-adapter");
 
 const connection: DatabaseConnection = {
   id: "conn-1",
-  name: "Seeded stand-in",
-  type: LEGACY_STAND_IN.type,
+  name: "Seeded orders",
+  type: "postgres",
   host: "db.example.test",
   database: "app",
   createdAt: new Date(0),
@@ -219,15 +224,9 @@ async function callRoute(body: Record<string, unknown>) {
   };
 }
 
-beforeAll(async () => {
-  provider = new FakeLegacyProvider(connection);
-  await provider.connect();
-  FakeLegacyProvider.answer = answerOrders;
-});
-
 afterAll(async () => {
-  await provider.disconnect();
-  resetFakeLegacy();
+  const { clearProviderCache } = await import("@/lib/db/factory");
+  await clearProviderCache();
 });
 
 // ─── One matrix, both products ──────────────────────────────────────────────
@@ -253,8 +252,8 @@ function mutableTabs(initial: QueryTab[]) {
   return { tabs, setTabs: setTabs as never };
 }
 
-/** Built per mount, because `provider` is only connected in `beforeAll`. */
-const metadata = () => ({ capabilities: provider.getCapabilities() }) as never;
+/** Built per mount: the capabilities provider-meta answers for PostgreSQL's record. */
+const metadata = () => ({ capabilities: POSTGRES.capabilities }) as never;
 
 interface Shell {
   name: string;

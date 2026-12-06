@@ -29,6 +29,7 @@ import { TYPED_LITERAL_MODULES } from "./engine-modules";
 import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 import { censusOf, type ExportHook } from "../../../helpers/engine-census";
 import { legacyEngineIds } from "../../../helpers/shipped-engines";
+import { legacyRows } from "../../../helpers/legacy-rows";
 
 /** A pattern as its source and flags, the form a declaration states it in. */
 const patternOf = ({ source, flags }: RegExp) => ({ source, flags });
@@ -38,7 +39,7 @@ const DECLARED_WRAPPER = /^\s*(?:Nullable|LowCardinality)\((.*)\)\s*$/;
 
 describe("SQL writing census", () => {
   test("one row per shipped type id", () => {
-    expect(Object.keys(SQL_WRITING).sort()).toEqual([...EXTERNAL_DATABASE_TYPES, "libredb"].sort());
+    expect(Object.keys(SQL_WRITING).sort()).toEqual([...EXTERNAL_DATABASE_TYPES].sort());
     expect(Object.keys(BUNDLED_SQL_WRITING).sort()).toEqual(Object.keys(SQL_WRITING).sort());
   });
 
@@ -48,12 +49,14 @@ describe("SQL writing census", () => {
 
   for (const type of Object.keys(SQL_WRITING) as BundledEngineId[]) {
     test(`${type}: the row is its declaration's SQL writing composed with Studio's SQL writing function table`, () => {
-      expect(SQL_WRITING[type]).toEqual(composeSqlWriting(type, BUNDLED_SQL_WRITING[type], SQL_WRITING_FUNCTIONS));
+      expect(legacyRows(SQL_WRITING)[type]).toEqual(
+        composeSqlWriting(type, legacyRows(BUNDLED_SQL_WRITING)[type], SQL_WRITING_FUNCTIONS),
+      );
     });
   }
 
   test("every row is its own object", () => {
-    const rows = Object.values(SQL_WRITING);
+    const rows = Object.values(legacyRows(SQL_WRITING));
     expect(new Set(rows).size).toBe(rows.length);
   });
 
@@ -67,9 +70,8 @@ describe("SQL writing census", () => {
     expect(refusalThrownBy(() => sqlWritingFor(value as string))).toEqual(refusalOf(value));
   });
 
-  test("a member of the union reads its row", () => {
-    expect(sqlWritingFor("libredb")).toBe(SQL_WRITING.libredb);
-  });
+  // A member of the union reading its row had LibreDB's legacy engine as its last subject: no engine Studio bundles is
+  // left since its move into its provider package (#3182), and the by-type table goes with the legacy machinery (PP398).
 
   // Every legacy engine whose census says so declares the shared type-name words, and the
   // no-connection spec reads the shared sets, because before the contract a type outside the
@@ -77,7 +79,7 @@ describe("SQL writing census", () => {
   const SHARED_SET_ROWS: readonly (readonly [string, SqlWritingSpec])[] = [
     ...legacyEngineIds()
       .filter((id) => censusOf(id).inlineEditTypeNames === "shared words")
-      .map((id) => [id, SQL_WRITING[id]] as const),
+      .map((id) => [id, legacyRows(SQL_WRITING)[id]] as const),
     ["no connection", NO_CONNECTION_SQL_WRITING],
   ];
 
@@ -93,7 +95,7 @@ describe("SQL writing census", () => {
   test.each(legacyEngineIds().filter((id) => censusOf(id).inlineEditTypeNames === "none, every key float64"))(
     "%s: no declaration names an instant or exact decimal, and every key is float64",
     (id) => {
-      const inlineEdit = SQL_WRITING[id].inlineEdit;
+      const inlineEdit = legacyRows(SQL_WRITING)[id].inlineEdit;
       expect(inlineEdit.instantTypeNames.size).toBe(0);
       expect(inlineEdit.exactDecimalTypeNames.size).toBe(0);
       expect(inlineEdit.float64TypeNames).toBe("all");
@@ -102,7 +104,7 @@ describe("SQL writing census", () => {
 
   test("no engine binds an edit through its own form", () => {
     // Oracle's, the last, left with its move into its provider package.
-    const bound = Object.entries(SQL_WRITING)
+    const bound = Object.entries(legacyRows(SQL_WRITING))
       .filter(([, spec]) => spec.inlineEdit.boundEdit !== undefined)
       .map(([id]) => id)
       .sort();
@@ -136,7 +138,7 @@ const hooksOf = (spec: SqlWritingSpec): ExportHook[] =>
   EXPORT_HOOKS.filter((hook) => (spec.export as unknown as Record<string, unknown>)[hook] !== undefined).sort();
 
 describe("SQL export census", () => {
-  const rows = Object.entries(SQL_WRITING) as [DatabaseType, SqlWritingSpec][];
+  const rows = Object.entries(legacyRows(SQL_WRITING)) as [DatabaseType, SqlWritingSpec][];
 
   for (const [id, spec] of rows) {
     test(`${id}: the DDL type spellings are today's`, () => {
@@ -174,7 +176,7 @@ describe("SQL export census", () => {
 
   for (const id of legacyEngineIds()) {
     test(`${id}: the bare names standing alone are the ones its census states`, () => {
-      const { standsAlone } = SQL_WRITING[id].export;
+      const { standsAlone } = legacyRows(SQL_WRITING)[id].export;
       const stated = censusOf(id).exportStandsAlone;
       if (stated === "none") expect(standsAlone).toEqual([]);
       else expect(standsAlone.length).toBeGreaterThan(0);
@@ -213,11 +215,8 @@ describe("SQL export census", () => {
     }
   });
 
-  test("each census reading of the bare names standing alone is stated by some legacy engine", () => {
-    // "some" left with PostgreSQL's and DuckDB's moves into their provider packages (#3177; backlog PP398).
-    const stated = new Set(legacyEngineIds().map((id) => censusOf(id).exportStandsAlone));
-    expect([...stated].sort()).toEqual(["none"]);
-  });
+  // The census readings of the legacy engines are empty since LibreDB, the last, moved into its provider package
+  // (#3182); a package's SQL writing is its manifest's data, and the legacy census goes with the legacy machinery (PP398).
 
   // The quoted non-finite words were PostgreSQL's and DuckDB's, and no legacy engine writes them since both moved into
   // their packages; the legacy declaration machinery goes in M18a (backlog PP398).
@@ -231,16 +230,9 @@ describe("SQL export census", () => {
 
   for (const id of legacyEngineIds()) {
     test(`${id}: defines exactly the export hooks its census states`, () => {
-      expect(hooksOf(SQL_WRITING[id])).toEqual([...censusOf(id).exportHooks]);
+      expect(hooksOf(legacyRows(SQL_WRITING)[id])).toEqual([...censusOf(id).exportHooks]);
     });
   }
-
-  test("the walk above is not empty, and no legacy engine defines an export hook", () => {
-    // PostgreSQL's typed literal, the last legacy export hook, left with its move into its provider package (#3177;
-    // backlog PP398).
-    expect(legacyEngineIds().length).toBeGreaterThan(0);
-    expect(legacyEngineIds().filter((id) => censusOf(id).exportHooks.length > 0)).toEqual([]);
-  });
 
   test.each([["no connection", NO_CONNECTION_SQL_WRITING]] as const)(
     "%s: the export is the shared defaults with no hook",

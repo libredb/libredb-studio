@@ -1,5 +1,4 @@
 import type * as Monaco from "monaco-editor";
-import { LIBREDB_EDITOR_LANGUAGE } from "@/lib/db/providers/embedded/libredb-editor-language";
 import { BUNDLED_EDITOR_LANGUAGES } from "@/lib/db/engine-catalog/query-editor.generated";
 import type { EditorLanguageEntry } from "@/lib/db/engine-catalog/projection";
 import { compileCompletions } from "@libredb/provider-sdk/completion";
@@ -34,7 +33,6 @@ import type { EditorCompletionContext, EditorLanguageCode, EditorLanguageContrib
 const EDITOR_LANGUAGE_CODE = Object.freeze({
   sql: SQL_EDITOR_LANGUAGE,
   json: JSON_EDITOR_LANGUAGE,
-  libredb: LIBREDB_EDITOR_LANGUAGE,
 } satisfies Readonly<Record<string, EditorLanguageCode>>);
 
 /** The Monaco ids of the consoles the admitted declarations state as data (`editor.language.consoleData`). */

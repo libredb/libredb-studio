@@ -27,7 +27,7 @@ const source = (...parts: string[]): string => JSON.stringify(path.join(SOURCE, 
 /** What a bundle answers for a connection's type, typed loosely, since each bundle has its own copy. */
 type EngineAnswer = {
   readonly kind: string;
-  readonly engine?: { readonly fieldRules: object; readonly statementGrammar: object };
+  readonly engine?: { readonly fieldRules: object };
 };
 
 /** What the boot bundle exports: the composition, the install and its own copy of the errors. */
@@ -42,17 +42,13 @@ interface BootBundle {
   ProviderUnavailableError: new (...args: never[]) => Error;
 }
 
-/**
- * What the route bundle exports: the accessor, the server-side check, the field rules' readers, the grammar table and its
- * own errors.
- */
+/** What the route bundle exports: the accessor, the server-side check, the field rules' readers and its own errors. */
 interface RouteBundle {
   serverEngine(value: unknown): EngineAnswer;
   legacyProviderEngine(value: unknown): unknown;
   serverCatalogInstalled(): boolean;
   connectionFieldRefusal(rules: object, connection: DatabaseConnection): string | undefined;
   CONNECTION_FORM: Readonly<Record<string, object>>;
-  sqlGrammarFor(type: string): { readonly grammar: object };
   ProviderUnavailableError: new (...args: never[]) => Error;
   PackageEngineUnsupportedError: new (...args: never[]) => Error;
 }
@@ -83,7 +79,6 @@ beforeAll(async () => {
     `export { legacyProviderEngine, serverCatalogInstalled, serverEngine } from ${source("lib", "db", "server-catalog.ts")};`,
     `export { connectionFieldRefusal } from ${source("lib", "db", "connection-field-rules.ts")};`,
     `export { CONNECTION_FORM } from ${source("lib", "db", "connection-form.ts")};`,
-    `export { sqlGrammarFor } from ${source("lib", "db", "sql-grammar", "index.ts")};`,
     `export { PackageEngineUnsupportedError, ProviderUnavailableError } from ${source("lib", "db", "errors.ts")};`,
     "",
   ]);
@@ -115,7 +110,8 @@ describe("one server engine catalog across two bundles", () => {
   test("a catalog installed by the boot bundle is the one a route bundle reads", () => {
     expect(route.serverCatalogInstalled()).toBe(false);
     expect(route.serverEngine("acmecrossserved").kind).toBe("refused");
-    expect(route.serverEngine("libredb").kind).toBe("served");
+    // No legacy record serves an engine before a catalog is installed since LibreDB's move, the last legacy engine's.
+    expect(route.serverEngine("libredb").kind).toBe("refused");
 
     boot.installServerCatalog(
       boot.composeServerCatalog(
@@ -151,14 +147,7 @@ describe("one server engine catalog across two bundles", () => {
     expect(route.serverEngine("acmecrossgone").kind).toBe("refused");
   });
 
-  test("a legacy record installed by the boot bundle answers the route bundle as the route's own tables do", () => {
-    boot.installServerCatalog(boot.composeServerCatalog([], [], STUDIO_GRANT_REGISTER));
-    // No legacy engine states a field rule since Snowflake, the last, moved into its provider package, so the record's
-    // compiled rules have no legacy subject here (backlog PP392).
-    // The grammar the boot bundle's record holds reads as the route bundle's own row of it.
-    const postgres = route.serverEngine("libredb");
-    if (postgres.kind !== "served" || postgres.engine === undefined) throw new Error(`answered ${postgres.kind}`);
-    expect(postgres.engine.statementGrammar).toEqual(route.sqlGrammarFor("libredb").grammar);
-    expect(() => route.legacyProviderEngine("libredb")).not.toThrow();
-  });
+  // "a legacy record installed by the boot bundle answers the route bundle as the route's own tables do" left with
+  // LibreDB's move: no engine is served by a legacy record, so no grammar row of the route's own tables is left to
+  // compare (backlog PP398). A package record crossing the bundles is held by the case above.
 });

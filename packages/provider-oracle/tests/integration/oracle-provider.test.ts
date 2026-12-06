@@ -6588,8 +6588,8 @@ describe("Oracle object source", () => {
     A kind declaring source and NO `sourceLanguage` RAISES (#789, the external review of
     PR #820). The arm used to read `spec.sourceLanguage ?? "sql"`. Counted across the fleet at
     that point: nine of the eleven providers that read source threw here and exactly two fell
-    back, this one and `redis.ts`. The census in
-    `tests/isolated/object-source-declarations.test.ts` pins all nine Oracle languages, so the
+    back, this one and `redis.ts`. Oracle's package manifest states all nine Oracle languages, and
+    the SDK's manifest validation refuses a kind with source and no language, so the
     only way to reach this arm is a declaration somebody deleted, and an unregistered Monaco id
     degrades to plain text with nothing observable, so the literal hid the deletion behind a
     tab that had quietly stopped highlighting.

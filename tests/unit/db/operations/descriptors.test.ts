@@ -219,7 +219,7 @@ describe("the statement-read operations", () => {
     // statement is described rather than run: neither is one, or `present_answer`
     // would accept what it refuses on SQL today.
     const ids = createCanonicalOperationRegistry().registeredIds();
-    expect(ids.filter(isStatementReadOperation).sort()).toEqual(["libredbkv.query.read", "sql.query.read"]);
+    expect(ids.filter(isStatementReadOperation).sort()).toEqual(["sql.query.read"]);
     expect(isStatementReadOperation("sql.explain.estimate")).toBe(false);
     expect(isStatementReadOperation("sql.table.profile")).toBe(false);
   });

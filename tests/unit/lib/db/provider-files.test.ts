@@ -6,6 +6,7 @@ import * as dataDir from "@/lib/data-dir";
 import { forgetStorageLocation, LINKS_FOLLOWED_LIMIT, storageLocation } from "@/lib/data-dir";
 import { DatabaseConfigError } from "@/lib/db/errors";
 import { createDatabaseProvider } from "@/lib/db/factory";
+import type { ProviderExecutionContext } from "@/lib/db/types";
 import {
   admittedFile,
   admittedFileConnection,
@@ -23,7 +24,14 @@ import {
 } from "@/lib/db/provider-files";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
-import { type EngineRecord, servedEngineRecord } from "@/lib/db/server-catalog";
+import {
+  type EngineRecord,
+  forgetServerCatalog,
+  installServerCatalog,
+  type ServerCatalog,
+  servedEngineRecord,
+} from "@/lib/db/server-catalog";
+import { servingCommittedPackages, servingCommittedPackagesBeside } from "../../../helpers/committed-package-catalog";
 import type { DatabaseConnection } from "@/lib/db/types";
 import { holdsSecretForm, secretForms } from "@/lib/db/utils/server-text";
 import { logger } from "@/lib/logger";
@@ -39,7 +47,7 @@ import {
 } from "@/lib/types";
 import { CENSUS_CONNECTION, censusConnection } from "../../../helpers/census-connection";
 import { censusOf } from "../../../helpers/engine-census";
-import { LEGACY_STAND_IN } from "../../../helpers/fake-legacy-provider";
+import { fakePackageCatalog, openedOrRefused, PACKAGE_STAND_IN } from "../../../helpers/fake-package-provider";
 import { legacyRegisterTable } from "../../../helpers/legacy-register";
 import {
   admittedFor,
@@ -48,7 +56,7 @@ import {
   hostPathGrants,
   packageRow,
   PLANTED_HOST_PATH_FIELDS,
-  withCatalog,
+  withCatalog as withCatalogInstalled,
   withEngineRecord,
   withHostPathFields,
   withStateDirectory,
@@ -57,29 +65,64 @@ import {
 const opensLocalFile = legacyRegisterTable("opensLocalFile");
 
 /**
- * Core decides the file a SQLite, DuckDB or LibreDB connection opens, and the root of a state directory an engine
+ * Core decides the file a legacy file engine's connection opens, and the root of a state directory an engine
  * declares, before the provider is built (FND-2 slice 3, the provider plugins design section 0.1):
  * `admittedFileConnection` and `stateDirectoryRoot` in `src/lib/db/provider-files.ts`. Each test here runs against a storage location under its own scratch directory, taken
  * again in `beforeAll`, so no file of this checkout is reserved or created.
  *
- * A connection string that names the file is read on the legacy stand-in (tests/helpers/fake-legacy-provider.ts), whose
- * record accepts a connection string, crafted to open a local file (`FILED`) inside `withCatalog`, case by case:
- * outside it the same engine is Studio's own record, an engine that opens no local file. No case builds a provider on
- * it; every refusal comes before the build.
+ * The local-file engine is the package stand-in, LibreDB's package (tests/helpers/fake-package-provider.ts), whose
+ * record grants a local file: no engine is Studio's own since its move into its provider package (#3182), so the
+ * catalog serving that package (`SERVING_LIBREDB`) is installed around every case, and a case that reads a crafted
+ * catalog (`FILED`, `HOSTED`) installs it in its place with `withCatalog`. No case builds a provider on it; every
+ * refusal comes before the open.
  */
 const FILE_TYPES = ["libredb"] as const satisfies readonly DatabaseType[];
 
-/** The legacy stand-in, read under `FILED` as an engine granted a local file that accepts a connection string. */
-const STAND_IN = LEGACY_STAND_IN.type;
+/** The package stand-in, read under `FILED` as an engine granted a local file. */
+const STAND_IN = PACKAGE_STAND_IN.type;
 
-/** Studio's catalog with the stand-in's record crafted to open a local file, its other grants its own. */
+/** The catalog serving the stand-in's package, installed around every case unless the case installs its own. */
+const SERVING_LIBREDB = servingCommittedPackages(PACKAGE_STAND_IN.directory);
+
+/** The published catalog with the stand-in's record crafted to open a local file, its other grants its own. */
 const FILED = craftedCatalog({ [STAND_IN]: { opensLocalFile: true } });
 
 /**
- * Studio's catalog with the stand-in's record crafted to name the planted host path fields, names no core type holds,
- * as a package engine's are; outside it the same engine is Studio's own record, which names none.
+ * The published catalog with the stand-in's record crafted to name the planted host path fields, names no core type
+ * holds, as a package engine's are; outside it the same engine's record names none.
  */
 const HOSTED = craftedCatalog({ [STAND_IN]: { hostPathFields: Object.freeze([...PLANTED_HOST_PATH_FIELDS]) } });
+
+/**
+ * What the factory's one open function settles to for `connection` under `execution`, with the stand-in's package
+ * served with the fake session (`FAKE`, or `catalog`) in place of `SERVING_LIBREDB`: what it threw, or null when it
+ * opened a session, closed again. Each refusal here comes before any package is asked to open.
+ */
+async function openRefusal(
+  connection: DatabaseConnection,
+  execution: ProviderExecutionContext = {},
+  catalog?: ServerCatalog,
+): Promise<unknown> {
+  const answer = await withCatalog(catalog ?? (await fake()), () => openedOrRefused(connection, execution));
+  return "refused" in answer ? answer.refused : null;
+}
+
+let fakeCatalog: ServerCatalog | undefined;
+/** The catalog serving the stand-in's package with the fake session, composed once. */
+async function fake(): Promise<ServerCatalog> {
+  fakeCatalog ??= await fakePackageCatalog();
+  return fakeCatalog;
+}
+
+/** Runs `read` with `catalog` installed in place of `SERVING_LIBREDB`, which is installed again after it. */
+async function withCatalog<T>(catalog: ServerCatalog, read: () => T | Promise<T>): Promise<T> {
+  forgetServerCatalog();
+  try {
+    return await withCatalogInstalled(catalog, read);
+  } finally {
+    installServerCatalog(SERVING_LIBREDB);
+  }
+}
 
 const originalStoragePath = process.env.STORAGE_SQLITE_PATH;
 const originalDirectory = process.cwd();
@@ -94,11 +137,13 @@ beforeAll(() => {
 
 beforeEach(() => {
   info = spyOn(logger, "info").mockImplementation(() => {});
+  installServerCatalog(SERVING_LIBREDB);
 });
 
 afterEach(() => {
   info.mockRestore();
   process.chdir(originalDirectory);
+  forgetServerCatalog();
 });
 
 afterAll(() => {
@@ -219,7 +264,7 @@ describe("core decides the file a local-file connection opens (FND-2 slice 3)", 
     }
   });
 
-  test("a NUL byte is refused by name with today's SQLite and DuckDB sentence, which LibreDB now shares", async () => {
+  test("a NUL byte is refused by name with today's SQLite and DuckDB sentence", async () => {
     for (const type of FILE_TYPES) {
       const refused = refusalOf(connection(type, { database: "a\0b.db" }));
       expect(refused).toBeInstanceOf(DatabaseConfigError);
@@ -239,8 +284,8 @@ describe("core decides the file a local-file connection opens (FND-2 slice 3)", 
 
   /**
    * A path the reserved check cannot read: the filesystem answers something other than "no such file" while the check
-   * resolves it. Each case is built through createDatabaseProvider, as every route builds, and is refused by name with
-   * the filesystem's own reason and the original error as its cause. Each row names the platforms where the
+   * resolves it. Each case is opened through the factory's one open function, as every route opens, and is refused by
+   * name with the filesystem's own code, in the package form (`openRefusal`). Each row names the platforms where the
    * filesystem gives that answer, and is skipped elsewhere.
    */
   const onWindows = process.platform === "win32";
@@ -288,21 +333,19 @@ describe("core decides the file a local-file connection opens (FND-2 slice 3)", 
 
   for (const [label, code, skip, make] of unreadable) {
     test.skipIf(skip)(
-      `${label} (${code}) is refused by name when the provider is built, naming the connection's type and the filesystem's reason`,
+      `${label} (${code}) is refused by name when the session is opened, naming the filesystem's reason`,
       async () => {
         const database = make();
         try {
           for (const type of FILE_TYPES) {
             // oxlint-disable-next-line no-await-in-loop -- each refusal is read before the next build.
-            const refused = await createDatabaseProvider(connection(type, { database })).then(
-              () => null,
-              (error: unknown) => error,
-            );
+            const refused = await openRefusal(connection(type, { database }));
             expect(refused).toBeInstanceOf(DatabaseConfigError);
             const error = refused as DatabaseConfigError;
-            expect(error.provider).toBe(type);
-            expect(error.message.startsWith(`${PATH_NOT_CHECKED}: ${code}: `)).toBe(true);
-            expect((error.cause as NodeJS.ErrnoException).code).toBe(code);
+            // A package engine's open is refused in the package form: no provider named, the filesystem's code alone
+            // (`admittedFile`'s form), where a legacy provider's build named its type and the message (#3182).
+            expect([type, error.provider]).toEqual([type, undefined]);
+            expect(error.message).toBe(`${PATH_NOT_CHECKED}: ${code}`);
           }
         } finally {
           if (code === "EACCES") fs.chmodSync(path.join(scratch, "locked"), 0o700);
@@ -318,7 +361,7 @@ describe("core decides the file a local-file connection opens (FND-2 slice 3)", 
    */
   // Windows makes a symbolic link only with a privilege the runner may lack (the rows above).
   test.skipIf(onWindows)(
-    "a path whose resolution follows more than LINKS_FOLLOWED_LIMIT links is refused by name with ELOOP when the provider is built, for every engine whose legacy register row opens a local file",
+    "a path whose resolution follows more than LINKS_FOLLOWED_LIMIT links is refused by name with ELOOP when the session is opened, for every engine granted a local file",
     async () => {
       const chain = path.join(scratch, "link-chain");
       fs.mkdirSync(chain);
@@ -335,20 +378,14 @@ describe("core decides the file a local-file connection opens (FND-2 slice 3)", 
         return realpath(file, options as fs.EncodingOption);
       }) as typeof fs.realpathSync);
       try {
-        const marked = (Object.keys(opensLocalFile) as DatabaseType[]).filter((type) => opensLocalFile[type]);
-        for (const type of marked) {
-          // oxlint-disable-next-line no-await-in-loop -- each refusal is read before the next build.
-          const refused = await createDatabaseProvider(connection(type, { database })).then(
-            () => null,
-            (error: unknown) => error,
-          );
+        for (const type of FILE_TYPES) {
+          // oxlint-disable-next-line no-await-in-loop -- each refusal is read before the next open.
+          const refused = await openRefusal(connection(type, { database }));
           expect(refused).toBeInstanceOf(DatabaseConfigError);
           const error = refused as DatabaseConfigError;
-          expect([type, error.provider]).toEqual([type, type]);
-          expect(error.message).toBe(
-            `${PATH_NOT_CHECKED}: ELOOP: more than ${LINKS_FOLLOWED_LIMIT} symbolic links followed while resolving '${database}'`,
-          );
-          expect((error.cause as NodeJS.ErrnoException).code).toBe("ELOOP");
+          // The package form, as for the unreadable paths above (#3182).
+          expect([type, error.provider]).toEqual([type, undefined]);
+          expect(error.message).toBe(`${PATH_NOT_CHECKED}: ELOOP`);
         }
       } finally {
         missing.mockRestore();
@@ -367,12 +404,7 @@ describe("core decides the file a local-file connection opens (FND-2 slice 3)", 
       try {
         for (const type of FILE_TYPES) {
           // oxlint-disable-next-line no-await-in-loop -- each refusal is read before the next build.
-          const refused = await createDatabaseProvider(
-            connection(type, { database: path.join(scratch, "valid.db") }),
-          ).then(
-            () => null,
-            (error: unknown) => error,
-          );
+          const refused = await openRefusal(connection(type, { database: path.join(scratch, "valid.db") }));
           expect([type, refused instanceof DatabaseConfigError]).toEqual([type, false]);
           expect([type, (refused as NodeJS.ErrnoException).code]).toEqual([type, "ENOTDIR"]);
         }
@@ -669,15 +701,11 @@ describe("core refuses a connection naming the providers directory", () => {
     forgetProvidersDirectory();
     const named = [bundled, artifactFile, path.join(bundled, "later.db"), path.join(bundled, LOCK_FILE_NAME)];
 
-    const fileType = (Object.keys(opensLocalFile) as DatabaseType[]).find((type) => opensLocalFile[type]);
-    expect(fileType).toBeDefined();
+    const [fileType] = FILE_TYPES;
     const [field] = PLANTED_HOST_PATH_FIELDS;
     for (const file of named) {
       // oxlint-disable-next-line no-await-in-loop -- each refusal is read before the next build.
-      const fileRefused = await createDatabaseProvider(connection(fileType as DatabaseType, { database: file })).then(
-        () => null,
-        (error: unknown) => error,
-      );
+      const fileRefused = await openRefusal(connection(fileType as DatabaseType, { database: file }));
       expect([file, fileRefused instanceof DatabaseConfigError]).toEqual([file, true]);
       expect((fileRefused as DatabaseConfigError).message).toBe(RESERVED_PROVIDERS_PATH);
       // The host path half: the admission the open runs before any build, on the stand-in under `HOSTED`.
@@ -702,18 +730,15 @@ describe("core refuses a connection naming the providers directory", () => {
     forgetProvidersDirectory();
     const named = [providers, artifactFile, path.join(providers, "later.db"), path.join(providers, LOCK_FILE_NAME)];
 
-    const fileTypes = (Object.keys(opensLocalFile) as DatabaseType[]).filter((type) => opensLocalFile[type]);
-    expect(fileTypes.length).toBeGreaterThan(0);
+    const fileTypes = FILE_TYPES;
     for (const type of fileTypes) {
       for (const file of named) {
         // oxlint-disable-next-line no-await-in-loop -- each refusal is read before the next build.
-        const refused = await createDatabaseProvider(connection(type, { database: file })).then(
-          () => null,
-          (error: unknown) => error,
-        );
+        const refused = await openRefusal(connection(type, { database: file }));
         expect([type, file, refused instanceof DatabaseConfigError]).toEqual([type, file, true]);
         expect((refused as DatabaseConfigError).message).toBe(RESERVED_PROVIDERS_PATH);
-        expect((refused as DatabaseConfigError).provider).toBe(type);
+        // The package form names no provider (#3182).
+        expect((refused as DatabaseConfigError).provider).toBeUndefined();
       }
     }
 
@@ -767,7 +792,7 @@ describe("core refuses a connection naming the providers directory", () => {
  * storage and providers checks, under any file-access posture, before any provider is built. A host path field still
  * may name a file in it, since that is how an operator points an engine at a certificate it keeps there.
  *
- * The planted declaration is on the legacy stand-in's record, crafted inside `withCatalog`; the declared root lies
+ * The planted declaration is on the package stand-in's record, crafted inside `withCatalog`; the declared root lies
  * under the scratch storage location, named by its real path (macOS's temporary directory is a link). The letter case
  * case is key-based and holds on every platform; the symbolic link case runs off Windows only, where making a link
  * needs a privilege the runner may lack.
@@ -806,7 +831,9 @@ describe("core refuses a file in a declared state directory", () => {
   }
 
   test("a file in a declared state directory, its root included, is refused by name for every engine granted a local file", async () => {
-    await withCatalog(DECLARING, async () => {
+    // `DECLARING` over the stand-in's package served with the fake session, so the open below reads the declaration.
+    const declaringFake = declaring(craftedCatalog({ [STAND_IN]: { opensLocalFile: true } }, {}, await fake()));
+    await withCatalog(declaringFake, async () => {
       const root = defaultRoot();
       fs.rmSync(root, { recursive: true, force: true });
       const named = () => [path.join(root, "trusted", "certs", "new.pem"), root, path.join(root, "absent.db")];
@@ -820,17 +847,10 @@ describe("core refuses a file in a declared state directory", () => {
           for (const allowExternalFileAccess of [true, false]) {
             for (const type of FILE_TYPES) {
               // oxlint-disable-next-line no-await-in-loop -- each refusal is read before the next build.
-              const refused = await createDatabaseProvider(
-                connection(type, { database: file }),
-                {},
-                {
-                  allowExternalFileAccess,
-                },
-              ).then(
-                () => null,
-                (error: unknown) => error,
-              );
-              expectStateRefusal(`built ${type} ${file} ${allowExternalFileAccess}`, refused, type);
+              const opened = await openedOrRefused(connection(type, { database: file }), { allowExternalFileAccess });
+              const refused = "refused" in opened ? opened.refused : null;
+              // The open's refusal is in the package form, naming no provider (#3182).
+              expectStateRefusal(`opened ${type} ${file} ${allowExternalFileAccess}`, refused, undefined);
             }
           }
         }
@@ -1091,7 +1111,8 @@ describe("a package's declared state directory", () => {
         admittedManifest("acmestatedbelow", undefined, [], withStateDirectory(DECLARED.name, DECLARED.environment)),
         { bundled: true },
       );
-      const catalog = composeServerCatalog([shipped], [], STUDIO_GRANT_REGISTER);
+      // Beside LibreDB's package, the local-file engine whose admission is read (#3182).
+      const catalog = servingCommittedPackagesBeside([shipped], [], PACKAGE_STAND_IN.directory);
       const file = path.join(scratch, "regular-file");
       fs.writeFileSync(file, "");
       const below = path.join(file, "state");

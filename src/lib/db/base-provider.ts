@@ -128,8 +128,8 @@ export abstract class BaseDatabaseProvider implements DatabaseProvider {
    * `readDeclaredPanels` through `readPanel` over this provider's own members, which states the four panel states and
    * the failure rule. A panel the engine does not offer is never read and is listed in `notOffered`.
    *
-   * Core reads only declared panels, so no provider overrides this method;
-   * `tests/isolated/monitoring-panels-census.test.ts` holds that across the fleet.
+   * Core reads only declared panels, so no provider overrides this method; the legacy fleet's monitoring census held
+   * that until LibreDB, the last legacy engine, moved into its provider package (#3182).
    */
   public async getMonitoringData(options: MonitoringOptions = {}): Promise<MonitoringData> {
     return readDeclaredPanels(

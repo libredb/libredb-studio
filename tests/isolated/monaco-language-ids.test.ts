@@ -56,31 +56,19 @@
  * four rich ids (`json`) absent from the 89, the same counts 0.56.0 gave on 2026-09-13; and on
  * 2026-09-30 one core id, `plaintext`, in the one `min/vs/editor-*.js` file the package ships.
  *
- * WHAT THIS FILE CANNOT SHARE A PROCESS WITH (#789). It builds providers through the REAL
- * `createDatabaseProvider`, which is the whole point: a declaration census that read a double
- * would certify the double. Every file under `tests/api/` mocks `@/lib/db` with a
- * `createDatabaseProvider: mock()` answering undefined, and that mock reaches
- * `@/lib/db/factory` through the index re-export, so in a shared process this file reads
- * `provider.getCapabilities` off undefined. Measured 2026-09-13: alone it is green; beside
- * `tests/api/db-objects.test.ts` it is not. Nothing this file can do prevents it, because
- * mocking the factory is what the api layer is for. The runner gives every test file a bun
- * process of its own, so that isolation is already in force and this paragraph, rather than a
- * directory or an entry in a runner script, is where the requirement is written down.
+ * THE FLEET IT READS. It built every legacy provider through the REAL `createDatabaseProvider` and read the kinds each
+ * declared, which is why it lives under `tests/isolated/`: every file under `tests/api/` mocks the factory. No legacy
+ * engine is left since LibreDB moved into its provider package (#3182), so the fleet is every shipped engine's committed
+ * declaration (tests/helpers/shipped-engines.ts), whose object model states each kind's `sourceLanguage` as the browser
+ * is handed it.
  */
 import { readdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { beforeAll, describe, expect, test } from "bun:test";
-import { EXTERNAL_DATABASE_TYPES } from "@/lib/db/compatibility";
-import { REFUSED_CONNECTION_FIELDS } from "@/lib/db/connection-fields";
-import { createDatabaseProvider } from "@/lib/db/factory";
-import { declaredKinds } from "@/lib/db/object-kinds";
-import type { DatabaseConnection } from "@/lib/db/types";
 import { MONACO_OWN_LANGUAGES } from "@/lib/editor/monaco-languages.generated";
-import { censusOf } from "../helpers/engine-census";
 import { SOURCE_PART_FALLBACK_LANGUAGE } from "../helpers/object-surface-conformance";
-import { legacyEngineIds } from "../helpers/shipped-engines";
-import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
+import { shippedEngines } from "../helpers/shipped-engines";
 
 /**
  * The installed package, located through the resolver rather than by spelling out a path.
@@ -158,41 +146,15 @@ const core = extractCoreLanguageIds(
 );
 
 /**
- * The unconnected connection shape the census uses, for the same reason: nothing here dials. Each field the engine
- * refuses by name is left undefined, since core refuses a connection that sets one before the build.
+ * Every `sourceLanguage` a shipped engine's committed declaration states for a kind of its object model, with the kind
+ * it came from.
  */
-const unconnected = (type: BundledEngineId): DatabaseConnection =>
-  ({
-    id: "language-guard",
-    name: "language-guard",
-    type,
-    host: "127.0.0.1",
-    port: 1,
-    database: "language_guard",
-    user: "language_guard",
-    password: "language_guard",
-    filePath: ":memory:",
-    url: "http://127.0.0.1:1",
-    connectionString: "mongodb://127.0.0.1:1/language_guard",
-    localDataCenter: "datacenter1",
-    createdAt: new Date(0),
-    ...Object.fromEntries(Object.keys(REFUSED_CONNECTION_FIELDS[type]).map((field) => [field, undefined])),
-  }) as DatabaseConnection;
-
-/**
- * Every `sourceLanguage` any provider in the fleet declares, with the kind it came from.
- */
-async function everyDeclaredSourceLanguage(): Promise<
-  readonly { readonly where: string; readonly language: string }[]
-> {
-  const found: { readonly where: string; readonly language: string }[] = [];
-  for (const type of [...EXTERNAL_DATABASE_TYPES, "libredb"] as readonly BundledEngineId[]) {
-    const built = await createDatabaseProvider(unconnected(type));
-    for (const kind of declaredKinds(built.getCapabilities())) {
-      if (kind.sourceLanguage !== undefined) found.push({ where: `${type}/${kind.id}`, language: kind.sourceLanguage });
-    }
-  }
-  return found;
+function everyDeclaredSourceLanguage(): readonly { readonly where: string; readonly language: string }[] {
+  return shippedEngines().flatMap(({ id, declaration }) =>
+    (declaration.objects?.objectKinds ?? []).flatMap((kind) =>
+      typeof kind.sourceLanguage === "string" ? [{ where: `${id}/${kind.id}`, language: kind.sourceLanguage }] : [],
+    ),
+  );
 }
 
 describe("the installed editor's language ids", () => {
@@ -237,21 +199,10 @@ describe("the installed editor's language ids", () => {
     expect(core.has(SOURCE_PART_FALLBACK_LANGUAGE)).toBe(true);
   });
 
-  test("no id the installed editor registers is a console language an engine's census states, so each console's tokens provider is the one in charge (vector-family spec 3.5, SB2-4.5)", () => {
-    // registerConsoleLanguage returns early when its id is already registered, as every registration does, so a
-    // built-in id of any of these names would leave the console lexer out of the editor. The console languages are the ones whose census `editorLanguage` states a console.
-    const consoles = legacyEngineIds().flatMap((id) => {
-      const language = censusOf(id).editorLanguage;
-      return language?.console === true ? [language.id] : [];
-    });
-    // None since the last console engine moved into its provider package; a language a package states as data under
-    // one of the editor's own ids is refused at admission instead, held by the test after this one.
-    for (const id of consoles) {
-      expect(basic.has(id)).toBe(false);
-      expect(rich).not.toContain(id);
-      expect(core.has(id)).toBe(false);
-    }
-  });
+  // The census of the console languages legacy engines stated (none since the last console engine moved into its
+  // provider package) left with the census modules when LibreDB, the last legacy engine, moved into its provider package
+  // (#3182, PP398): a language a package states as data under one of the editor's own ids is refused at admission
+  // instead, held by the test after this comment.
 
   test("the generated list of the editor's own languages is every id the served bundle registers", () => {
     // Admission refuses a language stated as data under one of these ids (`HeldNames.editorOwnLanguages`). The
@@ -260,32 +211,24 @@ describe("the installed editor's language ids", () => {
     expect([...MONACO_OWN_LANGUAGES]).toEqual([...new Set([...basic, ...rich, ...core])].sort());
   });
 
-  describe("over the built fleet", () => {
-    let declared: Awaited<ReturnType<typeof everyDeclaredSourceLanguage>> = [];
+  describe("over the shipped fleet", () => {
+    let declared: ReturnType<typeof everyDeclaredSourceLanguage> = [];
 
-    // Setup with its own budget: building the fleet imports every provider module, 407 ms here and 2.9 s on one busy
-    // core, which the membership test below paid inside its 5000 ms default. It sits in this describe so a failed
-    // build stops only the test that reads it.
-    beforeAll(async () => {
-      declared = await everyDeclaredSourceLanguage();
-    }, 60_000);
+    // It sits in this describe so a declaration that cannot be read stops only the test that reads it.
+    beforeAll(() => {
+      declared = everyDeclaredSourceLanguage();
+    });
 
     test("every declared sourceLanguage is an id the installed editor registers", () => {
       const registered = new Set([...basic, ...rich, ...core]);
 
-      // The zero-iteration case of the loop below certifies NOTHING about the fleet, and a provider
-      // set that failed to build would produce exactly that, so it is refused by name. No legacy census states a
-      // source-bearing kind since PostgreSQL's and DuckDB's moves into their provider packages (#3177), so the fleet
-      // read here declares none and the count below is what holds it (backlog PP398).
-      const statedCount = legacyEngineIds().reduce((sum, type) => sum + censusOf(type).sourceDeclarations.length, 0);
-      if (declared.length === 0 && statedCount > 0) {
+      // The zero-iteration case of the loop below certifies NOTHING about the fleet, and a fleet
+      // read that reached no declaration would produce exactly that, so it is refused by name. This is what makes the
+      // membership assertion below non-vacuous, so it comes first. The count the legacy census modules stated left with
+      // the last legacy engine (#3182): the declarations read here are the population itself.
+      if (declared.length === 0) {
         throw new Error("the language guard inspected 0 declared languages, so it certifies nothing about the fleet");
       }
-      // Every source-bearing kind the census modules state (each declares a sourceLanguage, which
-      // tests/isolated/object-source-declarations.test.ts holds). This and the throw above are what
-      // make the membership assertion below non-vacuous, so both come first.
-      const stated = legacyEngineIds().reduce((sum, type) => sum + censusOf(type).sourceDeclarations.length, 0);
-      expect(declared).toHaveLength(stated);
 
       const unregistered = declared.filter((entry) => !registered.has(entry.language));
       // Named, so a failure says which kind on which engine declared what, rather than false. This
@@ -295,21 +238,15 @@ describe("the installed editor's language ids", () => {
       // guard that had not executed.
       expect(unregistered.map((entry) => `${entry.where}: ${entry.language}`)).toEqual([]);
 
-      // Non-vacuous in CONTENT and not only in count: these are the distinct languages the census
-      // modules state for the fleet's source-bearing kinds (each entry is `kind/language`), so a
-      // population that reached only the SQL engines fails here rather than passing a membership loop
-      // that never saw `json`. `xml` is declared by the kinds whose object IS an XML document, which is
-      // why the Source tab shows the provider's own bytes rather than a re-encoding of them. And a
-      // kind whose text is in a language the bundle registers no grammar for declares an ABSENCE
-      // rather than a language: `plaintext` says so instead of pretending. The editor CORE registers
-      // it, which is why it passes the membership check above (#1724).
-      const statedLanguages = new Set(
-        legacyEngineIds().flatMap((type) =>
-          censusOf(type).sourceDeclarations.map((declaration) => declaration.slice(declaration.indexOf("/") + 1)),
-        ),
-      );
-      // No legacy engine states a json source declaration since the search engines' move took the last.
-      expect([...new Set(declared.map((entry) => entry.language))].sort()).toEqual([...statedLanguages].sort());
+      // Non-vacuous in CONTENT and not only in count: a population that reached only the SQL engines fails here rather
+      // than passing a membership loop that never saw `json`, the one rich id the basic set lacks. `xml` is declared by
+      // the kinds whose object IS an XML document, which is why the Source tab shows the provider's own bytes rather than
+      // a re-encoding of them. And a kind whose text is in a language the bundle registers no grammar for declares an
+      // ABSENCE rather than a language: `plaintext` says so instead of pretending. The editor CORE registers it, which is
+      // why it passes the membership check above (#1724). The census modules' stated languages were this control's
+      // other side until the last legacy engine left (#3182).
+      const languages = new Set(declared.map((entry) => entry.language));
+      for (const language of ["sql", "json", "xml", "plaintext"]) expect([...languages]).toContain(language);
     });
   });
 });

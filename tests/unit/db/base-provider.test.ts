@@ -9,7 +9,6 @@ import {
 } from "@/lib/db/types";
 import { AuthenticationError, ConnectionError, DatabaseConfigError, DatabaseError } from "@/lib/db/errors";
 import { ENGINE_FACETS } from "@/lib/db/engine-facets";
-import { QUERY_DIALECTS } from "@/lib/db/query-dialects";
 import { MONITORING_PANELS } from "@/lib/db/engine-facets/types";
 import type {
   DatabaseConnection,
@@ -467,23 +466,8 @@ describe("BaseDatabaseProvider", () => {
 
   // ─── getMonitoringData ─────────────────────────────────────────────────
 
-  describe("getMonitoringData", () => {
-    // Each case of the base provider's monitoring read that needs every panel offered stood on PostgreSQL's type, the
-    // one legacy engine whose declaration offered them all, and was dropped with its move into its provider package
-    // (#3177): a legacy engine's panels are its declaration's row, and the embedded store, the stand-in, offers fewer.
-    // The cases kept read the panels it offers.
-
-    test("excludes indexes when includeIndexes=false", async () => {
-      const provider = new TestProvider(makeConfig());
-      await provider.connect();
-      const data = await provider.getMonitoringData({ includeIndexes: false });
-
-      expect(data.overview).toBeDefined();
-      expect(data.tables).toBeArray();
-      expect(data.indexes).toBeUndefined();
-      expect(data.storage).toBeArray();
-    });
-  });
+  // A case that reads a bundled engine's declaration by its connection type left with LibreDB's move into its provider
+  // package (#3182), the last engine BaseDatabaseProvider served; the class goes with the legacy machinery (backlog PP398).
 
   // ─── mapError ──────────────────────────────────────────────────────────
 
@@ -556,102 +540,6 @@ describe("BaseDatabaseProvider", () => {
 // provider: six panels answered and `getActiveSessions` rejected with
 // "Getting analyzing error. Detail message: Unknown table
 // 'information_schema.PROCESSLIST'." - which under Promise.all discarded all six.
-
-describe("getMonitoringData partial failures", () => {
-  // The cases that read a core panel's failure left as the describe above says (#3177).
-
-  test("a rejected optional read costs its own panel only", async () => {
-    const provider = new TestProvider(makeConfig());
-    await provider.connect();
-    provider.getStorageStats = async () => {
-      throw new Error("permission denied for function pg_tablespace_size");
-    };
-
-    const data = await provider.getMonitoringData();
-
-    expect(data.storage).toBeUndefined();
-    expect(data.tables).toBeArray();
-    expect(data.errors?.storage).toBe("permission denied for function pg_tablespace_size");
-  });
-
-  test("a panel that was not requested is absent with no error entry", async () => {
-    const provider = new TestProvider(makeConfig());
-    await provider.connect();
-
-    const data = await provider.getMonitoringData({
-      includeTables: false,
-      includeIndexes: false,
-      includeStorage: false,
-    });
-
-    expect(data.tables).toBeUndefined();
-    expect(data.indexes).toBeUndefined();
-    expect(data.storage).toBeUndefined();
-    expect(data.errors).toBeUndefined();
-  });
-
-  test("a fully successful read carries no errors key at all", async () => {
-    const provider = new TestProvider(makeConfig());
-    await provider.connect();
-
-    const data = await provider.getMonitoringData();
-
-    expect(data.errors).toBeUndefined();
-  });
-
-  test("one sentence from every panel it read rethrows the original error, keeping its class", async () => {
-    const provider = new TestProvider(makeConfig());
-    await provider.connect();
-    // A dead connection answers the same sentence on every read. The first rejection is
-    // already a mapped provider error, so it must reach the route as itself: re-wrapping
-    // it would re-classify from the text and cost /api/db/monitoring the status code it
-    // answered before per-panel degradation landed.
-    const refused = new AuthenticationError("Authentication failed: password authentication failed", "libredb");
-    const throwRefused = async () => {
-      throw refused;
-    };
-    provider.getOverview = throwRefused;
-    provider.getPerformanceMetrics = throwRefused;
-    provider.getSlowQueries = throwRefused;
-    provider.getActiveSessions = throwRefused;
-    provider.getTableStats = throwRefused;
-    provider.getIndexStats = throwRefused;
-    provider.getStorageStats = throwRefused;
-
-    await expect(provider.getMonitoringData()).rejects.toBe(refused);
-  });
-
-  test("getMonitoringData reads the declaration of the connection's own type", async () => {
-    // The first engine whose facets row offers some panels and withholds others.
-    const picked = Object.entries(ENGINE_FACETS).find(([, row]) => {
-      const states = Object.values(row.monitoring);
-      return states.includes("offered") && states.includes("not-offered");
-    });
-    if (picked === undefined) throw new Error("no engine facets row offers some panels and withholds others");
-    const [type, { monitoring: offer }] = picked;
-    const provider = new TestProvider(makeConfig({ type: type as DatabaseConnection["type"] }));
-    await provider.connect();
-    const methods = {
-      overview: "getOverview",
-      performance: "getPerformanceMetrics",
-      slowQueries: "getSlowQueries",
-      activeSessions: "getActiveSessions",
-      tables: "getTableStats",
-      indexes: "getIndexStats",
-      storage: "getStorageStats",
-    } as const;
-    const spies = MONITORING_PANELS.map((panel) => [panel, spyOn(provider, methods[panel])] as const);
-    const notOffered = MONITORING_PANELS.filter((panel) => offer[panel] === "not-offered");
-
-    const data = await provider.getMonitoringData();
-
-    expect(notOffered.length).toBeGreaterThan(0);
-    expect(data.notOffered).toEqual(notOffered);
-    for (const [panel, spy] of spies) {
-      expect(spy, panel).toHaveBeenCalledTimes(offer[panel] === "offered" ? 1 : 0);
-    }
-  });
-});
 
 // ============================================================================
 // maintenanceControl() — the one gate both maintenance surfaces ask (#496)
@@ -851,6 +739,19 @@ describe("MaintenanceOperation", () => {
  * two, so every `false` below sits beside a `true` for a declaration that differs from it in
  * the one field under test, and a refusal cannot come from a fixture that is missing something.
  */
+/**
+ * A JSON dialect of an engine's own and its row, offering the code generator and SQL export and withholding profiling
+ * and the count: the row LibreDB's bundled dialect stated until its move into its provider package (#3182).
+ */
+const JSON_DIALECT = "acmejsonrows" as ProviderCapabilities["queryDialect"];
+const JSON_DIALECT_ROW: DialectOffers = {
+  offersColumnProfiling: false,
+  offersCodeGeneration: true,
+  offersCountQuery: false,
+  offersSqlExport: true,
+  generators: null,
+};
+
 const languageCaps = (overrides: Partial<ProviderCapabilities>): ProviderCapabilities =>
   overrides as ProviderCapabilities;
 
@@ -861,7 +762,7 @@ describe("offersColumnProfiling", () => {
 
   test("JSON is not profiled, with a dialect of its own or none, because the route writes no JSON", () => {
     expect(
-      offersColumnProfiling(languageCaps({ queryLanguage: "json", queryDialect: "libredb" }), QUERY_DIALECTS.libredb),
+      offersColumnProfiling(languageCaps({ queryLanguage: "json", queryDialect: JSON_DIALECT }), JSON_DIALECT_ROW),
     ).toBe(false);
     expect(offersColumnProfiling(languageCaps({ queryLanguage: "json" }), null)).toBe(false);
   });
@@ -896,9 +797,9 @@ describe("offersCodeGeneration", () => {
   test("SQL and JSON are offered it, dialects included, because it names the row", () => {
     expect(offersCodeGeneration(languageCaps({ queryLanguage: "sql" }), null)).toBe(true);
     expect(offersCodeGeneration(languageCaps({ queryLanguage: "json" }), null)).toBe(true);
-    // LibreDB keeps it, as it did before (#427).
+    // A JSON dialect row offering it keeps it, as LibreDB's did before (#427).
     expect(
-      offersCodeGeneration(languageCaps({ queryLanguage: "json", queryDialect: "libredb" }), QUERY_DIALECTS.libredb),
+      offersCodeGeneration(languageCaps({ queryLanguage: "json", queryDialect: JSON_DIALECT }), JSON_DIALECT_ROW),
     ).toBe(true);
   });
 
@@ -909,16 +810,16 @@ describe("offersCodeGeneration", () => {
   });
 
   test("a dialect row that withholds the code generator is not offered it, whatever the language", () => {
-    // A planted row: libredb's offers with the code generator withheld. The gate reads only the row, never the
+    // A planted row: the JSON dialect's offers with the code generator withheld. The gate reads only the row, never the
     // capabilities' dialect name, so the capabilities name none.
-    const withholdsCode: DialectOffers = { ...QUERY_DIALECTS.libredb, offersCodeGeneration: false };
+    const withholdsCode: DialectOffers = { ...JSON_DIALECT_ROW, offersCodeGeneration: false };
     expect(offersCodeGeneration(languageCaps({ queryLanguage: "json" }), withholdsCode)).toBe(false);
     expect(offersCodeGeneration(languageCaps({ queryLanguage: "sql" }), withholdsCode)).toBe(false);
     // The controls: the same language with the row removed, and with a JSON dialect row that keeps it, so
     // the refusal is the row's answer and not the dialect rule of the profiling gate.
     expect(offersCodeGeneration(languageCaps({ queryLanguage: "json" }), null)).toBe(true);
     expect(
-      offersCodeGeneration(languageCaps({ queryLanguage: "json", queryDialect: "libredb" }), QUERY_DIALECTS.libredb),
+      offersCodeGeneration(languageCaps({ queryLanguage: "json", queryDialect: JSON_DIALECT }), JSON_DIALECT_ROW),
     ).toBe(true);
   });
 
@@ -950,7 +851,7 @@ describe("offersSchemaDiagram", () => {
   test("every other language keeps it, and so does a connection whose capabilities have not answered yet", () => {
     expect(offersSchemaDiagram(languageCaps({ queryLanguage: "sql" }))).toBe(true);
     expect(offersSchemaDiagram(languageCaps({ queryLanguage: "json" }))).toBe(true);
-    expect(offersSchemaDiagram(languageCaps({ queryLanguage: "json", queryDialect: "libredb" }))).toBe(true);
+    expect(offersSchemaDiagram(languageCaps({ queryLanguage: "json", queryDialect: JSON_DIALECT }))).toBe(true);
     expect(offersSchemaDiagram(languageCaps({ queryLanguage: "promql" }))).toBe(true);
     expect(offersSchemaDiagram(undefined)).toBe(true);
   });

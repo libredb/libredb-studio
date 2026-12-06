@@ -47,9 +47,12 @@ afterEach(() => {
 });
 
 describe("a guarded provider is built with the egress decision core took (FND-2 slice 2b)", () => {
-  test("some, not all, of the legacy engines are guarded, so the walks below read a populated set", () => {
-    // No legacy engine is guarded since Snowflake, the last that built its origins by name, moved (backlog PP392).
-    expect(GUARDED_ENGINES.length).toBeLessThan(legacyEngineIds().length);
+  test("no legacy engine is left to guard, so the walks below read an empty set until the legacy factory goes", () => {
+    // No legacy engine is guarded since Snowflake, the last that built its origins by name, moved (backlog PP392), and
+    // none is left since LibreDB moved into its provider package (#3182); the legacy factory goes with PP398. A
+    // package's dial takes the decision in tests/security/package-egress-dial.test.ts.
+    expect(legacyEngineIds()).toEqual([]);
+    expect(GUARDED_ENGINES).toEqual([]);
   });
 
   test.each(GUARDED_ENGINES)(

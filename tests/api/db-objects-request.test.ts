@@ -107,14 +107,10 @@ describe("the object request route", () => {
     });
     const planted = connectionOf(PLANTED_EDITOR_ENGINE_ID);
 
-    // A bundled engine whose dialect row Studio's own functions write, chosen by its record, never by its id.
-    const legacy = [...counting.engines.values()].find(
-      (record) => record.source.package === null && record.client.editor.dialect?.generators === null,
-    );
-    if (legacy === undefined) throw new Error("no bundled engine states a dialect written by Studio's functions");
-    expect(
-      await post(counting, { connection: connectionOf(legacy.id), form: "table", path: ["u1", "a"], columns: [] }),
-    ).toEqual({
+    // The planted engine stating templates and no request functions, so its requests are written in the browser: a
+    // bundled engine stood here before LibreDB, the last one, moved into its provider package (#3182).
+    const browserWritten = plantedEditorEngine().server;
+    expect(await post(browserWritten, { connection: planted, form: "table", path: ["u1", "a"], columns: [] })).toEqual({
       status: 400,
       body: {
         error: "Studio writes this engine's requests in the browser: its query dialect names no request functions.",
@@ -444,15 +440,12 @@ describe("the object request route's row action form", () => {
   });
 
   test("the route refuses a row action on an engine whose requests are written in the browser", async () => {
-    const catalog = catalogWritingRowActions(() => "inspect");
-    // A bundled engine whose dialect row Studio's own functions write, chosen by its record, never by its id.
-    const legacy = [...catalog.engines.values()].find(
-      (record) => record.source.package === null && record.client.editor.dialect?.generators === null,
-    );
-    if (legacy === undefined) throw new Error("no bundled engine states a dialect written by Studio's functions");
+    // The planted engine stating templates and no request functions, so its requests are written in the browser: a
+    // bundled engine stood here before LibreDB, the last one, moved into its provider package (#3182).
+    const browserWritten = plantedEditorEngine().server;
     expect(
-      await post(catalog, {
-        connection: connectionOf(legacy.id),
+      await post(browserWritten, {
+        connection: connectionOf(PLANTED_EDITOR_ENGINE_ID),
         form: "rowAction",
         path: ["shelf", "w"],
         action: "inspect",

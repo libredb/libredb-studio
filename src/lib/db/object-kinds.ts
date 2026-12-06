@@ -217,9 +217,10 @@ export function activationRowActionForKind<A extends RowActionView>(
  *
  * It is what the Keys panel's activation reads to open a key's Source tab instead of running a
  * generated read; Redis declares no such kind and keeps its generated read. It answers the FIRST
- * such kind, and on a declaration the census admits that is the only one:
- * `tests/isolated/object-source-declarations.test.ts` refuses a second, one without `hasSource` and
- * one on capabilities without `keyScan`.
+ * such kind, and on a declaration admission takes that is the only one: the SDK's manifest validation refuses a
+ * package's key-browser kind named as its walk's root kind, and the legacy fleet's source census refused a second, one
+ * without `hasSource` and one on capabilities without `keyScan`, until LibreDB, the last legacy engine, moved into its
+ * provider package (#3182).
  */
 export function keyBrowserKind<K extends ObjectKindView>(model: ObjectModelView<K>): K | undefined {
   return declaredKinds(model).find((kind) => kind.enumeratedBy === "key-browser");
