@@ -16,7 +16,7 @@
  * no declared target the loader refuses and the driver answers NJS-045, which the case reads instead.
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { buildPackage } from "../../build-steps.mjs";
@@ -143,13 +143,10 @@ describe("Thick mode", () => {
   test(
     "a build that left every addon out is refused as the driver's missing binary, a packaging defect, not a bad path",
     () => {
-      // A channel that ships no addon for its platform (the VS Code extension, a musl image) keeps the bundle and the
-      // loader without the addon files.
+      // A channel that ships no addon for its platform (the VS Code extension, a musl image) keeps the entry, its
+      // chunks and the loader without the addon files.
       const pruned = path.join(scratch, "pruned");
-      mkdirSync(path.join(pruned, "dist", "oracledb"), { recursive: true });
-      for (const file of ["dist/index.mjs", "dist/oracledb/thick-addon.cjs"]) {
-        copyFileSync(path.join(out, ...file.split("/")), path.join(pruned, ...file.split("/")));
-      }
+      cpSync(out, pruned, { recursive: true, filter: (source) => !source.endsWith(".node") });
       const run = runNode(opensProbe([emptyClientDirectory]), pruned);
       expect([run.exitCode, run.stderr]).toEqual([0, ""]);
       const [message] = run.messages;

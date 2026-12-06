@@ -7,6 +7,10 @@
  * are ./connection.ts; the error kinds are ./errors.ts. What stays here is the SDK's side of each call: which session
  * method answers it, and its answer in the contract's shapes.
  *
+ * THE DRIVER IS REACHED LAZILY. The open reaches the session by one literal `import("./session")`, the only way the
+ * record reaches the session and the driver, so importing the package's entry loads no driver (the boot budget rule
+ * G10; build-steps.mjs holds it on the bundle, and tests/unit/seam-guard.test.ts on the sources).
+ *
  * THE OPEN. The session's connect dials every socket through the egress service the open was handed and refuses an open
  * handed none (./connection.ts); it proves the server with `SELECT 1`, and under the read-only policy (`policy.readOnly`)
  * also proves the principal unprivileged before the session is handed out, as the legacy provider proved it whenever
@@ -66,7 +70,7 @@ import { grammarFromFacts, type SqlGrammar } from "@libredb/provider-sdk/sql";
 import manifest from "../libredb-provider.json" with { type: "json" };
 import { MssqlError, TimeBudgetRefusal, toThrown } from "./errors";
 import { MSSQL_TIME_BUDGET_PREFIX } from "./refusals";
-import { type MaintenanceType, MssqlSession, type QueryResult } from "./session";
+import type { MaintenanceType, MssqlSession, QueryResult } from "./session";
 
 /** SQL Server's grammar, compiled once from the facts the manifest states at `sqlText.grammar`. */
 const MSSQL_GRAMMAR: SqlGrammar = grammarFromFacts(
@@ -141,6 +145,7 @@ function sessionStateOf(session: MssqlSession): SessionState {
 
 async function open(ctx: OpenContext): Promise<OpenAnswer<MssqlSession>> {
   try {
+    const { MssqlSession } = await import("./session");
     const session = new MssqlSession(ctx, MSSQL_GRAMMAR);
     await session.connect();
     const user = ctx.connection.user;

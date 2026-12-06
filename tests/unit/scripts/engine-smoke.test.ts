@@ -5,8 +5,9 @@
  * The owner's boot budget (OQ-3, 2026-12-01): the standalone server's idle resident memory stays under
  * 90% of the chart's `resources.requests.memory`, with every bundled package admitted. The helper finds
  * the one process listening on a port, reads its resident set every 5 s for 50 s, and fails when the
- * last reading is above `BOOT_BUDGET_KIB`. It is driven here as a subprocess against stub `ss`, `ps` and
- * `sleep` on a replaced PATH, so no test waits and no server runs.
+ * last reading is above `BOOT_BUDGET_KIB`. After the last reading it prints the composition of that resident set
+ * from /proc/<pid>/status, which it reads with `cat`. It is driven here as a subprocess against stub `ss`, `ps`,
+ * `sleep` and `cat` on a replaced PATH, so no test waits, no server runs and no /proc is read.
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -18,7 +19,7 @@ import { MISSING_POSIX_FILE_MODES, describeIf, missingPosixShell, posixShell } f
 const ROOT = join(import.meta.dir, "../../..");
 const SCRIPT = join(ROOT, "scripts/lib/read-idle-memory.sh");
 /*
-  The fixture is POSIX-only: it replaces PATH with `<stub dir>:/usr/bin:/bin` and puts three
+  The fixture is POSIX-only: it replaces PATH with `<stub dir>:/usr/bin:/bin` and puts four
   `#!/usr/bin/env bash` stubs there, made runnable with chmod 0755. Linux and macOS run it (macOS has no
   `ss`, the stub provides it, and /usr/bin supplies `sed`, `sort`, `tr` and the rest). Windows has no exec
   bit and no shebang dispatch for an extension-less file, so the skip says so by name.
@@ -27,6 +28,16 @@ const SHELL = posixShell("bash");
 const CANNOT_RUN = missingPosixShell("bash") ?? MISSING_POSIX_FILE_MODES;
 const PORT = "3105";
 const LISTEN_LINE = `LISTEN 0 511 127.0.0.1:${PORT} 0.0.0.0:* users:(("next-server (v1",pid=4242,fd=21))`;
+const STATUS_FILE = "/proc/4242/status";
+/** A status file of the planted pid, as Linux writes one: the three fields the helper reads among others. */
+const STATUS = [
+  "Name:\tnext-server (v1",
+  "VmRSS:\t  174437 kB",
+  "RssAnon:\t  120112 kB",
+  "RssFile:\t   52301 kB",
+  "RssShmem:\t    2024 kB",
+  "VmData:\t  402112 kB",
+].join("\n");
 const roots: string[] = [];
 
 afterEach(() => {
@@ -34,11 +45,13 @@ afterEach(() => {
 });
 
 /**
- * Stub `ss`, `ps` and `sleep`. `ss` prints `listening` and logs its arguments; `ps` prints line N of
+ * Stub `ss`, `ps`, `sleep` and `cat`. `ss` prints `listening` and logs its arguments; `ps` prints line N of
  * `readings` on its Nth call, or prints nothing and exits 1 when that line is `gone`; `sleep` logs its
- * argument and returns at once.
+ * argument and returns at once; `cat` logs its arguments and, for /proc/4242/status, prints `status`, or
+ * names the file on stderr and exits 1 when `status` is null, as cat does for a missing file; any other
+ * file it hands to /bin/cat, which the `ss` stub reads its output with.
  */
-function stubTools(listening: string, readings: string[]) {
+function stubTools(listening: string, readings: string[], status: string | null = STATUS) {
   const root = mkdtempSync(join(tmpdir(), "idle-memory-"));
   roots.push(root);
   const bin = join(root, "bin");
@@ -48,7 +61,10 @@ function stubTools(listening: string, readings: string[]) {
   const ssLog = join(root, "ss.log");
   const psLog = join(root, "ps.log");
   const sleepLog = join(root, "sleep.log");
+  const catLog = join(root, "cat.log");
+  const statusFile = join(root, "status");
   writeFileSync(ssOut, listening);
+  if (status !== null) writeFileSync(statusFile, `${status}\n`);
   writeFileSync(readingsFile, `${readings.join("\n")}\n`);
   const stubs: Record<string, string> = {
     ss: `echo "$*" >> ${JSON.stringify(ssLog)}
@@ -62,12 +78,17 @@ printf '  %s\\n' "$line"
 `,
     sleep: `echo "$1" >> ${JSON.stringify(sleepLog)}
 `,
+    cat: `if [ "$*" != ${JSON.stringify(STATUS_FILE)} ]; then exec /bin/cat "$@"; fi
+echo "$*" >> ${JSON.stringify(catLog)}
+if [ ! -f ${JSON.stringify(statusFile)} ]; then echo "cat: $1: No such file or directory" >&2; exit 1; fi
+/bin/cat ${JSON.stringify(statusFile)}
+`,
   };
   for (const [name, body] of Object.entries(stubs)) {
     writeFileSync(join(bin, name), `#!/usr/bin/env bash\n${body}`);
     chmodSync(join(bin, name), 0o755);
   }
-  return { bin, ssLog, psLog, sleepLog };
+  return { bin, ssLog, psLog, sleepLog, catLog };
 }
 
 function run(bin: string, args: string[], env: Record<string, string> = {}) {
@@ -111,6 +132,52 @@ describeIf(CANNOT_RUN, "scripts/lib/read-idle-memory.sh", () => {
       from = at + 1;
     });
     expect(result.stdout).toContain("last reading: 174437 KiB");
+  });
+
+  test("after the last reading prints the RssAnon, RssFile and RssShmem of /proc/<pid>/status in KiB, read once", () => {
+    const { bin, catLog } = stubTools(LISTEN_LINE, TEN);
+    const result = run(bin, [PORT]);
+    expect(result.exitCode).toBe(0);
+    expect(lines(catLog)).toEqual([STATUS_FILE]);
+    const out = result.stdout.split("\n");
+    const last = out.findIndex((line) => line.includes("last reading: 174437 KiB"));
+    expect(out[last + 1]).toBe(
+      `  composition of the last reading (${STATUS_FILE}): RssAnon 120112 KiB, RssFile 52301 KiB, RssShmem 2024 KiB`,
+    );
+  });
+
+  test("the composition is reported, never compared: the budget still reads the ps reading", () => {
+    const status = STATUS.replace("RssAnon:\t  120112 kB", "RssAnon:\t  900000 kB");
+    const { bin } = stubTools(LISTEN_LINE, TEN, status);
+    const result = run(bin, [PORT], { BOOT_BUDGET_KIB: "235929" });
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout).toContain("RssAnon 900000 KiB");
+    const pass = result.stdout.split("\n").find((line) => line.startsWith("PASS:"));
+    expect(pass).toContain("174437 KiB");
+  });
+
+  test("a status file that is missing or lacks a field fails naming the file and the pid, never a skipped line", () => {
+    const cases: { status: string | null; names: string[] }[] = [
+      { status: null, names: [] },
+      { status: "Name:\tnext-server (v1\nVmRSS:\t  174437 kB", names: ["RssAnon", "RssFile", "RssShmem"] },
+      { status: STATUS.replace("RssShmem:\t    2024 kB\n", ""), names: ["RssShmem"] },
+    ];
+    const envs: Record<string, string>[] = [{}, { BOOT_BUDGET_KIB: "235929" }];
+    for (const { status, names } of cases) {
+      for (const env of envs) {
+        const { bin } = stubTools(LISTEN_LINE, TEN, status);
+        const result = run(bin, [PORT], env);
+        expect(result.exitCode).toBe(1);
+        expect(result.stdout).toContain("last reading: 174437 KiB");
+        expect(result.stdout).not.toContain("composition of the last reading");
+        expect(result.stdout).not.toContain("PASS:");
+        const failures = result.stderr.split("\n").filter((line) => line.startsWith("FAIL:"));
+        expect(failures).toHaveLength(1);
+        expect(failures[0]).toContain(STATUS_FILE);
+        expect(failures[0]).toContain("pid 4242");
+        for (const name of names) expect(failures[0]).toContain(name);
+      }
+    }
   });
 
   test("the idle memory reading fails above BOOT_BUDGET_KIB and prints every reading", () => {

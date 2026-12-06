@@ -8,6 +8,10 @@
  * ./errors.ts. What stays here is the SDK's side of each call: which session method answers it, and its answer in the
  * contract's shapes.
  *
+ * THE DRIVER IS REACHED LAZILY. The open reaches the session by one literal `import("./session")`, the only way the
+ * record reaches the session, Thick mode and the driver, so importing the package's entry loads no driver (the boot
+ * budget rule G10; build-steps.mjs holds it on the bundle, and tests/unit/seam-guard.test.ts on the sources).
+ *
  * THE OPEN. The session's connect builds the pool and proves it by taking one connection and closing it, as the legacy
  * provider did. node-oracledb resolves and dials the host itself and takes no lookup, connector or stream, so the
  * call's socket egress service is not read: the package dials as the legacy provider dialled, which read no egress
@@ -68,7 +72,7 @@ import { grammarFromFacts, type SqlGrammar } from "@libredb/provider-sdk/sql";
 import manifest from "../libredb-provider.json" with { type: "json" };
 import { OracleError, TimeBudgetRefusal, toThrown } from "./errors";
 import { TIME_BUDGET_PREFIX } from "./read-only-budget";
-import { type MaintenanceType, OracleSession, type QueryResult } from "./session";
+import type { MaintenanceType, OracleSession, QueryResult } from "./session";
 
 /** Oracle's grammar, compiled once from the facts the manifest states at `sqlText.grammar`. */
 const ORACLE_GRAMMAR: SqlGrammar = grammarFromFacts(
@@ -128,6 +132,7 @@ function sessionStateOf(session: OracleSession): SessionState {
 
 async function open(ctx: OpenContext): Promise<OpenAnswer<OracleSession>> {
   try {
+    const { OracleSession } = await import("./session");
     const session = new OracleSession(ctx, ORACLE_GRAMMAR);
     await session.connect();
     const user = ctx.connection.user;

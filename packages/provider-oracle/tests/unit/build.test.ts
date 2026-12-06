@@ -1,9 +1,13 @@
 /**
- * The package's build, `node build.mjs`: one ES module with the driver bundled, and beside it Thick mode's loader and
- * the driver's Thick mode addon of each target the manifest's `runtime.native` declares, which the pack step, the lock
- * and admission take with no exception to the rule that an artifact loads nothing it does not hold.
+ * The package's build, `node build.mjs`: an entry that holds the record, the manifest and the function table and loads
+ * no driver, one chunk the record's open imports that holds the session, Thick mode and `oracledb` 26.0.0 exactly, and
+ * beside the entry Thick mode's loader, which that chunk alone imports, and the driver's Thick mode addon of each
+ * target the manifest's `runtime.native` declares, which the pack step, the lock and admission take with no exception
+ * to the rule that an artifact loads nothing it does not hold.
  *
- * The bundle is built once, into a temporary directory, by the same function the CLI runs; the CLI's argument
+ * The three metafile checks of the split are held on planted metafiles, shaped as esbuild's split build writes them
+ * (an entry output, a shared chunk it imports, and a chunk it imports dynamically), so a check that stops refusing what
+ * it refuses fails a test. The bundle is built once, into a temporary directory, by the same function the CLI runs; the CLI's argument
  * refusals run `node build.mjs` itself in a child, since they end its process. Every load of an addon runs in a
  * Node.js child bounded in memory and time, so no native addon is ever loaded into this test process. The real build
  * takes seconds, so each test that waits on it carries an explicit bound.
@@ -13,12 +17,17 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import { builtinModules } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { build } from "esbuild";
 import {
   addonsToCopy,
   buildPackage,
   installedDriver,
   loadThickModeFromPackage,
+  ORACLEDB_VERSION,
+  refuseEntryClosure,
+  requireDriverChunk,
+  requireThickLoaderImport,
   THICK_ADDON_SPECIFIER,
   USAGE,
 } from "../../build-steps.mjs";
@@ -33,8 +42,18 @@ const TARGETS = NATIVE.flatMap((entry) => entry.targets.map((target) => ({ ...ta
 /** The loader's sentence for a platform the package carries no addon for, as native/thick-addon.cjs words it. */
 const NO_TARGET = "The Oracle provider package carries no Thick mode addon for ";
 
+type Edge = { path: string; kind: string; external?: boolean };
+type Metafile = {
+  inputs: Record<string, unknown>;
+  outputs: Record<string, { imports: Edge[]; inputs: Record<string, unknown>; entryPoint?: string }>;
+};
+
 let scratch = "";
+/** Every output's text, joined: the checks of text hold for the entry and its chunks alike. */
 let bundle = "";
+/** Each output's text, by its path relative to the output directory. */
+let outputTexts: { readonly file: string; readonly text: string }[] = [];
+let written: Metafile = { inputs: {}, outputs: {} };
 let inputs: string[] = [];
 /** The bundle's static imports, as esbuild recorded them: a minified bundle puts no import on a line of its own. */
 let imported: string[] = [];
@@ -46,11 +65,11 @@ beforeAll(async () => {
   scratch = mkdtempSync(path.join(tmpdir(), "oracle-build-"));
   const metafile = path.join(scratch, "meta.json");
   await buildPackage({ outdir: path.join(scratch, "out"), metafile });
-  bundle = readFileSync(path.join(scratch, "out", "dist", "index.mjs"), "utf8");
-  const written = JSON.parse(readFileSync(metafile, "utf8")) as {
-    inputs: Record<string, unknown>;
-    outputs: Record<string, { imports: { path: string; kind: string; external?: boolean }[] }>;
-  };
+  outputTexts = filesUnder(path.join(scratch, "out"))
+    .filter((file) => file.endsWith(".mjs"))
+    .map((file) => ({ file, text: readFileSync(path.join(scratch, "out", file), "utf8") }));
+  bundle = outputTexts.map((output) => output.text).join("\n");
+  written = JSON.parse(readFileSync(metafile, "utf8")) as Metafile;
   inputs = Object.keys(written.inputs);
   imported = Object.values(written.outputs).flatMap((output) =>
     output.imports
@@ -132,11 +151,212 @@ function driverDirectory(): string {
   return path.resolve(PACKAGE, input, "../..");
 }
 
-describe("the build", () => {
+/** One input of a bundled package, as the metafile names it from the package's directory. */
+function packageInput(name: string, file = "index.js"): string {
+  return `../../node_modules/${name}/${file}`;
+}
+
+const ENTRY = "dist/index.mjs";
+const SHARED = "dist/chunks/chunk-SHARED.mjs";
+const DRIVER = "dist/chunks/session-DRIVER.mjs";
+
+/**
+ * A metafile with the build's shape: the entry holds the record's modules and imports the shared chunk statically and
+ * the driver chunk dynamically; the driver chunk holds `driverInputs`, by default the session, Thick mode, the
+ * driver's entry and its package.json, and imports Thick mode's loader by its literal; the entry holds `entryInputs`.
+ */
+function planted(options: { entryInputs?: string[]; driverInputs?: string[] } = {}): Metafile {
+  const entryInputs = options.entryInputs ?? ["src/index.ts", "src/provider.ts"];
+  const driverInputs = options.driverInputs ?? [
+    "src/session.ts",
+    "src/thick-mode.ts",
+    packageInput("oracledb", "index.js"),
+    packageInput("oracledb", "package.json"),
+  ];
+  const record = (list: string[]) => Object.fromEntries(list.map((input) => [input, { bytesInOutput: 10 }]));
+  return {
+    inputs: Object.fromEntries([...entryInputs, ...driverInputs].map((input) => [input, {}])),
+    outputs: {
+      [ENTRY]: {
+        entryPoint: "src/index.ts",
+        imports: [
+          { path: SHARED, kind: "import-statement" },
+          { path: DRIVER, kind: "dynamic-import" },
+          { path: "node:crypto", kind: "import-statement", external: true },
+        ],
+        inputs: record(entryInputs),
+      },
+      [SHARED]: { imports: [], inputs: {} },
+      [DRIVER]: {
+        imports: [
+          { path: SHARED, kind: "import-statement" },
+          { path: "node:net", kind: "import-statement", external: true },
+          { path: THICK_ADDON_SPECIFIER, kind: "import-statement", external: true },
+        ],
+        inputs: record(driverInputs),
+      },
+    },
+  };
+}
+
+/** A working directory whose `pkg` reads `node_modules/oracledb/package.json` at `version`. */
+function installWith(version: string): string {
+  const working = mkdtempSync(path.join(tmpdir(), "oracle-version-"));
+  const installed = path.join(working, "node_modules", "oracledb");
+  mkdirSync(path.join(working, "pkg"), { recursive: true });
+  mkdirSync(installed, { recursive: true });
+  writeFileSync(path.join(installed, "package.json"), JSON.stringify({ name: "oracledb", version }));
+  return path.join(working, "pkg");
+}
+
+/** `planted()` with its package inputs one directory up, as `installWith`'s `pkg` reads them. */
+function relocated(): Metafile {
+  const metafile = planted();
+  const move = <T>(record: Record<string, T>) =>
+    Object.fromEntries(Object.entries(record).map(([input, value]) => [input.replace("../../", "../"), value]));
+  metafile.inputs = move(metafile.inputs);
+  for (const output of Object.values(metafile.outputs)) output.inputs = move(output.inputs);
+  return metafile;
+}
+
+describe("the build's checks", () => {
+  test("the driver in the entry's static closure fails the build, naming it", () => {
+    expect(() => refuseEntryClosure(planted(), ENTRY)).not.toThrow();
+    const driver = packageInput("oracledb", "index.js");
+    expect(() => refuseEntryClosure(planted({ entryInputs: ["src/index.ts", driver] }), ENTRY)).toThrow(
+      `The entry's static closure would load a package on import: ${driver} (in ${ENTRY}).`,
+    );
+    // A shared chunk the entry imports statically is part of its closure.
+    const shared = planted();
+    shared.outputs[SHARED] = { imports: [], inputs: { [packageInput("oracledb", "lib/thin/index.js")]: {} } };
+    expect(() => refuseEntryClosure(shared, ENTRY)).toThrow(
+      `${packageInput("oracledb", "lib/thin/index.js")} (in ${SHARED})`,
+    );
+  });
+
+  test("a driver chunk without oracledb at 26.0.0 exactly, or without the session and Thick mode, fails the build", () => {
+    expect(ORACLEDB_VERSION).toBe("26.0.0");
+    // The real package.json of oracledb, read from the repository's node_modules beside the package.
+    expect(requireDriverChunk(planted(), ENTRY)).toBe(DRIVER);
+    const scratchInstalls: string[] = [];
+    try {
+      const matching = installWith(ORACLEDB_VERSION);
+      const older = installWith("25.9.0");
+      scratchInstalls.push(path.dirname(matching), path.dirname(older));
+      expect(requireDriverChunk(relocated(), ENTRY, matching)).toBe(DRIVER);
+      expect(() => requireDriverChunk(relocated(), ENTRY, older)).toThrow(
+        `The driver chunk ${DRIVER} holds oracledb 25.9.0, where the package is measured against 26.0.0 exactly.`,
+      );
+    } finally {
+      for (const directory of scratchInstalls) rmSync(directory, { recursive: true, force: true });
+    }
+    // Two copies of the driver is no version at all.
+    const twice = planted();
+    twice.outputs[DRIVER].inputs["../../node_modules/x/node_modules/oracledb/index.js"] = {};
+    expect(() => requireDriverChunk(twice, ENTRY)).toThrow(
+      `The driver chunk ${DRIVER} holds 2 copies of oracledb, where it must hold exactly one.`,
+    );
+    // The session and Thick mode load only with the driver.
+    const driverEntry = packageInput("oracledb", "index.js");
+    expect(() => requireDriverChunk(planted({ driverInputs: ["src/thick-mode.ts", driverEntry] }), ENTRY)).toThrow(
+      `The driver chunk ${DRIVER} would not hold src/session.ts: the session and Thick mode load only with the driver.`,
+    );
+    expect(() => requireDriverChunk(planted({ driverInputs: ["src/session.ts", driverEntry] }), ENTRY)).toThrow(
+      `The driver chunk ${DRIVER} would not hold src/thick-mode.ts: the session and Thick mode load only with the driver.`,
+    );
+    // The driver reached by the entry's static closure is no driver chunk at all.
+    const eager = planted();
+    eager.outputs[ENTRY].imports = [{ path: DRIVER, kind: "import-statement" }];
+    expect(() => requireDriverChunk(eager, ENTRY)).toThrow(
+      `Exactly one chunk the entry reaches only through a dynamic import must hold oracledb; it is held by ${DRIVER}.`,
+    );
+    expect(() => requireDriverChunk(planted({ driverInputs: [] }), ENTRY)).toThrow("it is held by no output.");
+  });
+
+  test("Thick mode's loader imported from anywhere but the driver chunk, or by a literal that misses it, fails the build", () => {
+    const working = path.join(tmpdir(), "oracle-loader-planted", "pkg");
+    const loaderTarget = path.join(working, "dist", "oracledb", "thick-addon.cjs");
+    expect(THICK_ADDON_SPECIFIER).toBe("../oracledb/thick-addon.cjs");
+    expect(() => requireThickLoaderImport(planted(), DRIVER, loaderTarget, working)).not.toThrow();
+    // The entry importing the loader loads it at the package's import.
+    const eager = planted();
+    eager.outputs[ENTRY].imports.push({ path: THICK_ADDON_SPECIFIER, kind: "import-statement", external: true });
+    expect(() => requireThickLoaderImport(eager, DRIVER, loaderTarget, working)).toThrow(
+      `Thick mode's loader ${THICK_ADDON_SPECIFIER} must be imported by the driver chunk ${DRIVER} alone; it is imported by ${ENTRY}, ${DRIVER}.`,
+    );
+    const none = planted();
+    none.outputs[DRIVER].imports = none.outputs[DRIVER].imports.filter((edge) => edge.path !== THICK_ADDON_SPECIFIER);
+    expect(() => requireThickLoaderImport(none, DRIVER, loaderTarget, working)).toThrow("it is imported by no output.");
+    // A driver chunk in another directory would resolve the literal beside itself, where the build writes no loader.
+    const moved = planted();
+    const elsewhere = "dist/chunks/deeper/session-DRIVER.mjs";
+    moved.outputs[elsewhere] = moved.outputs[DRIVER];
+    delete moved.outputs[DRIVER];
+    moved.outputs[ENTRY].imports = moved.outputs[ENTRY].imports.map((edge) =>
+      edge.path === DRIVER ? { ...edge, path: elsewhere } : edge,
+    );
+    expect(() => requireThickLoaderImport(moved, elsewhere, loaderTarget, working)).toThrow(
+      `The driver chunk ${elsewhere} imports Thick mode's loader as ${THICK_ADDON_SPECIFIER}, which resolves to ${path.join(working, "dist", "chunks", "oracledb", "thick-addon.cjs")}, where the build writes it at ${loaderTarget}.`,
+    );
+  });
+});
+
+/** The outputs `starts` reach in the real build's metafile by edges of `kind`, `starts` among them. */
+function reached(starts: readonly string[], kind: string): Set<string> {
+  const seen = new Set<string>();
+  const pending = [...starts];
+  while (pending.length > 0) {
+    const output = pending.pop() as string;
+    if (seen.has(output)) continue;
+    seen.add(output);
+    for (const edge of written.outputs[output]?.imports ?? []) {
+      if (edge.kind === kind && edge.external !== true) pending.push(edge.path);
+    }
+  }
+  return seen;
+}
+
+/** An output path of the metafile, which is relative to the package, as a POSIX path relative to the output directory. */
+function underOut(output: string): string {
+  return path.relative(path.join(scratch, "out"), path.resolve(PACKAGE, output)).split(path.sep).join("/");
+}
+
+/** The real build's entry output, its static closure, and the outputs only its dynamic imports reach. */
+function closures(): { readonly entry: string; readonly statics: Set<string>; readonly lazy: string[] } {
+  const entry = Object.keys(written.outputs).find((output) => written.outputs[output]?.entryPoint === "src/index.ts");
+  if (entry === undefined) throw new Error("the metafile names no output for src/index.ts");
+  const statics = reached([entry], "import-statement");
+  const dynamics = [...statics].flatMap((output) =>
+    (written.outputs[output]?.imports ?? []).filter((edge) => edge.kind === "dynamic-import").map((edge) => edge.path),
+  );
+  return { entry, statics, lazy: [...reached(dynamics, "import-statement")].filter((output) => !statics.has(output)) };
+}
+
+describe("the real build", () => {
   test(
-    "the build writes one ES module with no createRequire, whose every static import is a Node built-in or Thick mode's loader beside it",
+    "the entry's static closure holds no input from node_modules",
     () => {
-      expect(filesUnder(path.join(scratch, "out"))).toEqual(
+      const { statics, lazy } = closures();
+      const entryInputs = [...statics].flatMap((output) => Object.keys(written.outputs[output]?.inputs ?? {}));
+      expect(entryInputs).toContain("src/provider.ts");
+      expect(entryInputs).toContain("src/overlay.ts");
+      expect(entryInputs.filter((input) => input.includes("node_modules/"))).toEqual([]);
+      expect(entryInputs).not.toContain("src/session.ts");
+      const lazyInputs = lazy.flatMap((output) => Object.keys(written.outputs[output]?.inputs ?? {}));
+      expect(lazyInputs).toContain("src/session.ts");
+      expect(lazyInputs.some((input) => input.includes("node_modules/oracledb/"))).toBe(true);
+      expect(lazyInputs).toContain("src/thick-mode.ts");
+    },
+    BUILD_BOUND_MS,
+  );
+
+  test(
+    "the build writes the entry and its chunks under dist and the notices at the root",
+    () => {
+      const files = filesUnder(path.join(scratch, "out"));
+      const chunks = files.filter((file) => /^dist\/chunks\/[^/]+\.mjs$/.test(file));
+      expect(chunks.length).toBeGreaterThan(0);
+      expect(files.filter((file) => !chunks.includes(file))).toEqual(
         [
           "THIRD_PARTY_NOTICES.txt",
           "dist/index.mjs",
@@ -144,13 +364,58 @@ describe("the build", () => {
           ...TARGETS.map((target) => target.file),
         ].sort(),
       );
+      // The entry reaches the driver's chunk by one literal relative import().
+      const entryText = readFileSync(path.join(scratch, "out", "dist", "index.mjs"), "utf8");
+      expect(new Set(entryText.match(/\bimport\(\s*"\.\/chunks\/[^"]+\.mjs"\s*\)/g)).size).toBe(1);
+    },
+    BUILD_BOUND_MS,
+  );
+
+  test(
+    "importing the built entry in a fresh process loads only its static closure, and the driver chunk loads on its import",
+    () => {
+      const { entry, statics, lazy } = closures();
+      const driverChunk = requireDriverChunk(written, entry);
+      // Bun's require.cache names every module the process has loaded, ES modules included, by its real path; the
+      // output directory's own name is unique to this build, so the paths are read from it, on every platform.
+      const marker = `${path.basename(scratch)}/out/`;
+      const script = `
+        const loaded = () => Object.keys(require.cache)
+          .map((key) => key.split("\\\\").join("/"))
+          .filter((key) => key.includes(${JSON.stringify(marker)}))
+          .map((key) => key.slice(key.indexOf(${JSON.stringify(marker)}) + ${marker.length}))
+          .sort();
+        await import(${JSON.stringify(pathToFileURL(path.resolve(PACKAGE, entry)).href)});
+        const entry = loaded();
+        await import(${JSON.stringify(pathToFileURL(path.resolve(PACKAGE, driverChunk)).href)});
+        console.log(JSON.stringify({ entry, driver: loaded() }));
+      `;
+      const run = Bun.spawnSync([process.execPath, "-e", script], { cwd: scratch, stdout: "pipe", stderr: "pipe" });
+      expect(run.stderr.toString()).toBe("");
+      expect(run.exitCode).toBe(0);
+      const seen = JSON.parse(run.stdout.toString().trim().split(/\r?\n/).at(-1) as string) as {
+        entry: string[];
+        driver: string[];
+      };
+      expect(seen.entry).toEqual([...statics].map(underOut).sort());
+      expect(lazy.map(underOut)).toContain(underOut(driverChunk));
+      expect(seen.driver).toContain(underOut(driverChunk));
+    },
+    BUILD_BOUND_MS,
+  );
+});
+
+describe("the build", () => {
+  test(
+    "the build's outputs hold no createRequire, and their every static import is a Node built-in or Thick mode's loader beside the entry",
+    () => {
       expect(bundle).not.toContain("createRequire");
       // No module name computed at run time: every require() and import() the bundle calls names a string.
       expect(bundle.match(/\brequire\(\s*[^"'`\s)]/g)).toBeNull();
       expect(bundle.match(/\bimport\(\s*[^"'`\s)]/g)).toBeNull();
       expect(imported.length).toBeGreaterThan(0);
       expect(imported.filter((name) => !BUILTINS.has(name.replace(/^node:/, "")))).toEqual([THICK_ADDON_SPECIFIER]);
-      // The driver is in the bundle, never loaded beside it.
+      // The driver is in the bundle's chunks, never loaded beside it.
       expect(inputs.some((input) => /(^|\/)node_modules\/oracledb\/lib\/thin\//.test(input))).toBe(true);
     },
     BUILD_BOUND_MS,
@@ -160,7 +425,7 @@ describe("the build", () => {
     "the bundle loads Thick mode's addon from the package's declared native files",
     async () => {
       // `_initCLib` loaded the native binary through `require` or webpack's `__non_webpack_require__` from paths beside
-      // `__dirname`; its body calls Thick mode's loader now, which the bundle imports from beside it. The minified
+      // `__dirname`; its body calls Thick mode's loader now, which the driver chunk imports from beside the entry. The minified
       // bundle renames esbuild's `__require` shim, so the shim's own `typeof require` test is its mark (measured: with
       // the replacement left out, the bundle holds that test, `__dirname` and the webpack probe).
       expect(bundle).not.toContain("__require");
@@ -169,7 +434,16 @@ describe("the build", () => {
       expect(bundle).not.toContain("__webpack_require__");
       expect(bundle).not.toContain("__non_webpack_require__");
       expect(imported).toContain(THICK_ADDON_SPECIFIER);
-      expect(THICK_ADDON_SPECIFIER).toBe(`./${path.posix.relative("dist", "dist/oracledb/thick-addon.cjs")}`);
+      // The literal is relative to the driver chunk under dist/chunks/, and only that chunk imports it.
+      expect(THICK_ADDON_SPECIFIER).toBe(path.posix.relative("dist/chunks", "dist/oracledb/thick-addon.cjs"));
+      const { entry } = closures();
+      const driverChunk = requireDriverChunk(written, entry);
+      expect(
+        Object.keys(written.outputs).filter((output) =>
+          written.outputs[output]?.imports.some((edge) => edge.path === THICK_ADDON_SPECIFIER),
+        ),
+      ).toEqual([driverChunk]);
+      expect(underOut(driverChunk)).toStartWith("dist/chunks/");
       // The loader's literals are the manifest's addon files, relative to the loader in dist/oracledb/.
       const calls = await requireCalls(loader);
       expect(calls.shim).toBe(false);
@@ -255,27 +529,34 @@ describe("the build", () => {
       // empty module. Any other read of `require` (a computed argument, `require.resolve`, `require` passed as a
       // value) is one esbuild can only meet with its shim, so the shim's text in that output is the finding.
       const calls: string[] = [];
-      const reread = await build({
-        stdin: { contents: bundle, loader: "js", sourcefile: "index.mjs" },
-        bundle: true,
-        format: "esm",
-        platform: "node",
-        write: false,
-        logLevel: "silent",
-        plugins: [
-          {
-            name: "record-require-calls",
-            setup(esbuild) {
-              esbuild.onResolve({ filter: /.*/ }, (args) => {
-                if (args.kind === "require-call") calls.push(args.path);
-                return { path: args.path, namespace: "recorded" };
-              });
-              esbuild.onLoad({ filter: /.*/, namespace: "recorded" }, () => ({ contents: "", loader: "js" }));
-            },
-          },
-        ],
-      });
-      expect(reread.outputFiles?.[0]?.text).not.toContain("typeof require");
+      // Each output is read on its own: a chunk is a module of the bundle as the entry is.
+      const rereads = await Promise.all(
+        outputTexts.map((output) =>
+          build({
+            stdin: { contents: output.text, loader: "js", sourcefile: output.file },
+            bundle: true,
+            format: "esm",
+            platform: "node",
+            write: false,
+            logLevel: "silent",
+            plugins: [
+              {
+                name: "record-require-calls",
+                setup(esbuild) {
+                  esbuild.onResolve({ filter: /.*/ }, (args) => {
+                    if (args.kind === "require-call") calls.push(args.path);
+                    return { path: args.path, namespace: "recorded" };
+                  });
+                  esbuild.onLoad({ filter: /.*/, namespace: "recorded" }, () => ({ contents: "", loader: "js" }));
+                },
+              },
+            ],
+          }),
+        ),
+      );
+      expect(rereads.map((reread) => reread.outputFiles?.[0]?.text.includes("typeof require"))).toEqual(
+        outputTexts.map(() => false),
+      );
       expect(calls.filter((name) => !BUILTINS.has(name.replace(/^node:/, "")))).toEqual([]);
     },
     BUILD_BOUND_MS,
