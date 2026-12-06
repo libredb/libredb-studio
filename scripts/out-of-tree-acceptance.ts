@@ -6,8 +6,9 @@
  * the provider states as data refuses a longer statement before it is sent; a plan-mode agent run on the engine's
  * seed connection completes through a stand-in model endpoint, while an agent-mode run that would send statements is
  * refused as not reviewed; MCP lists the connection with no read tool and refuses it on Studio's tools by grant, and
- * does not know the tool the provider's statement language names; and one changed byte of the installed package is
- * refused at the next boot while Studio keeps running. No register row names the fixture, so every answer is Studio's
+ * does not know the tool the provider's statement language names; a browser on the built Studio's page creates a
+ * connection of the engine, sees its objects in the tree and runs a statement into the result grid; and one changed
+ * byte of the installed package is refused at the next boot while Studio keeps running. No register row names the fixture, so every answer is Studio's
  * restrictive one for an engine it has not reviewed.
  *
  * The provider is the fixture under tests/fixtures/out-of-tree-provider/, a template that is copied and never imported
@@ -18,7 +19,7 @@
  * its acceptance.json, so the clean-tree step can assert that neither an engine id of the fixture nor its language's
  * name is named under Studio's source, this script and scripts/out-of-tree-model-endpoint.ts included.
  *
- * The eleven steps, each asserting its own output, so a missing provider can never pass as "no rows":
+ * The twelve steps, each asserting its own output, so a missing provider can never pass as "no rows":
  * 1. Build Studio's standalone output (`DOCKER_BUILD=true bun run build`, credentials for build-time page data drawn
  *    at run time), or take an existing one with `--standalone <dir>`; assert its server.js and .next and print its
  *    BUILD_ID and the commit it was built from: the checkout's HEAD, or the one the payload recorded.
@@ -81,13 +82,27 @@
  *    `isError` with that sentence alone and no rows. Once the server stopped, assert that its output holds exactly one
  *    failure audit line on the connection for `inspect_schema`, none for `run_read_query` or the fixture's tool, and
  *    no success on the connection.
- * 9. Change the bundle's final byte, its newline, to a space (the module stays valid, so only the digest check can
- *    refuse it), restart, and assert that Studio boots, logs PROVIDER_DIGEST_MISMATCH for the package, and answers
- *    PROVIDER_UNAVAILABLE for the save and the statement. It runs after every step that needs the admitted package.
- * 10. Assert `git status --porcelain` is empty and that neither an engine id of the fixture nor its statement
+ * 9. Start the server on a data directory of its own, sign in through the API as the admin, and run the browser driver
+ *    (scripts/out-of-tree-browser.mjs) under the Node.js on PATH with the session cookie in its environment: on the
+ *    installed Google Chrome, through Playwright's library API, it opens the page, picks the engine by its display
+ *    name in the connection dialog, saves a connection given acceptance.json's connection name alone, makes the
+ *    sidebar's row of it active, expands the object kind's folder in the tree, gives the editor acceptance.json's
+ *    first statement, runs it, proceeds past the Query Safety Check, and prints what it saw as one JSON line. Assert
+ *    from the fixture's files that the picker offered the display name, the sidebar listed the connection once, the
+ *    tree listed acceptance.json's names in order under the manifest's `labelPlural`, the editor ran in the manifest's
+ *    `editor.language.monacoId`, the run asked for a confirmation (no register row reviews the engine) and the grid
+ *    showed the statement's columns, each header the column's name and then its type, and its rows; and that the
+ *    server was still running when the driver ended, so the page was served by the payload's server on that port (the
+ *    page's Next.js build id lives in undocumented flight data, so the evidence prints step 1's BUILD_ID beside the
+ *    port instead). Once the server stopped, assert that its
+ *    output holds no refusal of the package. It runs before the tamper step, after which the engine is unavailable.
+ * 10. Change the bundle's final byte, its newline, to a space (the module stays valid, so only the digest check can
+ *     refuse it), restart, and assert that Studio boots, logs PROVIDER_DIGEST_MISMATCH for the package, and answers
+ *     PROVIDER_UNAVAILABLE for the save and the statement. It runs after every step that needs the admitted package.
+ * 11. Assert `git status --porcelain` is empty and that neither an engine id of the fixture nor its statement
  *     language's name appears, in any letter case, in a file under src, bin, scripts or vscode-extension/src (the
  *     isolation ratchet's core roots) or packages.
- * 11. Run the build output check (scripts/check-build-output.ts) over the standalone and <tmp>/provider, the
+ * 12. Run the build output check (scripts/check-build-output.ts) over the standalone and <tmp>/provider, the
  *     package the pack step packed: no file under the standalone's .next or node_modules equals a file of the
  *     package's source or of a driver it declares, or holds its name. Then assert that no file under .next, the
  *     server's build output, equals a fixture file or holds the package name, an engine id as a quoted literal or an
@@ -117,22 +132,25 @@
  * install), evidence/ (the evidence build's output, beside bundle-meta.json, its metafile), pack/ (the pack step's
  * temporary directories), providers/ (the packed package and its lock), lock/ (the built lock module and the wrapper),
  * server/ (each server's HOME and data directory; a data directory holds the server's storage, its agent run ledger
- * under workflow/, and the boot's seed.json when its step gives one).
+ * under workflow/, and the boot's seed.json when its step gives one), browser/ (the browser driver's empty HOME and,
+ * when a stage of it failed, the page's screenshot).
  *
  * Every child gets an explicit environment, never the caller's: PATH, HOME and what its step names, never
  * NODE_OPTIONS, NODE_PATH or an npm_config variable. The fixture's build takes esbuild from PATH, so the evidence
  * build and the pack step get the caller's PATH with one directory before it, the directory of the repository's
  * esbuild launcher, which must hold the launcher alone. The pack step runs as its script file, never as `bun run
  * providers:pack`, which would put the repository's node_modules/.bin, every tool of Studio's install, on the build's
- * PATH unseen. Every child runs as the leader of its own process group, under a timeout (CHILD_TIMEOUTS_MS) that
- * sends SIGTERM to the group and SIGKILL five seconds later; an interrupted run kills every group it started, and only
- * those. The server binds 127.0.0.1 on a port the system just handed out and
+ * PATH unseen. The browser driver gets PATH, its empty HOME and the session cookie in `BROWSER_DRIVER.cookieVariable`,
+ * never on its command line, and runs from the repository so it resolves `@playwright/test` from Studio's install;
+ * Playwright starts Chrome in a process group of its own and closes it when the driver is stopped or exits. Every
+ * child runs as the leader of its own process group, under a timeout (CHILD_TIMEOUTS_MS) that sends SIGTERM to the
+ * group and SIGKILL five seconds later; an interrupted run kills every group it started, and only those. The server binds 127.0.0.1 on a port the system just handed out and
  * takes a JWT secret and passwords drawn at run time. The run stops children by process group, so it is POSIX only
  * and refuses Windows by name.
  *
  * Output: one line per step, `ok   step N <title>: <evidence>` or `FAIL step N <title>: <reason>` followed by the
  * captured output, and no later step. A pass removes the temporary root and ends with `out-of-tree acceptance passed:
- * 11 of 11 steps`, exit 0; a failure keeps the root, prints its path, and exits 1. A run refused before step 1 prints
+ * 12 of 12 steps`, exit 0; a failure keeps the root, prints its path, and exits 1. A run refused before step 1 prints
  * `refused before step 1: <problem>` (or, for a dirty tree, `refused before the build: <problem>`) on standard error,
  * runs no step, and exits 1.
  *
@@ -141,7 +159,7 @@
  * commit, so the payload's recorded commit is this job's HEAD. Its logic is held by
  * tests/unit/scripts/out-of-tree-acceptance.test.ts.
  *
- * Local run, from a clean tree (one Next.js build and five server starts), or against a payload
+ * Local run, from a clean tree (one Next.js build and six server starts, Google Chrome installed), or against a payload
  * scripts/build-standalone-payload.sh built from this checkout's HEAD, extracted:
  *   heavy bun scripts/out-of-tree-acceptance.ts [--standalone <dir>]
  */
@@ -397,7 +415,7 @@ export function provenanceProblem(recorded: string, head: string, standalone: st
 // ---------------------------------------------------------------------------------------------------------------------
 // The steps and their run.
 
-/** The acceptance's eleven steps, in order. */
+/** The acceptance's twelve steps, in order. */
 export const STEP_TITLES = Object.freeze([
   "build Studio's standalone output",
   "pack the SDK",
@@ -407,6 +425,7 @@ export const STEP_TITLES = Object.freeze([
   "refuse a statement over the text bound of the fixture's own statement language",
   "plan a run on the fixture engine through a stand-in model endpoint, and refuse its statement-sending run as not reviewed",
   "list the fixture's connection on MCP, and refuse it by grant",
+  "create a connection of the fixture engine in the browser, see its objects in the tree, and run a query",
   "refuse the tampered package at the next boot",
   "the repository is unchanged and names no fixture engine",
   "Studio's build holds none of the fixture's source",
@@ -2417,7 +2436,7 @@ function assertNone(problems: readonly string[], output = ""): void {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// The eleven steps.
+// The twelve steps.
 
 /** What the steps share: where the run works, what the caller gave and what each step leaves for the next. */
 interface Context {
@@ -2432,6 +2451,8 @@ interface Context {
   readonly callerHome: string;
   readonly credentials: ServerInput["credentials"];
   standalone?: string;
+  /** The standalone's .next/BUILD_ID, which the browser step's evidence prints beside its server's port. */
+  buildId?: string;
   tarball?: string;
   artifact?: string;
   providers?: string;
@@ -2481,6 +2502,7 @@ async function buildStandalone(ctx: Context): Promise<string> {
   }
   const buildId = readFileSync(path.join(standalone, ".next", "BUILD_ID"), "utf8").trim();
   ctx.standalone = standalone;
+  ctx.buildId = buildId;
   const commit =
     ctx.recordedCommit === null
       ? `commit ${ctx.head}, the clean checkout it built`
@@ -2908,6 +2930,53 @@ async function listOnMcp(ctx: Context): Promise<string> {
   );
 }
 
+async function driveBrowser(ctx: Context): Promise<string> {
+  const { fixture } = ctx;
+  const standalone = earlier(ctx.standalone, "a standalone build");
+  const buildId = earlier(ctx.buildId, "the standalone's BUILD_ID");
+  const expected = browserExpectation(fixture);
+  const node = Bun.which("node", { PATH: ctx.callerPath });
+  if (node === null) throw new Error("no node on PATH: step 9 runs the browser driver under Node.js");
+  const browserDirectory = path.join(ctx.temp, "browser");
+  const home = path.join(browserDirectory, "home");
+  mkdirSync(home, { recursive: true });
+  const port = await freePort();
+  const baseUrl = `http://127.0.0.1:${port}`;
+  return withServer(
+    standalone,
+    bootEnvironment(ctx, "browser-boot", port),
+    port,
+    async (server) => {
+      // The API sign-in as the admin: the fixture's policy admits the admin alone, and the cookie reaches the driver in
+      // its environment.
+      const cookie = await signIn(server, ctx.credentials.adminPassword);
+      const driven = await runOk(
+        browserSpec({
+          node,
+          baseUrl,
+          home,
+          screenshot: path.join(browserDirectory, "failure.png"),
+          callerPath: ctx.callerPath,
+          cookie,
+          expected,
+        }),
+      );
+      const serverExit = server.hasExited() ? `exit ${String(server.child.exitCode ?? server.child.signalCode)}` : null;
+      const observed = browserObservation(driven.stdout);
+      assertNone(browserProblems(observed, expected, serverExit), driven.output);
+      return `Chrome ${observed.browser} on ${baseUrl}, served by the payload's server (build ${buildId}), still running when the driver ended, in ${observed.elapsedMs} ms: the picker offered ${expected.displayName}; the sidebar listed ${expected.connectionName}, saved with its name alone; the tree listed ${JSON.stringify(observed.tree.map((item) => item.name))} under ${expected.folder}; the editor ran in ${observed.editorLanguage}; "${expected.statement.statement}" asked for a confirmation and, confirmed, showed ${JSON.stringify(observed.grid.columns)} ${JSON.stringify(observed.grid.rows)}`;
+    },
+    (evidence, output) => {
+      assertNone(
+        refusalLines(output, null, fixture.name, fixture.version).map(
+          (line) => `the browser boot refused the package: ${line}`,
+        ),
+      );
+      return `${evidence}; once the server stopped, its output held no refusal of ${fixture.name} ${fixture.version}`;
+    },
+  );
+}
+
 async function refuseTampered(ctx: Context): Promise<string> {
   const { fixture } = ctx;
   const standalone = earlier(ctx.standalone, "a standalone build");
@@ -2983,7 +3052,7 @@ async function buildHoldsNoFixture(ctx: Context): Promise<string> {
   return `${outputLines(checked.stdout).join("; ")}; and none of ${files.length} files under ${build} equals a fixture file or holds ${needles.join(", ")}`;
 }
 
-/** The acceptance's eleven steps over `ctx`. */
+/** The acceptance's twelve steps over `ctx`, the browser step before the tamper step, which leaves the engine unavailable. */
 function buildSteps(ctx: Context): Step[] {
   const runs = [
     buildStandalone,
@@ -2994,6 +3063,7 @@ function buildSteps(ctx: Context): Step[] {
     refuseOverBound,
     planAgentRun,
     listOnMcp,
+    driveBrowser,
     refuseTampered,
     repositoryUnchanged,
     buildHoldsNoFixture,

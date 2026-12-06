@@ -1,6 +1,6 @@
 /**
  * The out-of-tree acceptance (scripts/out-of-tree-acceptance.ts) without a server: its command line, its run of the
- * acceptance's eleven steps, its checks over captured output, the children it starts, the stand-in model endpoint its
+ * acceptance's twelve steps, its checks over captured output, the children it starts, the stand-in model endpoint its
  * agent leg runs (scripts/out-of-tree-model-endpoint.ts), the fixture provider it packs
  * (tests/fixtures/out-of-tree-provider/) with its tree admitted and read in process through the host core, the payload's
  * provenance it refuses a payload of another commit by, and the CI job that runs it.
@@ -545,14 +545,14 @@ describe("the out-of-tree acceptance's command line", () => {
 });
 
 describe("the out-of-tree acceptance's run", () => {
-  test("runs the eleven steps in order, printing each step's evidence, and passes only when all eleven passed", async () => {
+  test("runs the twelve steps in order, printing each step's evidence, and passes only when all twelve passed", async () => {
     const ran: number[] = [];
     const { code, lines } = await run(fakeSteps(ran));
     expect(code).toBe(0);
-    expect(ran).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+    expect(ran).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
     expect(lines).toEqual([
       ...STEP_TITLES.map((title, index) => `ok   step ${index + 1} ${title}: evidence ${index + 1}`),
-      "out-of-tree acceptance passed: 11 of 11 steps",
+      "out-of-tree acceptance passed: 12 of 12 steps",
     ]);
   });
 
@@ -568,7 +568,7 @@ describe("the out-of-tree acceptance's run", () => {
     expect(lines).toContain(`FAIL step 4 ${STEP_TITLES[3]}: the lock command exited 1`);
     expect(lines.join("\n")).toContain("Script not found");
     expect(lines.some((line) => line.includes("step 5"))).toBe(false);
-    expect(lines.at(-1)).toBe("out-of-tree acceptance failed at step 4 of 11");
+    expect(lines.at(-1)).toBe("out-of-tree acceptance failed at step 4 of 12");
   });
 
   test("fails a step that answers no evidence, so no step passes without asserting something", async () => {
@@ -585,7 +585,10 @@ describe("the out-of-tree acceptance's run", () => {
       "plan a run on the fixture engine through a stand-in model endpoint, and refuse its statement-sending run as not reviewed",
     );
     expect(STEP_TITLES[7]).toBe("list the fixture's connection on MCP, and refuse it by grant");
-    for (const leg of [6, 7, 8]) {
+    expect(STEP_TITLES[8]).toBe(
+      "create a connection of the fixture engine in the browser, see its objects in the tree, and run a query",
+    );
+    for (const leg of [6, 7, 8, 9]) {
       const ran: number[] = [];
       // oxlint-disable-next-line no-await-in-loop -- each leg's run is its own, judged before the next one starts.
       const { code, lines, cleanups } = await run(fakeSteps(ran, async (n) => (n === leg ? "" : `evidence ${n}`)));
@@ -593,7 +596,7 @@ describe("the out-of-tree acceptance's run", () => {
       expect(ran).toEqual(Array.from({ length: leg }, (_, index) => index + 1));
       expect(lines).toContain(`FAIL step ${leg} ${STEP_TITLES[leg - 1]}: the step asserted nothing`);
       expect(lines.some((line) => line.includes(`step ${leg + 1} `))).toBe(false);
-      expect(lines.at(-1)).toBe(`out-of-tree acceptance failed at step ${leg} of 11`);
+      expect(lines.at(-1)).toBe(`out-of-tree acceptance failed at step ${leg} of 12`);
       expect(cleanups).toEqual([false]);
     }
   });
@@ -611,8 +614,8 @@ describe("the out-of-tree acceptance's run", () => {
     expect(thrown.lines).toContain(`FAIL step 6 ${STEP_TITLES[5]}: boom`);
   });
 
-  test("is the acceptance's eleven steps, numbered 1 to 11 in order, and a list that is not is refused before any step runs", async () => {
-    expect(STEP_TITLES).toHaveLength(11);
+  test("the run holds twelve steps in order, the browser step before the tamper, and an eleven-step list is refused before any step runs", async () => {
+    expect(STEP_TITLES).toHaveLength(12);
     expect(STEP_TITLES[2]).toBe("pack the fixture provider outside the repository against the packed SDK");
     expect(STEP_TITLES[3]).toBe("lock the provider package with the Node.js lock module");
     expect(STEP_TITLES[5]).toBe("refuse a statement over the text bound of the fixture's own statement language");
@@ -620,8 +623,27 @@ describe("the out-of-tree acceptance's run", () => {
       "plan a run on the fixture engine through a stand-in model endpoint, and refuse its statement-sending run as not reviewed",
     );
     expect(STEP_TITLES[7]).toBe("list the fixture's connection on MCP, and refuse it by grant");
-    expect(STEP_TITLES[8]).toBe("refuse the tampered package at the next boot");
+    expect(STEP_TITLES[8]).toBe(
+      "create a connection of the fixture engine in the browser, see its objects in the tree, and run a query",
+    );
+    expect(STEP_TITLES[9]).toBe("refuse the tampered package at the next boot");
+    expect(STEP_TITLES[10]).toBe("the repository is unchanged and names no fixture engine");
+    expect(STEP_TITLES[11]).toBe("Studio's build holds none of the fixture's source");
     expect(stepListProblems(fakeSteps([]))).toEqual([]);
+
+    // The list before the browser step: its ninth step is the tamper, which leaves the engine unavailable to a later
+    // browser step, so that list is refused whole and runs nothing.
+    const elevenRan: number[] = [];
+    const eleven = fakeSteps(elevenRan)
+      .filter((step) => step.number !== 9)
+      .map((step) => ({ number: step.number > 9 ? step.number - 1 : step.number, title: step.title, run: step.run }));
+    expect(eleven).toHaveLength(11);
+    expect(stepListProblems(eleven).join(" ")).toContain("the run holds 11 steps, not the acceptance's 12");
+    const elevenRun = await run(eleven);
+    expect(elevenRun.code).toBe(1);
+    expect(elevenRan).toEqual([]);
+    expect(elevenRun.lines[0]).toStartWith("refused: ");
+    expect(elevenRun.cleanups).toEqual([false]);
 
     const ran: number[] = [];
     const missing = fakeSteps(ran).filter((step) => step.number !== 4);
@@ -637,8 +659,8 @@ describe("the out-of-tree acceptance's run", () => {
     const retitled = fakeSteps([]);
     retitled[6] = { number: 7, title: "anything", run: (retitled[6] as Step).run };
     expect(stepListProblems(retitled)).not.toEqual([]);
-    const extra = [...fakeSteps([]), { number: 12, title: "a twelfth step", run: async () => "seen" }];
-    expect(stepListProblems(extra).join(" ")).toContain("12 steps");
+    const extra = [...fakeSteps([]), { number: 13, title: "a thirteenth step", run: async () => "seen" }];
+    expect(stepListProblems(extra).join(" ")).toContain("13 steps");
   });
 });
 
