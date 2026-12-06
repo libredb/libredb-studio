@@ -158,8 +158,11 @@ const engineId = (fixture.engines[0] as Fixture["engines"][number]).id;
  * prose and answering 503 to everything; `agentRunLine` and `agentFailureOutput` are what the server logged for each
  * run; `notReviewedBody` is the answer to the agent-mode start; `mintBody` and `originRefusedBody` are the token mint's
  * answers with and without the deployment's origin; the MCP bodies are the event streams `POST /api/mcp` answered
- * (`toolsListBody` with each tool's description and schemas left out); and `mcpAuditLines` are the audit lines the
- * server logged for the mint and the calls. `grantedAnswer` was captured in process on the same day from the granted
+ * (`toolsListBody` with each tool's description and schemas left out, `unknownToolBody` the SDK's answer to a tool no
+ * build registers, with the tool's name and the request's id filled in); and `mcpAuditLines` are the audit lines the
+ * server logged for the mint and the calls, without the line of `run_read_query`: Studio registers a statement tool
+ * only while an engine it serves speaks the tool's language, and a deployment serving only the fixture's engine serves
+ * no SQL engine. `grantedAnswer` was captured in process on the same day from the granted
  * path of tests/unit/lib/agent/fixture-language-served.test.ts: what an MCP statement tool answers for the fixture's
  * statement once a register row grants its language. Each sample's engine id, display name, package, tool name, seed id
  * and run id are filled from the fixture or drawn at run time, and the run's closing statement is the fixture's own
@@ -372,11 +375,8 @@ const SAMPLES = {
       jsonrpc: "2.0",
       id,
     }),
-  unknownToolBody: eventStream({
-    jsonrpc: "2.0",
-    id: 5,
-    error: { code: -32602, message: `Tool ${fixture.language.mcpTool} not found` },
-  }),
+  unknownToolBody: (id: number, tool: string): string =>
+    eventStream({ jsonrpc: "2.0", id, error: { code: -32602, message: `Tool ${tool} not found` } }),
   grantedAnswer: {
     content: [
       {
@@ -420,16 +420,6 @@ const SAMPLES = {
       action: STUDIO.mcp.listTool,
       outcome: "success",
       correlation_id: "e8486377-2ae3-4ae2-95d4-896397bbc099",
-    },
-    {
-      ...AUDIT_SAMPLE,
-      ts: "2026-11-28T12:21:52.131Z",
-      id: "1795868512131-k36ren",
-      action: STUDIO.mcp.readTool,
-      outcome: "failure",
-      reason: "mcp_execution_failed",
-      connection: LEG.seedId,
-      correlation_id: "abf7e92e-f0ac-4409-bb1d-440d3fae84aa",
     },
     {
       ...AUDIT_SAMPLE,
@@ -1857,19 +1847,19 @@ describe("the out-of-tree acceptance's agent and MCP legs", () => {
     ]);
   });
 
-  test("the MCP leg lists the fixture's connection and its tool refuses it by grant", () => {
+  test("the MCP leg lists the fixture's connection and Studio's schema tool refuses it by grant", () => {
     const { notOffered } = fixture.acceptance.mcp;
     const tool = fixture.language.mcpTool;
     const { readTool, schemaTool, listTool } = STUDIO.mcp;
     const listed = { id: legConnectionId, name: "Out-of-tree fixture", engine: engineId, notOffered };
-    const audit = { refused: [readTool, schemaTool], fixtureTool: tool };
+    const audit = { refused: [schemaTool], unregistered: [readTool, tool] };
 
     // The captured answers pass.
     expect(toolListProblems(messageOf(SAMPLES.toolsListBody), tool)).toEqual([]);
     expect(listedConnectionProblems(messageOf(SAMPLES.listConnectionsBody), listed)).toEqual([]);
-    expect(toolRefusalProblems(messageOf(SAMPLES.refusalBody(3)), readTool, notOffered)).toEqual([]);
+    expect(unknownToolProblems(messageOf(SAMPLES.unknownToolBody(3, readTool)), readTool, tool)).toEqual([]);
     expect(toolRefusalProblems(messageOf(SAMPLES.refusalBody(4)), schemaTool, notOffered)).toEqual([]);
-    expect(unknownToolProblems(messageOf(SAMPLES.unknownToolBody), tool)).toEqual([]);
+    expect(unknownToolProblems(messageOf(SAMPLES.unknownToolBody(5, tool)), tool, tool)).toEqual([]);
     expect(mcpAuditProblems(SAMPLES.mcpAuditLines, LEG.seedId, audit)).toEqual([]);
 
     // A planted fault: a tool answering the fixture's statement, as the granted path does.
@@ -1882,15 +1872,14 @@ describe("the out-of-tree acceptance's agent and MCP legs", () => {
     expect(granted.at(-1)).toStartWith("answer: ");
     const succeeded = JSON.stringify({
       ...AUDIT_SAMPLE,
-      action: readTool,
+      action: schemaTool,
       outcome: "success",
       connection: LEG.seedId,
     });
     expect(mcpAuditProblems(`${SAMPLES.mcpAuditLines}\n${succeeded}`, LEG.seedId, audit)).toEqual([
-      `the server audited a success of ${readTool} on the connection`,
+      `the server audited a success of ${schemaTool} on the connection`,
     ]);
     expect(mcpAuditProblems(`${SAMPLES.mcpAuditLines}\n${SAMPLES.mcpAuditLines}`, LEG.seedId, audit)).toEqual([
-      `the server audited 2 failure lines for ${readTool} on the connection, not one`,
       `the server audited 2 failure lines for ${schemaTool} on the connection, not one`,
     ]);
     const withoutSchema = SAMPLES.mcpAuditLines
@@ -1902,13 +1891,14 @@ describe("the out-of-tree acceptance's agent and MCP legs", () => {
     ]);
     const ownLine = JSON.stringify({ ...AUDIT_SAMPLE, action: tool, outcome: "failure", connection: LEG.seedId });
     expect(mcpAuditProblems(`${SAMPLES.mcpAuditLines}\r\n${ownLine}\r\n`, LEG.seedId, audit)).toEqual([
-      `the server audited a call of the fixture's own tool ${tool}`,
+      `the server audited a call of ${tool}, a tool it does not register`,
     ]);
     // A line for another connection, or of another schema, is not counted.
     const otherConnection = SAMPLES.mcpAuditLines.replaceAll(LEG.seedId, `${LEG.seedId}0`);
-    expect(mcpAuditProblems(otherConnection, LEG.seedId, audit)).toHaveLength(2);
+    expect(mcpAuditProblems(otherConnection, LEG.seedId, audit)).toEqual([
+      `the server audited 0 failure lines for ${schemaTool} on the connection, not one`,
+    ]);
     expect(mcpAuditProblems(SAMPLES.mcpAuditLines.replaceAll("libredb.audit.v1", "other"), LEG.seedId, audit)).toEqual([
-      `the server audited 0 failure lines for ${readTool} on the connection, not one`,
       `the server audited 0 failure lines for ${schemaTool} on the connection, not one`,
     ]);
 
@@ -1924,11 +1914,11 @@ describe("the out-of-tree acceptance's agent and MCP legs", () => {
       "tools/list answered no tool list: ",
     );
     const answered = { jsonrpc: "2.0", id: 5, result: { content: [{ type: "text", text: "[]" }] } };
-    expect(unknownToolProblems(answered, tool)[0]).toBe(
+    expect(unknownToolProblems(answered, tool, tool)[0]).toBe(
       `the fixture's own tool ${tool} answered a result, not the JSON-RPC error -32602 naming it`,
     );
     const otherError = { jsonrpc: "2.0", id: 5, error: { code: -32603, message: "Internal error" } };
-    expect(unknownToolProblems(otherError, tool)[0]).toBe(
+    expect(unknownToolProblems(otherError, tool, tool)[0]).toBe(
       `the fixture's own tool ${tool} answered the error ${JSON.stringify(otherError.error)}, not -32602 naming it`,
     );
     const listedMessage = messageOf(SAMPLES.listConnectionsBody) as {
@@ -1954,9 +1944,62 @@ describe("the out-of-tree acceptance's agent and MCP legs", () => {
       `list_connections' connection database is "x", not undefined`,
     ]);
     // An MCP error answer where a refusal belongs is no refusal by grant.
-    expect(toolRefusalProblems(messageOf(SAMPLES.unknownToolBody), readTool, notOffered)[0]).toBe(
-      `${readTool} answered no result`,
-    );
+    expect(
+      toolRefusalProblems(messageOf(SAMPLES.unknownToolBody(5, fixture.language.mcpTool)), readTool, notOffered)[0],
+    ).toBe(`${readTool} answered no result`);
+  });
+
+  test("tools/list naming a statement tool no served engine speaks is a problem, and Studio's tools that serve every engine alone are none", () => {
+    const tool = fixture.language.mcpTool;
+    const { readTool, schemaTool, listTool } = STUDIO.mcp;
+    const toolsList = messageOf(SAMPLES.toolsListBody) as { result: { tools: { name: string }[] } };
+    const listing = (...names: string[]) => ({
+      ...toolsList,
+      result: { tools: [...toolsList.result.tools, ...names.map((name) => ({ name }))] },
+    });
+
+    expect(toolsList.result.tools.map((listed) => listed.name)).toEqual([listTool, schemaTool]);
+    expect(toolListProblems(listing(), tool)).toEqual([]);
+    expect(toolListProblems(listing(readTool), tool)).toEqual([
+      `tools/list names ${readTool}, not only ${listTool} and ${schemaTool}`,
+    ]);
+    expect(toolListProblems(listing("run_statement", tool), tool)).toEqual([
+      `tools/list names run_statement, not only ${listTool} and ${schemaTool}`,
+      `tools/list names the fixture's own tool ${tool}`,
+    ]);
+  });
+
+  test("a call of run_read_query answering -32602 naming it is no problem, and a refusal result in its place is one", () => {
+    const tool = fixture.language.mcpTool;
+    const { readTool, schemaTool } = STUDIO.mcp;
+
+    expect(unknownToolProblems(messageOf(SAMPLES.unknownToolBody(3, readTool)), readTool, tool)).toEqual([]);
+    // A refusal by grant in its place: the deployment registered the tool, so it answered a result.
+    const refused = unknownToolProblems(messageOf(SAMPLES.refusalBody(3)), readTool, tool);
+    expect(refused[0]).toBe(`the tool ${readTool} answered a result, not the JSON-RPC error -32602 naming it`);
+    expect(refused.at(-1)).toStartWith("answer: ");
+    // The error the SDK answers for another tool does not name this one.
+    const other = messageOf(SAMPLES.unknownToolBody(3, schemaTool));
+    expect(unknownToolProblems(other, readTool, tool)).toEqual([
+      `the tool ${readTool} answered the error ${JSON.stringify(other.error)}, not -32602 naming it`,
+    ]);
+  });
+
+  test("the audit lines hold one inspect_schema failure and no line for run_read_query or the fixture's tool", () => {
+    const tool = fixture.language.mcpTool;
+    const { readTool, schemaTool } = STUDIO.mcp;
+    const audit = { refused: [schemaTool], unregistered: [readTool, tool] };
+    const line = (action: string) =>
+      JSON.stringify({ ...AUDIT_SAMPLE, action, outcome: "failure", connection: LEG.seedId });
+
+    expect(mcpAuditProblems(SAMPLES.mcpAuditLines, LEG.seedId, audit)).toEqual([]);
+    expect(mcpAuditProblems(`${SAMPLES.mcpAuditLines}\n${line(readTool)}`, LEG.seedId, audit)).toEqual([
+      `the server audited a call of ${readTool}, a tool it does not register`,
+    ]);
+    expect(mcpAuditProblems(`${SAMPLES.mcpAuditLines}\n${line(tool)}\n${line(readTool)}`, LEG.seedId, audit)).toEqual([
+      `the server audited a call of ${readTool}, a tool it does not register`,
+      `the server audited a call of ${tool}, a tool it does not register`,
+    ]);
   });
 
   test("MCP answers are read from their event stream's data lines, and the minted token is never printed", () => {
@@ -1965,7 +2008,9 @@ describe("the out-of-tree acceptance's agent and MCP legs", () => {
     expect(listed).toMatchObject({ jsonrpc: "2.0", id: 2 });
     // A Windows child or proxy may end lines with CRLF; the data line reads the same.
     expect(mcpMessages(route, SAMPLES.listConnectionsBody.replaceAll("\n", "\r\n"))).toEqual([listed]);
-    expect(mcpMessages(route, `${SAMPLES.toolsListBody}${SAMPLES.unknownToolBody}`)).toHaveLength(2);
+    expect(
+      mcpMessages(route, `${SAMPLES.toolsListBody}${SAMPLES.unknownToolBody(5, fixture.language.mcpTool)}`),
+    ).toHaveLength(2);
     expect(() => mcpMessages(route, "event: message\n\n")).toThrow(`${route} answered no data line: event: message`);
     expect(() => mcpMessages(route, "data: [1]\n\n")).toThrow(
       `${route} answered a data line that is not a JSON object: data: [1]`,

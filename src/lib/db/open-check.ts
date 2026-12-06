@@ -40,7 +40,9 @@
  *     ./connection-field-rules);
  * 14. to connect only, for a record that offers no legacy provider: a `host` or a `port` its connection fields name,
  *     set to a value the open context would hand on, neither undefined nor null, held to `validateHost` and
- *     `validatePort` (./http/endpoint) and refused with their sentences, naming no provider (`assertHostAndPort`); for
+ *     `validatePort` (./http/endpoint) and refused with their sentences, naming no provider (`assertHostAndPort`), a
+ *     host holding `@` refused before the form rule with its own sentence, which says the user name and password
+ *     belong in their own fields and never repeats the value; for
  *     a record whose host is an endpoint URL (`connection.hostEndpoint`), the host is read by `hostEndpointOf`
  *     (./host-endpoint) instead, which refuses a text that is no endpoint URL of a scheme it lists with the SDK's own
  *     sentence and holds the URL's host and port to the same two rules. With a tunnel on, step 8's tunnel decision
@@ -237,19 +239,34 @@ function assertHostFilesOffered(engine: EngineRecord, connection: EngineConnecti
   }
 }
 
+/** The refusal of a bare host holding `@`: no connection's host carries a user name or password. */
+const USERINFO_IN_HOST =
+  "Invalid host: a user name or password belongs in the connection's user and password fields, not in the host";
+
+/**
+ * A bare host, one a record that states no host endpoint takes: a text holding `@` is refused with
+ * `USERINFO_IN_HOST`, which never repeats the value, before the form rule (`validateHost` in ./http/endpoint), which
+ * would refuse it too, with a sentence that does not say where the user name or password goes.
+ */
+function validateBareHost(host: unknown): void {
+  if (typeof host === "string" && host.includes("@")) throw new DatabaseConfigError(USERINFO_IN_HOST);
+  validateHost(host);
+}
+
 /**
  * The host and port step (14 in the module's docblock): for a record that offers no legacy provider, a `host` and then
  * a `port` its connection fields name, whose own value is neither undefined nor null, the values a package's open
- * context hands on, held to the form rules core's own HTTP endpoint applies, a host stated as an endpoint URL read by
- * `hostEndpointOf` (./host-endpoint), whose reader holds the URL's host and port to the same rules. Their
- * `DatabaseConfigError` is thrown as it is, with core's sentence and no provider, which is what a package record's
- * refusal names.
+ * context hands on, held to the form rules core's own HTTP endpoint applies, a bare host holding `@` refused first
+ * with the userinfo sentence (`validateBareHost`), and a host stated as an endpoint URL read by `hostEndpointOf`
+ * (./host-endpoint), whose reader refuses userinfo with its own sentence and holds the URL's host and port to the same
+ * rules. Their `DatabaseConfigError` is thrown as it is, with core's sentence and no provider, which is what a package
+ * record's refusal names.
  */
 function assertHostAndPort(engine: EngineRecord, connection: EngineConnection): void {
   if (engine.offers.legacyProvider) return;
   const fields: readonly string[] = engine.connection.fields;
   const hostRule =
-    engine.connection.hostEndpoint === null ? validateHost : (host: unknown) => hostEndpointOf(engine, host);
+    engine.connection.hostEndpoint === null ? validateBareHost : (host: unknown) => hostEndpointOf(engine, host);
   for (const [field, validate] of [
     ["host", hostRule],
     ["port", validatePort],

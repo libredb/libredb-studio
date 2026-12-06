@@ -93,6 +93,18 @@ afterAll(() => {
   removeScratch(scratch);
 });
 
+/**
+ * Whether the scratch directory tells two names that differ only in letter case apart, probed by writing one and
+ * looking for the other: ext4 (Linux) does; APFS (macOS) and NTFS (Windows) by default do not, and there the two names
+ * are one file.
+ */
+function scratchDistinguishesCase(): boolean {
+  const probe = path.join(scratch, `case-probe-${randomUUID()}`);
+  fs.mkdirSync(probe);
+  fs.writeFileSync(path.join(probe, "lower"), "");
+  return !fs.existsSync(path.join(probe, "LOWER"));
+}
+
 type Manifest = Record<string, unknown> & {
   engines: Record<string, unknown>[];
   compatibility: Record<string, unknown>[];
@@ -631,7 +643,10 @@ describe("before the import", () => {
     const admittedNone = await admit(verified(none), VALIDATOR, "declared");
     expect(admittedNone.admitted ? admittedNone.engines : admittedNone.refusal.sentence).toEqual([none.id]);
 
-    for (const extra of ["dist/native/other.node", "dist/native/ACME.LINUX-X64.NODE", "acme.linux-x64.node"]) {
+    // A name that differs from a declared file only in letter case is another file only where the file system tells
+    // case apart; on APFS and NTFS it is the declared file itself, so nothing undeclared exists and the case is not run.
+    const caseVariant = scratchDistinguishesCase() ? ["dist/native/ACME.LINUX-X64.NODE"] : [];
+    for (const extra of ["dist/native/other.node", ...caseVariant, "acme.linux-x64.node"]) {
       const undeclared = declaring({ [two[0] as string]: "", [extra]: "" }, two);
       const refusal = refusalOf(await admit(verified(undeclared), VALIDATOR, "declared"));
       expect([extra, refusal.code, refusal.rule]).toEqual([extra, "PROVIDER_NATIVE_UNSUPPORTED", "native-undeclared"]);

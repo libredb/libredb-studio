@@ -1479,22 +1479,27 @@ describe("TrinoHttpTransport cancellation", () => {
    */
   test("terminates the statement on the cluster when the caller aborts mid-flight", async () => {
     const controller = new AbortController();
-    let page = 0;
-    handler = (_url, init) => {
-      page += 1;
-      if (page === 1) return respond(VERSION_PAGES[0]);
-      if (init.method !== "DELETE") {
+    // Answered by method and path, not by arrival count: a request an earlier test's aborted call left in flight can
+    // reach the shared server after `calls` was reset, and counted as the first page it would turn this test's own
+    // POST into the aborted one, before any query id exists.
+    const queued = new URL(QUEUED_LINK_1).pathname;
+    handler = (url, init) => {
+      const { pathname } = new URL(url);
+      if (init.method === "POST" && pathname === "/v1/statement") return respond(VERSION_PAGES[0]);
+      if (init.method === "GET" && pathname === queued) {
         controller.abort();
         return new Promise<Response>(() => {});
       }
-      return new Response("", { status: 204 });
+      if (init.method === "DELETE") return new Response("", { status: 204 });
+      throw new Error(`the stand-in answers no ${init.method} ${url}`);
     };
 
     const error = await captureError(() => makeTransport().query("SELECT 1", { signal: controller.signal }));
 
     expect(error.category).toBe("cancelled");
-    expect(lastCall().method).toBe("DELETE");
-    expect(lastCall().url).toBe(`${ORIGIN}/v1/query/${QUERY_ID}`);
+    expect(calls.filter((call) => call.method === "DELETE").map((call) => call.url)).toEqual([
+      `${ORIGIN}/v1/query/${QUERY_ID}`,
+    ]);
   });
 
   // The statement's own failure is what the caller asked about; replacing it with

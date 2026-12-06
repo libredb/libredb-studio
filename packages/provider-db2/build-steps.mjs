@@ -18,10 +18,13 @@
  * - the loader is written as `binding.cjs`, not `index.js`, and the API's `require('./index.js')` is rewritten to
  *   `require('./binding.cjs')`: the package's package.json declares `"type": "module"`, so a `.js` file inside it is an
  *   ES module to Node.js, and the loader is CommonJS;
- * - each of the loader's fallbacks to a per-platform npm package, `require('db2-node-<triple>')`, becomes `null`: no
- *   such package exists, a bare name would leave the package's import closure, and with no addon file for the
- *   platform the loader then throws its own refusal, `Failed to load native binding`, which the session reports as the
- *   driver's absence (src/driver.ts).
+ * - each of the loader's fallbacks to a per-platform npm package, `require('db2-node-<triple>')`, becomes
+ *   `FALLBACK_REFUSAL`, an expression that throws the loader's own last refusal, `Failed to load native binding`: no
+ *   such package exists, and a bare name would leave the package's import closure. Throwing where the `require()`
+ *   threw keeps the loader's control flow as napi-rs wrote it: on macOS the darwin-universal attempt, for which no
+ *   addon is shipped, lands in its empty catch and the loader goes on to the arch's own addon (a `null` there ended the
+ *   platform switch with no binding, so Db2 never loaded on macOS); and with no addon file for the platform the loader
+ *   records the refusal and throws it, which the session reports as the driver's absence (src/driver.ts).
  * The eight addons are copied unchanged, each to the `file` the manifest's target names, and the build fails when the
  * install holds another set.
  *
@@ -66,6 +69,12 @@ export const FALLBACK_TRIPLES = Object.freeze([
   "win32-ia32-msvc",
   "win32-x64-msvc",
 ]);
+
+/**
+ * What each fallback `require('db2-node-<triple>')` becomes: an expression that throws the loader's own last refusal,
+ * where the `require()` of an absent package would have thrown (see the module's docblock).
+ */
+export const FALLBACK_REFUSAL = '(() => { throw new Error("Failed to load native binding"); })()';
 
 /**
  * The CLI's arguments: `--outdir`, an absolute directory, and optionally `--metafile`, an absolute file outside the
@@ -113,7 +122,7 @@ function copyDriver(outdir, targets) {
   const loader = path.join(driverRoot, "index.js");
   let binding = readFileSync(loader, "utf8");
   for (const triple of FALLBACK_TRIPLES)
-    binding = replaceOnce(binding, `require('db2-node-${triple}')`, "null", loader);
+    binding = replaceOnce(binding, `require('db2-node-${triple}')`, FALLBACK_REFUSAL, loader);
   if (binding.includes("require('db2-node-")) {
     throw new Error(
       `${loader}: a fallback to a per-platform package is left after the build's list; review the build.`,

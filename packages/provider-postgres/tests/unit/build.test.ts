@@ -14,6 +14,7 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import { builtinModules } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { build } from "esbuild";
 import {
   buildPackage,
@@ -221,7 +222,7 @@ describe("the build", () => {
       writeFileSync(
         probe,
         [
-          `const record = (await import(${JSON.stringify(path.join(scratch, "out", "dist", "index.mjs"))})).default;`,
+          `const record = (await import(${JSON.stringify(pathToFileURL(path.join(scratch, "out", "dist", "index.mjs")).href)})).default;`,
           "console.log(JSON.stringify({ record: typeof record }));",
         ].join("\n"),
       );

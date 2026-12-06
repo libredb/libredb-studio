@@ -117,7 +117,8 @@ const DRIVER_PACKAGE = "db2-node";
 
 /**
  * What db2-node's loader throws when it holds no addon file for the platform it runs on: the build keeps the loader's
- * own last refusal and removes its fallback to a per-platform npm package (build-steps.mjs), so this is the message.
+ * own last refusal and replaces its fallback to a per-platform npm package with that same refusal (build-steps.mjs),
+ * so this is the message.
  */
 const NO_NATIVE_BINDING = "Failed to load native binding";
 

@@ -126,15 +126,19 @@ describe("the confirmation reader", () => {
     CORPUS_MS,
   );
 
-  test("no operation is destructive, so the gate never asks", () => {
-    // The language data declares no operation, and an accepted command of the corpus names none.
-    expect(data.confirmation.operations).toEqual([]);
-    const named = corpus.slice(0, 2000).flatMap((text) => {
-      const reading = s3Confirmation(text);
-      return reading.kind === "operations" && reading.operations.length > 0 ? [reading.operations] : [];
-    });
-    expect(named).toEqual([]);
-  });
+  test(
+    "no operation is destructive, so the gate never asks",
+    () => {
+      // The language data declares no operation, and an accepted command of the corpus names none.
+      expect(data.confirmation.operations).toEqual([]);
+      const named = corpus.slice(0, 2000).flatMap((text) => {
+        const reading = s3Confirmation(text);
+        return reading.kind === "operations" && reading.operations.length > 0 ? [reading.operations] : [];
+      });
+      expect(named).toEqual([]);
+    },
+    CORPUS_MS,
+  );
 
   test("the reader answers the parser's sentence for a refused text and no operation for an accepted one", () => {
     for (const text of ["aws s3 rm s3://b/k", "aws s3api get-object-attributes --bucket b --key k", "aws ec2 x", ""]) {

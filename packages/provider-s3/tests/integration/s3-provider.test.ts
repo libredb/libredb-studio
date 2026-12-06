@@ -44,6 +44,12 @@ import { recordedS3Transport, type S3Capture, type S3RecordedTransport, scripted
 const TABLE = readDigestTable(readFileSync(path.join(S3_CAPTURES_ROOT, "README.md"), "utf8"));
 const CAPTURES = TABLE.map((row) => row.file).filter((file) => !file.endsWith("/manifest.json"));
 
+/**
+ * The host-check title's own bound, past bun's default: it reads every capture and runs each host-check step through
+ * the record alone, about 1.5 s locally and up to 8.3 s on a CI shard running four files at once.
+ */
+const REPLAY_MS = 60_000;
+
 /** The steps a capture holds that are Studio's host checks on its target: no replay answers them. */
 function hostCheckSteps(capture: S3Capture): string[] {
   const target = parseSetName(path.dirname(capture.file))?.target;
@@ -159,40 +165,44 @@ describe("S3 captures", () => {
     );
   });
 
-  test("the host-check steps of every capture are the ones HOST_CHECK_STEPS names, each with its holder", async () => {
-    const held: string[] = [];
-    for (const file of CAPTURES) {
-      const capture = loadS3Capture(file);
-      const recorded = (capture.result as readonly S3StepSummary[]).map((summary) => summary.step);
-      const replayed = replayedSteps(capture);
-      // Every step the replay runs is one the capture holds, and every step it does not run is a host check.
-      expect({ file, missing: replayed.filter((step) => !recorded.includes(step)) }).toEqual({ file, missing: [] });
-      const notReplayed = recorded.filter((step) => !replayed.includes(step));
-      expect({ file, notReplayed }).toEqual({ file, notReplayed: hostCheckSteps(capture) });
-      // A host check refuses before any request, so the capture holds no exchange for it; and it is not the record's
-      // answer: the record alone, over a recording that answers no request, does not give the refusal recorded.
-      for (const step of notReplayed) {
-        const summary = (capture.result as readonly S3StepSummary[]).find((candidate) => candidate.step === step);
-        expect({ file, step, exchanges: summary?.exchanges, refused: summary?.refused !== undefined }).toEqual({
-          file,
-          step,
-          exchanges: 0,
-          refused: true,
-        });
-        const [alone] = await recordAlone(capture, step);
-        expect({ file, step, answered: alone.summary }).not.toEqual({ file, step, answered: summary });
-        held.push(`${capture.scenario} ${step}`);
+  test(
+    "the host-check steps of every capture are the ones HOST_CHECK_STEPS names, each with its holder",
+    async () => {
+      const held: string[] = [];
+      for (const file of CAPTURES) {
+        const capture = loadS3Capture(file);
+        const recorded = (capture.result as readonly S3StepSummary[]).map((summary) => summary.step);
+        const replayed = replayedSteps(capture);
+        // Every step the replay runs is one the capture holds, and every step it does not run is a host check.
+        expect({ file, missing: replayed.filter((step) => !recorded.includes(step)) }).toEqual({ file, missing: [] });
+        const notReplayed = recorded.filter((step) => !replayed.includes(step));
+        expect({ file, notReplayed }).toEqual({ file, notReplayed: hostCheckSteps(capture) });
+        // A host check refuses before any request, so the capture holds no exchange for it; and it is not the record's
+        // answer: the record alone, over a recording that answers no request, does not give the refusal recorded.
+        for (const step of notReplayed) {
+          const summary = (capture.result as readonly S3StepSummary[]).find((candidate) => candidate.step === step);
+          expect({ file, step, exchanges: summary?.exchanges, refused: summary?.refused !== undefined }).toEqual({
+            file,
+            step,
+            exchanges: 0,
+            refused: true,
+          });
+          const [alone] = await recordAlone(capture, step);
+          expect({ file, step, answered: alone.summary }).not.toEqual({ file, step, answered: summary });
+          held.push(`${capture.scenario} ${step}`);
+        }
       }
-    }
-    // Every entry for a capture target is held by a capture, and names the host test title that holds it.
-    const captureTargets = new Set(captureSets().map((set) => set.target as string));
-    for (const entry of HOST_CHECK_STEPS) {
-      expect(entry.holder.length).toBeGreaterThan(0);
-      if (captureTargets.has(entry.target) && CAPTURES.some((file) => path.basename(file, ".json") === entry.row))
-        expect(held).toContain(`${entry.row} ${entry.step}`);
-    }
-    expect(held.length).toBeGreaterThan(0);
-  });
+      // Every entry for a capture target is held by a capture, and names the host test title that holds it.
+      const captureTargets = new Set(captureSets().map((set) => set.target as string));
+      for (const entry of HOST_CHECK_STEPS) {
+        expect(entry.holder.length).toBeGreaterThan(0);
+        if (captureTargets.has(entry.target) && CAPTURES.some((file) => path.basename(file, ".json") === entry.row))
+          expect(held).toContain(`${entry.row} ${entry.step}`);
+      }
+      expect(held.length).toBeGreaterThan(0);
+    },
+    REPLAY_MS,
+  );
 
   test("3. every exchange of every capture is GET or HEAD, with no attributes query, no max-keys outside 1 to 1,000, no start-after and no multi-range", () => {
     const requests = CAPTURES.flatMap((file) => loadS3Capture(file).exchanges.map((exchange) => exchange.request));

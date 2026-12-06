@@ -533,7 +533,8 @@ describe("the real build", () => {
     "the driver chunk carries each optional peer's load rewritten to the throw that names it, and no require of one",
     () => {
       const { lazy } = closures();
-      const text = lazy.map((output) => readFileSync(path.join(out, output), "utf8")).join("\n");
+      // A metafile output path is relative to the build's working directory, the package (esbuild's absWorkingDir).
+      const text = lazy.map((output) => readFileSync(path.resolve(PACKAGE, output), "utf8")).join("\n");
       for (const name of OPTIONAL_PEERS) {
         const message = `Cannot find module '${name}': @libredb/provider-mongodb bundles none of the driver's optional peer dependencies.`;
         expect([name, text.split(JSON.stringify(message)).length - 1]).toEqual([name, 1]);
